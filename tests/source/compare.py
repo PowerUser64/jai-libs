@@ -140,15 +140,17 @@ def compare(name, folder):
         if old[f] == again[f]: return f"{f}: the old build gives the same bytes twice, and the new one others"
         if not f.endswith((".a", ".lib")): return f"{f}: differs, and from one old build to the next too. Look at it"
         a, b, c = describe(old[f]), describe(new[f]), describe(again[f])
-        if [n for n, _ in a] != [n for n, _ in b]: return f"{f}: other members, or in another order"
+        same_names = [n for n, _ in a] == [n for n, _ in b]
+        if not same_names and not WINDOWS: return f"{f}: other members, or in another order"
         if a == b: print(f"SAME BUT FOR TIMES {name}: {f}, {len(a)} members"); continue
         theirs = [n for (n, x), (_, y) in zip(a, c) if x != y]
         ours = [n for (n, x), (_, y) in zip(a, b) if x != y]
-        if set(ours) - set(theirs) and WINDOWS:
+        if WINDOWS and (not same_names or set(ours) - set(theirs)):
             there = moved(name, folder)
             if there is None: return "the old build failed in another folder"
             x, y = placeless(new[f]), placeless(there[f])
             if x == y: print(f"SAME BUT FOR THE FOLDER {name}: {f}, {len(x)} members. {len(ours)} hold the folder they were made in, such as {ours[:3]}"); continue
+            if [n for n, _ in x] != [n for n, _ in y]: return f"{f}: other members, or in another order, than the old build's in a folder with a path as long"
             return f"{f}: members that differ from the old build's in a folder with a path as long: {[n for (n, p), (_, q) in zip(x, y) if p != q][:20]}"
         if set(ours) - set(theirs): return f"{f}: members that two old builds have the same, and the new one doesn't: {sorted(set(ours) - set(theirs))[:20]}"
         if symbols(out / f"{name}-old" / f) != symbols(out / f"{name}-new" / f): return f"{f}: other symbols"
