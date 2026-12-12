@@ -27,3 +27,4 @@ tests/official/library_system_link_always.jai	P8	probe_lib :: #library,system,li
 tests/official/link_lib_system_m.jai	P8	probe_lib :: #library,system "m";
 tests/official/link_sys_lib_m.jai	P8	probe_lib :: #system_library "m";
 tests/official/system_library_link_always.jai	P8	probe_lib :: #system_library,link_always "m";
+tests/official/libs/questions/return_backtick.jai	P12	stop_if_negative :: (n: int) #expand { if n < 0 `return "negative"; }
