@@ -94,7 +94,9 @@ set_variable :: (name: string, value: string) { Posix.setenv(temp_c_string(name)
 // From here on, the JACK library of this process finds only a server of that name or folder. There's none yet.
 point_at :: (t: *Test, s: *Server) {
     servers_made += 1;
-    s.name   = copy_string(tprint("ma-%-%-%", virtual_secret(), Posix.getpid(), servers_made));
+    // The same for all servers of this process, one after another: jackd2 has room for eight names, and one that was killed keeps its own until
+    // a server of that name comes.
+    s.name   = copy_string(tprint("ma-%-%", virtual_secret(), Posix.getpid()));
     s.folder = copy_string(tprint("%/jack-%-%", environment_variable("MINIAUDIO_VIRTUAL"), Posix.getpid(), servers_made));
     make_directory_if_it_does_not_exist(s.folder);
     Posix.chmod(temp_c_string(s.folder), 0x1c0); // 0700
@@ -182,7 +184,15 @@ kill_server :: (s: *Server) {
     s.running = false;
 }
 
+// In an orderly way, so that jackd2 gives back its name and shared memory. Only the server that was started here, while it runs.
 end_server :: (s: *Server) {
+    if s.running {
+        ok, result := get_process_result(*s.process, 0);
+        if ok && result.type == .STILL_RUNNING {
+            Posix.kill(s.process.pid, Posix.SIGTERM);
+            get_process_result(*s.process, 5000);
+        }
+    }
     kill_server(s);
     free(s.name);
     free(s.folder);
