@@ -93,6 +93,29 @@ any_of_no_conditions_is_no_row :: (t: *Test) {
     expect_equal(matching(db, (Users.id == 1) & all_of(..none)), 1);
 } @test
 
+contains_text_takes_the_text_as_it_is :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    Titled :: struct @table(titled) { id: s64; @primary_key title: string; part: string; }
+    create_table(db, Titled);
+    TITLES :: string.["100% sure", "1000 ways", "a_b", "aXb", "back\\slash", "back/slash", "it's", "ÉCOLE", ""];
+    for TITLES insert_id(db, Titled.{title = it, part = slice(it, 0, min(it.count, 4))});
+    Columns: Orm_Columns(Titled);
+    for string.["100%", "%", "_", "a_b", "\\", "\\s", "'", "A_B", "SURE", "É", "é", "", "%%", "\\%"] {
+        part := it;
+        expected := 0;
+        for TITLES {
+            lower := to_lower_copy(it,, temp);
+            if !part || find_index_from_left(lower, to_lower_copy(part,, temp)) >= 0 expected += 1;
+        }
+        n, err := count_dynamic(db, Titled, contains_text(Columns.title, part));
+        expect_equal(n, expected, tprint("%: %", part, err.message));
+        n, err = count(db, Titled, #code contains_text(it.title, part) && it.id > 0);
+        expect_equal(n, expected, tprint("%: %", part, err.message));
+    }
+    { n, e := count(db, Titled, #code contains_text(it.title, "0%")); expect_equal(n, 1, e.message); }
+    { n, e := count(db, Titled, #code contains_text(it.title, it.part)); expect_equal(n, TITLES.count, e.message); }
+} @test
+
 dynamic_values_cannot_inject :: (t: *Test) {
     db := users_db(); defer close(*db);
     Users: Orm_Columns(Plain_User);

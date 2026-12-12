@@ -889,7 +889,7 @@ sql_call_name :: (node: *Code_Node) -> string {
     return "";
 }
 
-SQL_CALLS :: string.["like", "glob", "in", "not_in", "between", "lower", "upper", "length", "abs", "coalesce", "is_same", "sql", "count", "sum", "avg", "min", "max", "excluded"];
+SQL_CALLS :: string.["like", "glob", "contains_text", "in", "not_in", "between", "lower", "upper", "length", "abs", "coalesce", "is_same", "sql", "count", "sum", "avg", "min", "max", "excluded"];
 
 walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
     name := sql_call_name(call);
@@ -910,6 +910,13 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             right := walk(w, args[1].expression);
             if !need_text(w, *left, call) || !need_text(w, *right, call) return .{kind = .BAD};
             return condition(tprint("(% % %)", left.text, ifx name == "like" then "LIKE" else "GLOB", right.text), call);
+
+        case "contains_text";
+            if !argument_count(w, call, name, 2) return .{kind = .BAD};
+            left := walk(w, args[0].expression);
+            right := walk(w, args[1].expression);
+            if !need_text(w, *left, call) || !need_text(w, *right, call) return .{kind = .BAD};
+            return condition(contains_text_sql(left.text, right.text), call);
 
         case "in"; #through;
         case "not_in";
@@ -1028,6 +1035,11 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             return walk_raw_sql(w, call);
     }
     return fail(w, call, tprint("`%` has no SQL form here", name));
+}
+
+// LIKE with what would be a wildcard in the text escaped, so that it only matches itself. SQLite works the pattern out once.
+contains_text_sql :: (text: string, part: string) -> string {
+    return tprint("(%1 LIKE '%3' || replace(replace(replace(%2, '\\', '\\\\'), '%3', '\\%3'), '_', '\\_') || '%3' ESCAPE '\\')", text, part, "%");
 }
 
 need_text :: (w: *Filter_Walk, a: *Operand, node: *Code_Node) -> bool {

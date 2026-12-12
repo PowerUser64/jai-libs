@@ -369,6 +369,7 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 | `it.home.city` | `"home_city"`, through `@flatten` |
 | `it.prefs.font_size > 10`, `it.sizes[0] == 1`, `it.limits["cpu"] > 3` | `("prefs" ->> '$.font_size' > 10)`, through `@json`, by the key its notes give it. An index or a key in brackets has to be written there. An enum in there compares by name |
 | `like(a, b)`, `glob(a, b)` | `LIKE`, `GLOB` |
+| `contains_text(it.title, typed)` | `LIKE`, with any `%` and `_` in `typed` escaped, so it only finds that text. For what a user typed |
 | `in(it.age, ages)`, `not_in(...)` | One bound JSON array, so any length works, and an empty one is false |
 | `between(x, a, b)` | `BETWEEN` |
 | `lower`, `upper`, `length`, `abs`, `coalesce(a, b)` | SQL's own |
@@ -564,7 +565,7 @@ Users: Orm_Columns(User);
 q := Users.age > min;
 if name q = q & (Users.name == name);                    // Parentheses: `&` binds tighter than `==`.
 rows, err := select_dynamic(db, User, sorted(q, Users.age, .DESC));
-// also: any_of(a, b), all_of(a, b), not_of(q), is_null(Users.nick), matches(Users.name, "a%"), is_in(Users.age, ages), limited(q, 10, offset = 20)
+// also: any_of(a, b), all_of(a, b), not_of(q), is_null(Users.nick), matches(Users.name, "a%"), contains_text(Users.name, typed), is_in(Users.age, ages), limited(q, 10, offset = 20)
 total, err2 := count_dynamic(db, User, q);               // How many in all, ignoring limited, for a page's total.
 ```
 
@@ -572,7 +573,7 @@ total, err2 := count_dynamic(db, User, q);               // How many in all, ign
 
 ```jai
 q := every_row(Doc);
-if title   q = q & matches(Docs.title, tprint("%%%", "%", title, "%"));
+if title   q = q & contains_text(Docs.title, title);
 if tag     q = q & sql_condition(Doc, "id IN (SELECT doc FROM doc_tags WHERE tag = ?)", tag);
 ```
 

@@ -146,7 +146,37 @@ sql_condition :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
     return out;
 } @UseResult
 
-// SQL `LIKE`: `%` matches any text and `_` any one character.
+// True for a row whose text has `part` somewhere in it, as typed: `%` and `_` in it are just characters, unlike in [matches].
+// Upper and lower case are the same for ASCII letters, as in `LIKE`. Every text contains "".
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// Doc :: struct @table(docs) { id: s64; @primary_key title: string; }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_table(db, Doc);
+//     insert_id(db, Doc.{title = "100% sure"});
+//     insert_id(db, Doc.{title = "1000 ways"});
+//     Docs: Orm_Columns(Doc);
+//     typed := "100%";
+//     n, err := count_dynamic(db, Doc, contains_text(Docs.title, typed));
+//     assert(err.kind == .NONE && n == 1);
+//     n, err = count(db, Doc, #code contains_text(it.title, typed));    // The same in a #code filter.
+//     assert(err.kind == .NONE && n == 1);
+// }
+// ```
+contains_text :: (a: Orm_Col($T, string), part: string) -> Orm_Expr(T) {
+    out := compare(a, "LIKE", part);
+    out.sql = contains_text_sql(sql_name(a.name), "?");
+    return out;
+} @UseResult
+
+// SQL `LIKE`: `%` matches any text and `_` any one character. For text that a user typed, see [contains_text].
 matches :: (a: Orm_Col($T, string), pattern: string) -> Orm_Expr(T) {
     return compare(a, "LIKE", pattern);
 } @UseResult
