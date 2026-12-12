@@ -25,10 +25,10 @@ echo "$sha256  source.tar.gz" | shasum -a 256 -c -
 tar xzf source.tar.gz
 cd "BlackHole-$commit"
 
-# As in its README, "Renaming BlackHole".
+# As in its README, "Renaming BlackHole". Without its volume control, which would change the level if macOS gave a new device another volume than 1.
 xcodebuild -quiet -project BlackHole.xcodeproj -configuration Release -target BlackHole CONFIGURATION_BUILD_DIR="$work/build" \
     PRODUCT_BUNDLE_IDENTIFIER=$bundle CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
-    GCC_PREPROCESSOR_DEFINITIONS='$GCC_PREPROCESSOR_DEFINITIONS kNumber_Of_Channels=2 kPlugIn_BundleID=\"'$bundle'\" kDriver_Name=\"'$name'\"'
+    GCC_PREPROCESSOR_DEFINITIONS='$GCC_PREPROCESSOR_DEFINITIONS kNumber_Of_Channels=2 kEnableVolumeControl=false kPlugIn_BundleID=\"'$bundle'\" kDriver_Name=\"'$name'\"'
 
 driver="/Library/Audio/Plug-Ins/HAL/$name.driver"
 sudo mkdir -p /Library/Audio/Plug-Ins/HAL
@@ -38,7 +38,8 @@ codesign -dv "$driver" 2>&1 | grep -E '^(Identifier|Signature|Format)' || true
 sudo launchctl kickstart -kp system/com.apple.audio.coreaudiod || sudo killall coreaudiod
 
 for _ in $(seq 30); do
-    if system_profiler SPAudioDataType | grep -q "$name 2ch"; then
+    devices=$(system_profiler SPAudioDataType) # first all of it: grep -q stops reading, which pipefail would take for a failure
+    if [[ "$devices" == *"$name 2ch"* ]]; then
         echo "\"$name 2ch\" is there"
         exit 0
     fi

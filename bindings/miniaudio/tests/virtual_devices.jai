@@ -197,9 +197,10 @@ wait_for :: (counter: *s64, at_least: s64) -> bool {
 // Plays into `sink` while recording from `source` until there's a second of it, and checks each channel of what came back.
 check_round_trip :: (t: *Test, p: *Devices, sink: string, source: string, play_rate: int, play_s16: bool, capture_rate: int, capture_s16: bool) {
     tone: Tone;
-    // Low, as each conversion of the rate by straight lines costs level, by the square of the pitch: see converting_the_rate_costs_level in
-    // decode.jai. With WinMM at these rates, several in a row took 1.1% off 1500 Hz. At half the pitch that's a quarter of it.
-    tone.frequencies = .[500, 750];
+    // Lower where the rate is converted, as each conversion by straight lines costs level, by the square of the pitch: see
+    // converting_the_rate_costs_level in decode.jai. With WinMM at such rates, several in a row took 1.1% off 1500 Hz. At half the pitch that's a
+    // quarter of it.
+    tone.frequencies = ifx play_rate == VIRTUAL_RATE && capture_rate == VIRTUAL_RATE then float64.[1000, 1500] else float64.[500, 750];
     tone.levels = .[0.5, 0.25];
     tone.rate = cast(float64) play_rate;
     tape: Tape;
@@ -517,6 +518,8 @@ open_cable :: (t: *Test, backend: Miniaudio_Backend) -> Cable, bool {
         c.devices, ours = open_pulse(t);
         if !ours return c, false;
     } else {
+        // A cable of one's own can lead to speakers, so only on GitHub's machines.
+        if !expect(environment_variable("RUNNER_ENVIRONMENT") == "github-hosted", "not one of GitHub's machines: nothing is opened") return c, false;
         error: Miniaudio_Error;
         c.devices.audio, error = open_miniaudio(backend);
         if !expect(error.kind == .NONE, error_text(error)) return c, false;

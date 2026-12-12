@@ -10,7 +10,7 @@ on:
       platforms: {description: "all, no-macos or linux", default: all}
       cable: {description: "Only the test with a virtual cable, which needs its maker's page: windows or macos. Off: none", default: none, type: choice, options: [none, windows, macos]}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.cable || 'none' }} # so that an ordinary run and one with a cable don't cancel each other
   cancel-in-progress: true
 jobs:
   # `cable` is empty for a push or a pull request, and "none" unless it's asked for. Asked for, it's all that runs.
