@@ -138,7 +138,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 |---|:---:|---|
 | [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with unmerged changes. Other plugins, editor windows and real DAWs are untested. |
 | [audio-unit](bindings/audio-unit/) | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. |
-| [blake3](bindings/blake3/) | ⚠️ | Works with an unpublished package. The published one doesn't link. |
+| [blake3](bindings/blake3/) | ✅ | Hashes match the published test vectors. Packages up to 1.8.9-2 don't link. |
 | [box2d](bindings/box2d/) | ⚠️ | Works with an unpublished package. The published one doesn't link. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |

@@ -17,9 +17,9 @@ Where the answers come from:
 
 | Standing | Libraries | Means |
 | --- | --- | --- |
-| Works | 23 | The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line |
+| Works | 24 | The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line |
 | Worked with other code | 2 | The same, but with code that isn't quite what's here. Its line says what differs |
-| Works in part | 11 | Some of it ran there, and something is missing or failed, or its main use was never tried, or not checked in a way that can be relied on. Its line says what |
+| Works in part | 10 | Some of it ran there, and something is missing or failed, or its main use was never tried, or not checked in a way that can be relied on. Its line says what |
 | Nothing found | 0 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
 | Unknown | 0 | Something in it may not work there, and nothing has shown either way |
 | Doesn't work | 1 | It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile |
@@ -29,7 +29,7 @@ Where the answers come from:
 | Library | Standing | What ran there | What stands in the way | Who or what removes it |
 | --- | --- | --- | --- | --- |
 | audio-unit | Works in part | Round 11, linux-x64. Tests: 2 passed, 0 failed, 0 skipped. On Linux, so only its declarations: they type-check, and `hello` ran. **Audio Units are for macOS, where nothing has run**. Archive: none | — | — |
-| blake3 | Works in part | Round 14, linux-x64. Tests: 26 passed, 0 failed, 0 skipped. `hello` ran. Its main job is checked by comparing hashes with the published test vectors. Archive: one built on CI as it's to be released, with the C runtime procedure that the published one lacks. The published one doesn't link there | the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link | a new package: building the archive adds the procedure now, and that works there (rounds 11 and 14) |
+| blake3 | Works | Round 14, linux-x64. Tests: 26 passed, 0 failed, 0 skipped. `hello` ran. Its main job is checked by comparing hashes with the published test vectors. Archive: the published one, 1.8.9-3. Those up to 1.8.9-2 don't link there | — | — |
 | box2d | Works in part | Round 14, linux-x64. Tests: 50 passed, 0 failed, 0 skipped. `hello` and `queries` ran. Its main job is checked by positions and speeds that are known from the laws of motion. Archive: one built on CI as it's to be released, with the C runtime procedure that the published one lacks. The published one doesn't link there | the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link | a new package: building the archive adds the procedure now, and that works there (rounds 11 and 14) |
 | chromaprint | Works | Round 13, linux-x64. Tests: 40 passed, 0 failed, 1 skipped. `hello` ran, and `compare` was only linked. Its main job is checked by fingerprints that have to be exactly the reference program's. Skipped: upstream's recording, which wasn't there. Archive: the published one | — | — |
 | clap | Works | Round 11, linux-x64. Tests: 7 passed, 0 failed, 0 skipped. `hello` ran. Its main job is checked by comparing sizes and offsets with C's. Archive: none | — | — |
