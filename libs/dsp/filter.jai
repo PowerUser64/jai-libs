@@ -654,7 +654,7 @@ Svf_Coefficients :: struct(T: Type) {
 
 svf_coefficients :: ($T: Type, s: *Svf(T)) -> Svf_Coefficients(T) {
     if s.gain_db != s.amplitude_gain_db {
-        s.amplitude = pow(cast(float64) 10, s.gain_db / 40);
+        s.amplitude = pow_f64(10, s.gain_db / 40);
         s.amplitude_gain_db = s.gain_db;
     }
     fc := clamp(s.cutoff, 0.01, 0.4999 * s.rate);

@@ -381,7 +381,7 @@ spectrogram :: (x: [] $T, options := Stft_Options.{}, power: float64 = 2) -> Dsp
         p := abs_squared(it);
         if power == 2 result.data[it_index] = p;
         else if power == 1 result.data[it_index] = sqrt(p);
-        else result.data[it_index] = cast(T) pow(cast(float64) p, power / 2);
+        else result.data[it_index] = cast(T) pow_f64(cast(float64) p, power / 2);
     }
     return result;
 }
