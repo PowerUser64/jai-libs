@@ -92,7 +92,7 @@ Ports to Jai, in [ports/](ports/):
 - **audio-plugin:** its plugins pass the formats' validators, but nobody has confirmed yet that they work in a real DAW. Audio Units lack transport, sidechain and resizing.
 - **audio-unit:** it has only what plugins need, and not all of it has been checked against Apple's SDK.
 - **git2:** an edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. A stash can also lose a file's text in a rare case where `core.ignorecase` is on. A fix for the first is being finished.
-- **kbtextshape:** text that mixes left-to-right and right-to-left often gets wrong directions, mostly for brackets, punctuation and spaces: in 35,673 of Unicode's 91,605 test cases without explicit direction controls, which are made to be hard. `find_breaks` breaks inside 1,555 of Unicode's 5,225 emoji. Both are upstream's. With an explicit `script` and more than one font, the first font isn't always passed over when it lacks the characters, so they can come out as empty boxes.
+- **kbtextshape:** text that mixes left-to-right and right-to-left often gets wrong directions, mostly for brackets, punctuation and spaces: in 35,673 of Unicode's 91,605 test cases without explicit direction controls, which are made to be hard. That is upstream's. With an explicit `script` and more than one font, the first font isn't always passed over when it lacks the characters, so they can come out as empty boxes.
 - **miniaudio:** its tests use a null device, so playing and recording on real hardware is untested.
 - **sherpa-onnx:** the tests that need speech models don't run in CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
 - **shell:** it's being replaced by a smaller library for running commands and handling text. Programs written for this one will have to change.
@@ -141,7 +141,7 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | ffmpeg | **LGPL-2.1-or-later**; zlib under the zlib License; dav1d BSD-2-Clause, its x86inc.asm ISC; AV1 patents under the AOM Patent License 1.0 | yes |
 | ggml | MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | git2 | GPL-2.0 with a linking exception; parts under LGPL, BSD, zlib and MIT; mbedTLS on Linux Apache-2.0 | yes |
-| kbtextshape | zlib | |
+| kbtextshape | zlib; Unicode License for its Unicode data | |
 | llama | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | llvm-faust | Apache-2.0 with LLVM exception | |
 | lv2 | ISC | |
