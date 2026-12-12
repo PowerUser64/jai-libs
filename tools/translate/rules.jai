@@ -76,9 +76,10 @@ Rule :: enum u8 {
     // value ("x!=x false, if x!=x true, x==x false, !(x==x) true"). Both compilers agree on the result, which is the same as `x != x` for everything but a NaN.
     // It's done where it stands as a condition of its own too: that's right there, but what `x != x || y` does wasn't asked.
     // Only a whole operand against an equal one, of names, members, indexes, numbers, casts and arithmetic. With a call in it, which may do something each time, it's reported.
-    // In it, `x == x` is false with a NaN however it's used (round 8), so the result is right beside `&&` and `||` and after `!` too.
+    // The result is right wherever it stands: as a value, as a condition of its own, and beside `&&` and `||` (rounds 8 and 11, probes nan_*). `x == x` by itself isn't: as a whole condition it's true with a NaN
+    // (round 11, probe nan_form_itself). That and the other comparisons of floats are reported, by what stands in values.jai.
     // `<`, `<=`, `>` and `>=` with a NaN are right there only as the whole condition of an `if`, `while` or `ifx`. As values, beside `&&` and `||`, and after `!` they come out true
-    // (round 9, probes nan_condition_*). They are neither changed nor reported: nearly every such comparison never sees a NaN. The report has a line that says so.
+    // (round 9, probes nan_condition_*). They aren't changed, and are SOME_VALUES: nearly every such comparison never sees a NaN.
     // By tokens for the form, and the compiler for the type: only for floats. A struct may have a `!=` and a `==` of its own, which needn't be opposites. So a polymorphic
     // procedure is reported, and so is all code that the compiler wasn't asked about.
     NAN_COMPARISON;

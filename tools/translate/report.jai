@@ -31,7 +31,7 @@ Report :: struct {
 NEVER_LOOKED_AT :: string.[
     "whether a NaN can come to a comparison, or a value that Math's procedures get wrong there: the `values` lines are the places where it would matter",
     "linking: what an archive needs from the C compiler's runtime library (round 9, blake3 and box2d)",
-    "an ifx between two C procedures (round 9, sodium)",
+    "what stopped the compiler at an ifx between two pieces of C data in sodium's tests (round 9). Small programs like it work (round 12), so the cause isn't known",
     "names that a module of ours and a standard one of theirs both have, other than Complex (round 9, dsp)",
     "whether types agree by the official compiler's rules, beyond the forms that the rules name",
     "code in strings, which some tools and macros write",
