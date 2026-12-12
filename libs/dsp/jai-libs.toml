@@ -1,5 +1,5 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
 run = ["hello", "eq", "filter_response", "tone", "delay", "spectrum", "convolve_reverb_ir", "log_mel", "analytic_envelope", "compressor", "oversampled_drive", "spectral_gate"]
 compile = []
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
