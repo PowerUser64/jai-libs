@@ -20,9 +20,9 @@ Where the answers come from:
 | Works | 22 | The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line |
 | Worked with other code | 0 | The same, but with code that isn't quite what's here. Its line says what differs |
 | Works in part | 14 | Some of it ran there, and something is missing or failed, or its main use was never tried, or not checked in a way that can be relied on. Its line says what |
-| Nothing found | 0 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
+| Nothing found | 1 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
 | Unknown | 0 | Something in it may not work there, and nothing has shown either way |
-| Doesn't work | 1 | It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile |
+| Doesn't work | 0 | It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile |
 
 ## The libraries
 
@@ -61,7 +61,7 @@ Where the answers come from:
 | font | Works | Round 11, linux-x64. Tests: 21 passed, 0 failed, 0 skipped. `hello` and `render_text` ran. Its main job is checked by comparing pixels with FreeType's and with stored images. Archive: none | — | — |
 | midi | Works | Round 11, linux-x64. Tests: 38 passed, 0 failed, 0 skipped. `hello`, `dump_smf` and `write_melody` ran. Its main job is checked by comparing messages, files and packets byte for byte. Archive: none | — | — |
 | realtime | Works | Round 11, linux-x64. Tests: 28 passed, 0 failed, 0 skipped. `hello` and `producer_consumer` ran. Its main job is checked by ten million whole numbers passed between threads, in order. Archive: none | — | — |
-| shell | Doesn't work | Nothing has run there | delete_directory_tree is Jacket's (2 places)<br>the module "Extensions/Regex" is Jacket's<br>the module "Extensions/Io" is Jacket's<br>an `ifx` between whole numbers where another type is wanted (2 places) | ci/shell-cmd<br>ci/uniform<br>ci/shell-cmd<br>`tools/translate -write` |
+| shell | Nothing found | Nothing has run there | — | a round that tries it |
 | testkit | Works in part | Round 12, linux-x64. Tests: 40 passed, 0 failed, 2 skipped. `hello` ran. Everything passed, with a change that isn't here yet. Skipped, as they should be: the two tests of skipping. Archive: none. **What ran looks for a NaN by its bits, from ci/nan-tests, which isn't here yet** | the module "Extensions/Testing" is Jacket's<br>a comparison within a tolerance takes a NaN as close: it starts with `if got == want`, which is taken with a NaN there (round 11, probe `nan_form_equal`. That testkit's does is inferred) | ci/build-port-2<br>ci/nan-tests: with it everything passed (round 12) |
 | uniform | Works in part | Round 12, linux-x64. Tests: 43 passed, 1 failed, 0 skipped. `hello` ran. Its answers are compared with RE2's, and all are right. The failure is about memory: after a very large pattern is closed, some is still held there. Another test compiles the same pattern, and finds nothing left. One reason was found that fits the numbers, and isn't shown: an enum without a type of its own, which would be 8 bytes there and is 4 on Jacket, makes what's counted larger. Archive: none | — | — |
 | staffpad-timestretch | Works | Round 11, linux-x64. Tests: 22 passed, 0 failed, 0 skipped. `hello` and `streaming` ran, and `stretch_wav` was only linked. Its main job is checked by 60 outputs that have to be Audacity's, bit for bit. Archive: none | — | — |
