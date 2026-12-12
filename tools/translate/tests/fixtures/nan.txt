@@ -36,7 +36,7 @@ check :: () -> bool {
     if v.x != zero || i != major  i = i;
     if v.inner.y != zero - zero  i = i;
     if zero != zero - nan  i = i;
-    if zero + i != i  i = i;
+    if zero + i != cast(float64) i  i = i;
     if i != i - 1  i = i;
     if a[0] != a[1]  i = i;
     if v.x != p.x  i = i;
@@ -90,7 +90,7 @@ check :: () -> bool {
     if v.x != zero || i != major  i = i;
     if v.inner.y != zero - zero  i = i;
     if zero != zero - nan  i = i;
-    if zero + i != i  i = i;
+    if zero + i != cast(float64) i  i = i;
     if i != i - 1  i = i;
     if a[0] != a[1]  i = i;
     if v.x != p.x  i = i;

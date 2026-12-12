@@ -26,6 +26,7 @@ Report :: struct {
 
 // What no rule looks at, on any run.
 NEVER_LOOKED_AT :: string.[
+    "ordered comparisons with a NaN, which come out true beside && and || and after ! (round 9)",
     "whether types agree by the official compiler's rules, beyond the forms that the rules name",
     "code in strings, which some tools and macros write",
 ];
@@ -38,6 +39,8 @@ NOT_DECIDED_BY_TEXT :: string.[
     "TYPE_CAST: what is cast to Type",
     "FORMAT_ARGUMENTS: whose tprint or print is called",
     "LIBRARY_NAME: which systems load a file",
+    "INTEGER_TO_FLOAT: where an integer is given and a float wanted (those aren't reported at all)",
+    "ARRAY_LITERAL: what a .{} is for (those aren't reported at all)",
     "REPLACEMENT: whose procedure is called",
 ];
 

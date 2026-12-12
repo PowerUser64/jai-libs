@@ -27,6 +27,7 @@ Result :: struct {
     asked_report, build_report: string;
     kept_first: string;
     one_system: string;
+    shared_test: string;
     one_system_code: s32;
     kept_code, kept_changed_code: s32;
     too_many: s32;
@@ -157,6 +158,11 @@ only_probes_may_be_kept :: (t: *Test) {
 facts_of_one_system_are_not_enough :: (t: *Test) {
     expect_equal(RESULT.one_system, ONE_SYSTEM_AFTER);
     expect_equal(RESULT.one_system_code, 1);
+} @test
+
+// A tool loads a file that the tests share. It's still compiled with them.
+tests_are_one_program_with_what_they_share :: (t: *Test) {
+    expect_equal(RESULT.shared_test, "f :: (c: bool) -> u8 { return (ifx c then cast(u8) 1 else 2) + shared(); }\n");
 } @test
 
 // Compiling a build program would run it, and end this one when it calls `exit`.
@@ -385,6 +391,12 @@ run_commands :: () -> Result {
     put(tprint("%/one/main.jai", base), ONE_SYSTEM);
     r.one_system_code = run_command_line(.["-quiet", "-no_problems", "-host_only", "-write", tprint("%/one", base)]);
     r.one_system = get(tprint("%/one/main.jai", base));
+
+    put(tprint("%/shared/tests/a.jai", base), "f :: (c: bool) -> u8 { return (ifx c then 1 else 2) + shared(); }\n");
+    put(tprint("%/shared/tests/b.jai", base), "shared :: () -> u8 { return 1; }\n");
+    put(tprint("%/shared/tools/tool.jai", base), "#load \"../tests/b.jai\";\nmain :: () { shared(); }\n");
+    run_command_line(.["-quiet", "-no_problems", "-write", tprint("%/shared", base)]);
+    r.shared_test = get(tprint("%/shared/tests/a.jai", base));
 
     put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#load \"steps.jai\";\nmain :: () { }\n");
     put(tprint("%/build/steps.jai", base), "#run,stallable { exit(0); }\n");   // the file that does it isn't the one that is compiled

@@ -126,7 +126,7 @@ wanted_facts :: (text: string, replacements: [] Replacement = .[]) -> Wanted {
         if it.rule == .LIBRARY_NAME wanted = .SYSTEMS;
     }
     for t.problems {
-        if it.kind == .UNDECIDED || it.rule == .RETURN_FORWARD || it.rule == .NEW_INITIALIZED return .CODE;
+        if it.kind == .UNDECIDED && it.rule != .STRUCT_MODIFY || it.rule == .RETURN_FORWARD || it.rule == .NEW_INITIALIZED return .CODE;
         if it.rule == .LIBRARY_NAME wanted = .SYSTEMS;
     }
     return wanted;

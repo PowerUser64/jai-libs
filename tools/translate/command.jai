@@ -370,7 +370,12 @@ programs_of :: (files: [] string, texts: [] string, not_compiled: *[..] string) 
     is_loaded := NewArray(files.count, bool);
     for path, i: files for Translate.loaded_files(texts[i]) {
         target := Translate.normalized_path(tprint("%1%2", path_strip_filename(path), it));
-        for other, k: files if other == target { array_add(*loads[i], k); is_loaded[k] = true; }
+        for other, k: files if other == target {
+            array_add(*loads[i], k);
+            // A tool may load a file of the tests, and the other tests need it all the same.
+            folder := path_strip_filename(other);
+            if !(ends_with(folder, "/tests/") && !has_main(texts[k]) && path_strip_filename(path) != folder) is_loaded[k] = true;
+        }
     }
     wanted := NewArray(files.count, Translate.Wanted);
     for texts wanted[it_index] = Translate.wanted_facts(it);
@@ -391,7 +396,7 @@ programs_of :: (files: [] string, texts: [] string, not_compiled: *[..] string) 
     test_programs: [..] Translate.Program;   // by index in `test_folders`
     test_wanted: [..] bool;
     for path, i: files {
-        if is_loaded[i] || contains(texts[i], "// test: compile_fail") continue;
+        if is_loaded[i] || contains(texts[i], "// test: compile_fail") || contains(path, "/compile_fail/") continue;
         seen := NewArray(files.count, bool,, temp);
         most := reach(i, loads, wanted, seen);
         // Compiling a program runs its #run. One that builds others there would do it, or call `exit` and end this one.

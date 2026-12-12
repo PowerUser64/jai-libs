@@ -1,0 +1,29 @@
+{
+  "Name": "",
+  "Version": "0.1.0",
+  "Factory Info": {
+    "Vendor": "jai-libs",
+    "URL": "https://github.com/PowerUser64/jai-libs",
+    "E-Mail": "",
+    "Flags": {
+      "Unicode": true,
+      "Classes Discardable": false,
+      "Component Non Discardable": false
+    }
+  },
+  "Compatibility": [],
+  "Classes": [
+    {
+      "CID": "1CD0335E21123F850F086FC4471A0A6B",
+      "Category": "Audio Module Class",
+      "Name": "Jai Pitch Shift",
+      "Vendor": "jai-libs",
+      "Version": "0.1.0",
+      "SDKVersion": "VST 3.8.1",
+      "Sub Categories": ["Fx", "Pitch Shift", "Stereo"],
+      "Class Flags": 0,
+      "Cardinality": 2147483647,
+      "Snapshots": []
+    }
+  ]
+}

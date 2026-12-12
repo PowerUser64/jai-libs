@@ -17,6 +17,7 @@ Facts :: struct {
     files: [..] *File_Facts;
     own: Table(string, bool);   // the names of the procedures in all these files
     constants: Table(string, bool);   // the constants in all these files and the structs in them, by name: whether one of that name is an s64
+    integers: Table(string, bool);    // the names of all integer constants there, with a type of their own or not
     macros: Table(string, bool);      // the names of all macros seen, the standard library's too
     failed: [..] string;   // "file for target", for each program that didn't compile
 }
@@ -38,7 +39,23 @@ File_Facts :: struct {
                                     // what isn't a number, and "" for an `ifx` between anything else
     ifx_members: Table(s64, [] string);   // by the same place: the X of each `E.X` or `Module.X` in it, for which the compiler says only that it's a constant
     libraries: Table(s64, int);     // by the place of the name: the systems for which a declaration such as `m :: #system_library "m";` was compiled
+    numbers: Table(s64, Number);    // by the place where an integer starts that Jacket turns into a float by itself, and the official compiler doesn't
+    polymorphic: [..] Places;       // the bodies of polymorphic procedures and structs: what is known about a place in them is from some instances
+    array_literals: Table(s64, bool);   // by place: each `.{}` for an array that isn't a view
     type_casts: Table(s64, bool);   // by the place of a cast to Type: whether it's from a pointer
+}
+
+Places :: struct { from, to: s64; }
+
+Number :: struct {
+    type: string;   // what it's turned into, or "differs"
+    form: enum u8 {
+        SIMPLE;     // a cast can stand right before it
+        AUTO;       // `xx`, for which a cast can stand
+        COMPOUND;   // a sum or an ifx: the cast would need parentheses
+    };
+    systems: int;   // those for which that was seen
+    member: string; // the X of `Module.X`, for which the compiler says only that it's a constant
 }
 
 Target :: struct {
@@ -121,14 +138,18 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
         if message.kind == .TYPECHECKED {
             checked := cast(*Compiler.Message_Typechecked) message;
             for checked.procedure_headers note_header(facts, it.expression);
-            for checked.declarations { note_constant(facts, it.expression); note_library(facts, it.expression, system); }
+            for checked.declarations { note_constant(facts, it.expression); note_library(facts, it.expression, system); note_numbers(facts, it.expression, system); }
             for checked.structs for node: it.subexpressions if node.kind == .DECLARATION note_constant(facts, cast(*Compiler.Code_Declaration) node);
             for checked.procedure_bodies {
                 polymorphic := (it.expression.header.procedure_flags & .POLYMORPHIC) != 0;
-                for node: it.subexpressions note_node(facts, node, polymorphic);
+                if polymorphic note_polymorphic(facts, it.expression);
+                for node: it.subexpressions { note_node(facts, node, polymorphic); note_numbers(facts, node, system); }
             }
             // The bodies in a struct come by themselves, but not as polymorphic when it's the struct that is.
-            for checked.structs if it.expression.arguments_block for node: it.subexpressions note_node(facts, node, true);
+            for checked.structs if it.expression.arguments_block {
+                note_polymorphic(facts, it.expression);
+                for node: it.subexpressions note_node(facts, node, true);
+            }
         }
     }
     Compiler.compiler_end_intercept(w);
@@ -183,6 +204,19 @@ library_systems :: (f: *File_Facts, token: Token) -> int {
     return systems;
 }
 
+// `systems`: those that the code is for. Where one of them has a float there, or wasn't seen, the type is "differs".
+integer_to_float :: (facts: *Facts, f: *File_Facts, token: Token, systems: int) -> Number, found: bool {
+    key := place(token.line, token.column);
+    found, number := table_find(*f.numbers, key);
+    if !found return number, false;
+    if systems & ~number.systems number.type = "differs";
+    for f.polymorphic if key >= it.from && key <= it.to number.type = "differs";
+    if found && number.member && !table_find_pointer(*facts.integers, number.member) return number, false;   // not an integer
+    return number, found;
+}
+
+is_array_literal :: (f: *File_Facts, token: Token) -> bool { return table_find_pointer(*f.array_literals, place(token.line, token.column)) != null; }
+
 cast_to_type :: (f: *File_Facts, token: Token) -> known: bool, from_pointer: bool {
     found, from_pointer := table_find(*f.type_casts, place(token.line, token.column));
     return found, from_pointer;
@@ -218,6 +252,7 @@ note_constant :: (facts: *Facts, declaration: *Compiler.Code_Declaration) {
     if !(declaration.flags & .IS_CONSTANT) || !declaration.name return;
     type := declaration.type;
     if declaration.type_inst && declaration.type_inst.result type = declaration.type_inst.result;
+    if (is_integer_type(type) || !type && is_constant_integer(declaration.expression)) && !table_find_pointer(*facts.integers, declaration.name) table_add(*facts.integers, copy_string(declaration.name), true);
     if !type || type.type != .INTEGER return;
     is_s64 := number_type(type) == "s64";
     found, before := table_find(*facts.constants, declaration.name);
@@ -388,4 +423,164 @@ number_type :: (info: *Type_Info) -> string {
     if info.type == .VARIANT return "distinct";
     if info.type == .FLOAT return ifx info.runtime_size == 4 then "float32" else "float64";
     return "other";
+}
+
+// ---- Integers that become floats ----
+
+is_float :: (info: *Type_Info) -> bool { return info && info.type == .FLOAT; }
+is_integer_type :: (info: *Type_Info) -> bool { return info && info.type == .INTEGER; }
+
+// What an expression is by itself, by the official compiler's rules. `node.type` is what Jacket made of it, for the place it's in.
+Nature :: enum u8 {
+    OTHER;     // not a number, or not known
+    FLOAT;
+    PLAIN;     // a number such as 3, which becomes what is wanted
+    AUTO;      // `xx a` alone, which does so too
+    INTEGER;
+}
+
+note_polymorphic :: (facts: *Facts, node: *Compiler.Code_Node) {
+    f := ifx node.enclosing_load then find_file(facts, node.enclosing_load.fully_pathed_filename) else null;
+    if !f return;
+    from, to := place(node.l0, node.c0), place(node.l1, node.c1);
+    for f.polymorphic if it.from == from && it.to == to return;   // another target or program has it too
+    array_add(*f.polymorphic, .{from, to});
+}
+
+// Looks at what can hold an integer directly, where a float is wanted.
+note_numbers :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
+    if node.kind == {
+        case .PROCEDURE_CALL;
+            for (cast(*Compiler.Code_Procedure_Call) node).arguments_unsorted note_wanted(facts, it.expression, system);
+        case .RETURN;
+            for (cast(*Compiler.Code_Return) node).arguments_unsorted note_wanted(facts, it.expression, system);
+        case .DECLARATION;
+            declaration := cast(*Compiler.Code_Declaration) node;
+            if declaration.type_inst note_wanted(facts, declaration.expression, system);
+        case .BINARY_OPERATOR;
+            binary := cast(*Compiler.Code_Binary_Operator) node;
+            sign := Compiler.operator_to_string(binary.operator_type);
+            if sign == {
+                case "="; note_wanted(facts, binary.right, system);
+                case "<"; #through;
+                case ">"; #through;
+                case "<="; #through;
+                case ">="; #through;
+                case "=="; #through;
+                case "!=";
+                    note_wanted(facts, binary.left, system, compared = true);
+                    note_wanted(facts, binary.right, system, compared = true);
+            }
+        case .LITERAL;
+            literal := cast(*Compiler.Code_Literal) node;
+            if literal.value_type == .STRUCT && literal.struct_literal_info {
+                // `name = value` comes as its own node, and is seen by itself.
+                for literal.struct_literal_info.arguments note_wanted(facts, it, system);
+                if !literal.struct_literal_info.arguments.count && literal.type && literal.type.type == .ARRAY && (cast(*Type_Info_Array) literal.type).array_type != .VIEW {
+                    f := ifx node.enclosing_load then find_file(facts, node.enclosing_load.fully_pathed_filename) else null;
+                    if f table_set(*f.array_literals, place(node.l0, node.c0), true);
+                }
+            }
+            if literal.value_type == .ARRAY && literal.array_literal_info for literal.array_literal_info.array_members note_wanted(facts, it, system);
+    }
+}
+
+Integer_Part :: struct { node: *Compiler.Code_Node; number: Number; }
+
+note_wanted :: (facts: *Facts, node: *Compiler.Code_Node, system: int, compared := false) {
+    if !node || !is_float(node.type) || !node.enclosing_load return;
+    // An s64 does become a float64: soxr/examples/hello.jai:18 passes there with one as an argument (round 9). But in a comparison, Jacket's float64 may be a float32 there.
+    if !compared && node.type.runtime_size == 8 return;
+    parts: [..] Integer_Part;
+    parts.allocator = temp;
+    if nature_of(node, *parts) != .INTEGER return;
+    f := find_file(facts, node.enclosing_load.fully_pathed_filename);
+    if !f return;
+    for parts {
+        number := it.number;
+        number.type = number_type(it.node.type);
+        number.systems = system;
+        key := place(it.node.l0, it.node.c0);
+        found, before := table_find(*f.numbers, key);
+        number.systems |= before.systems;
+        if found && before.type != number.type number.type = "differs";
+        table_set(*f.numbers, key, number);
+    }
+}
+
+// Adds the integers in it that Jacket turns into floats.
+nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
+    if !node || !is_float(node.type) return .OTHER;
+    integer :: (form: type_of(Number.form), member := "") -> Nature #expand {
+        array_add(parts, .{node, .{form = form, member = member}});
+        return .INTEGER;
+    }
+    if node.kind == {
+        case .LITERAL;
+            return ifx (cast(*Compiler.Code_Literal) node).value_flags & .FLOAT then Nature.FLOAT else .PLAIN;
+        case .IDENT;
+            declaration := (cast(*Compiler.Code_Ident) node).resolved_declaration;
+            if !declaration return .OTHER;
+            type := declaration.type;
+            if declaration.type_inst && declaration.type_inst.result type = declaration.type_inst.result;
+            constant := (declaration.flags & .IS_CONSTANT) != 0;
+            if is_integer_type(type) || constant && declaration.expression && !declaration.type_inst && is_constant_integer(declaration.expression) return integer(.SIMPLE);
+            return ifx is_float(type) then Nature.FLOAT else .OTHER;
+        case .PROCEDURE_CALL;
+            callee := (cast(*Compiler.Code_Procedure_Call) node).procedure_expression;
+            if !callee return .OTHER;
+            if callee.kind == .IDENT && (cast(*Compiler.Code_Ident) callee).name == "size_of" return integer(.SIMPLE);
+            if !callee.type || callee.type.type != .PROCEDURE return .OTHER;
+            returns := (cast(*Type_Info_Procedure) callee.type).return_types;
+            if returns.count && is_integer_type(returns[0]) return integer(.SIMPLE);
+            return .FLOAT;
+        case .CAST;
+            conversion := cast(*Compiler.Code_Cast) node;
+            if conversion.cast_flags & .IS_AUTO {
+                array_add(parts, .{node, .{form = .AUTO}});
+                return .AUTO;
+            }
+            if conversion.target_type && is_integer_type(conversion.target_type.result) return integer(.SIMPLE);
+            return .FLOAT;
+        case .UNARY_OPERATOR;
+            inner := (cast(*Compiler.Code_Unary_Operator) node).subexpression;
+            if !inner return .OTHER;
+            if is_integer_type(inner.type) return integer(.SIMPLE);
+            if inner.type && inner.type.type == .POINTER return ifx is_integer_type((cast(*Type_Info_Pointer) inner.type).pointer_to) then integer(.SIMPLE) else .FLOAT;
+            return nature_of(inner, parts);
+        case .IF;
+            branch := cast(*Compiler.Code_If) node;
+            value := value_in(branch.then_block);
+            if (branch.if_flags & .IS_IFX) && value && is_integer_type(value.type) return integer(.COMPOUND);
+            return .OTHER;
+        case .BINARY_OPERATOR;
+            binary := cast(*Compiler.Code_Binary_Operator) node;
+            if !binary.left || !binary.right return .OTHER;
+            sign := Compiler.operator_to_string(binary.operator_type);
+            if sign == "." {
+                name := ifx binary.right.kind == .IDENT then (cast(*Compiler.Code_Ident) binary.right).name else "";
+                type := binary.left.type;
+                if type && type.type == .POINTER type = (cast(*Type_Info_Pointer) type).pointer_to;
+                if type && (type.type == .ARRAY || type.type == .STRING) return integer(.SIMPLE);   // `count`
+                if type && type.type == .STRUCT && !is_namespace(binary.left) {
+                    for (cast(*Type_Info_Struct) type).members if it.name == name return ifx is_integer_type(it.type) then integer(.SIMPLE) else .FLOAT;
+                    return .OTHER;
+                }
+                if is_namespace(binary.left) return integer(.SIMPLE, copy_string(name));
+                return .OTHER;
+            }
+            if sign == "[]" {
+                type := binary.left.type;
+                if type && type.type == .ARRAY return ifx is_integer_type((cast(*Type_Info_Array) type).element_type) then integer(.SIMPLE) else .FLOAT;
+                if type && type.type == .POINTER return ifx is_integer_type((cast(*Type_Info_Pointer) type).pointer_to) then integer(.SIMPLE) else .FLOAT;
+                return ifx type && type.type == .STRING then integer(.SIMPLE) else .OTHER;
+            }
+            if is_integer_type(binary.left.type) && is_integer_type(binary.right.type) return integer(.COMPOUND);
+            left, right := nature_of(binary.left, parts), nature_of(binary.right, parts);
+            if left == .OTHER || right == .OTHER return .OTHER;
+            if left == .FLOAT || right == .FLOAT return .FLOAT;
+            if left == .PLAIN && right == .PLAIN return .PLAIN;
+            return .INTEGER;   // also `xx a * 3`: beside a plain number, it stays an integer
+    }
+    return .OTHER;
 }

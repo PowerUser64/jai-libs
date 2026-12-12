@@ -88,6 +88,7 @@ types in a concrete body.
 | `#assert(a, "b")` and `#assert a "b"` give the same node | tokens |
 | A call's `resolved_procedure_expression` is the **first overload**, whichever is called, in concrete code too | how many values a call returns comes from `procedure_expression.type`, which is right. Whose `New` is called is believed only if the program has no procedure of that name |
 | `B.New(...)` through a named import has no resolved procedure | `whose_procedure` looks for the file's only `B :: #import "Basic";` |
+| An integer where a float is wanted gets the float's type on its node | its declaration has its own. `nature_of` works out what an expression is by itself |
 | A polymorphic procedure's own body has no types, or guesses; its instances are right, but they're only the ones this program makes | everything from a polymorphic body or struct is marked unknown, and stays so |
 | Code in strings (`#insert` of text, templates, `add_build_string`) | not looked at. `left_out` in the report says so |
 | A module imported by another is checked only where it's used | each file is compiled as part of a program of its own |
@@ -142,26 +143,37 @@ conversion took 31 GB. So the command refuses more than 40 programs without `-la
 
 | Run | Memory | Time |
 | --- | --- | --- |
-| one library | 0.3 to 2.7 GB | 0.2 to 10 s |
-| every library, one process each, one after another | 2.7 GB at most | about a minute |
+| one library | 0.3 to 6 GB, sqlite 12 GB | 0.2 to 30 s |
+| every library, one process each, one after another | 12 GB at most | 5 minutes |
 | `-text_only` over the repository | 0.3 GB | 8 to 25 s |
-| the tests | 6 GB | 25 s |
+| the tests | 7 GB | 25 s |
 
-Name a library or two at a time. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
+Code with floats in it is always compiled, since only the types show where an integer is given for a float. Name a library or two at a time, and of sqlite one folder. The report's `with_uses` needs the libraries that a library imports in the same run, and says `unknown` without them.
 
 ## What the official compiler does differently
 
 Each rule's comment in `rules.jai` has the evidence for its difference. Also shown, with no rule here:
 
-- **NaN, in compiled code** (round 8, probes `nan_*`, for float32 and float64). With `x` a NaN, `x != x` is false as a value, though `if x != x` is taken. `x == x` is false both ways, so
-  `!(x == x)` is right on both compilers. `x < x`, `x <= x`, `x > x` and `x >= x` are true as values; nothing is known to replace those. In `#run` all of them are right (probes `nan_compared_in_run_*`).
-  The rule `NAN_COMPARISON` writes `!(x == x)` for `x != x`. The orderings are left alone, and so is `x != y` where only one of them is a NaN, which no probe has asked about.
+- **NaN, in compiled code** (linux-x64; round 8, probes `nan_*`, and round 9, probes `nan_condition_*`). With `x` a NaN:
+
+  | | |
+  | --- | --- |
+  | `x != x` | false as a value, though `if x != x` is taken |
+  | `x == x` | false however it's used, so `!(x == x)` is right |
+  | `x > 0` and the other ordered ones, alone as the condition of `if`, `while` or `ifx` | right |
+  | the same as a value, beside `&&` or `\|\|`, or after `!` | comes out true: `if x > 0 && yes` is taken, `if !(x > 0)` isn't |
+
+  In `#run` all of them are right. The rule `NAN_COMPARISON` writes `!(x == x)` for `x != x`, also beside `&&` and after `!`. **Ordered comparisons are neither changed nor reported.** Most never see a NaN, and a report of every
+  `x > 0 && y` would hide the rest. Each report says so in a `left_out` line. A check that refuses a NaN, as `if !(ratio > 0) return error;`, has to be found and written differently by hand: soxr's fails there for that reason. So is
+  `x != y` left alone where only one of them is a NaN, which no probe has asked about.
 - `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). With one, `"name;"`, it works (round 7, probes `insert_scope_call_semicolon` and
   `insert_scope_exists_semicolon`). The ORM builds such code in strings.
 - A module reached by name and by `#import,file` is two modules, with two sets of types (round 6, question same_module_twice).
+- `ifx` between two `#foreign` procedures: "Internal compiler error" (round 9, sodium/tests/dispatch.jai:63).
+- `canonical := (cast(float32) n) / 4294967296.0;` is a float64 (round 9, staffpad-timestretch/math.jai:172). Other long numbers, as `/ 32768.0`, pass, so what makes the difference isn't known.
 - What `#run` prints before `exit` can be lost (round 6, probes `exit_*`).
 
-Whole libraries that passed there in round 8: sherpa-onnx, midi and blake3. ebur128 failed one test, of NaN, for the reason above. That was the code in the round's kit, which isn't the same as
+Whole libraries that passed there in round 8: sherpa-onnx, midi and blake3. ebur128 failed one test, of NaN, for the reason above. In round 9 whisper, llama, opus, taglib, font, lv2, clap and ebur128 passed, with what could be tested there. That was the code in the round's kits, which isn't the same as
 on this branch: none of these libraries has been run there as it is here.
 
 Passed there, so they need no rule (round 7): slash imports such as `#import "library/c"`, `\%` in a format string, `(cast(*Type) *info).*`, and `#import "Extensions/Testing"` when a module of ours
