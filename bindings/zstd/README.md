@@ -95,6 +95,8 @@ C :: #import "zstd/c";
 C.ZSTD_CCtx_setParameter(compressor.handle, .targetCBlockSize, 4096);
 ```
 
+**Changed after 1.6.0-1:** `C.ZSTD_EndDirective.continue` is `._continue`, because `continue` is a reserved word that the official Jai compiler doesn't take as a name. C's own name, `.ZSTD_e_continue`, works as before. The experimental parameters, such as `C.ZSTD_c_format`, pass to `C.ZSTD_CCtx_setParameter` without a cast now. `x := C.ZSTD_MAGICNUMBER` is a `u32`, as in C.
+
 ### Using it at compile time
 
 With `lib/linux-x64/libzstd.so` in place, which comes with the published archive, compile-time code can call everything here. For example, `#run` can compress an asset that the program embeds, and the final program still links the static archive, with no shared library at run time:

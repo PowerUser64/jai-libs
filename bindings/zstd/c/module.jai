@@ -1166,8 +1166,8 @@ ZSTD_createCStream :: () -> *ZSTD_CStream #c_call #foreign zstd_lib;
 ZSTD_freeCStream :: (zcs: *ZSTD_CStream) -> u64 #c_call #foreign zstd_lib;
 // ===== Streaming compression functions =====
 ZSTD_EndDirective :: enum u32 {
- continue :: cast(u32) (0); // collect more data, encoder decides when to output compressed result, for optimal compression ratio
- ZSTD_e_continue :: continue;
+ _continue :: cast(u32) (0); // collect more data, encoder decides when to output compressed result, for optimal compression ratio
+ ZSTD_e_continue :: _continue;
 // flush any data provided so far, it creates (at least) one new block, that can be decoded
 // immediately on reception; frame will continue: any future data can still reference previously
 // compressed data, improving compression. note : multithreaded compression will block to flush as

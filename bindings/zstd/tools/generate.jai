@@ -8,6 +8,7 @@
 #import "String";
 #import "File";
 #import "Bindings_Generator";
+#load "../../../tools/reserved_names.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
@@ -28,6 +29,7 @@ main :: () {
     if !generate_bindings(o, "c/module.jai") exit(1);
     fix_ternaries("c/module.jai");
     fix_constants("c/module.jai");
+    rename_reserved_names_in_file("c/module.jai");
     Translate.translate_generated_file("c/module.jai");
 }
 

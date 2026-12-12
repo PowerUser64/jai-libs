@@ -12,9 +12,10 @@
 #import "Process";
 #import "Sort";
 #import "String";
+#load "reserved_names.jai";
 
 // Not regenerated yet: their committed files differ from what Jacket 0.45.0's generator writes. One that no longer differs must leave this list.
-PENDING :: string.["git2", "sqlite"];
+PENDING :: string.[];
 
 File_Before :: struct { path: string; text: string; }
 
@@ -32,9 +33,23 @@ main :: () {
         if names.count < 20 { print("only % generators found\n", names.count); exit(2); }
     }
     for quick_sort(names, compare_strings) check(it);
+    for names check_names(it);
     for PENDING if !file_exists(tprint("bindings/%/tools/generate.jai", it)) fail("%: in PENDING, and has no generator", it);
     print("% bindings, % failures\n", names.count, failures);
     if failures exit(1);
+}
+
+// No name in a raw module may be a reserved word, whether its generator is pending or not.
+check_names :: (name: string) {
+    for tracked_files(tprint("bindings/%/c", name)) {
+        if !ends_with(it, ".jai") continue;
+        text, ok := read_entire_file(it);
+        if !ok { fail("%: can't read %", name, it); continue; }
+        for line: split(text, "\n") {
+            start, word := find_reserved_name(line);
+            if start >= 0 fail("%:%: `%` is a reserved word on the official compiler: see tools/reserved_names.jai", it, it_index + 1, word);
+        }
+    }
 }
 
 fail :: (format: string, args: ..Any) { print("FAIL "); print(format, ..args); print("\n"); failures += 1; }

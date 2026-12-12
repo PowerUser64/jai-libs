@@ -407,3 +407,6 @@ raw_experimental_parameters_need_no_cast :: (t: *Test) {
     expect(C.ZSTD_isError(C.ZSTD_CCtx_getParameter(cctx, C.ZSTD_c_format, *value)) == 0);
     expect_equal(value, 1);
 } @test
+
+// `continue` is a reserved word, so the raw module calls it `_continue`. C's name is there too.
+#assert C.ZSTD_EndDirective._continue == .ZSTD_e_continue && cast(u32) C.ZSTD_EndDirective._continue == 0;
