@@ -8,8 +8,6 @@ Jai bindings for [kb_text_shape](https://github.com/JimmyLefevre/kb) 2.33 by Jim
 | **At run time** | The C library, and on Windows the Visual C++ runtime |
 | **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
-**Don't use packages before 2.33-2:** they can write outside their memory with some texts.
-
 ## Quick start
 
 **Use 2.33-2 or later.** 2.33-1 can write outside its memory with some texts. It also breaks up many emoji, and gets mixed directions wrong: [details](CHANGELOG.md#233-2).

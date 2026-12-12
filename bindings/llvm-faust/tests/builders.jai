@@ -2,6 +2,7 @@
 // from the C/LLVM semantics of the instruction (two's complement wrapping, truncating division, IEEE 754), so a wrapper
 // that calls the wrong LLVM builder gives a wrong number.
 #import "Basic";
+#import "String";
 #import "Math";
 #import "Extensions/Testing";
 #import "llvm-faust";
