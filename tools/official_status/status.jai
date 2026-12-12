@@ -145,7 +145,7 @@ read_fields :: (name: string) -> [..] Fields {
     for split(replace(text, "\r\n", "\n"), "\n") if it.count && it[0] != #char "#" {
         fields: Fields;
         for split(it, "\t") array_add(*fields, it);
-        wanted := ifx fields[0] == "fact" then 7 else ifx fields[0] == "who" then 4 else ifx fields[0] == "round" then 13 else ifx fields[0] == "since" then 4 else 0;
+        wanted := ifx fields[0] == "fact" then 7 else ifx fields[0] == "who" then 4 else ifx fields[0] == "round" then 13 else ifx fields[0] == "since" then 5 else 0;
         if fields.count != wanted fail("%: % fields, not %: %", name, fields.count, wanted, it);
         else array_add(*result, fields);
     }
@@ -214,9 +214,15 @@ page_text :: () -> string {
             evidence = sprint("Round %, %. Tests: % passed, % failed, % skipped. %. Archive: %", r[2], r[4], r[6], r[7], r[8], r[12], r[11]);
             now := digest(library.folder);
             if now != r[9] {
-                if standing == .WORKS standing = .CHANGED;
                 why := "The code has changed since";
-                for rounds if it[0] == "since" && it[1] == library.name && it[2] == now { why = it[3]; since_used[it_index] = true; }
+                only_comments := false;
+                for rounds if it[0] == "since" && it[1] == library.name && it[2] == now {
+                    if it[3] != "code" && it[3] != "comments" fail("rounds.txt: % since is % and has to be code or comments", library.name, it[3]);
+                    only_comments = it[3] == "comments";
+                    why = it[4];
+                    since_used[it_index] = true;
+                }
+                if standing == .WORKS && !only_comments standing = .CHANGED;
                 evidence = sprint("%. **%**", evidence, why);
             }
         }

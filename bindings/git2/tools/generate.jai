@@ -52,7 +52,17 @@ main :: () {
     {
         text, ok := read_entire_file(OUTPUT);
         if !ok exit(1);
+        // The one constant in these headers that isn't the same everywhere: it separates paths as PATH does.
+        text = expect_replace(text, "GIT_PATH_LIST_SEPARATOR :: 58;", "#if OS == .WINDOWS GIT_PATH_LIST_SEPARATOR :: #char \";\"; else GIT_PATH_LIST_SEPARATOR :: #char \":\";");
         if !write_entire_file(OUTPUT, Translate.translate_generated(text, OUTPUT)) exit(1);
     }
     print("wrote %\n", OUTPUT);
+}
+
+expect_replace :: (text: string, old: string, new: string) -> string {
+    if !contains(text, old) {
+        print("generate.jai: expected to find: %\n", old);
+        exit(1);
+    }
+    return replace(text, old, new);
 }

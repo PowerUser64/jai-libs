@@ -1,0 +1,28 @@
+# Every binding's committed c/module.jai is what its tools/generate.jai writes. See tools/check_generated.jai.
+# Linux only: the committed files come from there, and one file serves every platform.
+name: generated
+on:
+  push:
+    branches: [trunk, "ci/generators"]
+    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/reserved_names.jai", "tools/translate/**", ".github/workflows/generated.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/reserved_names.jai", "tools/translate/**", ".github/workflows/generated.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: The archives, from which the generators read which symbols exist
+        run: jaic build.jai -interp -- libs $(grep -l '^archive' bindings/*/jai-libs.toml | cut -d/ -f2)
+      - name: llvm-nm on PATH
+        run: |
+          command -v llvm-nm || sudo ln -s "$(ls /usr/bin/llvm-nm-* /usr/lib/llvm-*/bin/llvm-nm 2>/dev/null | sort -V | tail -1)" /usr/local/bin/llvm-nm
+          llvm-nm --version
+      - name: The committed files are what the generators write
+        run: jaic tools/check_generated.jai -interp

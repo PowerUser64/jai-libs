@@ -317,7 +317,7 @@ one_bad_value_costs_only_itself :: (t: *Test) {
     expect(FC.param_value(instance, 2) == 0.75, tprint("the good one: 0.75, and is %", FC.param_value(instance, 2)));
     expect(FC.param_value(instance, 3) == 1, "bands[0].on keeps its default, 1, for a -infinity");
 
-    // A NaN or an infinity from a host's route: a NaN gives the default, and an infinity the range's end.
+    // From a host's route, a NaN is no change (the gain is 1 here), and an infinity is the range's end.
     nan := 0.0; nan = nan / nan;
     inf := 1.0e308; inf *= 10;
     FC.request_param(instance, 0, nan);
@@ -347,7 +347,11 @@ what_counts_as_a_number :: (t: *Test) {
         expect(!FC.is_sample_rate(not_a_number(it)), tprint("%", it));
     }
     for float64.[0, -1, 48000, 1.0e308, -1.0e308, 1.0e-320] expect(FC.is_number(it), tprint("%", it));
-    expect(FC.is_sample_rate(48000) && FC.is_sample_rate(0.5) && !FC.is_sample_rate(0) && !FC.is_sample_rate(-48000));
+    for float64.[1, 8000, 48000, 768000, 1.0e7] expect(FC.is_sample_rate(it), tprint("%", it));
+    for float64.[0, -48000, 2.0e-320, 0.99, 1.1e7, 1.7e308] expect(!FC.is_sample_rate(it), tprint("%", it));
+    for float64.[0, 2.0e-320, 120, 999, 1.0e5] expect(FC.is_tempo(it), tprint("%", it));
+    for float64.[-1, 1.1e5, 1.7e308, -1.7e308] expect(!FC.is_tempo(it), tprint("%", it));
+    for 0..NOT_NUMBERS.count - 1 expect(!FC.is_tempo(not_a_number(it)), tprint("%", it));
 } @test
 
 Event_Log :: struct {
@@ -368,25 +372,69 @@ the_event_hook_never_sees_a_nan :: (t: *Test) {
     for 0..NOT_NUMBERS.count - 1 {
         x := not_a_number(it);
         l.count = 0;
+        l.gain = 2;
         on  := FC.Plugin_Event.{kind = .NOTE_ON, note = .{key = 60, velocity = x}};
         off := FC.Plugin_Event.{kind = .NOTE_OFF, note = .{key = 60, velocity = x}};
         bad := FC.Plugin_Event.{kind = .NOTE_EXPRESSION, expression = .PRESSURE, note = .{key = 60}, value = x};
         good := FC.Plugin_Event.{kind = .NOTE_EXPRESSION, expression = .PRESSURE, note = .{key = 60}, value = 0.25};
         param := FC.Plugin_Event.{kind = .PARAM, param_index = 0, value = x};
         run_block(instance, events = .[on, bad, good, param, off]);
-        expect_equal(l.count, 4);       // all but the bad expression
+        // All but the bad expression, and the parameter if it's a NaN: then its value stays. An infinity is the range's end.
+        is_nan := it < 2;
+        expect_equal(l.count, ifx is_nan then 3 else 4);
         expect(l.events[0].kind == .NOTE_ON && same_bits(l.events[0].note.velocity, 0), tprint("%", l.events[0]));
         expect(l.events[1].kind == .NOTE_EXPRESSION && same_bits(l.events[1].value, 0.25), tprint("%", l.events[1]));
-        // A NaN gives the default, and an infinity the range's end.
-        wanted := float64.[1, 1, 4, 0];
-        expect(l.events[2].kind == .PARAM && same_bits(l.events[2].value, wanted[it]), tprint("%", l.events[2]));
+        wanted := float64.[2, 2, 4, 0];
+        if !is_nan expect(l.events[2].kind == .PARAM && same_bits(l.events[2].value, wanted[it]), tprint("%", l.events[2]));
         expect(same_bits(l.gain, wanted[it]), tprint("gain %", l.gain));
-        expect(l.events[3].kind == .NOTE_OFF && same_bits(l.events[3].note.velocity, 0), tprint("%", l.events[3]));
+        last := l.events[l.count - 1];
+        expect(last.kind == .NOTE_OFF && same_bits(last.note.velocity, 0), tprint("%", last));
+        // From the main thread too.
+        FC.request_param(instance, 0, 3);
+        FC.request_param(instance, 0, x);
+        wanted[0] = 3; wanted[1] = 3;
+        expect(same_bits(FC.param_value(instance, 0), wanted[it]), tprint("requested: %", FC.param_value(instance, 0)));
+        run_block(instance);
+        expect(same_bits(l.gain, wanted[it]), tprint("gain % after a request", l.gain));
     }
+    // Finite, but outside what events.jai says: the range's end.
+    for float64.[1.0e300, -1.0e300] {
+        high := it > 0;
+        l.count = 0;
+        run_block(instance, events = .[.{kind = .NOTE_ON, note = .{key = 60, velocity = it}}]);
+        expect(same_bits(l.events[0].note.velocity, ifx high then 1.0 else 0.0), tprint("%", l.events[0].note.velocity));
+        LOWS  :: float64.[0, 0, -120, 0, 0, 0, 0];
+        HIGHS :: float64.[4, 1, 120, 1, 1, 1, 1];
+        for i: 0..6 {
+            l.count = 0;
+            run_block(instance, events = .[.{kind = .NOTE_EXPRESSION, expression = cast(FC.Note_Expression) i, note = .{key = 60}, value = it}]);
+            expect(l.count == 1 && same_bits(l.events[0].value, ifx high then HIGHS[i] else LOWS[i]), tprint("% %", cast(FC.Note_Expression) i, l.events[0].value));
+        }
+    }
+    l.count = 0;
+    run_block(instance, events = .[.{kind = .NOTE_EXPRESSION, expression = .TUNING, note = .{key = 60}, value = -7.5}]);
+    expect(same_bits(l.events[0].value, -7.5));
     // What's a number is left as it is.
     l.count = 0;
     run_block(instance, events = .[.{kind = .NOTE_ON, note = .{key = 60, velocity = 0.75}}]);
     expect(same_bits(l.events[0].note.velocity, 0.75));
+} @test
+
+Delayed :: struct {
+    INFO :: FC.Plugin_Info.{id = "org.jai-libs.test.delayed", name = "Delayed", vendor = "jai-libs", audio_inputs = 1, audio_outputs = 1};
+    gain: float = 1;        @Param(min=0,max=2)
+    process :: (p: *Delayed, block: *FC.Process_Block) {}
+    latency :: (p: *Delayed, sample_rate: float64) -> int { return ifx sample_rate == 48000 then 480 else 7; }
+}
+
+// A host may ask for the latency before it activates.
+no_latency_is_worked_out_for_an_unusable_rate :: (t: *Test) {
+    class := FC.make_plugin_class(Delayed);
+    instance := FC.create_instance(*class);
+    defer FC.destroy_instance(instance);
+    expect_equal(FC.plugin_latency(instance, 48000), 480);
+    for 0..NOT_NUMBERS.count - 1 expect_equal(FC.plugin_latency(instance, not_a_number(it)), 0);
+    for float64.[0, -48000, 2.0e-320, 1.7e308] expect_equal(FC.plugin_latency(instance, it), 0);
 } @test
 
 a_plugin_with_no_hooks_keeps_format_1 :: (t: *Test) {
@@ -1077,6 +1125,25 @@ features_in_clap :: (path: string) {
         close(*refused);
         expect(contains(refusal, "failed to activate"), tprint("a sample rate of %: \"%\"", not_a_number(it), refusal));
     }
+    // Nor a denormal rate, or a tempo that would make the beats infinite, though they're numbers.
+    {
+        refused, refusal := create_plugin(*library, library.plugins[0].id, 2.0e-320, 256);
+        close(*refused);
+        expect(contains(refusal, "failed to activate"), refusal);
+        fast := feature_transport;
+        fast.tempo = 1.7e308;
+        set_transport(plugin, fast);
+        expect(process(plugin, .[input, input], .[left, right]));
+        expect(same_bits(right[0], 12.5) && same_bits(right[1], 0) && same_bits(right[4], 12.5), tprint("beats %, tempo %, beat_at %", right[0], right[1], right[4]));
+    }
+    // A NaN for the gain leaves it at 2 and an input of 0.5 at 1.
+    set_param(plugin, gain_id, 2);
+    expect(process(plugin, .[input, input], .[left, right]));
+    set_param(plugin, gain_id, not_a_number());
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect(same_bits(left[0], 1) && same_bits(left[63], 1), tprint("% and %", left[0], left[63]));
+    kept := param_value(plugin, gain_id);
+    expect(same_bits(kept, 2), tprint("the host reads %", kept));
     set_param(plugin, show_id, 0);
     set_transport(plugin, feature_transport);
     expect(process(plugin, .[input, input], .[left, right]));
@@ -1218,6 +1285,35 @@ features_in_vst3 :: (path: string) {
         close(*refused);
         expect(contains(refusal, "setupProcessing failed"), tprint("a sample rate of %: \"%\"", x, refusal));
     }
+    // The context has a sample rate of its own, which only the seconds come from.
+    set_transport(plugin, feature_transport);
+    expect(process(plugin, .[input, input], .[left, right]));
+    seconds_off := abs(right[7] - feature_transport.seconds);
+    if !(seconds_off == seconds_off && seconds_off < 1.0e-4) expect(false, tprint("seconds %", right[7]));
+    for float64.[not_a_number(0), not_a_number(1), not_a_number(2), not_a_number(3), 2.0e-320, -48000] {
+        bad := feature_transport;
+        bad.context_rate = it;
+        set_transport(plugin, bad);
+        expect(process(plugin, .[input, input], .[left, right]));
+        expect(same_bits(right[7], -1), tprint("seconds % at a context's rate of %", right[7], it));
+    }
+    fast := feature_transport;
+    fast.tempo = 1.7e308;
+    set_transport(plugin, fast);
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect(same_bits(right[0], 12.5) && same_bits(right[1], 0) && same_bits(right[4], 12.5), tprint("beats %, tempo %, beat_at %", right[0], right[1], right[4]));
+    // A NaN for the gain is no change, in automation or on the controller: 2 stays 2, so an input of 0.5 gives 1.
+    nan_gain := find_named(plugin.params, "Gain");
+    set_param(plugin, nan_gain, 0.5);
+    expect(process(plugin, .[input, input], .[left, right]));
+    set_param(plugin, nan_gain, not_a_number(), time = 20);
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect(same_bits(left[0], 1) && same_bits(left[63], 1), tprint("% and %", left[0], left[63]));
+    expect_equal(plugin.controller.lpVtbl.setParamNormalized(plugin.controller, nan_gain, not_a_number()), Vst3.kInvalidArgument);
+    expect(process(plugin, .[input, input], .[left, right]));
+    expect(same_bits(left[0], 1) && same_bits(param_normalized(plugin, nan_gain), 0.5), tprint("% and %", left[0], param_normalized(plugin, nan_gain)));
+    set_param(plugin, nan_gain, 0.25);
+    expect(process(plugin, .[input, input], .[left, right]));
     set_transport(plugin, feature_transport);
     set_param(plugin, show, 0);
     expect(process(plugin, .[input, input], .[left, right]));
@@ -1272,6 +1368,13 @@ features_in_vst3 :: (path: string) {
         expect(note.type == cast(u16) Vst3.Event_EventTypes.kNoteOnEvent && same_bits(note.noteOn.velocity, 0), tprint("%", note.noteOn));
         expect_equal(plugin.controller.lpVtbl.setParamNormalized(plugin.controller, cc1, x), Vst3.kInvalidArgument);
         expect(same_bits(param_normalized(plugin, cc1), 0.75), tprint("%", param_normalized(plugin, cc1)));
+    }
+    // Text for a mapped controller: a number is kept within 0 to 1, and what isn't one is refused.
+    typed, typed_ok := text_to_value(plugin, cc1, "0.25");
+    expect(typed_ok && same_bits(typed, 0.25), tprint("%", typed));
+    for string.["nan", "-nan", "inf", "-inf", "NaN", "1e999", "much"] {
+        typed, typed_ok = text_to_value(plugin, cc1, it);
+        expect(!typed_ok, tprint("\"%\" gives %", it, typed));
     }
     // Pitch bend's ends: 1 is 16383, LSB and MSB both 127, and 0 is 0.
     set_param(plugin, bend, 1, time = 1);

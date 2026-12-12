@@ -56,6 +56,8 @@ put_old_files_back :: (unpacking: Owned, to_place: Owned, marker: string) -> pro
     for names if it != marker && !ends(it, "-undone") array_add(*in_order, it);
     if was_there array_add(*in_order, marker);
     for in_order {
+        // With something still aside, the archive stays there too. Were it back, the next run would take this for done, and delete the rest.
+        if it == marker && first_problem.count break;
         problem := move_file(unpacking, tprint("%/%", OLD_FILES, it), to_place, it, replace = true);
         if problem.count && !first_problem.count first_problem = problem;
     }

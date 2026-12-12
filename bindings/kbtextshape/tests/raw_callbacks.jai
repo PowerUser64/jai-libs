@@ -112,3 +112,7 @@ fonts_and_shaping_allocate_through_the_callback :: (t: *Test) {
     Raw.FreeFont(*font);
     expect_equal(memory.frees, memory.allocations);
 } @test
+
+// `case` is a reserved word, so the raw module calls it `_case`. C's name is there too. Its value is the tag's four letters, first one lowest.
+#assert Raw.feature_tag_enum._case == .KBTS_FEATURE_TAG_case;
+#assert cast(u32) Raw.feature_tag_enum._case == #char "c" | (#char "a" << 8) | (#char "s" << 16) | (#char "e" << 24);

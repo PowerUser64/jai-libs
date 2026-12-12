@@ -75,6 +75,7 @@ Host_Transport :: struct {
     numerator: s32;
     denominator: s32;
     no_bar: bool;           // VST3's context: leave kBarPositionValid off, with bar_start still in its field
+    context_rate: float64;  // VST3's context: says this is the sample rate, if not 0
     no_cycle: bool;         // VST3's context: leave kCycleValid off, with the loop still in its fields
 }
 

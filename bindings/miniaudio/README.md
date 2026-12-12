@@ -92,6 +92,8 @@ So low-latency capture and duplex, with a callback, statically linked and needin
 
 **The raw API** is `C :: #import "miniaudio/c";`: the flat C API of [tools/shim/jai_miniaudio.h](tools/shim/jai_miniaudio.h), not miniaudio's own. miniaudio's structs hold every backend's state in unions, whose layout differs on each platform, so declarations generated from `miniaudio.h` would be right on one platform only. The shim's types are the same everywhere. Everything of miniaudio's is compiled `static` in the archive (`MA_API` is `static`), so its symbols can't clash with another copy of miniaudio in the same program (SoLoud's, for one, which is also hidden).
 
+**Changed after 0.11.26-1:** in the raw module, the parameters `_context` and `device` are `audio_context` and `audio_device`. Only calls that name them have to change: `C.device_close(device = d)` is `C.device_close(audio_device = d)`.
+
 ## How it was checked
 
 `jacket test` (26 tests, no sound card needed) runs:

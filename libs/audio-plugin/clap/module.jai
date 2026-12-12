@@ -315,7 +315,7 @@ transport_from_clap :: (t: *C.clap_event_transport) -> Plugin_Transport {
     result.playing = has(t.flags, .CLAP_TRANSPORT_IS_PLAYING);
     result.recording = has(t.flags, .CLAP_TRANSPORT_IS_RECORDING);
     result.looping = has(t.flags, .CLAP_TRANSPORT_IS_LOOP_ACTIVE);
-    result.has_tempo = has(t.flags, .CLAP_TRANSPORT_HAS_TEMPO) && is_number(t.tempo);     // the other times are whole numbers
+    result.has_tempo = has(t.flags, .CLAP_TRANSPORT_HAS_TEMPO) && is_tempo(t.tempo);     // the other times are whole numbers
     result.has_beats = has(t.flags, .CLAP_TRANSPORT_HAS_BEATS_TIMELINE);
     result.has_seconds = has(t.flags, .CLAP_TRANSPORT_HAS_SECONDS_TIMELINE);
     result.has_time_signature = has(t.flags, .CLAP_TRANSPORT_HAS_TIME_SIGNATURE);

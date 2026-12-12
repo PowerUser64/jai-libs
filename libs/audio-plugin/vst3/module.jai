@@ -715,7 +715,8 @@ plugin_process :: (this: *Vst3.IAudioProcessor, data: *Vst3.ProcessData) -> Vst3
                 for 0..points - 1 {
                     offset: s32;
                     value: float64;
-                    if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk continue;
+                    // A NaN is no change; to_plain would make it the range's minimum.
+                    if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk || !(value == value) continue;
                     add_pending(p, *count, .{kind = .PARAM, time = offset, param_index = cast(s32) index, value = to_plain(class.params[index], value)});
                 }
             }
@@ -771,7 +772,7 @@ transport_from_vst3 :: (c: *Vst3.ProcessContext) -> Plugin_Transport {
     result.playing = has(c.state, .kPlaying);
     result.recording = has(c.state, .kRecording);
     result.looping = has(c.state, .kCycleActive);
-    result.has_tempo = has(c.state, .kTempoValid) && is_number(c.tempo);
+    result.has_tempo = has(c.state, .kTempoValid) && is_tempo(c.tempo);
     result.has_beats = has(c.state, .kProjectTimeMusicValid) && is_number(c.projectTimeMusic);
     result.has_time_signature = has(c.state, .kTimeSigValid);
     if result.has_tempo result.tempo = c.tempo;
@@ -1005,7 +1006,7 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
             return Vst3.kResultOk;
         }
         index := index_of(id);
-        if index < 0 return Vst3.kInvalidArgument;
+        if index < 0 || !(normalized == normalized) return Vst3.kInvalidArgument;
         with_main_context(#code { request_param(p.instance, index, to_plain(class.params[index], normalized)); });
         tell_host_of_latency(p);
         return Vst3.kResultOk;

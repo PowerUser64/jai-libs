@@ -193,9 +193,15 @@ is_number :: inline (x: float64) -> bool #no_context {
     return d == d;
 }
 
-// Whether a plugin can run at this sample rate: a number above 0.
+// Whether a plugin can run at this sample rate: 1 Hz to 10 MHz, far beyond what any host uses. A rate near 0, though a number, gives
+// infinite times.
 is_sample_rate :: inline (rate: float64) -> bool #no_context {
-    return is_number(rate) && rate > 0;
+    return is_number(rate) && rate >= 1 && rate <= 1.0e7;
+}
+
+// Whether a host's tempo is one to pass on, in beats per minute: 0 to 100,000. Hosts stop near 1000.
+is_tempo :: inline (tempo: float64) -> bool #no_context {
+    return is_number(tempo) && tempo >= 0 && tempo <= 1.0e5;
 }
 
 // `value` within the parameter's range, and rounded to a whole number if it's stepped. NaN gives the default.
