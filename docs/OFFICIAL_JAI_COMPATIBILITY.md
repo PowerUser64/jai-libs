@@ -151,7 +151,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 46 | Object files' folder, `.build/` | Make it first (probe, trial) | nested workspaces, read-only sources |
 | 47 | Taking every procedure noted `@test` for a test of ours | AVOID (trial) | test discovery |
 | 48 | Backticks in macros (`` `return ``) | AVOID: deprecated (trial: the compiler's own warning); `return,invoker` is its replacement | none on trunk |
-| 49 | Comparisons with a NaN | AVOID `if a == b`, which is taken with a NaN, and `a != b`, `<`, `<=`, `>`, `>=` as values (probes). AVOID `<`, `<=`, `>`, `>=` beside `&&` and `\|\|` and under `!`, but for `x == x && x > 0` (probes). `!(x == y)`, `!(x == x)`, `x == x && x > 0` and `!(x == x && x > 0)` are OK alone as a condition, as a value and as an argument (probes). Beside `&&` and `\|\|` only `x == x && x > 0` was asked | changed |
+| 49 | Comparisons with a NaN | AVOID `if a == b`, which is taken with a NaN, and `a != b`, `<`, `<=`, `>`, `>=` as values (probes). AVOID `<`, `<=`, `>`, `>=` beside `&&` and `\|\|` and under `!`, but for `x == x && x > 0` (probes). `!(x == y)`, `!(x == x)`, `x == x && x > 0` and `!(x == x && x > 0)` are OK alone as a condition, as a value and as an argument (probes). Of the forms that are OK, only `x == x && x > 0` was asked beside `&&` | changed, but for testkit, which `ci/nan-tests` changes |
 | 50 | A struct member `name: type_of(name)`, for an argument `name` | AVOID (trial: "circular dependencies") | sherpa-onnx, whisper, llama: changed on `ci/sherpa-official` |
 | 51 | Linking a static archive | OK (trial), if it doesn't ask for an executable stack | sherpa-onnx's linux-x64 archive up to 2.0.3-5 did |
 | 52 | Enum members written with `=` | AVOID (trial): `NAME :: 1;` | chromaprint, llvm-faust: changed |
@@ -168,7 +168,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 66 | `String_Builder.initialized` | AVOID (trial: no such member) | kbtextshape's tests: changed |
 | 67 | A `float32` constant made a `float64` | AVOID relying on its being rounded (probe: it keeps the literal's value) | staffpad-timestretch: changed |
 | 68 | Math's procedures for `float64` | `pow`, and `atan2` with a negative or infinite second number: AVOID. `exp` far from 0, and `sqrt` of infinity and of negative numbers: AVOID (probes). The others are at most a few units off | dsp: its own |
-| 69 | `Outer(Inner(T))` as a parameter's type, with `T` given later in the list | AVOID (trial: one call; the cause is inferred) | dsp |
+| 69 | `Outer(Inner(T))` as a parameter's type, with `T` given later in the list | AVOID (trial: one call; the cause is inferred) | dsp: changed |
 | 70 | `cast(u32) E.A \| cast(u32) E.B`, and what a cast takes in | AVOID (probes, trial): write `(cast(u32) E.A) \| (cast(u32) E.B)` | audio-plugin, git2 |
 | 71 | A member with the name of its own type, `CodeModel: CodeModel;` | AVOID (trial: "circular dependencies"); through a second name OK (trial) | llvm-faust has the second name |
 | 72 | Parameters of `#foreign` procedures called `Type` or `it` | OK (trial) | llvm-faust, git2 |
@@ -177,7 +177,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 75 | What a build and its test programs can do | mostly OK (probes); looking at several programs in turn: no answer yet | `build_new.jai` |
 | 76 | The type of a number with a point | It depends on the number (probes): `0.1` is a `float32`, and `2147483648.0` and `0.12345678` are `float64` | staffpad-timestretch |
 | 77 | `sqrt` of infinity, of a negative number and of -0 | AVOID (probes: a NaN, 0 and 0) | dsp `rbj_q_from_slope`: changed |
-| 78 | `cast,force` between a float and an integer | AVOID (trial, inferred: it converts the number) | dsp `filter_design.jai`, llvm-faust's tests |
+| 78 | `cast,force` between a float and an integer | AVOID (trial, inferred: it converts the number) | dsp: changed. llvm-faust's tests |
 | 79 | `NAME :: #ifx ...` outside a procedure | AVOID (trial) | the tests of git2 and shell |
 | 80 | `#run` in a procedure's arguments or results | AVOID (trial) | sqlite/orm |
 | 81 | A note with a space in it, as `@json(rename="my key")` | AVOID (trial, probe) | sqlite/orm: `@json` and `@default` |

@@ -113,12 +113,12 @@ This says what happened on the official compiler the last time each was tried, w
 
 - **audio-plugin:** with changes that weren't merged then, the gain example worked as CLAP, VST3 and LV2. One text was rounded another way. No window was opened, and no real DAW tried it.
 - **audio-unit:** Audio Units are for macOS, and it was tried on Linux, so only its declarations were checked.
-- **dsp:** one test of 146 failed, by the last bit of a number.
+- **dsp:** with a change that wasn't merged then, one test of 146 failed, by the last bit of a number.
 - **llama:** no model was loaded. Running one is its main job, so this isn't only a limit, as for the libraries with ✅ below.
 - **llvm-faust:** it compiled code and ran it, with an archive that wasn't published then. Two tests failed, it seems because of how they read a number.
 - **opus:** the library's own tests passed. The test that uses it together with ffmpeg didn't compile.
-- **testkit:** one test failed, because of a number in the test.
-- **uniform:** its answers were right. One test failed, because of how it counted memory.
+- **testkit:** with a change that wasn't merged then, one test failed, because of a number in the test. Without that change, its comparisons within a tolerance seem to take a NaN as close there.
+- **uniform:** its answers were right. One test failed: after a very large pattern was closed, some memory was still held, and it isn't known why.
 
 ❌, where little or nothing compiled. What comes after the lines named here isn't known. All but sqlite were tried with archives that weren't published then, and those published before probably don't link there:
 
@@ -134,7 +134,7 @@ This says what happened on the official compiler the last time each was tried, w
 
 ❔ **shell:** what's here wasn't tried. Of its replacement, which wasn't merged then, the module and two examples compiled, and 8 tests passed. The others didn't compile, because of one line in them.
 
-Published packages can be older than this table. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules.
+Published packages can be older than this table. Those of chromaprint, miniaudio, realtime, staffpad-timestretch and zstd that were out on 2026-12-12 are from before the changes that make them work on the official compiler. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules.
 
 ## Licenses
 

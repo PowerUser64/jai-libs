@@ -28,3 +28,4 @@ fact	sqlite	known	c/module.jai	STATIC :: cast(destructor_type) null;	a constant 
 fact	sqlite	known	orm/model.jai	-> Orm_Id(T, #run orm_key_type(T))	ORM only: a `#run` in a procedure's results is refused there	a fix for round 12, not merged yet
 fact	sqlite	unknown	orm/crud.jai	for_expansion :: (e: Each_Row(	ORM only: `for each(...)` has a form that is refused in a probe (round 11, `code_struct_parameter`)	a fix for round 12, not merged yet
 fact	sqlite	known	orm/filter.jai	#run check_constant(	ORM only: a constant of 2^63 or more isn't noticed there (round 11, probe `constant_too_large`)	a fix for round 12, not merged yet
+fact	testkit	known	approx.jai	if got == want return true; // jailint: allow(float_equality) exactly equal is always close	a comparison within a tolerance takes a NaN as close: it starts with `if got == want`, which is taken with a NaN there (round 11, probe `nan_form_equal`. That testkit's does is inferred)	ci/nan-tests: what ran has it
