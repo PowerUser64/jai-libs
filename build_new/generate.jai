@@ -15,6 +15,9 @@
 //
 // A generator that can't run on Windows says so in a line that starts with NOT_ON_WINDOWS, and is skipped there.
 //
+// What can't be caught here: a generator whose own compile-time code calls exit(0), as with `#run exit(0)`, ends the compiler there, with exit code 0 and nothing generated. The results file then says
+// UNFINISHED. So whoever runs this in a script looks at the last line of .build/results/generate-<library>.txt, which has to start with DONE, as generated.yml does.
+//
 // What depends on the compiler's own generator is in generator.jai.
 
 COPY :: "copy";      // in this run's folder: <library> and tools, as in the repository
