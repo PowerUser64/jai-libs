@@ -4,17 +4,18 @@
 # the package index. For a library with an archive, it builds on every platform and runs the tests and examples against that
 # first, and nothing is published unless every platform passes. Compiled files never go in git.
 #
-# Releases in this repository are immutable once published: assets can't change, and the tag can't move or be reused. So
-# the release is a draft until its assets are in place and checked, and a version can be published only once; a rebuild
-# gets a new version such as 1.2.3-1. Its tag points at a new commit with no parents and no source, so that it pins no
-# history, and nothing depends on any commit's hash.
+# Treat a published release as final: people and the index have its checksums. GitHub doesn't enforce that here, as the
+# repository's immutable releases setting is off (2026-12-11), but this workflow works with it on as well. So the release is a
+# draft until its assets are in place and checked, this refuses a version that exists, and a rebuild gets a new one such as
+# 1.2.3-1. Its tag points at a new commit with no parents and no source, so that it pins no history, and nothing depends on any
+# commit's hash.
 #
 # With `reuse`, the archives aren't built: they're taken from an earlier release of the same library, whose checksums must be the ones committed in
 # tools/prebuilts.sha256, and tested here as built ones are. That's for a version in which only the Jai code, the README or the licenses changed. Whether the
 # archive's source, build script and flags are unchanged since that release is for a person to check first: nothing here does.
 #
-# mode=build is for trying a build before that: it builds, tests and packs the same way, publishes nothing, and no job in it can write to the
-# repository. The files stay with the run for 7 days.
+# Only mode=release publishes. mode=build, the default, is for trying it before that: it builds, tests and packs the same way, publishes nothing, and no job
+# in it can write to the repository. The files stay with the run for 7 days.
 #
 # Linux builds on the oldest runners there are, which sets the glibc floor. Windows steps use pwsh: see _binding.yml.
 name: publish-prebuilts
@@ -24,10 +25,10 @@ on:
       lib: {description: "Library name: its folder under bindings/, libs/ or ports/", type: string, required: true}
       version: {description: "Library version; the release tag is <lib>-<version>", type: string, required: true}
       mode:
-        description: "release publishes. build only builds, tests and packs, and leaves the files and their checksums as this run's artifacts"
+        description: "build only builds, tests and packs, and leaves the files and their checksums as this run's artifacts. release publishes"
         type: choice
-        options: [release, build]
-        default: release
+        options: [build, release]
+        default: build
       platforms:
         description: "Only for mode=build: no-macos leaves out macOS, linux leaves out Windows too"
         type: choice
@@ -38,7 +39,7 @@ on:
         type: string
         default: ""
       test:
-        description: "A trial: marks the release a prerelease and commits nothing. Name the version so it's clearly one, such as 1.2.3-test1"
+        description: "With mode=release, a trial: marks the release a prerelease and commits nothing. Name the version so it's clearly one, such as 1.2.3-test1"
         type: boolean
         default: false
 
@@ -60,12 +61,20 @@ jobs:
           LIB: ${{ inputs.lib }}
           MODE: ${{ inputs.mode }}
           PLATFORMS: ${{ inputs.platforms }}
+          VERSION: ${{ inputs.version }}
+          REUSE: ${{ inputs.reuse }}
         run: |
+          # Every other job needs this one, so nothing else sees an input that isn't a plain name. bash's ^ and $ are the ends of the whole text, where
+          # grep's are those of each line, so a line break doesn't get through.
+          plain='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+          [[ "$LIB" =~ $plain ]] || { echo "::error::lib isn't a library's name."; exit 1; }
+          [[ "$VERSION" =~ $plain ]] || { echo "::error::version may have only letters, digits, dots, dashes and underscores."; exit 1; }
+          [[ -z "$REUSE" || "$REUSE" =~ $plain ]] || { echo "::error::reuse may have only letters, digits, dots, dashes and underscores."; exit 1; }
           linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
           macos='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
           windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
           case "$MODE/$PLATFORMS" in
-            release/all|release/|build/all) matrix="[$linux,$macos,$windows]" ;;
+            release/all|build/all) matrix="[$linux,$macos,$windows]" ;;
             build/no-macos) matrix="[$linux,$windows]" ;;
             build/linux) matrix="[$linux]" ;;
             *) echo "::error::No such combination: mode '$MODE', platforms '$PLATFORMS'. A release is always for all platforms."; exit 1 ;;
@@ -304,13 +313,17 @@ jobs:
           PLATFORMS="linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"
           tag="$LIB-$VERSION"
           folder=$(dirname "$(ls bindings/"$LIB"/jai-libs.toml libs/"$LIB"/jai-libs.toml ports/"$LIB"/jai-libs.toml 2>/dev/null | head -1)")
-          # A name can be published once, so stop before anything is uploaded if this one can't work.
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::error::$tag already exists. Published releases can't change: use a new version, such as $VERSION-1."
+          # Stop before anything is uploaded if this version can't work. `gh release view` finds drafts too.
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" = true ]; then
+              echo "::error::There's a draft of $tag, from a run that failed. Nobody has its files: delete it (gh release delete $tag) and run this again."
+            else
+              echo "::error::$tag is published already. A published version doesn't change: use a new one, such as $VERSION-1. If the run that published it failed afterwards, commit its SHA256SUMS as $folder/tools/prebuilts.sha256 and start consumer.yml and index.yml, as the end of this step does."
+            fi
             exit 1
           fi
           if [ "$TEST" != true ]; then
-            grep -qE "^version *= *\"$VERSION\"" "$folder/jai-libs.toml" || { echo "::error::$folder/jai-libs.toml must say version = \"$VERSION\" first."; exit 1; }
+            [ "$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$folder/jai-libs.toml")" = "$VERSION" ] || { echo "::error::$folder/jai-libs.toml must say version = \"$VERSION\" first."; exit 1; }
             if [ -f "$folder/tools/fetch.jai" ]; then
               grep -qF "VERSION :: \"$VERSION\"" "$folder/tools/fetch.jai" || { echo "::error::$folder/tools/fetch.jai must say VERSION :: \"$VERSION\" first."; exit 1; }
             fi
@@ -358,7 +371,7 @@ jobs:
           gh release create "$tag" --draft $prerelease --latest=false --target "$anchor" --title "$LIB $VERSION" \
             --notes "$LIB $VERSION. One file per platform: .tar.gz for Linux and macOS, .zip for Windows, each holding $LIB/ with its compiled files, ready to drop into a modules folder. See PACKAGE.txt inside for the license and what it needs. All libraries are listed in https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json."
           gh release upload "$tag" assets/*
-          # Check what GitHub holds before making it permanent. A draft that fails here can be deleted, and burns no name.
+          # Check what GitHub holds before anyone can have it. A draft that fails here can be deleted, and the version used again.
           mkdir check
           gh release download "$tag" -D check
           (cd check && sha256sum -c ../SHA256SUMS)
