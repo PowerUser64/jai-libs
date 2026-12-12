@@ -1171,12 +1171,14 @@ run_test_file :: (library: string, file: string, shared: [] string = .[], everyt
     }
 
     choice := choice_of(library);
+    point_home_into_the_kit();
     hung := 0;
     for names {
         r: Test_Result;
         r.name = it;
         if hung == MAX_HUNG_TESTS { r.outcome = .SKIP; r.text = tprint("not run: % tests of this program before it didn't end", hung); array_add(*results, r); continue; }
         why, problem := why_left_out(*choice, it);
+        if !why.count && choice.only && !home_is_ours { why = "not run: HOME and TMPDIR couldn't be set for it, so it might touch the user's"; problem = true; }
         if why.count { r.outcome = ifx problem then Outcome.FAIL else .SKIP; r.text = ifx problem then why else tprint("left out: %", why); array_add(*results, r); continue; }
         test_label := tprint("% %", label, it);
         // The test makes this folder if it wants one.
