@@ -22,7 +22,7 @@ midi examples/audio_plugin_events/ it builds a plugin: the stage audio-plugin do
 staffpad-timestretch examples/plugin/ it builds a plugin: the stage audio-plugin does that
 + realtime tests/shared/ used by the tests
 realtime tests/mutants/ each is the library broken on purpose, to show that its test notices: a check of the tests, for Jacket
-realtime examples/producer_thread.jai loaded by the example producer_consumer
++ realtime examples/producer_thread.jai loaded by the example producer_consumer
 rnnoise examples/denoise_wav/ it needs a recording that isn't in the kit
 + shell tests/helper/ what tests share
 shell interp/ scripts run by Jacket's `jaic -interp`
