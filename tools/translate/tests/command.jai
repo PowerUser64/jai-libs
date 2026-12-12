@@ -514,7 +514,8 @@ run_commands :: () -> Result {
     array_add(*two[0].files, one);
     array_add(*two[1].files, one);
     r.memory = Translate.memory_taken();
-    Translate.gather_facts(*enough, two, Translate.DEFAULT_TARGETS, .[], memory = 1);
+    // Elsewhere there's no bound, and these two would be compiled, which fails.
+    #if OS == .LINUX Translate.gather_facts(*enough, two, Translate.DEFAULT_TARGETS, .[], memory = 1);
     r.not_for_memory = enough.failed;
 
     put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#load \"steps.jai\";\nmain :: () { }\n");
