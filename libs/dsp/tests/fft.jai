@@ -12,7 +12,8 @@
 naive_dft :: (x: [] Complex64, inverse := false) -> [] Complex64 {
     n := x.count;
     out := NewArray(n, Complex64,, temp);
-    sign: float64 = ifx inverse then 1 else -1;
+    sign: float64 = -1;
+    if inverse sign = 1;
     for k: 0..n - 1 {
         acc: Complex64;
         for j: 0..n - 1 {

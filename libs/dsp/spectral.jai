@@ -319,20 +319,20 @@ stft :: (x: [] $T, options := Stft_Options.{}) -> Dsp_Frames(Dsp_Complex(T)) #mo
 // of samples to return (cut or padded with zeros); otherwise as many as the frames cover, less the centring pad.
 // Allocates the result from `context.allocator`.
 istft :: (frames: Dsp_Frames(Complex32), options := Stft_Options.{}, length := -1) -> [] float32 {
-    return inverse_of_frames(frames, options, length, float32);
+    return inverse_of_frames(frames.data, frames.count, frames.width, options, length);
 } @UseResult
 
 istft :: (frames: Dsp_Frames(Complex64), options := Stft_Options.{}, length := -1) -> [] float64 {
-    return inverse_of_frames(frames, options, length, float64);
+    return inverse_of_frames(frames.data, frames.count, frames.width, options, length);
 } @UseResult
 
-// Two procedures above, and one here, rather than `frames: Dsp_Frames(Dsp_Complex($T))`, a `$T` inside two types: in round 9 a call of
-// that didn't compile on the official compiler. The report doesn't hold its message, so the cause is a guess.
-inverse_of_frames :: (frames: Dsp_Frames(Dsp_Complex(T)), options: Stft_Options, length: int, $T: Type) -> [] T {
+// Two procedures above, and one here that takes the frames' parts: the official compiler doesn't match a Dsp_Frames(Complex64) with a parameter
+// of type `Dsp_Frames(Dsp_Complex(T))` ("Type wanted: Dsp_Frames; type given: Dsp_Complex(T=float64)", round 10).
+inverse_of_frames :: (data: [] Dsp_Complex($T), frame_count: int, width: int, options: Stft_Options, length: int) -> [] T {
     n := options.n_fft;
     hop := options.hop;
-    assert(frames.count == 0 || frames.width == n / 2 + 1, "dsp.istft: the frames have % bins; n_fft % needs %", frames.width, n, n / 2 + 1);
-    total := ifx frames.count then n + hop * (frames.count - 1) else 0;
+    assert(frame_count == 0 || width == n / 2 + 1, "dsp.istft: the frames have % bins; n_fft % needs %", width, n, n / 2 + 1);
+    total := ifx frame_count then n + hop * (frame_count - 1) else 0;
     y := NewArray(total, T);
     defer array_free(y);
     norm := NewArray(total, T);
@@ -343,8 +343,11 @@ inverse_of_frames :: (frames: Dsp_Frames(Dsp_Complex(T)), options: Stft_Options,
     defer close(*s);
     samples := NewArray(n, T, false);
     defer array_free(samples);
-    for t: 0..frames.count - 1 {
-        inverse_frame(*s, frames[t], samples);
+    for t: 0..frame_count - 1 {
+        bins: [] Dsp_Complex(T);
+        bins.data = data.data + t * width;
+        bins.count = width;
+        inverse_frame(*s, bins, samples);
         start := t * hop;
         for i: 0..n - 1 {
             y[start + i] += samples[i];

@@ -247,7 +247,11 @@ finds_unicode_breaks :: (t: *Test) {
 // The positions of breaks of one kind, as "0 5 9", in temporary storage.
 break_positions :: (text: string, kind: Kbts_Break_Flags) -> string {
     out: String_Builder;
-    for find_breaks(text,, temp) if it.flags & kind print_to_builder(*out, "%0%", ifx out.initialized && builder_string_length(*out) then " " else "", it.position);
+    separator := "";
+    for find_breaks(text,, temp) if it.flags & kind {
+        print_to_builder(*out, "%0%", separator, it.position);
+        separator = " ";
+    }
     return builder_to_string(*out,, temp);
 }
 
