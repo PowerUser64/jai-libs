@@ -2,9 +2,9 @@ name: onnxruntime
 on:
   push:
     branches: [trunk, "ci/onnxruntime", "ci/ort-windows"]
-    paths: ["bindings/onnxruntime/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/onnxruntime/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/sherpa-models/**", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/onnxruntime/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/onnxruntime/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/sherpa-models/**", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -40,9 +40,8 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Provide both archives
         run: jaic build.jai -interp -- libs onnxruntime sherpa-onnx
-      # It needs only `offline`. The same list as in sherpa-onnx.yml, so that they share the cache.
-      - uses: ./.github/actions/models
-        with: {lib: sherpa-onnx, models: offline online online-fp32 vad speaker whisper voice}
+      # It needs only the offline recognizer, and takes them all, to share the cache.
+      - uses: ./.github/sherpa-models
       - name: Run both in one program
         working-directory: bindings/onnxruntime
         run: jaic tools/check_with_sherpa.jai -import_dir .. -exe .build/check_with_sherpa.exe && .build/check_with_sherpa.exe

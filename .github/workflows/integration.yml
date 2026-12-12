@@ -74,10 +74,8 @@ jobs:
             bindings/llama/models
           key: ${{ steps.models.outputs.cache-primary-key }}
           enableCrossOsArchive: true
-      # For the integration test, the demo, and sherpa-onnx's own tests. The same list as in sherpa-onnx.yml, so that they share the
-      # cache. The keyword model isn't here, so its tests skip.
-      - uses: ./.github/actions/models
-        with: {lib: sherpa-onnx, models: offline online online-fp32 vad speaker whisper voice}
+      # For the integration test, the demo, and sherpa-onnx's own tests. The keyword model isn't here, so its tests skip.
+      - uses: ./.github/sherpa-models
       - name: Run everything
         env: {JAI_LIBS_REQUIRE_MODELS: 1}   # the integration test and the demo fail, rather than skip, if a model isn't there
         # audio-plugin's editor tests open real windows: on Linux they need a display, so everything runs under Xvfb there.

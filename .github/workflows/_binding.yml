@@ -9,14 +9,6 @@ on:
       lib: {type: string, required: true}
       depends_on: {description: "hashFiles pattern for other files deciding the archive's contents", type: string, default: tools/build_common.jai}
       timeout: {type: number, default: 90}
-      # For a library whose tests need models: what to ask its tools/fetch_model.jai for, such as "offline vad". They're kept in
-      # the cache, and a test whose model is missing then fails rather than skips, by JAI_LIBS_REQUIRE_TEST_MODELS.
-      # (JAI_LIBS_REQUIRE_MODELS is another one, for tests/integration, whose workflow runs every library's tests too and has
-      # few of their models.)
-      models: {type: string, default: ""}
-      # One more, in a cache entry of its own, so that it can be taken out alone, and its folder in models/.
-      model_apart: {type: string, default: ""}
-      model_apart_folder: {type: string, default: ""}
 
 jobs:
   # Which platforms to run: see _platforms.yml. publish-prebuilts always tests all five.
@@ -58,18 +50,9 @@ jobs:
         with:
           path: ${{ env.ARCHIVES }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - if: inputs.models != ''
-        uses: ./.github/actions/models
-        with: {lib: "${{ inputs.lib }}", models: "${{ inputs.models }}"}
-      # After the other, so that the other's entry never holds this one's files.
-      - if: inputs.model_apart != ''
-        uses: ./.github/actions/models
-        with: {lib: "${{ inputs.lib }}", models: "${{ inputs.model_apart }}", name: "${{ inputs.model_apart }}", folder: "${{ inputs.model_apart_folder }}"}
       - name: Run the examples
         run: jaic build.jai -interp -- examples ${{ inputs.lib }}
       # Runs whether or not an example failed, so one run shows both.
       - name: Run the tests
         if: ${{ !cancelled() && steps.provide.outcome == 'success' }}
-        env:
-          JAI_LIBS_REQUIRE_TEST_MODELS: ${{ inputs.models != '' && '1' || '' }}
         run: jaic build.jai -interp -- test ${{ inputs.lib }}

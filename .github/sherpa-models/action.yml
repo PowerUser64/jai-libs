@@ -1,0 +1,40 @@
+# Puts sherpa-onnx's models into its models/ folder, from the cache or with its tools/fetch_model.jai, which checks every file's
+# SHA-256 either way and downloads only what's missing or damaged. Needs the setup action first. sherpa-onnx.yml, integration.yml and
+# onnxruntime.yml use it. It isn't in .github/actions, since a change there starts every library's workflow.
+#
+# One cache entry serves every platform and all three. Its key is the checksum of fetch_model.jai and of this file, which has the list.
+# Branches can read what trunk saved, but not what another branch did.
+name: sherpa-models
+inputs:
+  keywords: {default: "false", description: "The keyword model alone, instead of all the others"}
+# Every model the tests use. Not `tts`, whose lexicon has no stated license. The keyword model has an entry of its own, which must be
+# asked for after the others, so that theirs never holds its files: it was trained on data with terms of its own. The user allowed it in
+# CI on 2026-12-11, and in no package. fetch_model.jai says where each license is stated.
+runs:
+  using: composite
+  steps:
+    - name: Restore the models
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.keywords == 'true' && 'bindings/sherpa-onnx/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01' || 'bindings/sherpa-onnx/models' }}
+        key: models-sherpa-onnx-${{ inputs.keywords == 'true' && 'keywords' || 'all' }}-${{ hashFiles('bindings/sherpa-onnx/tools/fetch_model.jai', '.github/sherpa-models/action.yml') }}
+        enableCrossOsArchive: true
+    # Windows uses pwsh: under bash, `link` is Git's /usr/bin/link.exe, which comes before MSVC's on PATH.
+    - name: Fetch or check the models (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      working-directory: bindings/sherpa-onnx
+      run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe ${{ inputs.keywords == 'true' && 'keywords' || 'offline online online-fp32 vad speaker whisper voice' }}
+    - name: Fetch or check the models (Linux and macOS)
+      if: runner.os != 'Windows'
+      shell: bash
+      working-directory: bindings/sherpa-onnx
+      run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe ${{ inputs.keywords == 'true' && 'keywords' || 'offline online online-fp32 vad speaker whisper voice' }}
+    - name: Save the models
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ inputs.keywords == 'true' && 'bindings/sherpa-onnx/models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01' || 'bindings/sherpa-onnx/models' }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+        enableCrossOsArchive: true
