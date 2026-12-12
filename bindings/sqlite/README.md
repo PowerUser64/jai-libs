@@ -927,6 +927,8 @@ vec1's x64 code is built twice, once with AVX2 and FMA, and the entry point chec
 
 Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need a C compiler for SQLite, CMake, or a system SQLite package. The result links SQLite statically, so `ldd` shows only libc and libm.
 
+With the official compiler, names in code are ASCII, so a struct can't have a member for a column such as `名前`. Name the column in the SQL, `select 名前 as name`, and use that member. Data and SQL text can hold anything.
+
 ## Platforms
 
 | Platform | Archive | Status |
