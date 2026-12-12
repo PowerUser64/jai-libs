@@ -64,7 +64,7 @@ jacket test
 
 Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need a C++ compiler, CMake, or a system LLVM.
 
-The programs you build depend at run time only on what the system provides: on Linux, libc, libm and `libgcc_s`, with **glibc 2.32 or newer** because of the embedded libstdc++. macOS adds the system `libc++`, and Windows the Visual C++ runtime DLLs (`/MD`).
+The programs you build depend at run time only on what the system provides: on Linux, libc and libm, with **glibc 2.32 or newer** because of the embedded libstdc++. With packages up to 23.1.3-4 they need `libgcc_s` too, so they don't link with the official Jai compiler. macOS adds the system `libc++`, and Windows the Visual C++ runtime DLLs (`/MD`).
 
 Archives are for `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a compile error. The tests and examples ran on all five, on native runners, on Jacket 0.45.0, in integration run 48505388574. 
 
@@ -145,11 +145,13 @@ LLVM is C++, and upstream built it with a different runtime on each OS:
 
 | Platform | Upstream's compiler | Runtime | How it is provided |
 |---|---|---|---|
-| Linux | GCC 14, manylinux_2_28 | libstdc++ (`__cxx11` ABI) | `libstdc++.a` is merged into the archive and renamed (below) |
+| Linux | GCC 14, manylinux_2_28 | libstdc++ (`__cxx11` ABI) | `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` are merged into the archive and renamed (below) |
 | macOS | AppleClang 17, deployment target 10.15 | libc++ | The system's, by `#system_library "c++"` in `c/link.jai` |
 | Windows | MSVC 19.44 | MSVCRT and msvcprt, `/MD` | `/DEFAULTLIB` directives in the objects |
 
-On Linux, a program can't normally hold both libstdc++ and a static libc++, because both define `std::exception` and friends. So every symbol `libstdc++.a` defines is prefixed `lfcxx_` in every object of the archive, along with LLVM's few bare C globals such as `Cleanup` and `EmbedDebug`. This archive then can't clash with any other library's C++ runtime; `LLVM*` and `llvm::` names stay as they are.
+On Linux, a program can't normally hold both libstdc++ and a static libc++, because both define `std::exception` and friends. So every symbol that `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` define is prefixed `lfcxx_` in every object of the archive, along with LLVM's few bare C globals such as `Cleanup` and `EmbedDebug`. This archive then can't clash with any other library's C++ runtime; `LLVM*` and `llvm::` names stay as they are.
+
+**Exceptions stay inside the archive.** After 23.1.3-4 it has GCC's unwinder too, which walks the stack when C++ throws, and the JIT tells that copy about the code it compiles. The system's copy, in `libgcc_s`, doesn't know that code. Jai can't throw, so this matters only for C++ of your own, called by compiled code through `jit_define_symbol`: an exception of the system's C++ runtime that has to pass through compiled code isn't caught above it, and ends the program. Catch it before it returns there.
 
 The rename table is at `lib/<platform>/cxx_runtime.map` on Linux. To put C++ that uses LLVM's C++ API next to this archive, compile it with libstdc++ (and the `__cxx11` ABI) and apply the table to your objects: `objcopy --redefine-syms=cxx_runtime.map in.o out.o`.
 
@@ -159,7 +161,7 @@ Only needed when upgrading LLVM. Our scripts are in Jai; upstream's prebuilt arc
 
 | Platform | Needs |
 |---|---|
-| Linux | `tar`, `xz`, `ar`, `nm`, `objcopy`, and `cc` to locate `libstdc++.a` |
+| Linux | `tar`, `xz`, `ar`, `nm`, `objcopy`, and `cc` to locate `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` |
 | macOS | `tar`, `xz`, `libtool` |
 | Windows | `lib.exe` from a Visual Studio developer prompt |
 
@@ -168,7 +170,7 @@ jaic tools/build_libs.jai -interp     # fetch upstream's pinned release, write l
 jaic tools/generate.jai -interp       # regenerate c/module.jai from vendor/include; also needs llvm-nm and a C compiler
 ```
 
-`-- libstdcxx=<file>` picks the `libstdc++.a` to embed, which sets the glibc floor: publish from ubuntu-22.04 (GCC 11). `-- platform=linux-arm64` merges the other Linux platform from a Linux host. `vendor/include` is copied from upstream's release, and the `llvm-c` headers there are identical on all five platforms. To publish, run the `publish-prebuilts` workflow with `lib=llvm-faust`, `version=23.1.3-1` and `mode=release`.
+`-- libstdcxx=<file>`, `libgcc_eh=<file>` and `libgcc=<file>` pick the parts of GCC's runtime to embed, which set the glibc floor: publish from ubuntu-22.04 (GCC 11). `-- platform=linux-arm64` merges the other Linux platform from a Linux host. `vendor/include` is copied from upstream's release, and the `llvm-c` headers there are identical on all five platforms. To publish, run the `publish-prebuilts` workflow with `lib=llvm-faust`, `version=23.1.3-1` and `mode=release`.
 
 ## License
 
@@ -176,6 +178,6 @@ jaic tools/generate.jai -interp       # regenerate c/module.jai from vendor/incl
 |---|---|---|
 | LLVM | Apache-2.0 with LLVM Exceptions | `LLVM-LICENSE.TXT` |
 | Code from other projects in LLVM: regular expressions and their string copying, xxHash, Unicode conversions and character names, MD5, and on Windows a header for finding Visual Studio | BSD-3-Clause and Henry Spencer's terms, ISC, BSD-2-Clause, Unicode, public domain, MIT | `LLVM-third-party.txt` |
-| libstdc++, in the Linux archives | GPL-3.0 with the GCC Runtime Library Exception, whose section 1 says: "You have permission to propagate a work of Target Code formed by combining the Runtime Library with Independent Modules, even if such propagation would otherwise violate the terms of GPLv3, provided that all Target Code was generated by Eligible Compilation Processes. You may then convey such a combination under terms of your choice, consistent with the licensing of the Independent Modules". Parts have notices of Hewlett-Packard and Silicon Graphics too | `libstdc++-COPYING3`, `libstdc++-COPYING.RUNTIME`, `libstdc++-more-notices.txt` |
+| libstdc++ and, after 23.1.3-4, libgcc, in the Linux archives | GPL-3.0 with the GCC Runtime Library Exception, whose section 1 says: "You have permission to propagate a work of Target Code formed by combining the Runtime Library with Independent Modules, even if such propagation would otherwise violate the terms of GPLv3, provided that all Target Code was generated by Eligible Compilation Processes. You may then convey such a combination under terms of your choice, consistent with the licensing of the Independent Modules". Parts have notices of Hewlett-Packard and Silicon Graphics too . libgcc's arithmetic for 128-bit and 16-bit floating point is under the LGPL 2.1 or later, with a permission to link it into other programs | `libstdc++-COPYING3`, `libstdc++-COPYING.RUNTIME`, `libstdc++-more-notices.txt`, `libgcc-soft-fp.txt`, `LGPL-2.1.txt` |
 
-A program you distribute should carry LLVM's license and the notices in `LLVM-third-party.txt`, and on Linux libstdc++'s. Packages up to 23.1.3-3 have only `LLVM-LICENSE.TXT`.
+A program you distribute should carry LLVM's license and the notices in `LLVM-third-party.txt`, and on Linux those of libstdc++ and libgcc. Packages up to 23.1.3-3 have only `LLVM-LICENSE.TXT`.

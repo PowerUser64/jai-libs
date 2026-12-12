@@ -255,7 +255,7 @@ jobs:
           name: ${{ inputs.lib }}-${{ matrix.plat }}
           path: bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
           compression-level: 1
 
   # mode=build: packs what was built as a release would, checks the packing, and keeps it with its checksums for 7 days.
@@ -291,7 +291,7 @@ jobs:
           name: packed-${{ inputs.lib }}
           path: assets
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
           compression-level: 0
 
   publish:
