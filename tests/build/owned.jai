@@ -256,6 +256,9 @@ manifests :: () {
     defer libraries.count -= 1;
     check(joined(linked_with(l, true), " ") == "a-b only-there llvm-faust", "what's linked on Windows: %", joined(linked_with(l, true), " "));
     check(joined(linked_with(l, false), " ") == "a-b llvm-faust", "and elsewhere: %", joined(linked_with(l, false), " "));
+    // What only publishing reads. A key that this build doesn't know would stop every command.
+    l, problem = parse_manifest("shared = [\"linux-x64\"]\nlicense = \"MIT; more\"\nlicense_files = [\"vendor/LICENSE\"]\nsource = [\"https://example.org/a-1.2.tar.gz\"]\nsource_without = [\"a-1.2/b/c d.syx\"]\n");
+    check(problem == "", "the keys for publishing: %", problem);
     for string.["needs = [\"a/b\"]", "archive = \"a/b\"", "version = \"1/2\"", "run = \"a", "run = [\"a\"", "frob = \"a\""] { l, problem = parse_manifest(it); check(problem.count > 0, "%", it); }
 }
 

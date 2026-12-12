@@ -29,7 +29,7 @@ else #assert false "no published archives exist for this OS and CPU";
 PAUSED :: string.["libs/shell"];
 
 // Keys that only publishing reads.
-PUBLISHING_KEYS :: string.["shared", "license", "source", "license_files"];
+PUBLISHING_KEYS :: string.["shared", "license", "source", "source_without", "license_files"];
 
 repository: string;        // the absolute path of this repository, with forward slashes and none at the end
 libraries: [..] Library;
