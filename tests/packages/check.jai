@@ -138,14 +138,20 @@ main :: () {
     print("ALL PASSED\n");
 }
 
-// The one folder that people download has every library but those kept apart, and the program in its README works.
+// What people download has every library in `modules`, but those kept apart for their license, which are in `modules-gpl`, and the program in its README works.
 check_archive :: (modules: string, entries: [] Entry, scratch: string) {
     for string.["README.md", "VERSIONS.md", "LICENSES.md"] {
         if !file_exists(tprint("%/%", modules, it)) fail("the archive has no modules/%", it);
     }
     for entries {
         there := file_exists(tprint("%/%/PACKAGE.txt", modules, it.name));
-        if it.apart && there fail("the archive has %, which is kept apart for its license", it.name);
+        if it.apart {
+            gpl := tprint("%/all/modules-gpl", scratch);
+            if there fail("the archive has % in modules, and it's kept apart for its license", it.name);
+            check_library_files(gpl, it.name);
+            // Found when its folder is named.
+            compile_and_run(it.name, tprint("%/%/examples/%.jai", gpl, it.name, first_program(it.name)), gpl, tprint("%/all/run-%", scratch, it.name), "", tprint("%/%", gpl, it.name));
+        }
         if !it.apart {
             if !there fail("the archive has no %", it.name);
             else check_library_files(modules, it.name);

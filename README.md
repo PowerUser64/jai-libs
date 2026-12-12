@@ -259,7 +259,10 @@ This repository's own code is under the [MIT License](LICENSE). [NOTICE](NOTICE)
 | macOS x64 | [jai-libs-macos-x64.tar.gz](https://github.com/PowerUser64/jai-libs/releases/latest/download/jai-libs-macos-x64.tar.gz) |
 | Windows x64 | [jai-libs-windows-x64.zip](https://github.com/PowerUser64/jai-libs/releases/latest/download/jai-libs-windows-x64.zip) |
 
-Unpack it beside your `main.jai`. You get a folder `modules`, which Jacket finds by itself: `jaic main.jai -exe main`. Its `README.md` has the rest, and `VERSIONS.md` the versions and which of them are known to work with the official compiler. `staffpad-timestretch` isn't in it, as it's under the GPL.
+Unpack it beside your `main.jai`. You get a folder `modules`, which Jacket finds by itself: `jaic main.jai -exe main`. Its `README.md` has the rest, and `VERSIONS.md` the versions and which of them are known to work with the official compiler. `staffpad-timestretch` is in a folder of its own, `modules-gpl`, as it's under the GPL.
+
+**Each library has its own license:** check [those of the libraries that you use](#licenses) before you distribute a program.
+
 [SHA256SUMS](https://github.com/PowerUser64/jai-libs/releases/latest/download/SHA256SUMS) has the checksums.
 
 **One library:** every version of a library is a [release](https://github.com/PowerUser64/jai-libs/releases), named `<library>-<version>`. Choose the file for your platform:

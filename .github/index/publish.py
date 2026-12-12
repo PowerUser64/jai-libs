@@ -54,12 +54,15 @@ def gather(repo, tag, index_path, all_folder, to):
 
 
 def notes(repo, index):
-    count = sum(not library["versions"][library["latest"]]["kept_apart"] for library in index["libraries"].values())
+    count = len(index["libraries"])
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "LICENSE_NOTE.md"), encoding="utf-8") as f:
+        licenses = f.read().strip()
     latest = f"https://github.com/{repo}/releases/latest/download"
     rows = "".join(f"| {platform} | [{item['file']}]({item['url']}) | {item['size'] / 1e6:.0f} MB |\n" for platform, item in sorted(index["all"]["platforms"].items()))
     return (f"**All {count} libraries in one download**, each in its newest released version. Unpack it beside your `main.jai`, and read `modules/README.md`.\n\n"
+            f"{licenses}\n\n"
             f"| Platform | File | Size |\n|---|---|---|\n{rows}\n"
-            "staffpad-timestretch is under the GPL and kept apart: `modules/README.md` says where it is. The `-source.tar.gz` files are the source of libraries under the LGPL and of some others. "
+            "The `-source.tar.gz` files are the source of libraries under the LGPL and of some others. "
             "`SHA256SUMS` has the checksum of every file.\n\n"
             f"`index.json` lists every version of every library: each platform's URL, SHA-256 and size, its license, what it needs, and whether it's known to work with the official compiler. "
             f"The newest is always at {latest}/index.json")

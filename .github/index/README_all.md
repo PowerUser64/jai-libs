@@ -2,6 +2,8 @@
 
 {count} libraries for Jai, from <https://github.com/PowerUser64/jai-libs>, in one `modules` folder. Each is the package that was released, with the version in [VERSIONS.md](VERSIONS.md).
 
+{note}
+
 **Not every library is ready for use.** Some can damage or lose files: look at a library's status in the [list of libraries](https://github.com/PowerUser64/jai-libs#libraries) before you use it.
 
 ## With Jacket
@@ -44,11 +46,11 @@ Your program contains only the libraries it imports. Jacket finds a `modules` fo
 
 Its folder has a `README.md` with a quick start, examples in `examples/`, and `PACKAGE.txt`.{windows_note}
 
-{gpl}
+**staffpad-timestretch is in `modules-gpl`**, beside `modules`, as it's under the GPL. No program finds it there by itself. To use it, name that folder: `jaic main.jai -import_dir modules-gpl -exe main`.
 
 ## Licenses
 
-Each library has its own license, and some contain code under several. [LICENSES.md](LICENSES.md) lists them, and where the texts are in this folder. If you distribute a program, include the texts for the libraries it contains.
+See the note at the top. [LICENSES.md](LICENSES.md) lists each library's license, and where the texts are. If you distribute a program, include the texts for the libraries it contains.
 
 The source of the libraries under the LGPL, and of some others, is in the same release as this file. LICENSES.md names the archives.
 

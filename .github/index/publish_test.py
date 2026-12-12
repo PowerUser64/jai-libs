@@ -87,6 +87,9 @@ else:
     sys.exit(f"the pretend gh doesn't know {args}")
 '''
 
+with open(f"{HERE}/LICENSE_NOTE.md") as f:
+    NOTE = f.read().strip()
+
 wrong = count = 0
 
 
@@ -146,14 +149,14 @@ def packages(root, change=None):
     return libraries
 
 
-def run(root, script, *args, fail="", stable="", gpl="no"):
-    env = dict(os.environ, PATH=f"{root}/bin:{os.environ['PATH']}", GH_ROOT=root, FAIL=fail, PUBLISH_WAIT="0", TEST_WITH_GPL=gpl, PUBLISH_STABLE=stable or f"file://{root}/stable.json", TMPDIR=root)
+def run(root, script, *args, fail="", stable=""):
+    env = dict(os.environ, PATH=f"{root}/bin:{os.environ['PATH']}", GH_ROOT=root, FAIL=fail, PUBLISH_WAIT="0", PUBLISH_STABLE=stable or f"file://{root}/stable.json", TMPDIR=root)
     r = subprocess.run([sys.executable, "-I", f"{HERE}/{script}", *args], env=env, capture_output=True, text=True)
     return r.returncode, r.stdout + r.stderr
 
 
-def make(root, out="all", gpl="no"):
-    return run(root, "make_all.py", f"{root}/index.json", f"{root}/packages", f"{root}/{out}", gpl=gpl)
+def make(root, out="all"):
+    return run(root, "make_all.py", f"{root}/index.json", f"{root}/packages", f"{root}/{out}")
 
 
 def read(path):
@@ -174,24 +177,18 @@ with tempfile.TemporaryDirectory() as root:
     for platform in PLATFORMS:
         file = result["platforms"][platform]["file"]
         files = read(f"{root}/all/{platform}/{file}")
-        wanted = {f"modules/{path}": data for name in ("zstd", "soxr", "midi") for path, data in read(f"{root}/packages/{libraries[name]['versions'][libraries[name]['latest']]['platforms'][platform]['file']}").items()}
+        wanted = {f"{'modules-gpl' if name == 'gpl' else 'modules'}/{path}": data for name in ("zstd", "soxr", "midi", "gpl") for path, data in read(f"{root}/packages/{libraries[name]['versions'][libraries[name]['latest']]['platforms'][platform]['file']}").items()}
         own = {f"modules/{name}" for name in ("README.md", "VERSIONS.md", "LICENSES.md")}
         check(f"{platform}: the packages' files, and three more", {k: v for k, v in files.items() if k not in own} == wanted and own <= set(files), sorted(files))
-        check(f"{platform}: nothing that's kept apart", not any("modules/gpl/" in path for path in files))
+        check(f"{platform}: what's kept apart is in a folder of its own", not any(path.startswith("modules/gpl/") for path in files) and {path.split("/")[1] for path in files if path.startswith("modules-gpl/")} == {"gpl"})
         check(f"{platform}: the checksum and size", result["platforms"][platform] == {"file": file, "sha256": sha(f"{root}/all/{platform}/{file}"), "size": os.path.getsize(f"{root}/all/{platform}/{file}")})
         readme, versions, licenses = (files[f"modules/{name}.md"].decode() for name in ("README", "VERSIONS", "LICENSES"))
-        check(f"{platform}: the README", "releases/tag/gpl-4" in readme and "3 libraries" in readme and "{platform}" not in readme and "```jai\n" in readme, readme)
-        check(f"{platform}: the versions", "| zstd | 1 | works (round 13) |" in versions and "| soxr | 2-1 | unknown |" in versions, versions)
-        check(f"{platform}: the licenses", "[LICENSE](zstd/LICENSE), [vendor/licenses/other.txt](zstd/vendor/licenses/other.txt)" in licenses and "soxr-2-1-source.tar.gz |" in licenses, licenses)
+        check(f"{platform}: the README", "-import_dir modules-gpl" in readme and "3 libraries" in readme and "{platform}" not in readme and NOTE in readme.split("\n## ")[0] and "```jai\n" in readme, readme)
+        check(f"{platform}: the versions", "| zstd | 1 | works (round 13) |" in versions and "| soxr | 2-1 | unknown |" in versions and "| gpl | 4 |" in versions, versions)
+        check(f"{platform}: the licenses", "[LICENSE](zstd/LICENSE), [vendor/licenses/other.txt](zstd/vendor/licenses/other.txt)" in licenses and "soxr-2-1-source.tar.gz |" in licenses and "[LICENSE](../modules-gpl/gpl/LICENSE)" in licenses, licenses)
     check("the source archive", list(result["sources"]) == ["soxr"] and result["sources"]["soxr"]["sha256"] == sha(f"{root}/packages/soxr-2-1-source.tar.gz") == sha(f"{root}/all/sources/soxr-2-1-source.tar.gz"))
     make(root, "again")
     check("the same packages give the same archives", all(sha(f"{root}/all/{p}/{result['platforms'][p]['file']}") == sha(f"{root}/again/{p}/{result['platforms'][p]['file']}") for p in PLATFORMS))
-    code, said = make(root, "with_gpl", gpl="yes")
-    without, both = (read(f"{root}/{out}/linux-x64/jai-libs-linux-x64.tar.gz") for out in ("all", "with_gpl"))
-    check("with the GPL port: it's in a folder of its own, and nothing else is there", code == 0 and {k for k in both if not k.startswith("modules/")} == {f"modules-gpl/{path}" for path in read(f"{root}/packages/gpl-any.tar.gz")}
-          and {k for k in both if k.startswith("modules/")} == set(without), said)
-    check("and the texts say so", b"-import_dir modules-gpl" in both["modules/README.md"] and b"3 libraries" in both["modules/README.md"] and b"[LICENSE](../modules-gpl/gpl/LICENSE)" in both["modules/LICENSES.md"] and b"| gpl | 4 |" in both["modules/VERSIONS.md"]
-          and b"modules-gpl" not in without["modules/README.md"] and b"| gpl |" not in without["modules/VERSIONS.md"] + without["modules/LICENSES.md"])
     with open(f"{root}/packages/soxr-linux-x64.tar.gz", "ab") as f:
         f.write(b"x")
     code, said = make(root, "third")
@@ -209,6 +206,18 @@ refused("a file outside the library's folder is refused", lambda name, platform,
 refused("one that climbs out is refused", lambda name, platform, files: files.update({f"{name}/../x": b"x"}), "outside")
 refused("names that differ only in case are refused", lambda name, platform, files: files.update({f"{name}/License": b"x"}), "differ only in case")
 refused("a library without a license text is refused", lambda name, platform, files: [files.pop(f"{name}/LICENSE"), files.pop(f"{name}/vendor/licenses/other.txt")], "has no license text")
+
+
+# A library under the GPL or LGPL that the note doesn't name.
+with tempfile.TemporaryDirectory() as root:
+    for license, name, ok in (("LGPL-2.1-or-later; MIT", "soxr", True), ("LGPL-2.1-or-later; MIT", "midi", False), ("GPL-2.0-or-later", "midi", False), ("AGPL-3.0", "zstd", False), ("BSD-3-Clause, chosen from that or GPL-2.0", "zstd", True)):
+        case = f"{root}/{name}{license[:4]}"
+        libraries = packages(case)
+        libraries[name]["versions"][libraries[name]["latest"]]["license"] = license
+        with open(f"{case}/index.json", "w") as f:
+            json.dump({"libraries": libraries}, f)
+        code, said = make(case)
+        check(f"{name} under {license}", (code == 0) == ok and (ok or "LICENSE_NOTE.md doesn't name it" in said), said)
 
 
 # Publishing.
@@ -245,6 +254,7 @@ with tempfile.TemporaryDirectory() as root:
     check("it's published, under a number that no draft has", code == 0 and len(new) == 1 and new[0]["tag_name"] == "index-12" and not new[0]["draft"] and new[0]["latest"], said)
     folder = f"{root}/files/{new[0]['id']}"
     files = sorted(os.listdir(folder))
+    check("its notes have the note about licenses, whole", NOTE in new[0]["body"], new[0]["body"])
     check("it has everything", files == sorted(["index.json", "SHA256SUMS", "soxr-2-1-source.tar.gz", *(f"jai-libs-{p}.{'zip' if p == 'windows-x64' else 'tar.gz'}" for p in PLATFORMS)]), files)
     with open(f"{folder}/SHA256SUMS") as f:
         sums = dict(reversed(line.strip().split("  ")) for line in f)
