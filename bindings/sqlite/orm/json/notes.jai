@@ -169,6 +169,7 @@ stored_members :: (info: *Type_Info_Struct) -> Json_Members {
     out: Json_Members;
     out.info = info;
     work_out_members(*out);
+    out.problem = copy_string(out.problem);    // Kept for the whole compile, and what is in temporary storage isn't.
     array_add(*stored_members_known, out);
     return out;
 }

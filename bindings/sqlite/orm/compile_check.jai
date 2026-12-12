@@ -264,7 +264,7 @@ schema_connection :: (ddl: string) -> db: *void, problem: string {
     name := ":memory:";
     sqlite.open_(temp_c_string(name), *entry.db);
     if sqlite.exec_(entry.db, temp_c_string(ddl), null, null, null) != 0 {
-        entry.problem = tprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(entry.db)));
+        entry.problem = sprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(entry.db)));    // Kept, as the connection is.
     }
     array_add(*compile_time_connections, entry);
     return entry.db, entry.problem;

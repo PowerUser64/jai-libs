@@ -802,7 +802,10 @@ take_defaults_from_initializers :: (info: *Type_Info_Struct, columns: [] Model_C
             initial = NewArray(info.runtime_size, u8).data;    // No initializer at all means a zeroed struct.
             if info.initializer info.initializer(initial);
         }
-        it.default_sql, it.default_problem = initializer_sql(it, initial + it.offset);
+        // Kept for the whole compile, and what is in temporary storage isn't.
+        sql, problem := initializer_sql(it, initial + it.offset);
+        it.default_sql     = copy_string(sql);
+        it.default_problem = copy_string(problem);
     }
 }
 
