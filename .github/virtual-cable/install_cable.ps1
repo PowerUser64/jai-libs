@@ -100,12 +100,3 @@ foreach ($try in 1..30) {
 }
 $ends | Format-Table -AutoSize Status, FriendlyName, InstanceId | Out-String | Write-Host
 if ($ends.Count -lt 2) { throw "the cable's two ends didn't appear" }
-
-# May programs record? Windows' setting for the microphone, which is for the whole machine, for this user, and for programs that aren't apps.
-foreach ($key in 'HKLM:', 'HKCU:') {
-    foreach ($part in '', '\NonPackaged') {
-        $path = "$key\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$part"
-        $value = (Get-ItemProperty -Path $path -Name Value -ErrorAction SilentlyContinue).Value
-        Write-Host "microphone, $key$part`: $(if ($value) { $value } else { 'not set' })"
-    }
-}

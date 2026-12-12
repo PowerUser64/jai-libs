@@ -60,7 +60,21 @@ jobs:
       - name: Install VB-CABLE
         timeout-minutes: 8
         run: .github/virtual-cable/install_cable.ps1
+      # The machine starts without permission to record, and that has to be a clear error.
+      - name: Recording is refused
+        timeout-minutes: 5
+        working-directory: bindings/miniaudio
+        env: {MINIAUDIO_CABLE: "refused"}
+        run: |
+          jacket test --no-capture --exact recording_without_permission_is_a_clear_error 2>&1 | Tee-Object refused.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Quiet -Pattern 'PASS .* recording_without_permission_is_a_clear_error' refused.txt)) { Write-Host "::error::the test didn't run"; exit 1 }
+      - name: Let this user's programs record
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: .github/virtual-cable/allow_recording.ps1
       - name: Play and record through the cable
+        if: ${{ !cancelled() }}
         timeout-minutes: 8
         working-directory: bindings/miniaudio
         env: {MINIAUDIO_CABLE: "yes"}

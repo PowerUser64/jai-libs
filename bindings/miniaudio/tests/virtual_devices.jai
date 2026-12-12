@@ -92,7 +92,8 @@ measure :: (samples: [] float, channels: int, channel: int, first: int, count: i
     }
     level := 2 * sqrt(re * re + im * im) / count;
     rest := power / count - level * level / 2;
-    return level, sqrt(2 * max(rest, 0));
+    if rest < 0 rest = 0; // rounding; and a NaN stays one
+    return level, sqrt(2 * rest);
 }
 
 // The stretch of 0.1 s with the least beside the tone. A busy machine can make a server leave gaps, and one such stretch without any shows
@@ -246,7 +247,7 @@ check_round_trip :: (t: *Test, p: *Devices, sink: string, source: string, play_r
         // A hundredth of the level, and noise 46 dB under it: far more than 16 bits or a resampler add, and far less than a wrong
         // channel, pitch, level or a gap.
         expect_near(level, tone.levels[channel], 0.01 * tone.levels[channel]);
-        expect(rest < 0.005 * tone.levels[channel], tprint("channel %: % beside the tone", channel, rest));
+        assert_that(rest, less_than(0.005 * tone.levels[channel]));
     }
 }
 
@@ -542,11 +543,11 @@ check_playing_keeps_time :: (t: *Test, c: *Cable) {
     error = stop(*device);
     expect(error.kind == .NONE, error_text(error));
     log(t, "% frames a second", rate);
-    expect(rate > 0.8 * VIRTUAL_RATE && rate < 1.2 * VIRTUAL_RATE, tprint("% frames a second", rate));
+    expect_near(rate, VIRTUAL_RATE, 0.2 * VIRTUAL_RATE);
 }
 
 a_cable_gives_back_what_is_played :: (t: *Test) {
-    if !environment_variable("MINIAUDIO_CABLE") skip(t, "no virtual cable");
+    if environment_variable("MINIAUDIO_CABLE") != "yes" skip(t, "no virtual cable");
     for backend: CABLE_BACKENDS {
         c, ok := open_cable(t, backend);
         defer close_devices(*c.devices);
@@ -562,3 +563,24 @@ a_cable_gives_back_what_is_played :: (t: *Test) {
         run(t, tprint("%_refuses_what_isnt_there", backend), (t: *Test, c: *Cable) { check_missing_device(t, *c.devices, c.sink); }, *c);
     }
 } @test
+
+#if OS == .WINDOWS {
+    // CI runs this before it allows recording. WASAPI says what's wrong, and the other two only that it failed.
+    recording_without_permission_is_a_clear_error :: (t: *Test) {
+        if environment_variable("MINIAUDIO_CABLE") != "refused" skip(t, "only where recording isn't allowed");
+        for backend: CABLE_BACKENDS {
+            c, ok := open_cable(t, backend);
+            defer close_devices(*c.devices);
+            if !ok continue;
+            tape: Tape;
+            device, error := open_device(*c.devices.audio, .{kind = .CAPTURE, capture_channels = 2, capture_device = c.source}, *tape, record_f32);
+            defer close(*device);
+            log(t, "%: %", backend, error_text(error));
+            expect(error.kind != .NONE && device.handle == null, "recording wasn't refused");
+            if backend == .WASAPI {
+                expect_equal(error.kind, Miniaudio_Error_Kind.DEVICE_FAILED);
+                expect(Str.contains(error.message, "Let desktop apps access your microphone"), error.message);
+            }
+        }
+    } @test
+}
