@@ -93,9 +93,9 @@ script(out_of(unpack % ("0" * 64)))
 refuses("sources that aren't what they should be", ["libs", "made", "force", "offline"], "ended with exit code 1", "sha256 mismatch")
 check((lib / ARCHIVE).read_bytes() == good and (downloads / "made.zip").exists(), "then the archive and the download stay")
 
-def packed(*entries):
+def packed(*entries, format=tarfile.GNU_FORMAT):
     """made.tar.gz in .build/downloads, of (name, text, or None for a link to x)."""
-    with tarfile.open(downloads / "made.tar.gz", "w:gz") as t:
+    with tarfile.open(downloads / "made.tar.gz", "w:gz", format=format) as t:
         for name, text in entries:
             i = tarfile.TarInfo(name)
             if text is None: i.type, i.linkname = tarfile.SYMTYPE, "x"; t.addfile(i)
@@ -105,8 +105,11 @@ def packed(*entries):
 SOURCE = ("made-1/from_tar.c", b"int from_tar(void) { return 3; }\n")
 untar = unpack.replace("made.zip", "made.tar.gz").replace("from_zip", "from_tar")
 looks = '\n    print("a link: %\\n", file_exists(".build/made-1/link"));'
-script(out_of(untar % packed(SOURCE, ("made-1/\u8fd9", b"x"), ("made-1/link", None)) + looks))
-passes("sources with a name that isn't ASCII, and a link, which is left out", ["libs", "made", "force", "offline"], "built from source", "a link: false")
+# As libgit2's has it, and as a record in UTF-8, which Windows' tar can't list, so the build fails there and says so. None of the libraries has one.
+for format in (tarfile.GNU_FORMAT, tarfile.PAX_FORMAT):
+    script(out_of(untar % packed(SOURCE, ("made-1/\u8fd9", b"x"), ("made-1/link", None), format=format) + looks))
+    if WINDOWS and format == tarfile.PAX_FORMAT: refuses("a name that Windows' tar can't list", ["libs", "made", "force", "offline"], "tar -tf failed")
+    else: passes("sources with a name that isn't ASCII, and a link, which is left out", ["libs", "made", "force", "offline"], "built from source", "a link: false")
 good = (lib / ARCHIVE).read_bytes()
 for bad in ("../out.txt", "made-1/../../out.txt", "/out.txt", "made-1\\350\\out.txt", "made-1/a\\b", "C:/out.txt"):
     script(out_of(untar % packed(SOURCE, (bad, b"x"))))

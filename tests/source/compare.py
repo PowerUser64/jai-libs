@@ -2,7 +2,7 @@
 
     python3 -I tests/source/compare.py <output folder, not there yet> <library>... [jobs=<n>] [before=<commit>]
 
-It wants a checkout that nothing else uses: it deletes these libraries' lib/ and .build/, but for what was downloaded. For each library it runs
+It wants a checkout that nothing else uses, with a short path on Windows, where the old build can't write paths of more than 259 letters: it deletes these libraries' lib/ and .build/, but for what was downloaded. For each library it runs
 
     jaic tools/build_libs.jai -interp -- force       and tools/make_shared.jai, if the library publishes a shared library for this platform and zig is here
     jaic build_new.jai - libs <library> force        and build_new.jai - shared <library>
@@ -13,7 +13,7 @@ doesn't, what it can't help changing is left out of the comparison, and it's sai
 On Windows an object can also hold the folder that it was made in, and MSVC has no documented flag against that. If a member differs where two old builds agree, the old build runs once more, in a copy
 of the repository in a folder whose path is as long as that of the new build's copy. Then
   - every member that differs between old and new must differ between the old build in its two folders too;
-  - against that second one, the members must have the same names and order. With the one random name in the path made the same in both, they have the same bytes (SAME BUT FOR THE FOLDER), or the
+  - against that second one, the members must have the same names and order. With the one random name in the path, and the hashes of it that MSVC and CMake put into names, made the same in both, they have the same bytes (SAME BUT FOR THE FOLDER), or the
     same symbols and sections, but for debug information, and checksums and hashes of what holds the path (SAME BUT FOR DEBUG INFORMATION AND PATHS). A byte of code that's changed must be noticed.
 
 If even that differs between two old builds, members' names and the symbols that each defines and wants must be the same, and it says SYMBOLS ONLY.
@@ -117,7 +117,10 @@ def moved(name, folder):
     shutil.rmtree(top.parent)
     return found
 
-def plain_place(body): return re.sub(rb"A0x[0-9a-f]{8}", b"A0x", re.sub(rb"r-[0-9a-f]{16}", b"r-", body))
+def plain_place(body):
+    """Without the random name in the new build's path, and what's a hash of a path with it: MSVC's of a file for names without a namespace, and CMake's in place of the beginning of an object's long path."""
+    body = re.sub(rb"r-[0-9a-f]{16}", b"r-", body)
+    return re.sub(rb"(\.dir[\\/])[0-9a-f]{32}(?=[\\/])", rb"\1", re.sub(rb"A0x[0-9a-f]{8}", b"A0x", body))
 
 def coff(body):
     """(sections, symbols) of a COFF object, in order, or None for another member. A section is (name, flags, bytes, relocations), and a symbol (name, value, section, type, class, what follows it)."""
