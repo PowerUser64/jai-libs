@@ -10,6 +10,10 @@ Only what can break a program or matters for your files, newest first. Versions 
 - in fragmented MP4 and M4A files that store absolute positions, with any amount of room;
 - in some files whose extension was wrong, such as an M4A named `.mp3`.
 
+In a WAV or AIFF that doesn't say how long its audio is, or claims more than it has, `save` put the tags before or into the audio, where they're heard as noise.
+
+In a Matroska file with FLAC in it, it could put the tags into the middle of the file, if the file was opened from memory or its name didn't say what it is.
+
 Calling it twice on one open MP4 or Matroska file could leave a file that TagLib can't open.
 
 Now it succeeds, or fails and leaves the file as it was. [What can still go wrong](README.md#writing-to-peoples-files) is in the README.

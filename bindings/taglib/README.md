@@ -41,6 +41,8 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
@@ -137,7 +139,7 @@ With these files, `save` can be refused, with nothing written, or do less well:
 |---|---|
 | WAV and AIFF that don't say how long their audio is, as when a recorder has crashed, or that end with something that isn't a chunk, such as an ID3v1 tag | `.INVALID_FILE` |
 | M4A with a tag whose own name has a colon in it, such as `PERFORMER:GUITAR` | `.REJECTED` until that tag is removed, as TagLib can't write it |
-| MP3, WAV, AIFF, DSDIFF or TrueAudio that's given an empty text as the first of several values | `.REJECTED` |
+| MP3, WAV, AIFF, DSF, DSDIFF or TrueAudio that's given an empty text as the first of several values | `.REJECTED`, or `.IO` for a WAV that had no tags |
 | MP4 of nearly 4 GB, whose tables have 32 bits | `.IO` if the tags would move the audio past 4 GB |
 | Ogg that's already damaged, with something else between its pages | Can play worse after a save. All of its audio is kept, but TagLib numbers only the pages before the damage anew |
 | Any, on a full disk with btrfs, ZFS or APFS, which write changed data to a new place | Untested. A full disk was only tried on tmpfs |
