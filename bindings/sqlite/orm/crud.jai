@@ -228,7 +228,7 @@ find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
     s, err := orm_prepare(orm_conn(db), SQL);
     if err.kind return no_row(T), false, err;
     defer orm_release(*s);
-    err = bind_value(s, 1, key);
+    err = bind_number(s, 1, key, #run key_use(T), S64_MIN, S64_MAX, "");
     if err.kind return no_row(T), false, err;
     has_row:, err = step(s.stmt);
     if err.kind return no_row(T), false, with_sql(err, SQL);
@@ -311,7 +311,7 @@ delete_by_id :: (db: $D, $T: Type, key: $K) -> Sqlite_Error
     s, err := orm_prepare(orm_conn(db), SQL);
     if err.kind return err;
     defer orm_release(*s);
-    err = bind_value(s, 1, key);
+    err = bind_number(s, 1, key, #run key_use(T), S64_MIN, S64_MAX, "");
     if err.kind return err;
     return orm_run(*s);
 }
@@ -688,6 +688,10 @@ has_updatable_column :: (T: Type) -> bool {
     keys := key_columns(info);
     for columns_for_checks(info) if is_written(it) && !is_key_column(keys, it) return true;
     return false;
+}
+
+key_use :: (T: Type) -> Integer_Use {
+    return ifx is_u64(key_columns(cast(*Type_Info_Struct) T)[0].value_type) then Integer_Use.BITS else .COMPARED;
 }
 
 key_type_check :: (T: Type, K: Type) -> bool, string {

@@ -470,7 +470,7 @@ append_dynamic_value :: (b: *String_Builder, a: Orm_Col($T, $V), value: V) {
             return;
         }
     }
-    append_json_value(b, value);
+    append_json_value(b, value, by_bits = true);    // It has the column's own type.
 }
 
 is_enum_type :: (t: *Type_Info) -> bool {

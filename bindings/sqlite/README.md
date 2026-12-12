@@ -660,6 +660,12 @@ There are no outside users yet, but code from before these should know:
 - **A `[N] T` column with `@json` had a check for the size of a blob,** so that inserts failed unless the text happened to be as long. A table made then still has it: make a new one with `create_table_sql(T, name = "new")`, copy the rows over, drop the old one and rename.
 - **Storing infinity through `@json` is an error.** It used to store `null`, and then the row couldn't be read.
 - **A rebuild used to drop `AUTOINCREMENT`,** and `plan_schema` asked for one whenever an integer key was also `NOT NULL`, which Room writes. A table that lost it gives the ids of deleted rows to new ones. `select name, sql from sqlite_schema where type = 'table'` shows which have it. To give it back, create the table again with it in a migration, copy the rows, and put the highest id ever used into `sqlite_sequence`. If nothing recorded that id, use one safely above it.
+- **A `u64` of 2^63 or more used to be compared and written as the negative number with its bits,** so `delete_by_id(db, T, big)` could delete the row with the id -1, and a list of them never matched a `@u64_bits` column. Now:
+  - In a comparison it's the number it is: no integer equals it, and all are less. In a sum, or on a `@vector_filter` column, it's an error.
+  - Written to an `s64` column with `update_where`, or the `set` of an `upsert`, it's an error that names the column. So is any number that doesn't fit the member, such as 300 in a `u8`, which used to be stored and left a row that couldn't be read.
+  - A literal that doesn't fit stops the build.
+  - Its bits are still used with a `@u64_bits` column, with `&` and `|`, and in raw SQL, as in `sql("%(it.n) = %big")` and `fetch`.
+  - To find what was written wrongly, look for negative numbers where there should be none. `select id, n from t where n < 0` has them all, but only you can tell them from others.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs

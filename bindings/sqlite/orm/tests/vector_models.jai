@@ -440,6 +440,12 @@ nearest_models_with_vector_filters_matches_brute_force :: (t: *Test) {
         lang := "de";
         hits, err = nearest_models(db, Vec_Item, .embedding, query, k = 5, where = (#code it.price < limit && it.lang == lang),, temp);
         check(hits, err, items, query, (it: Vec_Item) -> bool { return it.price < 10 && it.lang == "de"; }, tprint("price and lang, query %", q), 5);
+        big: u64 = 0xffff_ffff_ffff_ffff;
+        _, big_error := nearest_models(db, Vec_Item, .embedding, query, k = 5, where = (#code it.category < big),, temp);
+        expect_equal(big_error.kind, Sqlite_Error_Kind.MISMATCH);
+        big = 2;
+        hits, err = nearest_models(db, Vec_Item, .embedding, query, k = 5, where = (#code it.category < big),, temp);
+        check(hits, err, items, query, (it: Vec_Item) -> bool { return it.category < 2; }, tprint("a small u64, query %", q), 5);
         list := int.[1, 5];
         hits, err = nearest_models(db, Vec_Item, .embedding, query, k = 8, where = (#code in(it.category, list) && it.rating == null),, temp);
         check(hits, err, items, query, (it: Vec_Item) -> bool { return (it.category == 1 || it.category == 5) && !it.rating.has_value; }, tprint("in and null, query %", q), 8);
