@@ -28,8 +28,15 @@ Example :: struct {
     compile_only: bool;    // it needs something the kit doesn't have
 }
 
+// A program beside the examples, named by its path under .out/stage/.
+Program :: struct {
+    path: string;          // without ".jai"
+    golden: bool;          // it must print exactly what is in the file beside it that ends in ".stdout"
+}
+
 Library :: struct {
-    name: string;
+    name: string;          // its folder in libs/
+    inside: string;        // or it's a module in the folder of this library, which comes before it
     raw: bool;             // has a c/ module of its own
     archive: string;       // the static archive's path in the library, without its ending
     c_source: string;      // its C file in csrc/, for BuildCpp
@@ -37,7 +44,9 @@ Library :: struct {
     models: bool;          // put models/ in it
     examples: [] Example;
     tests: [] string;
-    shared: string;        // a file in tests/ that the others need beside them, or ""
+    shared: string;        // a file in tests/ that the others need beside them, or "". It may have tests of its own
+    steps: bool;           // has programs in steps/<its name, / as _>/, from the simplest on. They run before its tests
+    programs: [] Program;
 }
 
 OFFLINE_MODEL :: "models/sherpa-onnx-zipformer-small-en-2023-06-26";
@@ -92,6 +101,52 @@ list_libraries :: () {
     add_example(*l, "hello");
     add_tests(*l, "api", "compile_time", "vectors", "zero_value");
     array_add(*libraries, l);
+
+    // SQLite is built without the vec1 extension, so nothing here searches vectors. The modules come in the order in which they
+    // build on each other: the binding, the ORM's JSON code, which needs no database, and the ORM. Its steps go from a model's SQL
+    // to filters, so that a failure in one hides nothing before it.
+    l = .{};
+    l.name = "sqlite";
+    l.raw = true;
+    l.archive = "lib/linux-x64/libsqlite3";
+    l.c_source = "sqlite_all.c";
+    add_example(*l, "hello");
+    add_example(*l, "notes");
+    add_tests(*l, "basics", "errors", "conventions", "files", "ownership", "functions", "callbacks", "vectors", "compile_time");
+    l.shared = "basics";
+    array_add(*libraries, l);
+
+    l = .{};
+    l.name = "sqlite/orm/json";
+    l.inside = "sqlite";
+    add_tests(*l, "json");
+    l.shared = "random";
+    array_add(*libraries, l);
+
+    l = .{};
+    l.name = "sqlite/orm";
+    l.inside = "sqlite";
+    l.steps = true;
+    add_program(*l, "sqlite/orm/tests/query_holes/by_jacket", golden = true);
+    add_program(*l, "sqlite/orm/tests/query_holes/by_the_orm", golden = true);
+    add_program(*l, "sqlite/orm/tests/query_holes/baked_constant", golden = true);
+    add_program(*l, "sqlite/examples/orm");
+    add_tests(*l, "helpers", "model", "values", "fetch", "crud", "cache", "migrate", "plan", "filter", "relations", "extras", "transaction", "transaction_check",
+        "ownership", "compile_check", "realworld");
+    l.shared = "helpers";
+    array_add(*libraries, l);
+
+    l = .{};
+    l.name = "sqlite/vector";
+    l.inside = "sqlite";
+    array_add(*libraries, l);
+}
+
+add_program :: (l: *Library, path: string, golden := false) {
+    list: [..] Program;
+    array_add(*list, ..l.programs);
+    array_add(*list, .{path, golden});
+    l.programs = list;
 }
 
 add_example :: (l: *Library, name: string, expected := "", arguments: ..string) {
@@ -139,7 +194,7 @@ run_libs :: () {
     for words {
         if it == "keep" { keep_programs = true; continue; }
         known := false;
-        for l: libraries if l.name == it known = true;
+        for l: libraries if l.name == it && !l.inside.count known = true;
         if known array_add(*wanted, it);
         else print("note: no library named \"%\" in this kit\n", it);
     }
@@ -165,7 +220,7 @@ run_libs :: () {
     check_the_kit();
 
     for * libraries {
-        if wanted.count && !has(wanted, it.name) continue;
+        if wanted.count && !has(wanted, it.name) && !(it.inside.count && has(wanted, it.inside)) continue;
         begin(it.name);
         try_library(it);
     }
@@ -328,7 +383,7 @@ first_place :: (text: string) -> string {
         while end < line.count && line[end] >= #char "0" && line[end] <= #char "9" end += 1;
         if end == colon + 5 continue;
         path := cut(line, 0, colon + 4);
-        for folder: string.["stage/", "stage_simple_link/", "generated_work/", "questions/", "generator/"] {
+        for folder: string.["stage/", "stage_simple_link/", "generated_work/", "questions/", "steps/", "generator/"] {
             at := find(path, folder);
             if at < 0 || (at > 0 && path[at-1] != #char "/") continue;
             inside := cut(path, at, path.count - at);
@@ -474,7 +529,7 @@ try_library :: (l: *Library) {
     root := tprint("%/%", stage, l.name);
     source := tprint("%libs/%", here, l.name);
     if !file_exists(source) { fail("%: its folder isn't in the kit", l.name); return; }
-    make_stage(l.name, source);
+    if !l.inside.count make_stage(l.name, source);
     if l.models {
         if file_exists(tprint("%models", here)) copy_folder(tprint("%models", here), tprint("%/models", root));
         else info("%: no models in this kit, so what needs one is skipped", l.name);
@@ -518,6 +573,7 @@ try_library :: (l: *Library) {
             array_add(*arguments, path);
         }
         if missing { skipped_step("%: compiles and links; its model isn't in the kit", label); continue; }
+        make_folder(tprint("%/examples", work_folder(tprint("% run", label))));    // sqlite's notes writes its database there.
         ran := run_program(label, built.program, ..arguments);
         if !ran.ok {
             save_messages(tprint("% run", label), ran.output);
@@ -528,6 +584,9 @@ try_library :: (l: *Library) {
         } else if it.expected.count pass("%: ran, and its output holds \"%\"", label, it.expected);
         else                        pass("%: ran, exit 0", label);
     }
+
+    if l.steps try_steps(l);
+    for l.programs try_program(it);
 
     // The test files.
     for l.tests {
@@ -542,6 +601,53 @@ try_library :: (l: *Library) {
             else                       fail("%: %: %", file, r.name, r.text);
         }
     }
+}
+
+// Each step is a program of its own that prints `PASS <its name>`, or says what was wrong.
+try_steps :: (l: *Library) {
+    folder := tprint("%steps/%", here, flat(l.name));
+    for files_in(folder, ".jai") {
+        id := cut(it, 0, it.count - 4);
+        label := tprint("% step %", l.name, id);
+        // In a folder of its own that can be written to, as the questions are.
+        make_folder(tprint("%/steps", out));
+        own := tprint("%/steps/%", out, flat(label));
+        make_folder(own);
+        copy_file_to(tprint("%/%", folder, it), tprint("%/%", own, it));
+        built := compile(label, "step", tprint("%/%", own, it), "-import_dir", stage, "-output_path", work_folder(label), "-exe", "step");
+        if !built.ok { fail("%: %", label, built.reason); continue; }
+        ran := run_program(label, built.program);
+        discard_program(built.program);
+        if ran.ok && contains(ran.output, tprint("PASS %", id)) { pass("%", label); continue; }
+        save_messages(tprint("% run", label), ran.output);
+        said := "";
+        for lines_of(ran.output) if begins(it, "FAIL ") said = cut(it, 5, it.count - 5);
+        if said.count fail("%: %", label, said);
+        else          fail("%: built, but running it failed (%)", label, ran.ended);
+    }
+}
+
+try_program :: (p: Program) {
+    built := compile(p.path, "program", tprint("%/%.jai", stage, p.path), "-import_dir", stage, "-output_path", work_folder(p.path), "-exe", "program");
+    if !built.ok { fail("%: %", p.path, built.reason); return; }
+    ran := run_program(p.path, built.program);
+    discard_program(built.program);
+    if !ran.ok {
+        save_messages(tprint("% run", p.path), ran.output);
+        fail("%: built, but running it failed (%)", p.path, ran.ended);
+        return;
+    }
+    if !p.golden { pass("%: ran, exit 0", p.path); return; }
+    wanted := lines_of(read_entire_file(tprint("%/%.stdout", stage, p.path)));
+    got := lines_of(ran.output);
+    for wanted {
+        if it_index < got.count && got[it_index] == it continue;
+        save_messages(tprint("% run", p.path), ran.output);
+        fail("%: line % of its output isn't \"%\"", p.path, it_index + 1, it);
+        return;
+    }
+    if got.count != wanted.count { fail("%: it printed % lines, not %", p.path, got.count, wanted.count); return; }
+    pass("%: ran, and printed the % lines it should", p.path, wanted.count);
 }
 
 make_archive :: (l: *Library, root: string) -> bool {
@@ -809,7 +915,7 @@ worker_tests :: (source: string, dir: string, shared: string) {
     set_build_options(options, w);
     compiler_begin_intercept(w);
     add_build_file(source, w);
-    if shared != "none" add_build_file(shared, w);
+    if shared != "none" && shared != source add_build_file(shared, w);
     print("%tests %\n", WORKER, wait_for_result(w, names_declared_in(source)));
     compiler_end_intercept(w);
 }

@@ -39,7 +39,7 @@
 // }
 // ```
 fetch_checked :: (db: $D, $schema: [] Type, $T: Type, $sql: string, args: ..Any, $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
-#modify { return fetch_modify(T, D); }
+#modify { ok, message := fetch_modify(T, D); return ok, message; }
 #expand {
     #run check_query(schema, T, sql, allow_extra, call);
     rows, err := fetch(db, T, sql, ..args, allow_extra = allow_extra);

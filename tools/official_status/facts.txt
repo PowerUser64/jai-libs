@@ -4,9 +4,6 @@
 #     When the text is gone, the check fails: then the problem is probably solved, and the line goes.
 # who <library> <text in the translator's message> <who or what removes it>
 #     For a problem that tools/translate reports. One that has no line here is shown as "nobody yet". The check fails for a line that matches nothing.
-fact	sqlite	known	orm/filter.jai	P%1 := (#insert,scope(call) %2);	ORM only: code it builds as text has `#insert,scope(call) "name"` with no semicolon in the text, which is an error there (round 6). With one it works (round 7)	ci/orm-official
-who	sqlite	Extensions/Json	ci/orm-json
-who	sqlite	ifx between	a look at the place: by reading, orm/dynamic.jai wants an s64 there, so it's harmless
 who	git2	ifx between	a look at the place: by reading, module.jai wants an s64 there, so it's harmless
 who	shell	Extensions/Regex	ci/uniform
 who	shell	Extensions/Io	ci/shell-cmd

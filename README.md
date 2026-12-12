@@ -97,7 +97,7 @@ Ports to Jai, in [ports/](ports/):
 - **sherpa-onnx:** the tests that need speech models don't run in CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
 - **shell:** it's being replaced by a smaller library for running commands and handling text. Programs written for this one will have to change.
 - **soloud:** two bugs of SoLoud's own remain: 3D distance gain is applied twice, and the Doppler effect is reversed.
-- **sqlite:** SQLite itself is solid. The ORM has known bugs, such as dropping `AUTOINCREMENT` when it rebuilds a table, and `u64` values of 2^63 or more that match the wrong rows. Fixes are being written, along with JSON code of its own.
+- **sqlite:** SQLite itself is solid. The ORM has known bugs, such as dropping `AUTOINCREMENT` when it rebuilds a table, and `u64` values of 2^63 or more that match the wrong rows. Fixes are being written.
 - **taglib:** only MP3, WAV and FLAC files are tested, and it writes to your files.
 - **testkit:** it will change when the new build system takes over the tests.
 
@@ -153,7 +153,7 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | sodium | ISC | |
 | soloud | zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL | |
 | soxr | **LGPL-2.1-or-later**; PFFFT BSD-style; Ooura notice | yes |
-| sqlite | Public domain | |
+| sqlite | Public domain; the ORM's float conversion BSL-1.0 | |
 | taglib | MPL-1.1, chosen from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0 | yes |
 | tree-sitter | MIT; ICU's UTF macros under the ICU license; uniform and its parts as below | |
 | vst3 | BSD-3-Clause; no right to the VST name or logo | |
