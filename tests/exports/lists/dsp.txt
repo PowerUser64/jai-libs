@@ -110,7 +110,6 @@ int24_to_float
 int32_to_float
 interleave
 inverse_frame
-inverse_of_frames
 irfft
 is_smoothing
 istft

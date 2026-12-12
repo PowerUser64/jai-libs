@@ -24,8 +24,9 @@ SYSTEMS :: string.["linux", "windows", "macos"];
 // Folders of a library that aren't modules for users.
 NOT_MODULES :: string.["c", "tests", "examples", "tools", "vendor", "benches", "target", "lib", "data", ".build"];
 
-// Not looked at: libs/shell is paused. libs/uniform/upstream is another project's code, which libs/uniform uses.
-LEFT_OUT :: string.["shell", "uniform/upstream"];
+// Not looked at: libs/shell is paused. libs/uniform/upstream is another project's code, which libs/uniform uses. sqlite/orm/json is the ORM's own: what users
+// are to have of it is public in sqlite/orm.
+LEFT_OUT :: string.["shell", "uniform/upstream", "sqlite/orm/json"];
 
 // Words that can't be asked about with #exists.
 KEYWORDS :: string.["if", "ifx", "else", "then", "while", "for", "case", "break", "continue", "return", "struct", "union", "enum", "enum_flags", "using", "cast", "xx", "null", "true", "false", "void", "defer", "inline", "no_inline",
