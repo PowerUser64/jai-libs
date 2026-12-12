@@ -397,7 +397,7 @@ mix :: (engine: Soloud, buffer: [] s16) -> frames: int {
 // ```
 render :: (engine: Soloud, seconds: float64) -> [] float32 {
     if !engine_open(engine, "render") return .[];
-    if !(seconds > 0) return .[];
+    if !(seconds == seconds && seconds > 0) return .[];
     frames := cast(int) (seconds * cast(float64) backend_sample_rate(engine) + 0.5);
     buffer := NewArray(frames * backend_channels(engine), float32, false);
     mix(engine, buffer);
@@ -409,7 +409,7 @@ render :: (engine: Soloud, seconds: float64) -> [] float32 {
 // of audio.
 render_until_finished :: (engine: Soloud, max_seconds: float64) -> [] float32 {
     if !engine_open(engine, "render_until_finished") return .[];
-    if !(max_seconds > 0) return .[];
+    if !(max_seconds == max_seconds && max_seconds > 0) return .[];
     channels := backend_channels(engine);
     block := backend_buffer_size(engine);
     limit := cast(int) (max_seconds * cast(float64) backend_sample_rate(engine) + 0.5);

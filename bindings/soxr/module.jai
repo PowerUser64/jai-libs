@@ -268,7 +268,7 @@ open_resampler :: (input_rate: float64, output_rate: float64, channels := 1, opt
 // assert(set_io_ratio(*r, 8) != ""); // beyond the maximum
 // ```
 open_variable_resampler :: (max_io_ratio: float64, channels := 1, options := Soxr_Options.{}) -> Soxr_Resampler, error: string {
-    if !(max_io_ratio >= 1 && max_io_ratio <= 1 << 20) {
+    if !(max_io_ratio == max_io_ratio && max_io_ratio >= 1 && max_io_ratio <= 1 << 20) {
         return .{}, tprint("soxr.open_variable_resampler: max_io_ratio must be from 1 to 1048576, not %", max_io_ratio);
     }
     r, error := create(max_io_ratio, 1, channels, options, true, "open_variable_resampler");
@@ -569,7 +569,7 @@ reset :: (r: *Soxr_Resampler) -> error: string {
 set_io_ratio :: (r: *Soxr_Resampler, io_ratio: float64, glide_frames := 0) -> error: string {
     if !r.handle return "soxr.set_io_ratio: this Soxr_Resampler isn't open; get one from open_variable_resampler";
     if !r.variable_rate return "soxr.set_io_ratio: this resampler has a fixed rate; open it with open_variable_resampler";
-    if !(io_ratio > 0 && io_ratio <= r.max_io_ratio) return tprint("soxr.set_io_ratio: the ratio must be above 0 and at most %, not %", r.max_io_ratio, io_ratio);
+    if !(io_ratio == io_ratio && io_ratio > 0 && io_ratio <= r.max_io_ratio) return tprint("soxr.set_io_ratio: the ratio must be above 0 and at most %, not %", r.max_io_ratio, io_ratio);
     if glide_frames < 0 return tprint("soxr.set_io_ratio: glide_frames must be at least 0, not %", glide_frames);
     c_error := C.soxr_set_io_ratio(r.handle, io_ratio, cast(u64) glide_frames);
     if c_error return soxr_error("set_io_ratio", c_error);
@@ -622,7 +622,7 @@ type_name :: (type: Soxr_Data_Type) -> string {
 
 check_rates :: (input_rate: float64, output_rate: float64, procedure: string) -> error: string {
     good :: (rate: float64) -> bool {
-        return rate > 0 && rate < FLOAT64_INFINITY;
+        return rate == rate && rate > 0 && rate < FLOAT64_INFINITY; // A NaN is above 0 on the official compiler
     }
     if !good(input_rate) return tprint("soxr.%: the input rate must be positive and finite, not %", procedure, input_rate);
     if !good(output_rate) return tprint("soxr.%: the output rate must be positive and finite, not %", procedure, output_rate);
@@ -635,7 +635,7 @@ create :: (input_rate: float64, output_rate: float64, channels: int, options: So
     if !(options.phase >= .LINEAR && options.phase <= .MINIMUM) return .{}, tprint("soxr.%: unknown phase %", procedure, cast(int) options.phase);
     if !(options.input_type <= .INT16) return .{}, tprint("soxr.%: unknown input type %", procedure, cast(int) options.input_type);
     if !(options.output_type <= .INT16) return .{}, tprint("soxr.%: unknown output type %", procedure, cast(int) options.output_type);
-    if !(options.gain >= 0 && options.gain < FLOAT64_INFINITY) return .{}, tprint("soxr.%: gain must be finite and at least 0, not %", procedure, options.gain);
+    if !(options.gain == options.gain && options.gain >= 0 && options.gain < FLOAT64_INFINITY) return .{}, tprint("soxr.%: gain must be finite and at least 0, not %", procedure, options.gain);
 
     PHASE_BITS :: u8.[0x00, 0x10, 0x30];
     recipe := (cast(C.C_Ulong) options.quality) | PHASE_BITS[options.phase];
