@@ -106,6 +106,10 @@ window_proc :: (hwnd: HWND, message: u32, wparam: u64, lparam: s64) -> s64 #c_ca
                 ev.kind = .RELEASE;
                 render(e, *ev);
                 InvalidateRect(hwnd, null, 0);
+            case WM_RBUTTONDOWN;
+                ev.kind = .MENU;
+                render(e, *ev);
+                InvalidateRect(hwnd, null, 0);
             case WM_MOUSEMOVE;
                 ev.kind = .MOVE;
                 render(e, *ev);

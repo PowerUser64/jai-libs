@@ -102,6 +102,7 @@ windows_dpi_as_a_scale :: (t: *Test) {
 
 // The host's scale stays, whatever the system says after.
 host_scale_wins :: (t: *Test) {
+    use_configuration(copy_string(temp_dir(t),, temp));
     class := make_plugin_class(Gui_Tester);
     host: Fake_Host;
     e, instance := make_test_editor(*class, *host);
@@ -192,6 +193,27 @@ scale_editor_checks :: () {
             run_timers(plugin, 3);
             g.get_size(plugin.plugin, *w, *h);
             expect(w == 150 && h == 190 && plugin.resize_requests == 1, tprint("the system's scale replaced the host's: % x %", w, h));
+
+            // The user drags the window's edge: the host asks what would fit, gives that, and the contents scale.
+            hints: C.clap_gui_resize_hints;
+            expect(g.can_resize(plugin.plugin) && g.get_resize_hints(plugin.plugin, *hints));
+            expect(hints.preserve_aspect_ratio && hints.aspect_ratio_width == 120 && hints.aspect_ratio_height == 152, tprint("%", hints));
+            w, h = 300, 310;
+            expect(g.adjust_size(plugin.plugin, *w, *h) && h <= 310 && w == 245, tprint("300 x 310 was adjusted to % x %", w, h));
+            expect(!g.set_size(plugin.plugin, 300, 310), "a size with another shape was taken");
+            expect(g.set_size(plugin.plugin, w, h), "the adjusted size was refused");
+            // At 109 DPI the editor's own size isn't the one that its height gives, and the host may give it back.
+            expect(g.set_scale(plugin.plugin, 109.0 / 96));
+            g.get_size(plugin.plugin, *w, *h);
+            expect(w == 136 && h == 173, tprint("at 109 DPI: % x %", w, h));
+            expect(g.adjust_size(plugin.plugin, *w, *h) && w == 136 && h == 173, tprint("its own size was adjusted to % x %", w, h));
+            expect(g.set_size(plugin.plugin, 136, 173), "its own size was refused");
+            w, h = 245, 310;
+            expect(g.set_size(plugin.plugin, w, h), "245 x 310 was refused");
+            gw, gh: u32;
+            g.get_size(plugin.plugin, *gw, *gh);
+            cw, ch = x_window_size(plugin.editor.display, plugin.editor.child);
+            expect(gw == w && gh == h && cw == w && ch == h, tprint("after set_size % x %: % x %, the window % x %", w, h, gw, gh, cw, ch));
             close_editor(plugin);
         }
 
@@ -271,6 +293,25 @@ scale_editor_checks :: () {
                 calls := frame.calls;
                 poll_vst3_view(view);
                 expect(frame.calls == calls, "the system's scale replaced the host's (VST3)");
+                // The user drags the window's edge.
+                expect_equal(view.lpVtbl.canResize(view), Vst3.kResultTrue);
+                rect := Vst3.ViewRect.{0, 0, 300, 310};
+                expect_equal(view.lpVtbl.checkSizeConstraint(view, *rect), Vst3.kResultTrue);
+                expect(rect.right == 245 && rect.bottom == 310, tprint("300 x 310 was constrained to %", rect));
+                expect_equal(view.lpVtbl.onSize(view, *rect), Vst3.kResultOk);
+                view.lpVtbl.getSize(view, *size);
+                cw, ch = x_window_size(window.display, window.child);
+                expect(size.right - size.left == 245 && size.bottom - size.top == 310 && cw == 245 && ch == 310, tprint("after onSize: %, the window % x %", size, cw, ch));
+                expect_equal(frame.calls, calls);       // the host knows its own size
+                // Its own size at 109 DPI, given back.
+                scale.lpVtbl.setContentScaleFactor(scale, 109.0 / 96);
+                view.lpVtbl.getSize(view, *rect);
+                expect(rect.right == 136 && rect.bottom == 173, tprint("at 109 DPI: %", rect));
+                expect_equal(view.lpVtbl.checkSizeConstraint(view, *rect), Vst3.kResultTrue);
+                expect(rect.right == 136 && rect.bottom == 173, tprint("its own size was constrained to %", rect));
+                expect_equal(view.lpVtbl.onSize(view, *rect), Vst3.kResultOk);
+                view.lpVtbl.getSize(view, *rect);
+                expect(rect.right == 136 && rect.bottom == 173, tprint("its own size became %", rect));
                 scale.lpVtbl.release(scale);
             }
             view.lpVtbl.removed(view);
@@ -311,6 +352,56 @@ scale_editor_checks :: () {
             view.lpVtbl.getSize(view, *size);
             expect(size.right - size.left == 150 && size.bottom - size.top == 190, tprint("VST3 size once open: %", size));
             view.lpVtbl.removed(view);
+        }
+
+        // The menu, through a real window: a right click on the background, then 150%, and the host is asked for the new size. Then Automatic.
+        set_x_resources("Xft.dpi:\t96\n");
+        {
+            library: Clap_Library;
+            plugin := open_gain(*library);
+            defer { close(*plugin); close(*library); }
+            g := gui_extension(plugin);
+            expect_equal(open_editor(plugin), "");
+            right_click :: (plugin: Clap_Instance, x: int, y: int) {
+                ev := Scale_Host.make_x_event(Scale_Host.X_BUTTON_PRESS, plugin.editor.child, x, y, button = 3, time = 500);
+                Scale_Host.x11.SendEvent(plugin.editor.display, plugin.editor.child, 0, Scale_Host.X_BUTTON_PRESS_MASK, *ev);
+                Scale_Host.x11.Sync(plugin.editor.display, 0);
+                run_timers(plugin, 2);
+            }
+            choose :: (plugin: Clap_Instance, row: int, scale: float64) {
+                x := cast(int) (60 * scale);
+                y := cast(int) ((row + 0.5) * 152 / 9 * scale);
+                send_mouse(plugin, .PRESS, x, y, 1000);
+                send_mouse(plugin, .RELEASE, x, y, 1010);
+                run_timers(plugin, 2);
+            }
+            right_click(plugin, 60, 70);            // the knob: nothing
+            right_click(plugin, 4, 4);
+            choose(plugin, 4, 1);
+            w, h: u32;
+            g.get_size(plugin.plugin, *w, *h);
+            cw, ch := x_window_size(plugin.editor.display, plugin.editor.child);
+            expect(w == 180 && h == 228 && cw == 180 && ch == 228, tprint("after 150%1 in the menu: %2 x %3, the window %4 x %5", "%", w, h, cw, ch));
+            expect(plugin.resize_requests == 1 && plugin.resize_width == 180 && plugin.resize_height == 228, tprint("the host was asked % times, for % x %", plugin.resize_requests, plugin.resize_width, plugin.resize_height));
+            expect(g.set_scale(plugin.plugin, 2));
+            g.get_size(plugin.plugin, *w, *h);
+            expect(w == 180 && h == 228, tprint("the host's 2 won over the user's 1.5: % x %", w, h));
+            right_click(plugin, 4, 4);
+            choose(plugin, 0, 1.5);
+            g.get_size(plugin.plugin, *w, *h);
+            expect(w == 240 && h == 304, tprint("after Automatic, with the host's 2: % x %", w, h));
+            expect_equal(param_value(plugin, GAIN_PARAM), 0.0);     // the menu's presses didn't reach the knob
+            close_editor(plugin);
+        }
+
+        // LV2: Xft.dpi with a silent host, and the host's ui:scaleFactor, which wins.
+        set_x_resources("Xft.dpi:\t144\n");
+        for float64.[0, 1.25, 2] {
+            asked_w, asked_h, cw, ch, error := lv2_editor_size(tprint("%../examples/gain/Gain.lv2", #filepath), it);
+            expect_equal(error, "");
+            scale := ifx it == 0 then 1.5 else it;      // no NaN: the loop's own scales
+            w, h := cast(int) floor(120 * scale + 0.5), cast(int) floor(152 * scale + 0.5);
+            expect(asked_w == w && asked_h == h && cw == w && ch == h, tprint("LV2, the host said %: it asked for % x %, and the window is % x %, want % x %", it, asked_w, asked_h, cw, ch, w, h));
         }
 
         // VST3 with no X server to answer, as while Xvfb resets after its last client left: the environment's scale
@@ -400,6 +491,48 @@ scale_editor_checks :: () {
 }
 
 #scope_file
+
+Scale_Host :: #import "audio-plugin/host";     // by name: the GUI module has its own X11 calls
+
+#if OS == .LINUX {
+    Lv2_Size :: struct { w: s32; h: s32; }
+
+    // Opens the LV2 editor in a window, with ui:scaleFactor among the host's options unless `scale` is 0: the size that it asked the host for,
+    // and the size of its window.
+    lv2_editor_size :: (bundle: string, scale: float64) -> asked_w: int, asked_h: int, w: int, h: int, error: string {
+        library, error := open_lv2(bundle);
+        if error return 0, 0, 0, 0, error;
+        defer close(*library);
+        parent, parent_error := open_host_window(800, 600);
+        if parent_error return 0, 0, 0, 0, parent_error;
+        defer close_host_window(*parent);
+        map := Lv2.URID_Map.{null, (handle: *void, uri: *u8) -> u32 #c_call {
+            push_context,defer_pop;
+            for string.[Lv2.UI__scaleFactor, Lv2.ATOM__Float] if to_string(uri) == it return cast(u32) it_index + 1;
+            return 99;
+        }};
+        factor := cast(float32) scale;
+        other: s32 = 7;
+        options: [3] Lv2.Options_Option;
+        options[0].key = 50; options[0].size = 4; options[0].type = 51; options[0].value = *other;      // one that the editor doesn't know
+        options[1].key = 1;  options[1].size = 4; options[1].type = 2;  options[1].value = *factor;
+        asked: Lv2_Size;
+        resize := Lv2.UI_Resize.{*asked, (handle: *void, w: s32, h: s32) -> s32 #c_call { (cast(*Lv2_Size) handle).* = .{w, h}; return 0; }};
+        f_parent  := Lv2.Feature.{Lv2.UI__parent.data, cast(*void) parent.parent};
+        f_resize  := Lv2.Feature.{Lv2.UI__resize.data, *resize};
+        f_map     := Lv2.Feature.{Lv2.URID__map.data, *map};
+        f_options := Lv2.Feature.{Lv2.OPTIONS__options.data, options.data};
+        features  := (*Lv2.Feature).[*f_parent, *f_resize, *f_map, null, null];
+        if scale > 0 features[3] = *f_options;
+        widget: *void;
+        u := library.ui_descriptor;
+        ui := u.instantiate(u, temp_c_string(library.uri), "".data, (controller: *void, port: u32, size: u32, protocol: u32, buffer: *void) #c_call {}, null, *widget, features.data);
+        if !ui return 0, 0, 0, 0, "the UI didn't instantiate";
+        w, h := x_window_size(parent.display, cast(u64) widget);
+        u.cleanup(ui);
+        return asked.w, asked.h, w, h, "";
+    }
+}
 
 getenv_set :: (name: string) -> bool {
     #if OS != .WINDOWS {

@@ -212,6 +212,8 @@ KNOB_SIZE
 KillTimer windows
 LoadCursorW windows
 MAX_COLUMNS
+MAX_EDITOR_SCALE
+MIN_EDITOR_SCALE
 MK_LBUTTON windows
 NS_Point macos
 NS_Rect macos
@@ -233,6 +235,7 @@ SWP_NOMOVE windows
 SWP_NOZORDER windows
 SW_HIDE windows
 SW_SHOW windows
+Scale_Menu
 Scale_Source
 ScreenToClient windows
 SendMessageW windows
@@ -264,6 +267,7 @@ WM_LBUTTONUP windows
 WM_MOUSEMOVE windows
 WM_MOUSEWHEEL windows
 WM_PAINT windows
+WM_RBUTTONDOWN windows
 WM_TIMER windows
 WS_CHILD windows
 WS_CLIPSIBLINGS windows
@@ -277,6 +281,7 @@ W_POINT windows
 W_RECT windows
 W_WNDCLASSEXW windows
 X11 linux
+X11_Monitor
 X11_Scale_Inputs
 X_BUTTON_PRESS linux
 X_BUTTON_PRESS_MASK linux
@@ -298,6 +303,7 @@ apply_preset
 backing_scale_of macos
 begin_pass
 blend
+choose_user_scale
 class_addIvar macos
 class_addMethod macos
 class_addProtocol macos
@@ -309,6 +315,7 @@ cls macos
 core_graphics macos
 create_editor
 current_preset
+decide_scale
 decode_qoi
 destroy_editor
 det_atan2
@@ -322,6 +329,7 @@ draw_line
 draw_text
 editor_can_resize
 editor_logical_size
+editor_scales_with_window
 encode_png
 encode_qoi
 end_drag
@@ -331,6 +339,7 @@ fill_rect
 fill_rect_l
 fill_rounded_rect
 fit_editor_size
+fit_window_size
 free_canvas
 gdi32 windows
 generic_editor
@@ -377,6 +386,8 @@ request_redraw
 resize_window
 rgb
 scale_from_dpi
+scale_from_monitor
+scale_source_name
 scheduled_timer macos
 sel macos
 sel_registerName macos
@@ -395,11 +406,14 @@ set_param
 show_window
 slider
 system_scale_changed
+take_window_size
 text_scale
 text_width
 toggle
 use_system_scale
 user32 windows
+user_scale
+user_scale_path
 values_changed
 visible_params
 wide windows
@@ -512,6 +526,7 @@ WM_LBUTTONUP windows
 WM_MOUSEMOVE windows
 WM_MOUSEWHEEL windows
 WM_PAINT windows
+WM_RBUTTONDOWN windows
 WM_TIMER windows
 WS_CHILD windows
 WS_CLIPSIBLINGS windows
