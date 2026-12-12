@@ -76,12 +76,23 @@ process_ramped(*f, input, output, design_butterworth(4, new_cutoff, rate = 48000
 - Throughput (`jacket bench`, linux-x64, Ryzen AI Max+ 395 shared with other jobs): a `Sos_Filter` of 8 sections takes about 1.1 ns per
   sample per section in float32 and 1.3 in float64; a lone `Biquad` about 2.3 ns per sample, which is the latency of
   its recursion.
+- Phases come from dsp's own `atan2` (`atan2.jai`, private to the module), also in `phase` of a complex number: within 0.51 units
+  in the last place of the angle, and the same bits on every platform and in `#run`. The response that it's given
+  still depends on `Math`'s `sin` and `cos`.
+- Powers come from dsp's own `pow` (`pow.jai`, private to the module): decibels, the designs' gains and orders, HTK's mel scale
+  and `spectrogram`'s powers. Its error was measured to be under 0.53 units in the last place, and it has the same bits on
+  every platform and in `#run`.
+- Those two errors are measured, over millions of arguments against higher precision, and not proved. They and the bits hold
+  as long as the compiler makes no fused multiply-adds out of separate products and sums. With them, C ports were up to 1.93
+  (`atan2`) and 168,317 (`pow`, for bases near 1 with large exponents) units in the last place off. Of the tests, only
+  `pow`'s have cases that show it.
 - Denormals: filters decaying towards silence produce them, and on x64 they're slow. Flush them to zero around the
   audio callback.
 
 Golden data in `tests/golden/filters.jai` comes from `tools/oracle/filters.py`, and `tools/oracle/oversample.py` prints
 what's in `tests/oversample.jai` and `tests/automation.jai` (SciPy; maintainer-only, needs
-`uv venv` and `uv pip install scipy numpy`). Examples: `examples/eq.jai` (a three-band EQ, measured against its
+`uv venv` and `uv pip install scipy numpy`). `tools/oracle/atan2.py` and `tools/oracle/pow.py` write
+`atan2.jai`, `pow.jai` and `svf.jai` in `tests/golden/` and need only Python. Examples: `examples/eq.jai` (a three-band EQ, measured against its
 design) and `examples/filter_response.jai` (four filter families as a table and a text plot).
 
 ## Design
