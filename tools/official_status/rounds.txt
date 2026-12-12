@@ -155,3 +155,4 @@ since	dsp	0cd9cc90d15780b7	code	How the CPU's flushing of tiny numbers is read a
 since	audio-plugin	5458fef4401bc185	code	What ran also reads the typed text "inf" by itself, as that compiler's library doesn't, and that isn't here yet. The rest differs in a procedure of the build for macOS
 since	sqlite	43b6ffd1c89a0956	code	What ran has changes from ci/round13-sqlite, which aren't here yet, and without which nothing of sqlite compiles there
 since	sherpa-onnx	a8476e36dc14da43	code	What ran takes a folder's int8 model by default, where the code here takes the one in 32-bit floats if there is one. Nothing else has changed but comments
+since	miniaudio	51519864169189f2	code	A running PulseAudio device is stopped before it's closed, and a device that the system doesn't let a program use gives `.DEVICE_FAILED`, with words about Windows' settings. Nothing else differs but comments
