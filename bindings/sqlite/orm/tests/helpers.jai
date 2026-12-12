@@ -64,7 +64,7 @@ people_db :: () -> Sqlite_Db {
           (2, 'bob@y',   25, null, 5, 1, 1, 0.1),
           (3, 'cleo@x',  10, null, 0, 0, 2, 2.0),
           (4, 'o''neil', 70, 'O',  0, 4, null, 0.0);
-    SQL);
+SQL);
     return db;
 }
 

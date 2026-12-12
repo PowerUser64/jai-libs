@@ -283,7 +283,7 @@ indexes_triggers_and_views_survive_a_rebuild :: (t: *Test) {
         create index parent_hand_made on parent(name);
         create trigger parent_logged after insert on parent begin insert into log values (new.name); end;
         create view parent_names as select name from parent;
-    SQL);
+SQL);
     plan, _ := plan_schema(db, Type.[Parent2]); defer free_plan(*plan);
     err := apply_plan(db, plan, allow = .REBUILD);
     expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
@@ -394,7 +394,7 @@ an_old_json_array_is_made_again_as_the_readme_says :: (t: *Test) {
             create table log(what text) strict;
             create trigger noted after update on stock begin insert into log values (new.name); end;
             create view names as select name from stock;
-        SQL);
+SQL);
         expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message);
         create_table(db, Move);
         insert_id(db, Move.{stock = .{1}});
