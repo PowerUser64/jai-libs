@@ -7,6 +7,8 @@
 #import "dsp";
 #import,dir "fft_golden";
 
+#assert !#exists(inverse_of_frames) "dsp shows a helper of istft to its users";
+
 #scope_file
 
 Stft_Case :: struct {

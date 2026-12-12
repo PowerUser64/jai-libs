@@ -1,7 +1,5 @@
 // Stage 2: every kind of member round-trips, including the odd cases, and what is stored is what you'd expect from raw SQL.
 
-Unix_Seconds :: #type,distinct s64;
-Email :: #type,distinct string;
 
 Widths :: struct {
     id: s64; @primary_key

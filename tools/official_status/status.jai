@@ -296,7 +296,7 @@ STANDINGS :: string.["Works", "Worked with other code", "Works in part", "Nothin
 MEANINGS :: string.[
     "The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line",
     "The same, but with code that isn't quite what's here. Its line says what differs",
-    "Some of it ran there, and something is missing or failed, or its main use was never tried. Its line says what",
+    "Some of it ran there, and something is missing or failed, or its main use was never tried, or not checked in a way that can be relied on. Its line says what",
     "No rule found a reason why it wouldn't work. **Nobody has tried it there**",
     "Something in it may not work there, and nothing has shown either way",
     "It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile",
@@ -313,11 +313,11 @@ Where the answers come from:
 - **What ran there** is from the generated parts of the reports of people who have the official compiler. Every one was on linux-x64. Nothing has run on Windows, macOS or ARM64.
 - **What stands in the way** is what those reports show, what `tools/translate` finds in the code that users import, and what people have found besides.
 - It's about the code in this repository, not about released packages, which can be older. The exception is sherpa-onnx's package from 2.0.3-6 on.
-- **A NaN isn't always refused there.** `if x > 0` is right, but `if !(x > 0)` isn't taken for a NaN, and comparisons beside `&&` and `||` are true for one (round 9, probes
-  `nan_condition_*`). Many procedures here refuse a NaN with `if !(x > 0)`, so on that compiler they take it. Only soxr's line shows it, because only its tests ask.
-- **Those tests couldn't rule out a NaN** where they compare numbers within a tolerance, for the same reason: such a check in the test kit, or one like `expect(a < b)`, is true for a NaN
-  there. That's 29 of ebur128's passed tests, 20 of box2d's, 8 of midi's, 6 of opus's, and 1 each of soxr's and rnnoise's, and a few that compare by themselves in most
-  others. Nothing suggests that any value was one. Round 10 repeats them with a check that can tell.
+- **Comparisons with a NaN can come out wrong there.** Alone as a condition, `x == y` is true with one. As a value, `<`, `>` and the like are true, and `x != y` is false. Beside `&&` and `||`, `<`, `>` and the like are true too.
+  `!(x == x)` and `!(x == x && x > 0)` are right alone as a condition and as a value. Most forms beside `&&` and `||` haven't been asked. Entry 49 of [OFFICIAL_JAI_COMPATIBILITY.md](OFFICIAL_JAI_COMPATIBILITY.md) has the table. It's the compiler's, so it's true of any code.
+- **Some passed tests couldn't have seen a NaN.** In round 11 the trial's checks look at a number's bits, and its check of itself passed. What's left is tests that fail only for `if error > limit`, which is false for a NaN on any
+  compiler: at least 9, counted on the libraries' lines. Others keep the largest error with `max` or `min`, and nobody has asked how that compiler's take a NaN.
+  A library is only said to work if its main job is checked in a way that a NaN can't pass. Its line says how. In rounds 8 to 10, whose lines are older, the checks within a tolerance took a NaN too.
 - Not looked at: code that a library builds as text, unless a line says so.
 
 | Standing | Libraries | Means |

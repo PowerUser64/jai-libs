@@ -170,7 +170,9 @@ hard_line_breaks_start_runs :: (t: *Test) {
     for shaped.runs if it.flags & .LINE_HARD starts += 1;
     expect_equal(starts, 1);
     last := shaped.runs[shaped.runs.count - 1];
-    expect((last.flags & .LINE_HARD) != 0);
+    ends_hard := false;
+    if last.flags & .LINE_HARD ends_hard = true;
+    expect(ends_hard);
     expect_equal(last.glyphs[0].cluster, 3);
 } @test
 
@@ -237,7 +239,9 @@ finds_unicode_breaks :: (t: *Test) {
     // Direction changes, with the script.
     mixed := find_breaks("ab שלום",, temp);
     found := false;
-    for mixed if it.position == 3 && (it.flags & .DIRECTION) && it.direction == .RTL found = true;
+    for mixed if it.flags & .DIRECTION {
+        if it.position == 3 && it.direction == .RTL found = true;
+    }
     expect(found);
 
     expect_equal(find_breaks("").count, 0);
@@ -247,7 +251,11 @@ finds_unicode_breaks :: (t: *Test) {
 // The positions of breaks of one kind, as "0 5 9", in temporary storage.
 break_positions :: (text: string, kind: Kbts_Break_Flags) -> string {
     out: String_Builder;
-    for find_breaks(text,, temp) if it.flags & kind print_to_builder(*out, "%0%", ifx out.initialized && builder_string_length(*out) then " " else "", it.position);
+    separator := "";
+    for find_breaks(text,, temp) if it.flags & kind {
+        print_to_builder(*out, "%1%2", separator, it.position);
+        separator = " ";
+    }
     return builder_to_string(*out,, temp);
 }
 

@@ -13,7 +13,7 @@ db_to_amplitude :: (db: $T) -> T
 }
 
 {
-    return cast(T) pow(10.0, cast(float64) db / 20.0);
+    return cast(T) pow_f64(10, cast(float64) db / 20.0);
 } @UseResult
 
 // Linear amplitude to decibels: 0.5 is -6.0206 dB. 0 gives -infinity; a negative amplitude gives NaN.

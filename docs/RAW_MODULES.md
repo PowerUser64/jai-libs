@@ -4,7 +4,7 @@ Status: decided on 2026-12-12, after round 9, and not as this page proposed. A b
 official compiler that's one module for the library and the program, and importing a binding by its folder keeps working too: questions `raw_find_passes_type`,
 `raw_find_by_folder` and `raw_find_by_folder_passes_type`, and blake3's and ggml's tests, all pass there. By name alone, as proposed below, importing by folder fails there as it does on Jacket
 (`raw_name_by_folder`). `raw.jai` in each binding does it: see "The raw module" in
-[MAKING_BINDINGS.md](MAKING_BINDINGS.md). Two things in it are newer than round 9 and haven't run on the official compiler:
+[MAKING_BINDINGS.md](MAKING_BINDINGS.md). Two things in it are newer than round 9. Round 10 ran it as it is now, and it did what it should in each arrangement but the one given up (questions `raw_*`):
 
 - It goes by name only if the name leads to the binding's own folder, with links resolved (`realpath`, called in `#run`). An identical copy elsewhere on the import path isn't enough: a program that imports the
   binding and its raw module by folder would get two modules.
@@ -12,7 +12,7 @@ official compiler that's one module for the library and the program, and importi
   metaprogram builds (Jacket 0.45.0).
 
 **What's lost on the official compiler:** a program that has the binding's folder on its import path, and yet imports both the binding and its raw module with `#import,dir`, got one module before. Now the binding goes by name, and
-by what round 9 showed that's another module than `#import,dir` gives. The binding can't see how the program imported it. Such a program should import both by name.
+that's another module than `#import,dir` gives (round 10, question `raw_by_folder_and_on_the_path`: "Type mismatch"). The binding can't see how the program imported it. Such a program should import both by name.
 
 What follows is the proposal as it was.
 
