@@ -461,12 +461,16 @@ process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [
     if s.has_transport {
         F :: Vst3.ProcessContext_StatesAndFlags;
         t := s.transport;
-        context_.state |= cast(u32) F.kProjectTimeMusicValid | cast(u32) F.kTempoValid | cast(u32) F.kTimeSigValid;
+        // One at a time: `cast(u32) A | cast(u32) B` with enum members doesn't compile on the official compiler (round 10).
+        context_.state |= cast(u32) F.kProjectTimeMusicValid;
+        context_.state |= cast(u32) F.kTempoValid;
+        context_.state |= cast(u32) F.kTimeSigValid;
         if !t.no_bar context_.state |= cast(u32) F.kBarPositionValid;
         if t.playing context_.state |= cast(u32) F.kPlaying;
         if t.recording context_.state |= cast(u32) F.kRecording;
         if t.looping context_.state |= cast(u32) F.kCycleActive;
         if t.looping && !t.no_cycle context_.state |= cast(u32) F.kCycleValid;
+        if !(t.context_rate == 0) context_.sampleRate = t.context_rate;
         context_.tempo = t.tempo;
         context_.projectTimeMusic = t.beats;
         context_.projectTimeSamples = cast(s64) (t.seconds * s.sample_rate + 0.5);

@@ -2,7 +2,7 @@
 
 Only what can break a program, newest first. Versions are those of the packages.
 
-## After 3.2.0-1
+## 3.2.0-2
 
 `use_context_logger` is `use_box2d_context_logger`, because other libraries here had a procedure of that name too.
 
