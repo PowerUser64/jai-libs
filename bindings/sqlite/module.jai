@@ -414,12 +414,12 @@ bind :: (s: Sqlite_Stmt, index: int, value: float64) -> Sqlite_Error {
 
 // Binds a copy of a string, as TEXT.
 bind :: (s: Sqlite_Stmt, index: int, value: string) -> Sqlite_Error {
-    return bind_text(s, index, value, C.TRANSIENT);
+    return bind_text(s, index, value, C.TRANSIENT());
 }
 
 // Binds a copy of some bytes, as a BLOB.
 bind :: (s: Sqlite_Stmt, index: int, value: [] u8) -> Sqlite_Error {
-    return bind_blob(s, index, value, C.TRANSIENT);
+    return bind_blob(s, index, value, C.TRANSIENT());
 }
 
 // Binds true as 1 and false as 0.
@@ -492,18 +492,18 @@ bind :: (s: Sqlite_Stmt, name: string, value: float64) -> Sqlite_Error {
 
 // Binds text without copying. `value` must stay valid until that parameter is rebound or the statement is closed.
 bind_static :: (s: Sqlite_Stmt, index: int, value: string) -> Sqlite_Error {
-    return bind_text(s, index, value, C.STATIC);
+    return bind_text(s, index, value, C.STATIC());
 }
 
 // Binds a blob without copying. `value` must stay valid until that parameter is rebound or the statement is closed.
 bind_static :: (s: Sqlite_Stmt, index: int, value: [] u8) -> Sqlite_Error {
-    return bind_blob(s, index, value, C.STATIC);
+    return bind_blob(s, index, value, C.STATIC());
 }
 
 // Binds a vector without copying, for bulk inserts. `value` must stay valid until that parameter is rebound or the
 // statement is closed.
 bind_static :: (s: Sqlite_Stmt, index: int, value: [] float32) -> Sqlite_Error {
-    return bind_blob(s, index, vector_bytes(value), C.STATIC);
+    return bind_blob(s, index, vector_bytes(value), C.STATIC());
 }
 
 // Binds a blob of `count` zero bytes, to be filled in later with [blob_open].
@@ -1601,7 +1601,7 @@ bind_any :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
                 }
                 if info.element_type == type_info(u8) return bind(s, index, view);
                 view.count *= size_of(float32);    // Each float is four bytes of the blob.
-                return bind_blob(s, index, view, C.TRANSIENT);
+                return bind_blob(s, index, view, C.TRANSIENT());
             }
         case .POINTER;
             if !(cast(**void) p).* return bind(s, index, SQL_NULL);
@@ -1795,11 +1795,11 @@ set_result :: (ctx: *C._context, value: bool)    { C.result_int64(ctx, ifx value
 set_result :: (ctx: *C._context, value: Sql_Null) { C.result_null(ctx); }
 set_result :: (ctx: *C._context, value: string) {
     data := ifx value.count then value.data else *EMPTY_BYTE;
-    C.result_text64(ctx, data, cast(u64) value.count, C.TRANSIENT, C.UTF8);
+    C.result_text64(ctx, data, cast(u64) value.count, C.TRANSIENT(), C.UTF8);
 }
 set_result :: (ctx: *C._context, value: [] u8) {
     data := ifx value.count then value.data else *EMPTY_BYTE;
-    C.result_blob64(ctx, data, cast(u64) value.count, C.TRANSIENT);
+    C.result_blob64(ctx, data, cast(u64) value.count, C.TRANSIENT());
 }
 set_result :: (ctx: *C._context, value: Sqlite_Value) {
     if value.type == {

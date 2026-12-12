@@ -28,6 +28,10 @@ version: [1] u8 #elsewhere sqlite3_lib "sqlite3_version";    // Really `const ch
 temp_directory: *u8 #elsewhere sqlite3_lib "sqlite3_temp_directory";
 data_directory: *u8 #elsewhere sqlite3_lib "sqlite3_data_directory";
 
+// What C has as constants. A cast to a procedure type is no constant for the official compiler.
+STATIC    :: () -> destructor_type { return null; }                                // The memory stays as it is: SQLite doesn't copy it.
+TRANSIENT :: () -> destructor_type { return cast(destructor_type) cast(*void) -1; }    // SQLite copies it before the call returns.
+
 // vec1, the vector-search extension built into the same archive (tools/build_libs.jai). Its entry point, for
 // `auto_extension`; `sqlite/vector` wraps it. A program that never calls it links none of vec1.
 vec1_init :: (db: *sqlite3, error_message: **u8, api: *void) -> s32 #c_call #foreign sqlite3_lib "sqlite3_vec1_init";
@@ -60,9 +64,9 @@ main :: () {
     {
         text, ok := read_entire_file(raw);
         if !ok exit(1);
-        // C's `((sqlite3_destructor_type)0)` and `((sqlite3_destructor_type)-1)`: addresses, so they're written as ones.
-        text = expect_replace(text, "STATIC :: cast(destructor_type) 0x0;", "STATIC :: cast(destructor_type) null;");
-        text = expect_replace(text, "TRANSIENT :: cast,trunc(destructor_type) -1;", "TRANSIENT :: cast(destructor_type) cast(*void) -1;");
+        // C's `((sqlite3_destructor_type)0)` and `((sqlite3_destructor_type)-1)` are procedures in the footer.
+        text = expect_replace(text, "STATIC :: cast(destructor_type) 0x0;\n", "");
+        text = expect_replace(text, "TRANSIENT :: cast,trunc(destructor_type) -1;\n", "");
         Translate.write_generated("c/module.jai", text);
     }
 }
