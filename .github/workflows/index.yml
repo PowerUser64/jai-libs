@@ -24,7 +24,7 @@ on:
   workflow_dispatch:
     inputs:
       check:
-        description: Which platforms run the package check. automatic is what a push to trunk does. With none, nothing can be published
+        description: Which platforms run the package check. automatic is what a push to trunk does, without macOS in a trial. With none, nothing can be published
         type: choice
         options: [automatic, all, no-macos, linux, none]
         default: automatic
@@ -46,7 +46,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  AUTOMATIC_CHECK: no-macos   # or all, which takes two macOS jobs each time that the index changes. This line is the only place
+  AUTOMATIC_CHECK: all   # two macOS jobs each time that an index is going to be published. no-macos leaves them out. This line is the only place
 
 jobs:
   generate:
@@ -85,15 +85,15 @@ jobs:
         env:
           CHECK: ${{ github.event_name == 'workflow_dispatch' && inputs.check || 'automatic' }}
           READY: ${{ steps.decide.outputs.ready }}
-          CHANGED: ${{ steps.decide.outputs.changed }}
+          PUBLISH: ${{ steps.decide.outputs.publish }}
         run: |
           linux='{"os":"ubuntu-24.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-24.04-arm","plat":"linux-arm64","shell":"bash"}'
           macos='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
           windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
           if [ "$CHECK" = automatic ]; then
             CHECK="$AUTOMATIC_CHECK"
-            # Nothing new is in it, so this only tries the checks themselves.
-            if [ "$CHANGED" != true ] && [ "$CHECK" = all ]; then CHECK=no-macos; fi
+            # Nothing new is in it, or it's a trial: macOS runners are few, so only an index that's going to be published gets them.
+            if [ "$PUBLISH" != true ] && [ "$CHECK" = all ]; then CHECK=no-macos; fi
           fi
           run_check=true
           case "$CHECK" in
