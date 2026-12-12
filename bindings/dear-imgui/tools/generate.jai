@@ -128,6 +128,7 @@ write_public_enums :: (generated: string) {
             if array_find(left_out, name) || ends_with(name, "_") continue;
             value := slice(rest, at + 3, end - at - 3);
             comment := trim(slice(rest, end + 2, rest.count - end - 2));
+            comment = replace(replace(comment, "[", "("), "]", ")");      // [Internal] isn't a link
             public := upper_snake(name);
             if e.flags && public == "NONE" continue;  // 0
             print_to_builder(*out, "    % :: %;%\n", public, value, ifx comment then tprint(" %", comment) else "");

@@ -19,6 +19,8 @@
 #import "box2d";
 #import "chromaprint";
 #import "clap";
+#import "dear-imgui";
+#import "dear-imgui/software";
 #import "ebur128";
 #import "faust";
 #import "ffmpeg";
@@ -64,6 +66,7 @@ With_Http :: #import,file "with_http.jai";
 #assert !#exists(Note);
 
 failures := 0;
+slider_value: float;
 
 check :: (ok: bool, what: string) {
     print("%  %\n", ifx ok then "ok  " else "FAIL", what);
@@ -98,10 +101,19 @@ main :: () {
     note := Plugin_Event.{kind = .NOTE_ON, time = 3, note = Plugin_Note.{key = 60, velocity = 0.5}};
     check(note.kind == Plugin_Event_Kind.NOTE_ON && note.note.key == 60 && note.note.note_id == -1, "audio-plugin: Plugin_Event, Plugin_Event_Kind, Plugin_Note");
 
+    // Dear ImGui's short names, with everything else imported too.
+    ui := create_imgui();
+    begin_frame(*ui, 100, 100);
+    window("Names", #code { text("% %", 1, 2); slider("Slider", *slider_value, 0, 1); separator(); same_line(); button("Button"); });
+    frame := end_frame(*ui);
+    check(frame.size.x == 100, "dear-imgui: window, text, slider, separator, same_line and button");
+    close(*ui);
+
     check(With_Http.check_http(), "Extensions/Http: a plain Event and Event_Kind are Http's beside audio-plugin");
 
     // Every library's no-argument procedures, by their plain names: these can't resolve by type, so each needs its own.
     check(chromaprint_version().count > 0, "chromaprint_version");
+    check(imgui_version().count > 0, "imgui_version");
     check(faust_version().count > 0, "faust_version");
     check(ffmpeg_version().count > 0, "ffmpeg_version");
     check(ggml_version().count > 0, "ggml_version");

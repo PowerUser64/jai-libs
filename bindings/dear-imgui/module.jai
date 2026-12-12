@@ -164,7 +164,7 @@ make_current :: (ui: *Imgui) {
 // - width, height: the size of the area to draw on, in the unit of the mouse's position.
 // - seconds: the time since the last frame, which animations, double clicks and repeating keys go by.
 // - pixel_scale: how many pixels there are to a unit, as 2 on a Retina Mac. Not for screens where a unit is a pixel: see [set_scale].
-begin_frame :: (ui: *Imgui, width: float, height: float, seconds: float64 = 1.0 / 60, pixel_scale: float = 1) {
+begin_frame :: (ui: *Imgui, width: int, height: int, seconds: float64 = 1.0 / 60, pixel_scale: float = 1) {
     assert(ui.raw != null, "dear-imgui: begin_frame with an interface that isn't open");
     state := ui.state;
     assert(!state.in_frame, "dear-imgui: begin_frame, but the last frame has no end_frame");
@@ -172,7 +172,7 @@ begin_frame :: (ui: *Imgui, width: float, height: float, seconds: float64 = 1.0 
     state.in_frame = true;
     C.SetCurrentContext(ui.raw);
     io := state.io;
-    io.DisplaySize = .{ max(width, cast(float) 0), max(height, cast(float) 0) };
+    io.DisplaySize = .{ cast(float) max(width, 0), cast(float) max(height, 0) };
     io.DisplayFramebufferScale = .{ pixel_scale, pixel_scale };
     io.DeltaTime = max(cast(float) seconds, 0.00001);   // Dear ImGui wants time to pass
     C.NewFrame();
@@ -683,12 +683,26 @@ on_mistake :: (ctx: *C.Context, window_name: *u8, message: *u8) #c_call {
     }
 }
 
-// The C side ends the program after this, whatever the assertion does.
+// The C side ends the program after this, whatever the program's assertion_failed says.
 on_failure :: (expression: *u8, file: *u8, line: s32) #c_call {
-    new_context: #Context;
-    push_context new_context {
-        assert(false, "dear-imgui: a check inside Dear ImGui failed, and the program can't go on: % (%:%)", to_string(expression), to_string(file), line);
+    fail :: (expression: *u8, file: *u8, line: s32) {
+        assert(false, "dear-imgui: a check inside Dear ImGui failed, and the program can't go on: % (%:%)", to_string(expression), path_filename_of(to_string(file)), line);
     }
+    current := C.GetCurrentContext();
+    state: *Imgui_State;
+    if current state = state_of(current);
+    if state {
+        push_context state.ctx { fail(expression, file, line); }
+    } else {
+        new_context: #Context;
+        push_context new_context { fail(expression, file, line); }
+    }
+}
+
+path_filename_of :: (path: string) -> string {
+    start := 0;
+    for cast([] u8) path if it == #char "/" || it == #char "\\" start = it_index + 1;
+    return view_of(path.data + start, path.count - start);
 }
 
 get_clipboard_for_imgui :: (ctx: *C.Context) -> *u8 #c_call {

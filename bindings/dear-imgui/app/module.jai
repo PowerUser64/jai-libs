@@ -31,15 +31,13 @@
 // A window and the interface in it. From [open_app], released with [close].
 Imgui_App :: struct {
     ui: Imgui;                                          // For add_font, set_theme and such.
-    window: Window_Type;
+    window: Window_Creation.Window_Type;
     background := Vector4.{ 0.10, 0.11, 0.13, 1 };      // What's behind the interface.
     should_quit: bool;                                  // Set when the window's close button is clicked. Set it to false to stay, or to true to end: next_frame then returns false.
     width, height: int;                                 // Of the window's content, in the unit of the mouse.
 
     last_time: float64;
 }
-
-Window_Type :: Window_Creation.Window_Type;
 
 // Opens a window with this size of its content.
 //
@@ -50,7 +48,7 @@ open_app :: (title: string, width: int, height: int, options := Imgui_Options.{}
     app: Imgui_App;
     if is_open return app, "an app is open already, and there can only be one";
     if width <= 0 || height <= 0 return app, tprint("a window can't be % * %", width, height);
-    window: Window_Type;
+    window: Window_Creation.Window_Type;
     {
         // These modules keep lists for the whole program, which mustn't be from an allocator of the caller's.
         push_allocator(context.default_allocator);
@@ -94,7 +92,7 @@ next_frame :: (app: *Imgui_App) -> bool {
     app.width = width;
     app.height = height;
     Simp.clear_render_target(app.background.x, app.background.y, app.background.z, app.background.w);
-    begin_frame(*app.ui, cast(float) width, cast(float) height, seconds, pixel_scale());
+    begin_frame(*app.ui, width, height, seconds, pixel_scale());
     return true;
 }
 
@@ -167,7 +165,7 @@ draw_frame_with_simp :: (frame: Imgui_Frame) {
 }
 
 // Passes what Input collected to an interface. [next_frame] does it. For programs that have their own window and loop, after `update_window_events`.
-take_input :: (ui: *Imgui, window: Window_Type) {
+take_input :: (ui: *Imgui, window: Window_Creation.Window_Type) {
     for event: Input.events_this_frame {
         if event.window != window && event.type != .QUIT continue;
         held: Imgui_Modifiers;
@@ -236,7 +234,7 @@ take_events :: (app: *Imgui_App) {
     take_input(*app.ui, app.window);
 }
 
-take_mouse :: (ui: *Imgui, window: Window_Type) {
+take_mouse :: (ui: *Imgui, window: Window_Creation.Window_Type) {
     x, y, ok := Window_Creation.get_mouse_pointer_position(window, false);
     if ok add_mouse_position(ui, cast(float) x, cast(float) y);
 }
@@ -255,7 +253,7 @@ take_mouse :: (ui: *Imgui, window: Window_Type) {
     interface_scale :: () -> float { return screen_scale(); }
 }
 
-destroy_window :: (window: Window_Type) {
+destroy_window :: (window: Window_Creation.Window_Type) {
     #if OS == .LINUX {
         // Window_Creation's own connection can't be reached, and X lets another one close the window too. Input hears of it.
         display := X11.XOpenDisplay(null);

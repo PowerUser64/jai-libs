@@ -5,4 +5,4 @@ run = ["hello", "picture"]
 compile = []
 version = "1.93.1-1"
 license = "MIT"
-license_files = ["vendor/licenses/imgui-LICENSE", "vendor/licenses/dear_bindings-LICENSE"]
+license_files = ["vendor/licenses/imgui-LICENSE", "vendor/licenses/dear_bindings-LICENSE", "vendor/licenses/proggy-fonts-LICENSE"]

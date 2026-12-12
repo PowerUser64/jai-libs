@@ -276,6 +276,16 @@ strange_corners_are_harmless :: (t: *Test) {
     triangle(*h, at(-500_000, -500_000), at(1_000_000, -500_000), at(-500_000, 1_000_000));
     render(*h, *canvas);
     for canvas.pixels expect_equal(it, cast(u32) 0xFFFF_FFFF);
+
+    // Also one whose corners are out of any range.
+    for far: float.[ 1.0e30, FLOAT32_MAX, FLOAT32_INFINITY ] {
+        clear_canvas(*canvas, .{});
+        beyond: Hand_Made;
+        start_frame(*beyond, 8, 8);
+        triangle(*beyond, at(-10, -10), at(far, -10), at(-10, far));
+        render(*beyond, *canvas);
+        for canvas.pixels expect_equal(it, cast(u32) 0xFFFF_FFFF);
+    }
 } @test
 
 // ---- Textures -----------------------------------------------------------------------------------------------------------------------------------------
@@ -381,9 +391,31 @@ letters_that_come_later_look_the_same :: (t: *Test) {
     white := 0;
     for old.pixels if (it & 0xFF) > 200 white += 1;
     assert_that(white, greater_than(500));
+    // The ones that were replaced are gone.
+    assert_that(cast(int) old_ui.state.io.Fonts.TexList.Size, at_most(2));
 } @test
 
 first_texture :: (ui: *Imgui) -> *void { return ui.state.io.Fonts.TexData; }
+
+// Drawing says that the textures are up to date, unless another renderer does that.
+textures_are_acknowledged_by_their_owner :: (t: *Test) {
+    ui := create_imgui();
+    defer close(*ui);
+    canvas := make_canvas(100, 100);
+    defer free_canvas(*canvas);
+    begin_frame(*ui, 100, 100);
+    draw_text(foreground_draw_list(), .{ 5, 5 }, .{ 1, 1, 1, 1 }, "text");
+    frame := end_frame(*ui);
+    requests := texture_requests(frame);
+    expect(requests.count == 1 && requests[0].kind == .CREATE);
+    draw_frame(*canvas, frame, owns_textures = false);
+    expect_equal(texture_requests(frame).count, 1);
+    white := 0;
+    for canvas.pixels if it == 0xFFFF_FFFF white += 1;
+    assert_that(white, greater_than(10));               // it draws all the same
+    draw_frame(*canvas, frame);
+    expect_equal(texture_requests(frame).count, 0);
+} @test
 
 // Where a unit is two pixels, shapes are twice as large, and letters have twice the detail.
 two_pixels_to_a_unit :: (t: *Test) {

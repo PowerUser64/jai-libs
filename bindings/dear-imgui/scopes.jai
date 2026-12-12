@@ -340,7 +340,7 @@ end_list_area :: () { C.EndListBox(); }
 // for visible_rows(1_000_000) text("Row %", it);
 // ```
 //
-// The `for` needs a plain `#import "dear-imgui";`.
+// The `for` needs a plain `#import "dear-imgui";`. With `break`, what follows comes after the last row that was made, or after all of them if `height` is given.
 visible_rows :: (count: int, height: float = -1) -> Imgui_Visible_Rows {
     return .{ count, height };
 }
@@ -459,4 +459,8 @@ next_visible_row :: (s: *Visible_Rows_State) -> bool {
     }
     return true;
 }
-end_visible_rows :: (s: *Visible_Rows_State) { C.ListClipper_End(*s.clipper); }
+end_visible_rows :: (s: *Visible_Rows_State) {
+    // Left with `break` before a row was measured, Dear ImGui would go to the list's end with a height of -1 for each row: upwards. Without a known number of rows it stays.
+    if s.clipper.ItemsHeight <= 0 s.clipper.ItemsCount = S32_MAX;
+    C.ListClipper_End(*s.clipper);
+}

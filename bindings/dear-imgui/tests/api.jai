@@ -193,8 +193,8 @@ sliders_write_numbers_of_every_size :: (t: *Test) {
         run_frames(*ui, 3, #code { slider("Slider", *numbers[1], 0, 100); });
         add_mouse_button(*ui, .LEFT, false);
         run_frames(*ui, 2, #code { slider("Slider", *numbers[1], 0, 100); });
-        expect(numbers[1] > 50, tprint("% after the click: %", T, numbers));
-        expect(numbers[1] <= 100);
+        assert_that(cast(float64) numbers[1], greater_than(50.0));
+        assert_that(cast(float64) numbers[1], at_most(100.0));
         expect(numbers[0] == 77 && numbers[2] == 77, tprint("% beside it: %", T, numbers));
     }
     check(s8);  check(u8);  check(s16); check(u16); check(s32); check(u32); check(s64); check(u64); check(float32); check(float64); check(int);
@@ -384,6 +384,16 @@ an_unchanged_text_stays_where_it_is :: (t: *Test) {
     expect_equal(literal.data, before);
     expect_equal(type_into(*literal, ""), 0);
     expect_equal(literal.data, before);
+
+    // Typing the same text over it changes nothing either.
+    ui := create_imgui();
+    defer close(*ui);
+    run_frames(*ui, 10, #code {
+        if frame == 1 set_keyboard_focus_here();        // which selects all
+        input_text("Field", *literal);
+        if frame == 4 add_text(*ui, "can't be freed");
+    });
+    expect_equal(literal.data, before);
 } @test
 
 // The old text is freed and the new one allocated with context.allocator, and nothing else.
@@ -452,11 +462,17 @@ long_lists_make_only_the_rows_that_show :: (t: *Test) {
     defer close(*ui);
     made, first, last, broke := 0, 0, 0, 0;
     run_frames(*ui, 4, #code {
+        top := cursor_position().y;
+        for visible_rows(50) { text("one"); broke += 1; break; }
+        after := cursor_position().y;
+        expect_equal(after, top + line_height() + 4);               // the style's spacing
+        for visible_rows(50, height = 20) { text("one"); break; }
+        expect_equal(cursor_position().y, after + 50 * 20);
+        set_cursor_position(window_position() + .{ 8, 30 });
         made = 0;
         for visible_rows(1_000_000) { text("Row %", it); made += 1; if made == 1 first = it; last = it; }
         _, largest := window_scroll();
         if frame == 3 assert_that(largest.y, greater_than(1_000_000 * 10.0));
-        for visible_rows(50) { broke += 1; break; }         // leaving early is fine
     });
     expect_equal(first, 0);
     assert_that(made, less_than(60));
@@ -528,8 +544,9 @@ shortcuts_and_keys :: (t: *Test) {
     ui := create_imgui();
     defer close(*ui);
     saves, presses := 0, 0;
+    saved_at := -1;
     run_frames(*ui, 10, #code {
-        if shortcut(.CTRL, .S) saves += 1;
+        if shortcut(.CTRL, .S) { saves += 1; saved_at = frame; }
         if is_key_pressed(.S, repeat = false) presses += 1;
         if frame == 2 press_key(*ui, .S);
         if frame == 5 { add_modifiers(*ui, .CTRL); press_key(*ui, .S); }
@@ -537,6 +554,7 @@ shortcuts_and_keys :: (t: *Test) {
     });
     expect_equal(presses, 2);
     expect_equal(saves, 1);
+    assert_that(saved_at, greater_than(5));     // and not for the S alone
 } @test
 
 no_file_is_written_unless_asked_for :: (t: *Test) {

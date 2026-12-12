@@ -47,6 +47,11 @@ window_shows_what_the_software_renderer_draws :: (t: *Test) {
             button("Button");
             // Letters in many sizes, so that the texture is updated and replaced while it's in use.
             with_font(.{}, cast(float) (10 + frame * 2), #code { text("abc %", frame); });
+            // Cut off by the window's edge, and by a rectangle inside of it.
+            same_line(); button("A long button that doesn't fit", .{ 400, 30 });
+            with_clip_rect(window_position() + .{ 20, 150 }, window_position() + .{ 101, 163 }, #code {
+                draw_rect_filled(window_draw_list(), window_position(), window_position() + .{ 280, 190 }, .{ 0, 0.6, 0.3, 1 });
+            });
         });
         draw_circle_filled(foreground_draw_list(), .{ 330, 230 }, 50, .{ 1, 0.5, 0, 0.5 });
 

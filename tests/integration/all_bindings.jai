@@ -43,6 +43,8 @@ Ort    :: #import "onnxruntime";
 Print  :: #import "chromaprint";
 Audio  :: #import "miniaudio";
 Shape  :: #import "kbtextshape";
+Ui     :: #import "dear-imgui";
+Ui_Software :: #import "dear-imgui/software";
 Opus   :: #import "opus";
 Denoise :: #import "rnnoise";
 Ggml   :: #import "ggml";
@@ -479,6 +481,27 @@ test_sodium :: () {
     memcpy(fixed.data, seed.data, 32);
     pair := Sodium.key_pair_from_seed(Sodium.Ed25519_Key_Pair, fixed);
     check(Sodium.encode_hex(Sodium.sign("", pair.secret_key)) == "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b", "sodium: RFC 8032 test 1");
+}
+
+// dear-imgui: a window with a text in libs/font's Noto Sans, drawn into pixels. Its archive has a copy of stb_truetype, as others here may.
+test_dear_imgui :: () {
+    check(Ui.imgui_version() == "1.93.1", "dear-imgui: version");
+    ui := Ui.create_imgui();
+    defer Ui.close(*ui);
+    _, error := Ui.add_font(*ui, Font.FONT_NOTO_SANS_DATA, 20);
+    check(!error, "dear-imgui: add a font");
+    canvas := Ui_Software.make_canvas(200, 100);
+    defer Ui_Software.free_canvas(*canvas);
+    for 1..2 {
+        Ui.begin_frame(*ui, 200, 100);
+        Ui.set_next_window_position(.{});
+        Ui.window("Integration", #code { Ui.text("Grüße %", 42); });
+        Ui_Software.clear_canvas(*canvas, .{ 0, 0, 1, 1 });
+        Ui_Software.draw_frame(*canvas, Ui.end_frame(*ui));
+    }
+    white, blue := 0, 0;
+    for canvas.pixels { if it == 0xFFFF_FFFF white += 1; if it == 0xFFFF_0000 blue += 1; }
+    check(white > 50 && blue > 1000 && blue < 19_000, "dear-imgui: a window with text on a blue ground");
 }
 
 // taglib: a C++ exception thrown and caught inside the archive, beside every other C++ runtime here, and a title
@@ -1011,6 +1034,7 @@ main :: () {
     run("tree-sitter", test_tree_sitter);
     run("sodium", test_sodium);
     run("taglib", test_taglib);
+    run("dear-imgui", test_dear_imgui);
     run("git2", test_git2);
     run("onnxruntime", test_onnxruntime);
     run("miniaudio realtime", test_miniaudio);

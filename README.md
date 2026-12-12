@@ -12,7 +12,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | Speech and language models | [llama](bindings/llama/), [whisper](bindings/whisper/), [sherpa-onnx](bindings/sherpa-onnx/), [onnxruntime](bindings/onnxruntime/), [ggml](bindings/ggml/) |
 | Data and cryptography | [sqlite](bindings/sqlite/), [zstd](bindings/zstd/), [sodium](bindings/sodium/), [blake3](bindings/blake3/) |
 | Code and text | [git2](bindings/git2/), [tree-sitter](bindings/tree-sitter/), [uniform](libs/uniform/), [llvm-faust](bindings/llvm-faust/) |
-| Games and fonts | [box2d](bindings/box2d/), [kbtextshape](bindings/kbtextshape/), [font](libs/font/) |
+| Games, tools and fonts | [dear-imgui](bindings/dear-imgui/), [box2d](bindings/box2d/), [kbtextshape](bindings/kbtextshape/), [font](libs/font/) |
 | Scripts and tests | [shell](libs/shell/), [testkit](libs/testkit/) |
 
 **Look at a library's [status](#libraries) first:** taglib and shell aren't ready for use, and git2's package can lose files.
@@ -78,6 +78,7 @@ Bindings, in [bindings/](bindings/):
 | [box2d](bindings/box2d/) | 🟢 | - | Box2D 2D rigid-body physics |
 | [chromaprint](bindings/chromaprint/) | 🟢 | - | Chromaprint audio fingerprinting |
 | [clap](bindings/clap/) | 🟢 | - | CLAP plugin API, as Jai types |
+| [dear-imgui](bindings/dear-imgui/) | 🟡 | New, and only tried on Linux x64. | Dear ImGui user interfaces for tools, with docking, a window and a software renderer |
 | [ebur128](bindings/ebur128/) | 🟢 | - | libebur128 loudness, loudness range and true peak (EBU R 128) |
 | [faust](bindings/faust/) | 🟢 | - | Faust: compiling and running Faust audio programs |
 | [ffmpeg](bindings/ffmpeg/) | ⭐ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
@@ -142,6 +143,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [box2d](bindings/box2d/) | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |
+| [dear-imgui](bindings/dear-imgui/) | ❔ | Untested. |
 | [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. |
 | [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases pass. The package is too old. |
 | [faust](bindings/faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
@@ -185,6 +187,7 @@ What your program contains when you use a library. **LGPL** marks those that ask
 | box2d | MIT | |
 | chromaprint | **LGPL-2.1-or-later** as built, for its FFmpeg-derived resampler; its own code MIT; KissFFT BSD-3-Clause | yes |
 | clap | MIT | |
+| dear-imgui | MIT; the two built-in fonts MIT | |
 | ebur128 | MIT; `queue.h` BSD-3-Clause; R128Scan notice | |
 | faust | **LGPL-2.1-or-later**; LLVM Apache-2.0 with LLVM exception; libstdc++ on Linux (GCC Runtime Library Exception); Faust library files under their own terms, some functions GPL or AGPL ([details](bindings/faust/README.md#license)) | yes |
 | ffmpeg | **LGPL-2.1-or-later**; zlib under the zlib License; dav1d BSD-2-Clause, its x86inc.asm ISC; AV1 patents under the AOM Patent License 1.0 | yes |

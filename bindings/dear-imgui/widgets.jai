@@ -446,19 +446,17 @@ is_plain_enum :: (T: Type) -> bool {
 }
 
 data_type :: ($T: Type) -> s32 {
-    #if T == {
-        case s8;      return cast(s32) C.DataType_.S8;
-        case u8;      return cast(s32) C.DataType_.U8;
-        case s16;     return cast(s32) C.DataType_.S16;
-        case u16;     return cast(s32) C.DataType_.U16;
-        case s32;     return cast(s32) C.DataType_.S32;
-        case u32;     return cast(s32) C.DataType_.U32;
-        case s64;     return cast(s32) C.DataType_.S64;
-        case u64;     return cast(s32) C.DataType_.U64;
-        case float32; return cast(s32) C.DataType_.Float;
-        case float64; return cast(s32) C.DataType_.Double;
-        case;         #assert false "dear-imgui: not a number";
-    }
+    #if T == s8           return cast(s32) C.DataType_.S8;
+    else #if T == u8      return cast(s32) C.DataType_.U8;
+    else #if T == s16     return cast(s32) C.DataType_.S16;
+    else #if T == u16     return cast(s32) C.DataType_.U16;
+    else #if T == s32     return cast(s32) C.DataType_.S32;
+    else #if T == u32     return cast(s32) C.DataType_.U32;
+    else #if T == s64     return cast(s32) C.DataType_.S64;
+    else #if T == u64     return cast(s32) C.DataType_.U64;
+    else #if T == float32 return cast(s32) C.DataType_.Float;
+    else #if T == float64 return cast(s32) C.DataType_.Double;
+    else #assert false "dear-imgui: not a number";
 }
 
 // The C format for a number of this type from one in this module's style.
@@ -501,8 +499,7 @@ Text_Change :: struct {
 
 edit_array :: (label: string, value: *[..] u8, hint: string, lines: bool, size: Vector2, flags: Imgui_Input_Text_Flags) -> bool {
     change: Text_Change;
-    result := edit(*change, label, value, hint, lines, size, flags);
-    return result;
+    return edit(*change, label, value, hint, lines, size, flags);
 }
 
 edit_string :: (label: string, value: *string, hint: string, lines: bool, size: Vector2, flags: Imgui_Input_Text_Flags) -> bool {
@@ -515,12 +512,10 @@ edit_string :: (label: string, value: *string, hint: string, lines: bool, size: 
     change: Text_Change;
     result := edit(*change, label, *copy, hint, lines, size, flags);
     if change.changed {
-        new_text := view_of(copy.data, copy.count);
-        if new_text != value.* {
-            old := value.*;
-            value.* = copy_string(new_text);
-            if old.data free(old);
-        }
+        // Only if it's another text: Dear ImGui compares before it writes.
+        old := value.*;
+        value.* = copy_string(view_of(copy.data, copy.count));
+        if old.data free(old);
     }
     return result;
 }

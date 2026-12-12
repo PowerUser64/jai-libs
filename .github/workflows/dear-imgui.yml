@@ -1,0 +1,49 @@
+name: dear-imgui
+on:
+  push:
+    branches: [trunk, "ci/imgui"]
+    paths: ["bindings/dear-imgui/**", "libs/font/**", "libs/testkit/**", "tools/**", ".github/workflows/dear-imgui.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/dear-imgui/**", "libs/font/**", "libs/testkit/**", "tools/**", ".github/workflows/dear-imgui.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  binding:
+    uses: ./.github/workflows/_binding.yml
+    with: {lib: dear-imgui}
+
+  # dear-imgui/app, with a window on an X server without a screen. It links libX11 and libGL, which the runners lack, so it isn't in the job above.
+  window:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: What a Jai program with a window needs on Linux, and an OpenGL that runs on the processor
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev libgl-dev libgl1-mesa-dri xvfb
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs dear-imgui
+      - name: The window's tests
+        working-directory: bindings/dear-imgui/app
+        env: {IMGUI_REQUIRE_SCREEN: "1"}
+        run: xvfb-run -a -s "-screen 0 800x600x24" jacket test
+      - name: The example with a window, for 100 frames
+        working-directory: bindings/dear-imgui
+        run: |
+          jaic examples/tool.jai -import_dir .. -exe examples/tool.bin
+          xvfb-run -a -s "-screen 0 1024x768x24" ./examples/tool.bin 100
+
+  # The C++ side: what the tests compare with would be written again as it is, and no sanitizer finds anything in it. ThreadSanitizer runs four threads with an interface each.
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Build from source
+        run: jaic build.jai -interp -- libs dear-imgui force
+      - name: Compare, and run with sanitizers
+        working-directory: bindings/dear-imgui
+        run: python3 -I tools/oracle/make_golden.py check

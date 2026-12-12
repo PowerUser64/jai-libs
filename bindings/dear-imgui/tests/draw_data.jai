@@ -8,6 +8,7 @@
 #import "File";
 #import "Extensions/Testing";
 #import "dear-imgui";
+#import "testkit";
 
 #scope_file
 
@@ -219,9 +220,11 @@ same_interface_as_in_cpp :: (t: *Test) {
             for draw: draws for index: draw.indices {
                 have := draw.vertices[index];
                 want := take(*rest, Imgui_Vertex);
-                worst = max(worst, max(abs(have.position.x - want.position.x), abs(have.position.y - want.position.y)));
+                worst = max_or_nan(worst, abs(have.position.x - want.position.x));
+                worst = max_or_nan(worst, abs(have.position.y - want.position.y));
                 // 1/4000 of a texture is less than its smallest part here.
-                worst = max(worst, max(abs(have.uv.x - want.uv.x), abs(have.uv.y - want.uv.y)) * 40);
+                worst = max_or_nan(worst, abs(have.uv.x - want.uv.x) * 40);
+                worst = max_or_nan(worst, abs(have.uv.y - want.uv.y) * 40);
                 if have.color != want.color wrong_colors += 1;
             }
             assert_that(worst, less_than(0.01));
@@ -242,5 +245,6 @@ same_interface_as_in_cpp :: (t: *Test) {
     expect(muted);
     expect_equal(shape, Shape.SQUARE);
     expect_equal(name, "Ada Lövelace 100");
-    expect(gain != 0.25 && count != 3);
+    assert_that(gain, greater_than(0.3));
+    expect(count != 3);
 } @test

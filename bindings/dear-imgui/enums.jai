@@ -37,7 +37,7 @@ Imgui_Child_Flags :: enum_flags u32 {
     AUTO_RESIZE_Y :: 32; // Enable auto-resizing height. Read "IMPORTANT: Size measurement" details above.
     ALWAYS_AUTO_RESIZE :: 64; // Combined with AutoResizeX/AutoResizeY. Always measure size even when child is hidden, always return true, always disable clipping optimization! NOT RECOMMENDED.
     FRAME_STYLE :: 128; // Style the child window like a framed item: use FrameBg, FrameRounding, FrameBorderSize, FramePadding instead of ChildBg, ChildRounding, ChildBorderSize, WindowPadding.
-    NAV_FLATTENED :: 256; // [BETA] Share focus scope, allow keyboard/gamepad navigation to cross over parent border to this child or between sibling child windows.
+    NAV_FLATTENED :: 256; // (BETA) Share focus scope, allow keyboard/gamepad navigation to cross over parent border to this child or between sibling child windows.
 }
 
 // For all the items in an [with_item_flag].
@@ -48,11 +48,11 @@ Imgui_Item_Flags :: enum_flags u32 {
     BUTTON_REPEAT :: 8; // false // Any button-like behavior will have repeat mode enabled (based on io.KeyRepeatDelay and io.KeyRepeatRate values). Note that you can also call IsItemActive() after any button to tell if it is being held.
     AUTO_CLOSE_POPUPS :: 16; // true // MenuItem()/Selectable() automatically close their parent popup window.
     ALLOW_DUPLICATE_ID :: 32; // false // Allow submitting an item with the same identifier as an item already submitted this frame without triggering a warning tooltip if io.ConfigDebugHighlightIdConflicts is set.
-    DISABLED :: 64; // false // [Internal] Disable interactions. DOES NOT affect visuals. This is used by BeginDisabled()/EndDisabled() and only provided here so you can read back via GetItemFlags().
+    DISABLED :: 64; // false // (Internal) Disable interactions. DOES NOT affect visuals. This is used by BeginDisabled()/EndDisabled() and only provided here so you can read back via GetItemFlags().
     LIVE_EDIT_ON_INPUT_TEXT :: 128; // true // InputText: apply keyboard edits to backing value while typing. Otherwise, edits are applied when validating, tabbing out or losing focus.
     LIVE_EDIT_ON_INPUT_SCALAR :: 256; // false // DragXXX, SliderXXX, InputScalar: apply keyboard edits to backing value while typing. Otherwise, edits are applied when validating, tabbing out or losing focus.
     LIVE_EDIT_ON_INPUT :: 384;
-    MIXED_VALUE :: 512; // false // [BETA] Represent a mixed/indeterminate value. Replace value label with "-" and apply edits on validation.
+    MIXED_VALUE :: 512; // false // (BETA) Represent a mixed/indeterminate value. Replace value label with "-" and apply edits on validation.
 }
 
 // For [input_text] and [input_number].
@@ -338,9 +338,9 @@ Imgui_Key :: enum s32 {
     SLASH :: 600; // /
     SEMICOLON :: 601; // ;
     EQUAL :: 602; // =
-    LEFT_BRACKET :: 603; // [
+    LEFT_BRACKET :: 603; // (
     BACKSLASH :: 604; // (this text inhibit multiline comment caused by backslash)
-    RIGHT_BRACKET :: 605; // ]
+    RIGHT_BRACKET :: 605; // )
     GRAVE_ACCENT :: 606; // `
     CAPS_LOCK :: 607;
     SCROLL_LOCK :: 608;
@@ -379,18 +379,18 @@ Imgui_Key :: enum s32 {
     GAMEPAD_DPAD_DOWN :: 641; // D-pad Down | " | " | Move / Tweak / Resize Window (in Windowing mode)
     GAMEPAD_L1 :: 642; // L Bumper | L | L1 | Tweak Slower / Focus Previous (in Windowing mode)
     GAMEPAD_R1 :: 643; // R Bumper | R | R1 | Tweak Faster / Focus Next (in Windowing mode)
-    GAMEPAD_L2 :: 644; // L Trigger | ZL | L2 | [Analog]
-    GAMEPAD_R2 :: 645; // R Trigger | ZR | R2 | [Analog]
+    GAMEPAD_L2 :: 644; // L Trigger | ZL | L2 | (Analog)
+    GAMEPAD_R2 :: 645; // R Trigger | ZR | R2 | (Analog)
     GAMEPAD_L3 :: 646; // L Stick | L3 | L3 |
     GAMEPAD_R3 :: 647; // R Stick | R3 | R3 |
-    GAMEPAD_L_STICK_LEFT :: 648; // | | | [Analog] Move Window (in Windowing mode)
-    GAMEPAD_L_STICK_RIGHT :: 649; // | | | [Analog] Move Window (in Windowing mode)
-    GAMEPAD_L_STICK_UP :: 650; // | | | [Analog] Move Window (in Windowing mode)
-    GAMEPAD_L_STICK_DOWN :: 651; // | | | [Analog] Move Window (in Windowing mode)
-    GAMEPAD_R_STICK_LEFT :: 652; // | | | [Analog]
-    GAMEPAD_R_STICK_RIGHT :: 653; // | | | [Analog]
-    GAMEPAD_R_STICK_UP :: 654; // | | | [Analog]
-    GAMEPAD_R_STICK_DOWN :: 655; // | | | [Analog]
+    GAMEPAD_L_STICK_LEFT :: 648; // | | | (Analog) Move Window (in Windowing mode)
+    GAMEPAD_L_STICK_RIGHT :: 649; // | | | (Analog) Move Window (in Windowing mode)
+    GAMEPAD_L_STICK_UP :: 650; // | | | (Analog) Move Window (in Windowing mode)
+    GAMEPAD_L_STICK_DOWN :: 651; // | | | (Analog) Move Window (in Windowing mode)
+    GAMEPAD_R_STICK_LEFT :: 652; // | | | (Analog)
+    GAMEPAD_R_STICK_RIGHT :: 653; // | | | (Analog)
+    GAMEPAD_R_STICK_UP :: 654; // | | | (Analog)
+    GAMEPAD_R_STICK_DOWN :: 655; // | | | (Analog)
     MOUSE_LEFT :: 656;
     MOUSE_RIGHT :: 657;
     MOUSE_MIDDLE :: 658;
@@ -419,7 +419,7 @@ Imgui_Input_Flags :: enum_flags u32 {
     ROUTE_OVER_ACTIVE :: 32768; // Option: global route: higher priority than active item. Unlikely you need to use that: will interfere with every active items, e.g. Ctrl+A registered by InputText will be overridden by this. May not be fully honored as user/internal code is likely to always assume they can access keys when active.
     ROUTE_UNLESS_BG_FOCUSED :: 65536; // Option: global route: will not be applied if underlying background/void is focused (== no Dear ImGui windows are focused). Useful for overlay applications.
     ROUTE_FROM_ROOT_WINDOW :: 131072; // Option: route evaluated from the point of view of root window rather than current window.
-    TOOLTIP :: 262144; // Automatically display a tooltip when hovering item [BETA] Unsure of right api (opt-in/opt-out)
+    TOOLTIP :: 262144; // Automatically display a tooltip when hovering item (BETA) Unsure of right api (opt-in/opt-out)
 }
 
 // Dear ImGui's features that a program turns on: [enable_feature].
@@ -578,16 +578,16 @@ Imgui_Color_Edit_Flags :: enum_flags u32 {
     ALPHA_PREVIEW_HALF :: 16384; // // ColorEdit, ColorPicker, ColorButton: display half opaque / half transparent preview.
     ALPHA_BAR :: 262144; // // ColorEdit, ColorPicker: show vertical alpha bar/gradient in picker.
     HDR :: 524288; // // (WIP) ColorEdit: Currently only disable 0.0f..1.0f limits in RGBA edition (note: you probably want to use ImGuiColorEditFlags_Float flag as well).
-    DISPLAY_RGB :: 1048576; // [Display] // ColorEdit: override _display_ type among RGB/HSV/Hex. ColorPicker: select any combination using one or more of RGB/HSV/Hex.
-    DISPLAY_HSV :: 2097152; // [Display] // "
-    DISPLAY_HEX :: 4194304; // [Display] // "
-    UINT_8 :: 8388608; // [DataType] // ColorEdit, ColorPicker, ColorButton: _display_ values formatted as 0..255.
-    FLOAT :: 16777216; // [DataType] // ColorEdit, ColorPicker, ColorButton: _display_ values formatted as 0.0f..1.0f floats instead of 0..255 integers. No round-trip of value via integers.
-    PICKER_HUE_BAR :: 33554432; // [Picker] // ColorPicker: bar for Hue, rectangle for Sat/Value.
-    PICKER_HUE_WHEEL :: 67108864; // [Picker] // ColorPicker: wheel for Hue, triangle for Sat/Value.
-    PICKER_NO_ROTATE :: 134217728; // [Picker] // ColorPicker: disable rotating Sat/Value triangle. Best set in io.ConfigColorEditFlags once.
-    INPUT_RGB :: 268435456; // [Input] // ColorEdit, ColorPicker: input and output data in RGB format.
-    INPUT_HSV :: 536870912; // [Input] // ColorEdit, ColorPicker: input and output data in HSV format.
+    DISPLAY_RGB :: 1048576; // (Display) // ColorEdit: override _display_ type among RGB/HSV/Hex. ColorPicker: select any combination using one or more of RGB/HSV/Hex.
+    DISPLAY_HSV :: 2097152; // (Display) // "
+    DISPLAY_HEX :: 4194304; // (Display) // "
+    UINT_8 :: 8388608; // (DataType) // ColorEdit, ColorPicker, ColorButton: _display_ values formatted as 0..255.
+    FLOAT :: 16777216; // (DataType) // ColorEdit, ColorPicker, ColorButton: _display_ values formatted as 0.0f..1.0f floats instead of 0..255 integers. No round-trip of value via integers.
+    PICKER_HUE_BAR :: 33554432; // (Picker) // ColorPicker: bar for Hue, rectangle for Sat/Value.
+    PICKER_HUE_WHEEL :: 67108864; // (Picker) // ColorPicker: wheel for Hue, triangle for Sat/Value.
+    PICKER_NO_ROTATE :: 134217728; // (Picker) // ColorPicker: disable rotating Sat/Value triangle. Best set in io.ConfigColorEditFlags once.
+    INPUT_RGB :: 268435456; // (Input) // ColorEdit, ColorPicker: input and output data in RGB format.
+    INPUT_HSV :: 536870912; // (Input) // ColorEdit, ColorPicker: input and output data in HSV format.
 }
 
 // For [slider] and [drag].
@@ -660,8 +660,8 @@ Imgui_Table_Flags :: enum_flags u32 {
     BORDERS_INNER :: 640; // Draw inner borders.
     BORDERS_OUTER :: 1280; // Draw outer borders.
     BORDERS :: 1920; // Draw all borders.
-    NO_BORDERS_IN_BODY :: 2048; // [ALPHA] Disable vertical borders in columns Body (borders will always appear in Headers). -> May move to style
-    NO_BORDERS_IN_BODY_UNTIL_RESIZE :: 4096; // [ALPHA] Disable vertical borders in columns Body until hovered for resize (borders will always appear in Headers). -> May move to style
+    NO_BORDERS_IN_BODY :: 2048; // (ALPHA) Disable vertical borders in columns Body (borders will always appear in Headers). -> May move to style
+    NO_BORDERS_IN_BODY_UNTIL_RESIZE :: 4096; // (ALPHA) Disable vertical borders in columns Body until hovered for resize (borders will always appear in Headers). -> May move to style
     SIZING_FIXED_FIT :: 8192; // Columns default to _WidthFixed or _WidthAuto (if resizable or not resizable), matching contents width.
     SIZING_FIXED_SAME :: 16384; // Columns default to _WidthFixed or _WidthAuto (if resizable or not resizable), matching the maximum contents width of all columns. Implicitly enable ImGuiTableFlags_NoKeepColumnsVisible.
     SIZING_STRETCH_PROP :: 24576; // Columns default to _WidthStretch with default weights proportional to each columns contents widths.

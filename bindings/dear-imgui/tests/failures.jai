@@ -40,11 +40,11 @@
         return output, contains(output, "went on"), status != 0;
     }
 
-    // A frame within a frame of the raw API is something that Dear ImGui can't repair.
+    // Two conditions at once are a mistake that Dear ImGui doesn't repair. The call would go through if its check returned, so this shows that it doesn't.
     fail_a_check :: () {
         ui := create_imgui();
         begin_frame(*ui, 100, 100);
-        C.NewFrame();
+        C.SetNextWindowPos(.{ 1, 1 }, 3, .{});
     }
 
     // The same with an assertion handler that says to go on.
@@ -62,11 +62,12 @@
         expect(!went_on, output);
         expect(ended);
         expect(contains(output, "a check inside Dear ImGui failed"), output);
-        expect(contains(output, "Forgot to call Render() or EndFrame()"), output);      // ImGui's reason
-        expect(contains(output, "imgui.cpp:"), output);
+        expect(contains(output, "cond == 0 || ImIsPowerOfTwo(cond)"), output);      // the check itself
+        expect(contains(output, "(imgui.cpp:"), output);
 
         ignored, also_went_on, also_ended := in_a_child(fail_a_check_and_want_to_go_on);
         defer free(ignored);
+        expect(contains(ignored, "ignored: dear-imgui: a check"), ignored);
         expect(!also_went_on, ignored);
         expect(also_ended);
     } @test
