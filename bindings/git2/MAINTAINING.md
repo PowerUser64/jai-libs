@@ -10,7 +10,7 @@ Run them from this folder.
 |---|---|
 | `jacket test` | Runs the tests |
 | `jaic tools/build_libs.jai -interp -- force` | Builds the archive from source |
-| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from `vendor/include/git2.h` |
+| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from `vendor/include/git2.h`. It needs libclang, `llvm-nm`, a C compiler, and the archive in `lib/` |
 
 ## How it's built
 

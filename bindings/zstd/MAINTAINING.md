@@ -11,7 +11,7 @@ Run them from this folder.
 | `jacket test` | Runs the tests | Jacket and a linker |
 | `jaic tools/build_libs.jai -interp -- force` | Builds the archive from source | `cc`, or `cl` from a Visual Studio prompt |
 | `jaic tools/make_shared.jai -interp` | Makes the shared library for `#run`, on Linux | Zig, or `cc` with `-- local`, for this machine only |
-| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from the headers in `vendor/include/` | libclang |
+| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from the headers in `vendor/include/` | libclang, `llvm-nm`, a C compiler, and the archive in `lib/` |
 
 ## How it's built
 
