@@ -152,6 +152,43 @@ all_or_none_of_the_files_are_written :: (t: *Test) {
     test_libc :: #system_library "libc";
     symlink :: (target: *u8, path: *u8) -> s32 #foreign test_libc;
 
+    chmod :: (path: *u8, mode: u32) -> s32 #foreign test_libc;
+    geteuid :: () -> u32 #foreign test_libc;
+
+    // A folder of the last file's that's closed to this user: found before the first file is written.
+    a_closed_folder_is_found_before_anything_is_written :: (t: *Test) {
+        if geteuid() == 0 { skip(t, "root can write in any folder"); return; }
+        dir := scratch(t);
+        source := tprint("%/source.so", dir);
+        write_entire_file(inside(source), "new");
+        shut :: (path: string, mode: u32) { require(chmod(temp_c_string(inside(path)), mode) == 0, "couldn't change a folder's mode"); }
+        // The bundle itself, a folder inside it with the file there and without, and one whose folders don't exist yet.
+        Case :: struct { closed: string; inside: string; there: bool; }
+        for Case.[.{"Gain.lv2", "Gain.so", true}, .{"Gain.vst3/Contents/Resources", "Contents/Resources/moduleinfo.json", true},
+                  .{"Empty.lv2", "Gain.so", false}, .{"New.vst3/Contents", BINARY, false}] for mode: u32.[0x16D, 0] {     // 0555 and 0
+            write_entire_file(inside(tprint("%/Gain.clap", dir)), "old");
+            closed := tprint("%/%", dir, it.closed);
+            make_directory_if_it_does_not_exist(inside(closed), recursive = true);
+            bundle := it.closed;
+            slash := find_index_from_left(bundle, "/");
+            if slash >= 0 bundle.count = slash;
+            path := tprint("%/%/%", dir, bundle, it.inside);
+            if it.there write_entire_file(inside(path), "old");
+            else if file_exists(path) file_delete(inside(path));    // from the mode before
+            files: [2] Put;
+            files[0] = .{folder = dir, inside = "Gain.clap", source = source, any_folder = true};
+            files[1] = .{folder = inside(tprint("%/%", dir, bundle)), inside = it.inside, source = source};
+            shut(closed, mode);
+            problem := put_files(files);
+            shut(closed, 0x1ED);
+            expect(contains(problem, closed) && contains(problem, "permission"), tprint("%: \"%\"", it.closed, problem));
+            expect_equal(text_of(tprint("%/Gain.clap", dir)), "old", it.closed);
+            if it.there expect_equal(text_of(path), "old", it.closed); else expect(!file_exists(path), it.closed);
+            expect_equal(put_files(files), "", it.closed);
+            expect_equal(text_of(path), "new", it.closed);
+        }
+    } @test
+
     nothing_is_written_through_a_link :: (t: *Test) {
         dir := scratch(t);
         source := tprint("%/source.so", dir);

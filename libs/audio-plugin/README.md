@@ -310,12 +310,15 @@ Windows and macOS need the official compiler on those systems to say anything.
 
 **Files of an older build can stay in a bundle.** A `.vst3` can hold one binary for each system and processor, such as `Contents/aarch64-linux` beside `Contents/x86_64-linux`. A build writes its own system's binary and `moduleinfo.json`, so the others are then older than what `moduleinfo.json` says, and a host on such a system loads the old one. Build on every system before you ship the bundle, or delete the bundle first. A format you no longer export, or a plugin you renamed, leaves its old bundle behind too. If a Mac's signature covers files you no longer want, delete the bundle yourself first.
 
-**What can't be written stops the build**, with a compile error, so the build script fails even if it doesn't look at `build_plugin`'s result. Every file of every format is checked before the first is written, so after a refusal the last build's files are all still there. A full disk, a file in use or a failing `codesign` can still stop it half way. These are refused:
+**What can't be written stops the build**, with a compile error, so the build script fails even if it doesn't look at `build_plugin`'s result. Every file of every format is checked before the first is written, so after a refusal the last build's files are all still there. A full disk, a file in use or a failing `codesign` can still stop it half way, and on Windows so can a folder you have no permission to write in, which only shows when the build tries. These are refused:
 
 - a bundle, or a folder inside one, that is a symbolic link (or a junction on Windows). Nothing is written or deleted through a link. A link in the place of a single file is replaced, and what it points at stays. Your `output_dir` itself may be a link;
 - a file where a folder goes, and the other way round;
+- on Linux and macOS, a folder you have no permission to write in, or on a read-only disk;
 - a `name` that isn't a plain file name: with a `/` or `\`, `.`, `..`, or with a control character. Spaces, dots, quotes and letters of any language are fine, as far as the system has them. Say where the files go with `output_dir`;
 - another build of the same plugin at work in the same output folder.
+
+**A script that builds several plugins stops at the first that fails.** On Jacket the error ends the `#run`, so `build_plugin` doesn't return and the plugins after it aren't built. What was built before stays. To build the others anyway, give each plugin a script of its own.
 
 The work folder, `.build/<name>` in the output folder, follows the same rules for the files that this library writes there, and can't be a link either. The compiler's own object files are there too, and it writes those in its own way. The rules are in [build/bundle.jai](build/bundle.jai).
 
