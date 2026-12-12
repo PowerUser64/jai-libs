@@ -194,6 +194,14 @@ main :: () {
             if !ok die("cannot read %", config_path);
             write_entire_file(config_path, replace(config, "#define HAVE_SYSCTL 1", "#define HAVE_SYSCTL 0"));
         }
+        #if OS == .LINUX {
+            // Dividing a 128-bit number is a call into libgcc. Without the type, libavutil/int128.h uses FFmpeg's own AVInteger, as it does with
+            // MSVC. Only libswscale/rational64.c uses either. See check_needs_no_libgcc. configure has no option for it.
+            int128_path := tprint("%/config.h", build);
+            int128_config, int128_ok := read_entire_file(int128_path);
+            if !int128_ok || !contains(int128_config, "#define HAVE_INT128 ") die("% has no HAVE_INT128: look at libavutil/int128.h for how this version decides", int128_path);
+            write_entire_file(int128_path, replace(int128_config, "#define HAVE_INT128 1", "#define HAVE_INT128 0"));
+        }
         run("make", tprint("-j%", jobs), cwd = build);
         run("make", "install", cwd = build);
     }
@@ -256,6 +264,7 @@ main :: () {
     }
     check_build(build);
     check_archive(output, msys2, zlib_names);
+    if platform == "linux-x64" check_needs_no_libgcc(output);
     print("wrote %\n", output);
 }
 

@@ -273,7 +273,7 @@ compress :: (c: *Zstd_Compressor, data: [] u8) -> [] u8, Zstd_Error {
     input := C.ZSTD_inBuffer.{ src = data.data, size = cast(u64) data.count };
     output := C.ZSTD_outBuffer.{ dst = buffer.data, size = bound };
     remaining := C.ZSTD_compressStream2(c.handle, *output, *input, .end);
-    if C.ZSTD_isError(remaining) || remaining != 0 {
+    if C.ZSTD_isError(remaining) != 0 || remaining != 0 {
         array_free(buffer);
         C.ZSTD_CCtx_reset(c.handle, .session_only);
         if C.ZSTD_isError(remaining) return .[], library_error(remaining);
@@ -439,7 +439,7 @@ feed :: (d: *Zstd_Decompressor, data: [] u8, out: *[..] u8) -> Zstd_Error {
             return library_error(result);
         }
         d.in_frame = result != 0;
-        if d.max_size && d.produced > d.max_size {
+        if d.max_size != 0 && d.produced > d.max_size {
             reset_stream(d);
             return own_error(.TOO_LARGE, tprint("zstd: the output passed the limit of % bytes", d.max_size));
         }
@@ -617,7 +617,7 @@ library_error :: (result: u64) -> Zstd_Error {
 }
 
 apply_options :: (cctx: *C.ZSTD_CCtx, o: Zstd_Options) -> Zstd_Error {
-    set :: (parameter: C.ZSTD_cParameter, value: int) -> Zstd_Error #expand {
+    try_to_set :: (cctx: *C.ZSTD_CCtx, parameter: C.ZSTD_cParameter, value: int) -> Zstd_Error {
         if value < S32_MIN || value > S32_MAX return own_error(.INVALID_PARAMETER, tprint("zstd.open_compressor: % is out of range for %", value, parameter));
         result := C.ZSTD_CCtx_setParameter(cctx, parameter, cast(s32) value);
         if C.ZSTD_isError(result) {
@@ -627,23 +627,25 @@ apply_options :: (cctx: *C.ZSTD_CCtx, o: Zstd_Options) -> Zstd_Error {
         }
         return .{};
     }
-    check :: (error: Zstd_Error) #expand {
+    // Sets one, or ends apply_options with the error.
+    set :: (parameter: C.ZSTD_cParameter, value: int) #expand {
+        error := try_to_set(cctx, parameter, value);
         if error.kind return,invoker error;
     }
 
-    check(set(.compressionLevel, o.level));
-    check(set(.checksumFlag, ifx o.checksum then 1 else 0));
-    check(set(.contentSizeFlag, ifx o.content_size then 1 else 0));
-    check(set(.dictIDFlag, ifx o.dictionary_id then 1 else 0));
-    if o.long_distance_matching check(set(.enableLongDistanceMatching, 1));
-    if o.window_log check(set(.windowLog, o.window_log));
-    if o.strategy != .DEFAULT check(set(.strategy, cast(int) o.strategy));
-    if o.hash_log check(set(.hashLog, o.hash_log));
-    if o.chain_log check(set(.chainLog, o.chain_log));
-    if o.search_log check(set(.searchLog, o.search_log));
-    if o.min_match check(set(.minMatch, o.min_match));
-    if o.target_length check(set(.targetLength, o.target_length));
-    if o.target_block_size check(set(.targetCBlockSize, o.target_block_size));
+    set(.compressionLevel, o.level);
+    set(.checksumFlag, ifx o.checksum then 1 else 0);
+    set(.contentSizeFlag, ifx o.content_size then 1 else 0);
+    set(.dictIDFlag, ifx o.dictionary_id then 1 else 0);
+    if o.long_distance_matching set(.enableLongDistanceMatching, 1);
+    if o.window_log set(.windowLog, o.window_log);
+    if o.strategy != .DEFAULT set(.strategy, cast(int) o.strategy);
+    if o.hash_log set(.hashLog, o.hash_log);
+    if o.chain_log set(.chainLog, o.chain_log);
+    if o.search_log set(.searchLog, o.search_log);
+    if o.min_match set(.minMatch, o.min_match);
+    if o.target_length set(.targetLength, o.target_length);
+    if o.target_block_size set(.targetCBlockSize, o.target_block_size);
     if o.dictionary.count {
         result := C.ZSTD_CCtx_loadDictionary(cctx, o.dictionary.data, cast(u64) o.dictionary.count);
         if C.ZSTD_isError(result) return library_error(result);
@@ -651,7 +653,7 @@ apply_options :: (cctx: *C.ZSTD_CCtx, o: Zstd_Options) -> Zstd_Error {
         // here rather than at the first compress; what it reads is kept for later frames.
         scratch: [64] u8;
         input: C.ZSTD_inBuffer;
-        output := C.ZSTD_outBuffer.{ dst = scratch.data, size = scratch.count };
+        output := C.ZSTD_outBuffer.{ dst = scratch.data, size = cast(u64) scratch.count };
         result = C.ZSTD_compressStream2(cctx, *output, *input, .end);
         C.ZSTD_CCtx_reset(cctx, .session_only);
         if C.ZSTD_isError(result) return library_error(result);

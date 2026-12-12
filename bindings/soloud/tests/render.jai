@@ -831,7 +831,7 @@ wav_from_memory_decodes_exactly :: (t: *Test) {
     pcm := NewArray(N, s16);
     defer array_free(pcm);
     for *pcm it.* = cast(s16) (12000 * sin(TAU64 * 300 * cast(float64) it_index / RATE));
-    bytes := wav_bytes(pcm, 1, RATE);
+    bytes := wav_bytes(pcm, 1, cast(u32) RATE);
     defer array_free(bytes);
 
     wav, err := load_wav(bytes);
@@ -863,7 +863,7 @@ stereo_wav_keeps_its_channels_apart :: (t: *Test) {
         pcm[i * 2] = cast(s16) (16000 * sin(TAU64 * 400 * cast(float64) i / RATE));
         pcm[i * 2 + 1] = cast(s16) (8000 * sin(TAU64 * 1000 * cast(float64) i / RATE));
     }
-    bytes := wav_bytes(pcm, 2, RATE);
+    bytes := wav_bytes(pcm, 2, cast(u32) RATE);
     defer array_free(bytes);
     wav, err := load_wav(bytes);
     expect(err.kind == .NONE);
@@ -885,7 +885,7 @@ wav_stream_plays_from_a_private_copy :: (t: *Test) {
     pcm := NewArray(N, s16);
     defer array_free(pcm);
     for *pcm it.* = cast(s16) (12000 * sin(TAU64 * 300 * cast(float64) it_index / RATE));
-    bytes := wav_bytes(pcm, 1, RATE);
+    bytes := wav_bytes(pcm, 1, cast(u32) RATE);
     defer array_free(bytes);
 
     stream, err := load_wav_stream(bytes);
@@ -908,7 +908,7 @@ wav_from_a_file_on_disk :: (t: *Test) {
     pcm := NewArray(N, s16);
     defer array_free(pcm);
     for *pcm it.* = cast(s16) (12000 * sin(TAU64 * 300 * cast(float64) it_index / RATE));
-    bytes := wav_bytes(pcm, 1, RATE);
+    bytes := wav_bytes(pcm, 1, cast(u32) RATE);
     defer array_free(bytes);
     path := tprint("%soloud_test_tmp.wav", #filepath);
     expect(write_entire_file(path, bytes.data, bytes.count));
