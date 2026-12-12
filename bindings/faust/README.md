@@ -221,7 +221,7 @@ Others declare the LGPL with no mention of the exception: `it.frdtable` and `it.
 
 - **mi.lib,** mass-interaction models, which `stdfaust.lib` names, as it does most libraries. It has `declare copyright "2018-2020 GRAME / GIPSA-Lab"`. In upstream's repository of the libraries, commit 8dba3217 (2019-06-20, "Adding license terms and sources to mi.lib") put the MIT License into it, and commit af35b764 (2020-04-30, "Updating mi.lib and making it a standard library") took it out.
 - **tubes.lib,** amplifier tubes, says that it's "from the Guitarix project". The sources conflict: its predecessor, `tube.lib`, declared `license "LGPL"` when it came into Faust's repository (commit fead0106, 2013-10-27). Guitarix's `COPYING` says that the code written for it is under "GPL version 2 or later", and `tools/tube_transfer.py` there, which makes the tables, has the notice of the GPL, version 2 or later.
-- **dx7presets/dx7_brass.syx.lib** was made from a preset file for Yamaha's DX7, as the folder's README says. It states no copyright either.
+- **dx7presets/dx7_brass.syx.lib** was made from a preset file for Yamaha's DX7, as the folder's README says. It states no copyright either. **It will be left out of a later version of this package.** That needs a new archive, so this one still has it. No other library file imports it.
 
 **What the GPL and AGPL ask, in their own words.** The texts are [GPL-3.0.txt](vendor/licenses/GPL-3.0.txt) and [AGPL-3.0.txt](vendor/licenses/AGPL-3.0.txt). "Convey" is their word for giving a copy to someone else.
 

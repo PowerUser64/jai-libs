@@ -26,7 +26,8 @@ Some things have no license to name, or no clear one:
     Guitarix's COPYING says "GPL version 2 or later" of the code written for it, and the script that makes the tables, tools/tube_transfer.py, has the GPL's notice,
     "either version 2 of the License, or (at your option) any later version", Copyright (C) 2009, 2010 Hermann Meyer, James Warden, Andreas Degert, Copyright (C) 2011
     Pete Shorthose.
-  - dx7presets/dx7_brass.syx.lib, made from a preset file for Yamaha's DX7, states no license and no copyright.
+  - dx7presets/dx7_brass.syx.lib, made from a preset file for Yamaha's DX7, states no license and no copyright. It will be left out of
+    a later version of this package.
 
 2. The compiler
 
