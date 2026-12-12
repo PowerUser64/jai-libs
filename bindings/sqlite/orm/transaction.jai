@@ -52,7 +52,7 @@
 // }
 // ```
 transaction :: (db: $D, error: *Sqlite_Error, mode := Sqlite_Transaction_Mode.IMMEDIATE) -> Transaction_Block
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     return .{orm_db(db), error, mode};
 }
 

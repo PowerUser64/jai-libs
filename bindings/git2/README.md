@@ -359,7 +359,7 @@ No test leaves this computer: the SSH tests' `sshd` is on 127.0.0.1. The tests t
 - **Choosing hunks:** a deleted file, a two-hunk file, a new file and a binary file, by blob ID and file bytes, in the index and working tree. **Ignore rules:** 35 paths against nested, negated and folder rules, and 14 more on line order, byte-order marks, classes and `**`, as `git check-ignore` answers; case by `core.ignorecase`; folders on disk; links not followed. **Bodies:** 12 messages as `git log --format=%b` shows them.
 - **Errors and handles:** opening a folder that isn't a repository (`.NOT_FOUND`, class `.REPOSITORY`), every handle type's zero value and second `close`, libgit2's feature flags (HTTPS, SSH and threads on, SHA-256 off).
 
-[examples/clone_https.jai](examples/clone_https.jai) is the HTTPS check, run by this binding's workflow on all five platforms: it clones https://github.com/libgit2/TestGitRepository and checks two commit IDs that `git ls-remote` reports, then checks that local servers ([tests/tls/serve.py](tests/tls/serve.py), on 127.0.0.1, run by the workflow) with a self-signed and an expired certificate are refused with `.CERTIFICATE`; on Linux, where the test authority can be trusted, the expired one fails only for its dates, and a server with a good certificate from the same authority gets past the check to HTTP's 404, so the refusals are about the certificates. Run alone, without the servers, it says it skipped the refusals.
+[examples/clone_https.jai](examples/clone_https.jai) is the HTTPS check, run by this binding's workflow on all five platforms: it clones https://github.com/libgit2/TestGitRepository and checks two commit IDs that `git ls-remote` reports, then checks that local servers ([tests/tls/serve.py](tests/tls/serve.py), on 127.0.0.1, run by the workflow) with a self-signed and an expired certificate are refused with `.CERTIFICATE`; on Linux, where the test authority can be trusted, the expired one fails only for its dates, and a server with a good certificate from the same authority gets past the check to HTTP's 404, so the refusals are about the certificates. Run alone, without the servers, it says it skipped the refusals. Given `local`, it talks to those servers only. `publish-prebuilts` runs it that way on Linux against each archive it builds, since no test makes a TLS connection through the archive.
 
 The certificates in `tests/tls` are for those tests alone, made with OpenSSL 3.4 or later; the authority's key was deleted. To make them again, in that folder:
 
@@ -379,11 +379,21 @@ rm ca.key server.csr san.cnf
 
 | Platform | Needs | Then |
 |---|---|---|
-| Linux | `cc`, `ar`, `ld`, `objcopy`, `nm`, `readelf` | `ld -r` merges everything into one object, and `objcopy --keep-global-symbols` leaves only names starting `git_`, `giterr_` and `git2_jai_` global, so the bundled zlib, mbedTLS, PCRE2, llhttp and xdiff can't clash with other copies (Jacket's own HTTP module links mbedTLS). The script checks that, that nothing asks for an executable stack, and that no `__isoc23_*` symbols are needed |
+| Linux | `cc`, `ar`, `ld`, `objcopy`, `nm`, `readelf` | `ld -r` merges everything into one object, and `objcopy --keep-global-symbols` leaves only names starting `git_`, `giterr_` and `git2_jai_` global, so the bundled zlib, mbedTLS, PCRE2, llhttp and xdiff can't clash with other copies (Jacket's own HTTP module links mbedTLS). The script checks that, that nothing asks for an executable stack, that no `__isoc23_*` symbols are needed, and on x64 that nothing is needed from libgcc, which the official Jai compiler doesn't link (releases after 1.9.7-3) |
 | macOS | Xcode Command Line Tools | `ld -r -exported_symbols_list` does the same |
 | Windows | A Visual Studio prompt (`cl`, `lib`) | `/MD`; plain objects in a `.lib`. zlib is compiled with `Z_PREFIX`, so its names start `z_`; PCRE2's start `pcre2_`, llhttp's `llhttp_`, xdiff's `xdl_` |
 
 The published archives are built by the `publish-prebuilts` workflow, Linux on Ubuntu 22.04 and its arm64 counterpart, which sets the glibc floor. They're 4.0 MB (linux-x64), 4.2 MB (linux-arm64), 2.0 MB (macos-arm64), 2.3 MB (macos-x64) and 6.3 MB (windows-x64). To cross-build for linux-arm64 locally, see the top of `tools/build_libs.jai`.
+
+**mbedTLS without 128-bit division, and timing.** `MBEDTLS_NO_UDBL_DIVISION` is defined because dividing a 128-bit number is a call to `__udivti3` in libgcc, which the official Jai compiler doesn't link. Releases up to 1.9.7-3 were built without it. In those after 1.9.7-3, the linux-x64 archive needs nothing from libgcc. Looked at for mbedTLS 3.6.8, on x64 and arm64. Look again when updating mbedTLS:
+
+- **What it changes:** compiled with and without it, only `bignum.o` and the list of option names differ. In `library/bignum.c` it changes `mbedtls_int_div_int`, which only `mbedtls_mpi_div_mpi` calls. The results are the same as `__udivti3`'s in 19.8 million divisions, with edge cases.
+- **What it doesn't change:** the loops in `mbedtls_mpi_div_mpi` depend on its operands with or without it. With it, `mbedtls_int_div_int` has loops of its own that do, where libgcc's procedure on x64 takes one `div` instruction there.
+- **What mbedTLS promises** (its `SECURITY.md`):
+  - "Remote attacks", the usual case for a Git client: the attacker can observe "the content and timing of individual packets", and "Mbed TLS aims to fully protect against remote attacks". A warning there says that block ciphers "do not yet achieve full protection against attackers who can measure the timing of packets with sufficient precision".
+  - "Local attacks", by software on the same machine, under "Timing attacks": "Mbed TLS provides limited protection against timing attacks."
+  - Neither section mentions this option.
+- **Where secrets meet it:** counted per operation, no division happens in ECDH with x25519, x448 or the secp curves, in a DHE shared secret whose key is used once, or in encrypting with an RSA key used before (the first use divides for the public modulus). ECDH on the Brainpool curves does divide with secrets. They come after the other elliptic curves in mbedTLS's default list, and the key is for one connection. Private keys that last (RSA, ECDSA) would meet it too, but libgit2 gives mbedTLS none.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive

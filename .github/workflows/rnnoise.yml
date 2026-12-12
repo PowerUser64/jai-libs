@@ -76,7 +76,10 @@ jobs:
         env:
           RNNOISE_GOLDEN_DIR: ${{ github.workspace }}/bindings/rnnoise/.build/ci-golden
           RNNOISE_REQUIRE_GOLDEN: "1"
-        run: jacket test matches_upstream_rnnoise_demo default_model_blob_matches_dump_weights_blob
+        # A command for each: with both names in one, jacket is content if it finds either.
+        run: |
+          jacket test --exact matches_upstream_rnnoise_demo
+          jacket test --exact default_model_blob_matches_dump_weights_blob
       - name: Compare with the committed golden data, showing which file this CPU chose
         working-directory: bindings/rnnoise
-        run: jacket test --no-capture matches_upstream_rnnoise_demo
+        run: jacket test --no-capture --exact matches_upstream_rnnoise_demo

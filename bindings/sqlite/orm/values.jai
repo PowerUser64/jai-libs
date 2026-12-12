@@ -150,7 +150,7 @@ shape_of :: (t: *Type_Info) -> Value_Shape {
 
 base_type :: (t: *Type_Info) -> Type {
     variant := cast(*Type_Info_Variant) t;
-    return << cast(*Type) *variant.variant_of;
+    return type_of_info(variant.variant_of);
 }
 
 enum_has_value :: (t: *Type_Info, raw: s64) -> bool {
@@ -212,6 +212,19 @@ bind_enum_text :: (s: Sqlite_Stmt, index: int, value: $V) -> Sqlite_Error {
         raw: s64 = cast,no_check(s64) value;
         for info.values if it == raw return bind(s, index, info.names[it_index]);
         return orm_error(.MISMATCH, tprint("% is not a value of %, so it has no name to store", raw, V));
+    }
+}
+
+// An enum for a comparison with one inside JSON, where it's stored by name.
+bind_json_enum :: (s: Sqlite_Stmt, index: int, value: $V, $enums: Json.Json_Enums) -> Sqlite_Error {
+    #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
+        if !value.has_value return bind(s, index, SQL_NULL);
+        return bind_json_enum(s, index, value.value, enums);
+    } else {
+        info := type_info(V);
+        raw: s64 = cast,no_check(s64) value;
+        for info.values if it == raw return bind(s, index, Json.json_enum_name(info.names[it_index], enums,, temp));
+        return bind(s, index, raw);    // One without a name is stored as its number.
     }
 }
 
