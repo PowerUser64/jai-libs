@@ -232,6 +232,57 @@ ebur128. With them in place of ours, both libraries pass all their tests on Jack
 gets the command line, with its folders, at the top of the file. (The lines `PASS generator option` for options that only leave something out could not
 fail in that kit: a second attempt with an empty program counted. The files brought back are the evidence.)
 
+### Jacket, round 11's kit
+
+0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in 340 s: 2092 PASS, 0 FAIL, 241 SKIP, 0 UNASKED. The same when it's linked with lld as the official compiler links, with libm given. With libm only where a module names it, 55
+programs of dsp, font, midi, testkit, staffpad-timestretch, audio-plugin and realtime don't link, as Jacket's own Math takes sin, cos, floor and others from libm. All bindings do: that run found that sqlite needed libm and didn't name it.
+
+Most of the skips are by choice, each with its reason: in git2, shell and audio-plugin above all. The numbers are of the kit from the branch that has audio-plugin's changes too (9181a5b, not published).
+
+| | PASS | FAIL | SKIP |
+| --- | --- | --- | --- |
+| base | 23 | 0 | 0 |
+| llvm-faust | 54 | 0 | 1 |
+| faust | 71 | 0 | 3 |
+| onnxruntime | 36 | 0 | 1 |
+| blake3 | 30 | 0 | 1 |
+| ggml | 15 | 0 | 0 |
+| whisper | 22 | 0 | 0 |
+| llama | 19 | 0 | 13 |
+| zstd | 34 | 0 | 1 |
+| sodium | 44 | 0 | 1 |
+| opus | 37 | 0 | 1 |
+| soxr | 37 | 0 | 0 |
+| rnnoise | 19 | 0 | 2 |
+| miniaudio | 27 | 0 | 1 |
+| soloud | 74 | 0 | 1 |
+| taglib | 31 | 0 | 0 |
+| box2d | 55 | 0 | 0 |
+| chromaprint | 45 | 0 | 1 |
+| kbtextshape | 23 | 0 | 0 |
+| dsp | 159 | 0 | 1 |
+| font | 24 | 0 | 0 |
+| realtime | 33 | 0 | 1 |
+| lv2 | 11 | 0 | 0 |
+| vst3 | 23 | 0 | 1 |
+| clap | 10 | 0 | 0 |
+| audio-plugin | 104 | 0 | 32 |
+| staffpad-timestretch | 26 | 0 | 1 |
+| ebur128 | 43 | 0 | 1 |
+| uniform | 46 | 0 | 0 |
+| tree-sitter | 32 | 0 | 1 |
+| midi | 42 | 0 | 1 |
+| testkit | 42 | 0 | 2 |
+| audio-unit | 5 | 0 | 0 |
+| sherpa-onnx | 52 | 0 | 6 |
+| ffmpeg | 120 | 0 | 2 |
+| git2 | 87 | 0 | 101 |
+| sqlite | 87 | 0 | 3 |
+| sqlite/vector | 16 | 0 | 2 |
+| sqlite/orm/json | 39 | 0 | 1 |
+| sqlite/orm | 334 | 0 | 6 |
+| shell | 61 | 0 | 52 |
+
 ### Jacket, round 10's kit
 
 0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 2 minutes: 934 PASS, 0 FAIL, 22 SKIP, 0 UNASKED. 13 of the skips want a model for llama, and the others
