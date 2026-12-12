@@ -41,10 +41,10 @@ The examples and tests run in CI natively and under `-interp`, on Jacket 0.45.0 
 
 | Platform | Tests run (each mode) | Skipped |
 |---|---|---|
-| linux-x64, linux-arm64 | 115 | 4: 3 are Windows-only, and an example that's a fragment |
-| windows-x64 | 80 | 26, using Unix tools or behaviour; `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
+| linux-x64, linux-arm64 | 116 | 4: 3 are Windows-only, and an example that's a fragment |
+| windows-x64 | 81 | 26, using Unix tools or behaviour; `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
 
-That's [run 48930985410](https://github.com/PowerUser64/jai-libs/actions/runs/48930985410). **macOS last ran an earlier state of 0.2.0**
+That's [run 48931283914](https://github.com/PowerUser64/jai-libs/actions/runs/48931283914). **macOS last ran an earlier state of 0.2.0**
 ([run 48893834330](https://github.com/PowerUser64/jai-libs/actions/runs/48893834330), all five platforms), from before failures of reads,
 writes and pipes became errors and named pipes worked as they do now. What has changed since, `tests/failures.jai` included, is only
 compile-checked there.
