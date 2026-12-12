@@ -178,7 +178,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 74 | Forms that audio-plugin depends on | OK (trial) | `libs/audio-plugin`, `bindings/vst3` |
 | 75 | What a build and its test programs can do | mostly OK (probes), also looking at several programs in turn | `build_new.jai` |
 | 76 | The type of a number with a point | It depends on the number (probes): `0.1` is a `float32`, and `2147483648.0` and `0.12345678` are `float64` | staffpad-timestretch |
-| 77 | `sqrt` of infinity, of a negative number and of -0 | AVOID (probes: a NaN, 0 and 0). `#intrinsic "llvm.sqrt.f64"` is OK (probe) | dsp `rbj_q_from_slope`: changed |
+| 77 | `sqrt` of infinity, of a negative number and of -0 | AVOID (probes: a NaN, 0 and 0). The C library's, `#asm` and `#intrinsic "llvm.sqrt.f64"` are OK (probes) | dsp `rbj_q_from_slope`: changed |
 | 78 | `cast,force` between a float and an integer | AVOID (trial, probes: it converts the number) | dsp: changed. llvm-faust's tests |
 | 79 | `NAME :: #ifx ...` outside a procedure | AVOID (trial) | the tests of git2 and shell |
 | 80 | `#run` in a procedure's arguments or results | AVOID (trial) | sqlite/orm |
@@ -187,7 +187,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 83 | The smallest `s64` as a number, `-9223372036854775808` | AVOID (trial) | ffmpeg's raw module |
 | 84 | Names that aren't ASCII | AVOID (trial) | one of sqlite's tests |
 | 85 | `for_expansion` by value, for a struct with parameters | AVOID `(e: Each($a, $b), ...)`; `(e: *$E/Each, ...)` is OK (probes). For a plain struct OK (trial) | sqlite/orm |
-| 86 | Registers that an instruction fixes, in `#asm` | They have to be named (trial). XGETBV then gives 0, which is wrong (probes) | faust |
+| 86 | Registers that an instruction fixes, in `#asm` | They have to be named (trial). And an operand's address mustn't be taken, also not by `print` (probes) | faust |
 | 87 | `formatFloat`, for a number exactly between two | Differs (trial): 1.25 is "1.3" | audio-plugin |
 | 88 | `is_constant`, and telling a constant of 2^63 or more | AVOID (probe: not told) | sqlite/orm |
 | 89 | `max(1, x)` with a float `x` | AVOID (trial) | ffmpeg |
@@ -880,7 +880,7 @@ and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line 
 - **58. `#if #exists(BUILD_OS) { ... } else { #import "Atomics"; ... }`** in a module: "blocked by an inserter that could not complete", and then `Type` and `Allocator` are undeclared. **Inferred:** an import that adds names could add the
   one that `#exists` asks about. An import under a name, in the same place, is fine (question `raw_compiler_passes_type`).
   - **The same with a `#run`, verified (official compiler library trial report, round 11, 2026-12-12, linux-x64):** `HAS_FFMPEG :: #run file_exists(tprint(...));` and then `#if HAS_FFMPEG { #import "ffmpeg"; ... }` in one file gives "The program contains circular dependencies", from the `#run` to the `#if` and back (opus's `tests/with_ffmpeg.jai`).
-    **Inferred (round 11):** the names in the `#run` could come from that import. **Instead:** work out the constant in a module of its own, and import that under a name. opus's test does since, and that hasn't run there.
+    **Inferred (round 11):** the names in the `#run` could come from that import. **Instead:** work out the constant in a module of its own, and import that under a name. opus's test does, and passes: **verified (official compiler library trial report, round 12, 2026-12-12, linux-x64)**.
 - **59.** With `sodium_lib :: C.sodium_lib;`, data declared `#elsewhere sodium_lib "symbol"`: "Internal compiler error: library_ident on this procedure did not resolve to a library!" **The cause isn't known.** It isn't the second name alone, nor an `#if` or `ifx` around the library:
   five probes with those, one shaped like sodium's test, compile and read the data (verified, official compiler probe report round 12, 2026-12-12, linux-x64; probes `library_data_*`). sodium's test was changed to declare the library in the same file, and passes.
 - **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named.
@@ -925,7 +925,7 @@ and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line 
 
     | After `cast(T) a` | | Evidence |
     | --- | --- | --- |
-    | `\| b`, `& b`, `^ b`, `>> b`, `<< b` | taken into the cast | verified (official compiler probe report round 12, 2026-12-12, linux-x64; probe `cast_reach`). `<<` also in round 11 (probe `cast_before_shift`), and the same on Jacket |
+    | `\| b`, `& b`, `^ b`, `>> b`, `<< b` | taken into the cast | verified (official compiler probe report round 12, 2026-12-12, linux-x64; probe `cast_reach`, with `cast,trunc(u8)` for all but `<<`). `<<` also in round 11 (probe `cast_before_shift`), and the same on Jacket |
     | `% b`, `+ b`, `- b`, `* b`, `/ b` | not taken in | verified (the same probe) |
     | comparisons | UNKNOWN | put the cast in brackets |
 - **71. A member with its type's name.** `CodeModel: CodeModel;` gives "The program contains circular dependencies", for the declaration of `CodeModel` (question `member_named_as_its_type`). With `CodeModel_Type :: CodeModel;` and `CodeModel: CodeModel_Type;` it works (question `member_of_an_alias`, which ran).
@@ -960,8 +960,9 @@ All **verified (official compiler library trial report, round 11, 2026-12-12, li
 
 - **77. `sqrt` outside the positive numbers.** **Verified (official compiler probe report round 11, 2026-12-12, linux-x64; probes `math_sqrt_float32` and `math_sqrt_float64`):** `sqrt(infinity)` is a NaN, `sqrt(-1)` is 0, and `sqrt(-0.0)` is 0 with the other sign. C gives infinity, a NaN and -0. A NaN comes out as a NaN. Both sizes do it.
   **Instead, verified (official compiler probe report round 12, 2026-12-12, linux-x64; probes `root_by_*`):** the compiler backend's root, `root :: (x: float64) -> float64 #intrinsic "llvm.sqrt.f64";` (or `f32`), the C library's `sqrt`, or `sqrtsd` in `#asm`. All three gave the nearest number for each of 17 to 20 arguments, and were right for infinity, a NaN, -1 and -0.
+  The report doesn't say which of the compiler's backends they used, and `llvm.sqrt` is LLVM's name, so it may not work with the other one. The C library's and `#asm` don't depend on that.
   Or ask for the sign and for infinity before the call. Code that finds a negative number by its root being a NaN finds nothing there. The libraries but shell were searched. One relied on it, dsp's `rbj_q_from_slope`: with a slope that isn't possible,
-  `design_rbj` would return a filter that rings for ever, and no error (inferred, and seen on Jacket with such a `sqrt`). It's changed, and that hasn't run there.
+  `design_rbj` would return a filter that rings for ever, and no error (inferred, and seen on Jacket with such a `sqrt`). It's changed, and its test passes there (official compiler library trial report, round 12, 2026-12-12, linux-x64).
 - **78. `cast,force` between a float and an integer.** `cast,force(u32) f`, of a `float32` that a compiled procedure returned for 0.1, is 0, where its bits would be 0x3DCCCCCD (llvm-faust's `tests/builders.jai:300`: "got 0, expected 1036831949"). `cast,force(u64)` of -0.0 isn't 0x8000000000000000 either (line 173).
   **It converts the number, as a plain cast does, in both directions. Verified (official compiler probe report round 12, 2026-12-12, linux-x64; probes `cast_force_float`, `cast_force_u64_to_float64`, `cast_force_u32_to_float32`):** 2.5 gives 2, -0.0 gives 0, and none of 12 integers gave the float with its bits. On Jacket it takes the bits. **Instead:** `(cast(*u32) *f).*`, with `f` in a variable: OK there (probes `nan_*`). dsp's `signbit` and llvm-faust's tests had it. `signbit` is changed that way, and no filter was wrong, as the designs use both roots.
 - **79. `#ifx` outside a procedure.** `NAME :: #ifx OS == .WINDOWS then "git.exe" else "git";`: "Internal compiler error: '#ifx' is not yet supported in non-imperative scopes." **Instead:** `#if OS == .WINDOWS NAME :: "git.exe"; else NAME :: "git";`, which the libraries have in many places that compile there.
@@ -973,14 +974,17 @@ All **verified (official compiler library trial report, round 11, 2026-12-12, li
   and brackets, and what follows is read as code. Nothing complained of `@default('x')`, which has none.
   A tab ends one too (official compiler probe report round 12, 2026-12-12, linux-x64; probe `note_with_a_tab`). **Instead, verified (same report, probe `note_without_spaces`):** `\u0020` for the space, for code of ours to read: the note holds those six characters. A note may hold commas in quotes, brackets in brackets and single quotes, and a member may have two notes.
 - **82. A null procedure as a constant.** `STATIC :: cast(destructor_type) null;`: "Declaration claims to be constant, but uses an expression that is not constant." (Also the probe `constant_procedure_minus_one`.) The address -1, `cast(destructor_type) cast(*void) -1`, stands a line later in both, and has no answer.
+  **Instead, verified (official compiler library trial report, round 12, 2026-12-12, linux-x64):** a procedure that returns it, `STATIC :: () -> destructor_type { return null; }`, and the same for -1. sqlite's raw module type-checks with both, and the 21 tests of `basics.jai` pass.
 - **83. The smallest `s64`.** `cast(s64) (-9223372036854775808)`: "the bounds check failed. Number must be in [-9223372036854775808, 9223372036854775807], but it was 9223372036854775808". **Inferred (round 11):** the number is checked before the minus. **Instead, verified (official compiler probe report round 12, 2026-12-12, linux-x64; probes `lowest_s64_*`):** `cast(s64) (-9223372036854775807 - 1)`, or `cast,no_check(s64) 0x8000_0000_0000_0000`. ffmpeg's raw module compiles with such a change (official compiler library trial report, round 12, 2026-12-12, linux-x64).
 - **84. Names that aren't ASCII.** `Row :: struct { 名前: string; }`: "Unable to parse a statement here." In strings and comments they're fine.
 - **85. `for_expansion` for a struct with parameters.** **Verified (official compiler probe report round 11, 2026-12-12, linux-x64; probe `code_struct_parameter`):** with `(e: Each($where, $call), ...)`, "Mismatching levels of indirection. Type wanted: Each(...); type given: *Each(...)". For a struct without parameters, by value is fine: tree-sitter, midi, uniform
   and lv2 have it, and pass.
   **Instead, verified (official compiler probe report round 12, 2026-12-12, linux-x64):** `(e: *$E/Each, ...)`, `(e: $E/Each, ...)` or `(e: *Each, ...)` (probes `code_struct_pointer`, `code_struct_value` and `code_struct_pointer_plain`).
 - **86. Registers in `#asm`.** `#asm { xgetbv high, low, index; }`: "Form 'gpr, gpr, gpr' was provided, but expected 'gpr.d, gpr.a, gpr.c'." Jacket chooses them by itself.
-  - **With the registers named it compiles, and gives 0 and 0. Verified (official compiler probe report round 12, 2026-12-12, linux-x64; probes `xgetbv_pinned_xsave`, `xgetbv_pinned`, `xgetbv_declared`):** that can't be right, as bit 0 of XCR0 is always 1. Why isn't known. So don't rely on XGETBV in `#asm` there.
-    **Inferred (round 12):** faust would take it that the system doesn't save AVX's registers, and compile for a processor without AVX. Its tests pass with that.
+  - **With the registers named it compiles. Verified (official compiler probe report round 12, 2026-12-12, linux-x64; probes `xgetbv_pinned_xsave`, `xgetbv_pinned`, `xgetbv_declared`).** faust's `target.jai` compiles with that (official compiler library trial report, round 12, 2026-12-12, linux-x64).
+    What XGETBV gives isn't known. The three probes printed 0 and 0, which it can't give, as bit 0 of XCR0 is always 1. But the compiler says of the variable for the result: "This variable cannot be used as a register operand, because its address gets taken, which means it also has storage on the stack", for example by `print`, and the probes do print it.
+    So the 0 may be the probes' own doing (inferred, round 12). faust only computes with its two variables, and whether it sees the processor's AVX there isn't known.
+  - **Keep a variable that's an operand in `#asm` away from `print` and `*`** (from the same message). Or write the result through a pointer, as `root_by_asm_float64` does, which gives the right numbers.
 - **87. Rounding a tie in text.** audio-plugin's `param_to_text` of 1.25, with one digit, is "1.3 x". C's `printf` and Jacket give 1.2, the even one. **Inferred (round 11):** it's `formatFloat`.
 - **88. Telling a constant that's too large.** **Verified (official compiler probe report round 11, 2026-12-12, linux-x64; probe `constant_too_large`):** `is_constant(#insert,scope(call) text)` tells constants from variables, but a constant of 2^63 isn't seen to be one that an `s64` can't hold, by the way the ORM looks for it.
   Nor by three other ways (official compiler probe report round 12, 2026-12-12, linux-x64; probes `constant_too_large_float`, `_half` and `_greater`: each says it fits), and `type_of` says `s64` (`constant_too_large_type`). No way to tell is known.
@@ -993,9 +997,9 @@ gives "Condition of #if is not constant". Ask for the kind itself in the `#run`,
 
 All **verified (official compiler library trial report, round 12, 2026-12-12, linux-x64)** by the compiler's message, unless it says otherwise. What to write instead hasn't run there, unless it says so.
 
-- **89. `max` and `min` of a whole number and a float.** `max(1, margin * 2)`, with a `float64`: "Procedure call did not match any of the possible overloads", for `(s64/literal, float64)` (ffmpeg's `module.jai:815`). **Instead:** `max(1.0, margin * 2)`. With two integers, `max(1, n)` is fine: chromaprint and ebur128 have it, and pass.
+- **89. `max` of a whole number and a float.** `max(1, margin * 2)`, with a `float64`: "Procedure call did not match any of the possible overloads", for `(s64/literal, float64)` (ffmpeg's `module.jai:815`). **Instead:** `max(1.0, margin * 2)`. `min` is probably the same (inferred). With two integers, `max(1, n)` is fine: chromaprint and ebur128 have it, and pass.
 - **90. A string from an array literal.** `cast(string) .[c]`: "Attempt to match a unary '.' literal, that is not a struct, to a struct type." (git2's `module.jai:4815`). **Instead:** append the byte itself, or keep it in a variable and make a `string` with its address and a count of 1.
-- **91. A struct literal for a union.** `live: union { a: int; b: string; } = .{b = "a literal"};`: "Struct literals cannot be used to provide values for untagged unions." (a test of sqlite's ORM). Set the member in a statement.
+- **91. A struct literal for a union.** `live: union { a: int; b: string; } = .{b = "a literal"};`: "Struct literals cannot be used to provide values for untagged unions." (a test of sqlite's ORM). Set the member in a statement. The line before it, `.{a = 5}` for such a union, wasn't complained of.
 - **92. Comparing two kinds of code nodes.** `using_node == node`: "Type wanted: *Code_Using; type given: *Code_Node" (sqlite/orm). Cast one to the other's type.
 - **93. `type_of` of a variable from the same inserted text.** Text with `HOLE_1 := (#insert,scope(call) "...");` and then `#assert type_of(HOLE_1) != void ...;`: "Identifier 'HOLE_1' is used before its declaration." The same with `P0` and a `#run` that asks `type_of(P0)`. `HOLE_0`, with the same two lines before it, wasn't complained of.
   **Why isn't known,** and nor is what to write instead.
@@ -1075,7 +1079,8 @@ variable (42), an empty folder's deletion (our own `#foreign` `rmdir` works in `
 | How `max` and `min` take a NaN; whether comparisons are taken into a cast (70); `!(x == x)` beside `&&` (49) | Not asked yet. |
 | Where between 100 and 200 `exp` gives up (68) | Not asked yet. |
 | The address -1 as a constant procedure (82) | Not asked yet. |
-| Why XGETBV gives 0 (86); `type_of` in inserted text (93); what makes `#elsewhere` data fail (59) | Not known, and nothing to ask yet. |
+| What XGETBV gives (86) | The probes again, with the result written through a pointer or only computed with, in round 14. |
+| Why `type_of` fails in inserted text (93), and `#elsewhere` data once did (59) | Not known. |
 | How large an enum without a type of its own is | Probes for round 13. |
 | Whether `atomic_store` and `atomic_load` are release and acquire | Round 6 probes `atomics_*` can show that they aren't, not that they are. |
 | A way to delete a folder that isn't empty (26) | Only the name `delete_directory_tree` was probed, which isn't there. An empty one: our own `rmdir`. |

@@ -24,10 +24,10 @@ The Status column says whether to use a library yet:
 - 🟡 **Use with care:** it works, but its tests are thin for what it does, important parts are missing, it has a known problem you may meet, or a coming change will break programs that use it.
 - 🔴 **Don't use it yet:** it can lose data, give wrong results or fail in ordinary use, or it's about to be replaced.
 
-The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only. It's about the code in this repository. Published packages can be older:
+The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only. It's about the code in this repository, or, where the list below says so, about that code with changes that weren't merged yet. Published packages can be older:
 
 - ✅ **Works:** everything that was tried there passed, and it did its main job there, checked against known results. Some tests were skipped, some number checks couldn't have noticed a NaN, and what wasn't tried is listed below for the libraries where it matters.
-- ⚠️ **Partly:** some of it ran, but something failed or didn't compile, or its main job wasn't tried. Or everything passed, but only with an archive that isn't out yet.
+- ⚠️ **Partly:** some of it ran, but something failed or didn't compile, or its main job wasn't tried. Or it passed, or some of it ran, only with changes or an archive that weren't out yet: the list below says which.
 - ❌ **Not yet:** it, or most of it, didn't compile. Where that has been changed since, the change hasn't been tried there yet.
 - ❔ **Not tried:** nothing of it has run there.
 
@@ -103,20 +103,20 @@ Ports to Jai, in [ports/](ports/):
 
 ### Why some are ⚠️, and what ✅ leaves out
 
-This says what happened on the official compiler the last time each was tried, which was in round 11 or 12, both on 2026-12-12. Changes made since haven't been tried there.
+This says what happened on the official compiler the last time each was tried, which was on 2026-12-12. Changes made since haven't been tried there.
 
 ⚠️, where everything passed:
 
-- **blake3**, **box2d**, **faust**, **kbtextshape** and **llvm-faust:** but with archives that weren't published then. Those published before don't link there, or probably don't. faust also needed a change that wasn't merged then, and it may choose slower instructions there than the processor has.
+- **blake3**, **box2d**, **faust**, **kbtextshape** and **llvm-faust:** but with archives that weren't published then. Those published before don't link there, or probably don't. faust also needed a change that wasn't merged then, and without it most of it doesn't compile.
 - **testkit:** but with a change that wasn't merged then. Without it, its comparisons within a tolerance seem to take a NaN as close there.
 
 ⚠️, for another reason:
 
-- **audio-plugin:** with changes that weren't merged then, the gain example worked as CLAP, VST3 and LV2. No window was opened, and no real DAW tried it.
+- **audio-plugin:** with changes that weren't merged then, the gain example worked as CLAP, VST3 and LV2. Some numbers are rounded another way in text: 1.25 is "1.3" there. No window was opened, and no real DAW tried it.
 - **audio-unit:** Audio Units are for macOS, and it was tried on Linux, so only its declarations were checked.
 - **dsp:** with a change that wasn't merged then, one test of 147 failed, by the last bit of a number.
 - **ffmpeg:** with changes and an archive that weren't out then, it decoded, encoded and converted. One line, in `frame_at`, was refused, and so was the test file that needs it. Without the changes nothing of it compiles.
-- **git2:** with changes and an archive that weren't out then, 36 tests passed. One line, for patches with unusual characters, was refused, and so was the test file that needs it. SSH and HTTPS weren't tried.
+- **git2:** with changes and an archive that weren't out then, 36 tests passed. One line, for patches with unusual characters, was refused, and so was the test file that needs it. SSH and HTTPS weren't tried. Without the changes none of its tests compile.
 - **llama:** no model was loaded. Running one is its main job, so this isn't only a limit, as for the libraries with ✅ below.
 - **sqlite:** with changes that weren't merged then, SQLite itself, vector search and the ORM's migrations worked. Most of the test files didn't compile, and most of the ORM didn't. Without the changes nothing of it compiles.
 - **uniform:** its answers were right. One test failed: after a very large pattern was closed, some memory was still held, and it isn't known for sure why.
