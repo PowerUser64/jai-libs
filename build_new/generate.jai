@@ -134,10 +134,12 @@ compare_generated :: (l: *Library) -> replaced: [..] string, problems: [..] stri
     r.name   = "generated_tool";
     tool := compile(r);
     if !tool.ok return replaced, problems, false;
-    result, output, error := run_command(tool.path, repository, path_of(this_run, COPY), l.folder, working_directory = repository, capture_and_return_output = true);
-    said := read_comparison(output, result.type == .EXITED && result.exit_code == 0);
+    COMPARISON_TIME_LIMIT_S :: 300;
+    ended, unknown := run_by_itself("comparison", repository, COMPARISON_TIME_LIMIT_S, tool.path, repository, path_of(this_run, COPY), l.folder);
+    if unknown.count { print("%\n", unknown_end(unknown)); return replaced, problems, false; }
+    said := read_comparison(ended.output, !how_it_failed(ended, COMPARISON_TIME_LIMIT_S).count);
     for said.others print("%\n", it);
-    if !said.whole print("%\n", error);
+    if !said.whole print("%\n%\n", how_it_failed(ended, COMPARISON_TIME_LIMIT_S), ended.error);
     return said.replaced, said.problems, said.whole;
 }
 

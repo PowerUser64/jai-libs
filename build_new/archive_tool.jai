@@ -30,9 +30,11 @@ else               #load "owned_posix.jai";
 #load "install.jai";
 #load "signals.jai";
 #load "lock.jai";
+#load "watch_parent.jai";
 #load "../tools/sha256.jai";
 
 main :: () {
+    end_with_the_parent();   // it would go on downloading, and its library's lock is the build's
     words := get_command_line_arguments();
     here := with_plain_slashes(#filepath);
     while here.count && here[here.count-1] == #char "/" here.count -= 1;

@@ -6,10 +6,15 @@
 // timed and ended.
 #import "Basic";
 #import "File";
+#import "File_Utilities";
+#import "Process";
+#if OS != .WINDOWS Posix :: #import "POSIX";
 #load "text.jai";
 #load "test_jobs.jai";
+#load "signals.jai";
 #load "test_process.jai";
 #load "test_threads.jai";
+#load "watch_parent.jai";
 
 jobs: [..] Job;
 telling: Mutex;

@@ -272,20 +272,13 @@ run_in_runner :: (folder: string, jobs: [] Job) -> results: [] Ended, told: [] b
     problem := write_file(this_run, list, text_of_jobs(jobs));
     if problem.count return results, told, problem;
 
-    result, output, error := run_command(runner.path, path_of(this_run, list), tprint("%", tests_at_once), working_directory = folder, capture_and_return_output = true);
+    ended, not_started := start_and_wait(folder, runner.path, path_of(this_run, list), tprint("%", tests_at_once));
+    if not_started.count return results, told, not_started;
     results = NewArray(jobs.count, Ended);
     told = NewArray(jobs.count, bool);
-    understood := read_ended(output, results, told);
-    if error.count print("%\n", error);
-    return results, told, why_untold(ended_of(result), understood);
-}
-
-ended_of :: (result: Process_Result) -> Ended {
-    ended: Ended;
-    if result.type == .FAILED_TO_LAUNCH return ended;
-    ended.how  = ifx result.type == .EXITED then .EXITED else .SIGNALED;
-    ended.code = ifx result.type == .EXITED then result.exit_code else result.signal;
-    return ended;
+    understood := read_ended(ended.output, results, told);
+    if ended.error.count print("%\n", ended.error);
+    return results, told, why_untold(ended, understood);
 }
 
 judge :: (p: *Planned) {

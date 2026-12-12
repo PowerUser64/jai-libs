@@ -31,9 +31,14 @@ git :: (words: ..string) -> output: string, problem: string {
     command: [..] string;
     array_add(*command, "git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false");
     array_add(*command, ..words);
-    result, output, error, timed_out := run_command(..command, working_directory = repository, capture_and_return_output = true, timeout_ms = 60_000);
-    if result.type == .FAILED_TO_LAUNCH return "", "there's no git here";
-    if timed_out return "", "git didn't answer in 60 s";
-    if result.type != .EXITED || result.exit_code != 0 return "", tprint("git says: %", one_line(ifx error.count then error else "nothing, and fails"));
-    return copy_string(output), "";
+    GIT_TIME_LIMIT_S :: 60;
+    questions += 1;
+    ended, unknown := run_by_itself(tprint("git-%", questions), repository, GIT_TIME_LIMIT_S, ..command);
+    if unknown.count             return "", unknown;
+    if ended.how == .NOT_STARTED return "", "there's no git here";
+    if ended.timed_out           return "", tprint("git didn't answer in % s", GIT_TIME_LIMIT_S);
+    if ended.how != .EXITED || ended.code != 0 return "", tprint("git says: %", one_line(ifx ended.error.count then ended.error else "nothing, and fails"));
+    return ended.output, "";
 }
+
+questions := 0;

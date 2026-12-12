@@ -1,4 +1,5 @@
-// Running one test's program: how it starts, how long it may take, and how what it started is ended with it. This is part of a compiled program, test_runner.jai, and not of the build's #run.
+// Running one test's program: how it starts, how long it may take, and how what it started is ended with it. The test runner does this, a compiled program,
+// and on Jacket the build starts the runner and the archive tool with it in #run: see start.jai.
 //
 // On Linux and macOS it's started here, with posix_spawn, and not with Process, for three reasons. The test leads a process group of its own from its first moment, or isn't started, so there's
 // no time in which it has none. Its ID comes from starting it, and nothing else ever says what's signalled. And it's reaped here, after its group was ended: until a process is reaped nobody else
@@ -8,11 +9,9 @@
 //
 // On Windows it's run_command, and the test puts itself in a job: testing/jai_libs_testing/process.jai.
 //
-// Everything here can be used from several threads at once. A test gets this program's working folder.
-#import "Process";
-#if OS != .WINDOWS Posix :: #import "POSIX";
-#if OS == .LINUX #import "File_Utilities";
-#load "signals.jai";
+// Everything here can be used from several threads at once. What's started gets this program's working folder.
+//
+// Whoever loads this also loads signals.jai and test_jobs.jai, and imports Basic, File, File_Utilities, Process and POSIX, as Posix.
 
 run_test_program :: (job: Job) -> Ended {
     ended: Ended;
@@ -154,7 +153,7 @@ start_in_own_group :: (job: Job) -> Started {
 
     #if OS == .LINUX no_core_dumps();
     id: s32;
-    if c_posix_spawn(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment()) return started;
+    if c_posix_spawnp(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment()) return started;
     started.id = id;
     started.leads_group = true;   // it was asked for, and the process wouldn't have started without
     return started;
@@ -173,7 +172,7 @@ else             environ: **u8 #elsewhere libc_for_tests;
     c_getrlimit       :: (what: s32, limits: *u64) -> s32 #foreign libc_for_tests "getrlimit";
     c_setrlimit       :: (what: s32, limits: *u64) -> s32 #foreign libc_for_tests "setrlimit";
 }
-c_posix_spawn                      :: (id: *s32, path: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawn";
+c_posix_spawnp                     :: (id: *s32, path: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawnp";   // which looks for a name without a slash, such as git, in PATH
 c_posix_spawn_file_actions_init    :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_init";
 c_posix_spawn_file_actions_destroy :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_destroy";
 c_posix_spawn_file_actions_addopen :: (actions: *void, descriptor: s32, path: *u8, flags: s32, mode: u32) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_addopen";

@@ -39,16 +39,14 @@ build_combined :: (command: string) {
     if !program.ok { fail(command, "it doesn't compile: see the compiler's messages above"); return; }
 
     keep_results_so_far(tprint("running %", command));
-    result, output, error, timed_out := run_command(program.path, working_directory = repository, capture_and_return_output = true, timeout_ms = COMBINED_TIME_LIMIT_S * 1000);
-    print("%", output);
-    if error.count print("---- standard error ----\n%\n", error);
-    if timed_out                                    fail(command, tprint("it hung or is too slow: killed after % s", COMBINED_TIME_LIMIT_S));
-    else if result.type == .FAILED_TO_LAUNCH       fail(command, "it was built, and couldn't be started");
-    else if result.type != .EXITED                 fail(command, tprint("it was ended by signal %", result.signal));
-    else if result.exit_code != 0                  fail(command, tprint("it ended with exit code %", exit_code_text(result.exit_code)));
+    ended, unknown := run_by_itself("combined", repository, COMBINED_TIME_LIMIT_S, program.path);
+    print("%", ended.output);
+    if ended.error.count print("---- standard error ----\n%\n", ended.error);
+    why := ifx unknown.count then unknown_end(unknown) else how_it_failed(ended, COMBINED_TIME_LIMIT_S);
+    if why.count fail(command, why);
     else {
         // One of the libraries could end the program with 0.
-        count := checks_passed(output, label);
+        count := checks_passed(ended.output, label);
         if count > 0       pass(tprint("%: % checks", command, count));
         else if count == 0 fail(command, "it ended with exit code 0, and had checked nothing");
         else               fail(command, tprint("it ended early: exit code 0, and no line says \"%: <number> checks passed\"", label));

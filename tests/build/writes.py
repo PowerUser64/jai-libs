@@ -34,10 +34,10 @@ C = set("""
 """.split())
 POSIX = {"errno", "ESRCH", "getpid"}
 # Only these two files may start or end a process in another way than run_command. SIGNALS is how signals.jai may look at and signal processes, each call word for word: see signals_of.
-SIGNALS, SPAWNS, RUNNER = "build_new/signals.jai", "build_new/test_process.jai", {"build_new/test_runner.jai", "build_new/test_threads.jai"}
+SIGNALS, SPAWNS, RUNNER = "build_new/signals.jai", "build_new/test_process.jai", {"build_new/test_runner.jai", "build_new/test_threads.jai", "build_new/watch_parent.jai"}
 ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid".split()),
-           SPAWNS: {"getrlimit", "setrlimit", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
-STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", "build_new/tests.jai", SPAWNS, "build_new/programs.jai", "build_new/examples.jai", "build_new/generate.jai", "build_new/git_state.jai", "build_new/combined.jai"}
+           SPAWNS: {"getrlimit", "setrlimit", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawnp", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
+STARTS_PROGRAMS = {"build_new/archive_tool.jai", SPAWNS, "build_new/start.jai"}   # run_command in #run can hang for ever on Jacket: see start.jai, the only one of these that's in the build itself
 # What the test runner does with its threads. It's a program of its own.
 IN_RUNNER = set("write_string init lock unlock thread_init thread_start thread_is_done get_number_of_processors reset_temporary_storage Thread".split())
 WORDS = {"if", "for", "while", "return", "case", "then", "else", "ifx", "defer", "push_context"}
@@ -86,7 +86,7 @@ def problems(files):
         for m in re.finditer(r"\bPosix\.(\w+)", c):
             if m[1] not in POSIX: found.append(f"{name}: names Posix.{m[1]}")
         for m in re.finditer(r'(\w+)?\s*(?:::)?\s*#import\s*(?:,\w+\s*)?"(POSIX|System|Windows\w*)"', bare):
-            if (name, m[1], m[2]) not in {("build_new/disk.jai", "Posix", "POSIX"), ("build_new/disk.jai", "Wide_Text", "Windows_Utf8"), ("build_new/generator.jai", "Running", "System"), (SPAWNS, "Posix", "POSIX"), ("build_new/test_threads.jai", None, "System")}: found.append(f"{name}: imports {m[2]}")
+            if (name, m[1], m[2]) not in {("build_new/disk.jai", "Posix", "POSIX"), ("build_new/disk.jai", "Wide_Text", "Windows_Utf8"), ("build_new/generator.jai", "Running", "System"), ("build_new/test_runner.jai", "Posix", "POSIX"), ("build_new/test_threads.jai", None, "System")}: found.append(f"{name}: imports {m[2]}")
         if "add_build_string" in c and (name != "build_new/compile.jai" or len(re.findall(r"add_build_string\(", c)) != len(re.findall(r"add_build_string\((?:TEST_SUPPORT|test_main\(program\.tests\)), w\)", c))): found.append(f"{name}: adds text to a program")
         # A procedure can also be passed on without being called by name.
         for word in ("file_delete", "file_move", "file_open", "write_entire_file", "copy_file", "copy_directory", "delete_directory", "delete_directory_tree", "file_link", "make_directory_if_it_does_not_exist", "file_write"):

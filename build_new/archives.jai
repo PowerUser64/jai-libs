@@ -203,8 +203,10 @@ run_archive_tool :: (l: Library, args: ..string) -> ok: bool, output: string {
     command: [..] string;
     array_add(*command, tool_path);
     for args if it.count array_add(*command, it);
-    result, output, error := run_command(..command, working_directory = repository, capture_and_return_output = true);
-    return result.type == .EXITED && result.exit_code == 0, tprint("%1%2", output, error);
+    ended, problem := start_and_wait(repository, ..command);
+    if problem.count            return false, problem;
+    if ended.how == .NOT_STARTED return false, "the tool that checks and fetches archives couldn't be started";
+    return ended.how == .EXITED && ended.code == 0, tprint("%1%2", ended.output, ended.error);
 }
 
 fetched_files_match :: (l: Library, folder: string) -> ok: bool, details: string {

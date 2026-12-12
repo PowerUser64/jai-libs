@@ -8,8 +8,12 @@
 #import "File_Utilities";
 #load "../../build_new/text.jai";
 #load "../../build_new/test_jobs.jai";
+#load "../../build_new/signals.jai";
 #load "../../build_new/test_process.jai";
 #load "../../build_new/test_threads.jai";
+#load "../../build_new/watch_parent.jai";
+#import "Process";
+#if OS != .WINDOWS Posix :: #import "POSIX";
 
 checks, failures: int;
 

@@ -3,9 +3,7 @@
 #import "Basic";
 #load "../../build_new/text.jai";
 #load "../../build_new/test_jobs.jai";
-#load "../../build_new/signals.jai";      // for who this program's parent is
 #load "../../build_new/test_threads.jai";
-#if OS != .WINDOWS Posix :: #import "POSIX";
 
 checks, failures: int;
 
