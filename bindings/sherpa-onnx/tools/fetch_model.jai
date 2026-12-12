@@ -2,13 +2,25 @@
 //   jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model all   (quick; hashing is slow when interpreted)
 //   jaic tools/fetch_model.jai -interp -- offline                                 (works too)
 //
-// The names are: offline, online, keywords, vad, speaker, tts, all. Run it with no name for the list.
+// The names are: offline, online, keywords, vad, speaker, whisper, voice, tts, amy, all. Run it with no name for the list.
 // `dir=<path>` puts them somewhere other than models/.
 //
 // Upstream publishes whole models only as .tar.bz2, which Jai's archive reader cannot unpack, so these are the same
 // models' individual files, by commit, from Hugging Face and upstream's GitHub releases. Each is checked by SHA-256. The
 // keyword model's files are on a third-party Hugging Face mirror, as upstream's own repository needs a login; their
 // hashes are those of the files in upstream's official archive.
+//
+// Licenses, as their own sources state them. CI gets only what's stated clearly:
+//   offline, online   Apache-2.0: the Hugging Face repositories' cards
+//   keywords          Apache-2.0: README.md in upstream's archive, sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+//   vad               MIT: github.com/snakers4/silero-vad
+//   speaker           NeMo's, Apache-2.0: catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/speakerverification_speakernet
+//   whisper           MIT, "code and model weights": github.com/openai/whisper
+//   voice             Public domain recordings from LibriVox, trained from scratch: MODEL_CARD. The one who trained it calls
+//                     the voice public domain too: brycebeattie.com/files/tts. Copies are in rhasspy/piper-voices, MIT
+//   tts               The same voice. Its lexicon's license isn't stated; the file says it's made from CMUdict and an "en_list".
+//                     So the tests have a small one of their own, tests/lexicon.txt, and CI gets `voice`
+//   amy               Not stated ("See URL"), and tuned from a voice that is CC BY-NC-SA: huggingface.co/rhasspy/piper-voices
 #load "../../../tools/build_common.jai";
 
 Remote :: struct {
@@ -58,7 +70,23 @@ MODELS :: Model.[
     .{ "speaker", "22 MB, NeMo SpeakerNet embeddings", .[
         .{ "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_speakerverification_speakernet.onnx", "d204dc8aac0014b8543f05fc8e310510c7022bc65b6452c203ec205ef7a66b23", "nemo_en_speakerverification_speakernet.onnx" },
     ] },
-    .{ "tts", "70 MB, Piper voice with upstream's English lexicon", .[
+    .{ "whisper", "104 MB, OpenAI's Whisper tiny.en", .[
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-encoder.int8.onnx", "0ce578b827c94a961aacb8fa14b02f096504b337e5c94be37c36238cbe3e8bc6", "sherpa-onnx-whisper-tiny.en/tiny.en-encoder.int8.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-decoder.int8.onnx", "06c0e6ff6348d427e51839219d1c886c18cfdf411e629e33f5e1679bff9c1527", "sherpa-onnx-whisper-tiny.en/tiny.en-decoder.int8.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-tokens.txt", "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930", "sherpa-onnx-whisper-tiny.en/tiny.en-tokens.txt" },
+    ] },
+    .{ "voice", "64 MB, Piper voice, en_US-kristin-medium, without a lexicon", .[
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/en_US-kristin-medium.onnx", "f9a5c375c70ddc33ccdb3969c76a4d7cc5255ac08119a312b0034a1d07041be6", "vits-piper-en_US-kristin-medium/en_US-kristin-medium.onnx" },
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", "vits-piper-en_US-kristin-medium/tokens.txt" },
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/MODEL_CARD", "8c181b1d5f7d8152b914faab941fcbe6b8f0495e63e5189d6f27b8c68c8393fc", "vits-piper-en_US-kristin-medium/MODEL_CARD" },
+    ] },
+    .{ "tts", "70 MB, the same voice with upstream's English lexicon", .[
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/en_US-kristin-medium.onnx", "f9a5c375c70ddc33ccdb3969c76a4d7cc5255ac08119a312b0034a1d07041be6", "vits-piper-en_US-kristin-medium/en_US-kristin-medium.onnx" },
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", "vits-piper-en_US-kristin-medium/tokens.txt" },
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/MODEL_CARD", "8c181b1d5f7d8152b914faab941fcbe6b8f0495e63e5189d6f27b8c68c8393fc", "vits-piper-en_US-kristin-medium/MODEL_CARD" },
+        .{ "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt", "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a", "vits-piper-en_US-kristin-medium/lexicon-en-us.txt" },
+    ] },
+    .{ "amy", "70 MB, another Piper voice, which tests/demo uses; its license isn't stated, so `all` leaves it out", .[
         .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-amy-low/resolve/76da6ca287517a49f58b943c4c4fdb0c1e94d61f/en_US-amy-low.onnx", "8275b02c37c4ce6483b26a91704807e6de0c3f0bf8068e5d3b3598ab0da4253e", "vits-piper-en_US-amy-low/en_US-amy-low.onnx" },
         .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-amy-low/resolve/76da6ca287517a49f58b943c4c4fdb0c1e94d61f/tokens.txt", "42d1a69ed2b91a51928a711aa228ed9f3dc021c6d359a3e9c4f37eb1d20f80bd", "vits-piper-en_US-amy-low/tokens.txt" },
         .{ "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt", "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a", "vits-piper-en_US-amy-low/lexicon-en-us.txt" },
@@ -102,7 +130,7 @@ main :: () {
         if !known die("no model called %", name);
     }
     for model: MODELS {
-        wants := array_find(wanted, "all") || array_find(wanted, model.name);
+        wants := (array_find(wanted, "all") && model.name != "amy") || array_find(wanted, model.name);
         if !wants continue;
         print("-- % (%)\n", model.name, model.size);
         for model.files fetch_file(it, dir);

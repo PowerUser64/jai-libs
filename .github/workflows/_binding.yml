@@ -9,6 +9,9 @@ on:
       lib: {type: string, required: true}
       depends_on: {description: "hashFiles pattern for other files deciding the archive's contents", type: string, default: tools/build_common.jai}
       timeout: {type: number, default: 90}
+      # For a library whose tests need models: what to ask its tools/fetch_model.jai for, such as "offline vad". They're kept in
+      # the cache, and a test whose model is missing then fails rather than skips, by JAI_LIBS_REQUIRE_MODELS.
+      models: {type: string, default: ""}
 
 jobs:
   # Which platforms to run: see _platforms.yml. publish-prebuilts always tests all five.
@@ -50,9 +53,31 @@ jobs:
         with:
           path: ${{ env.ARCHIVES }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: Restore the models
+        id: models
+        if: inputs.models != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: bindings/${{ inputs.lib }}/models
+          key: ${{ inputs.lib }}-models-${{ inputs.models }}-${{ hashFiles(format('bindings/{0}/tools/fetch_model.jai', inputs.lib)) }}
+          enableCrossOsArchive: true
+      # On a cache hit too: this checks each file's SHA-256, and fetches again only what's missing or damaged.
+      - name: Fetch or check the models
+        if: inputs.models != ''
+        working-directory: bindings/${{ inputs.lib }}
+        run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe ${{ inputs.models }}
+      - name: Save the models
+        if: inputs.models != '' && steps.models.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: bindings/${{ inputs.lib }}/models
+          key: ${{ steps.models.outputs.cache-primary-key }}
+          enableCrossOsArchive: true
       - name: Run the examples
         run: jaic build.jai -interp -- examples ${{ inputs.lib }}
       # Runs whether or not an example failed, so one run shows both.
       - name: Run the tests
         if: ${{ !cancelled() && steps.provide.outcome == 'success' }}
+        env:
+          JAI_LIBS_REQUIRE_MODELS: ${{ inputs.models != '' && '1' || '' }}
         run: jaic build.jai -interp -- test ${{ inputs.lib }}

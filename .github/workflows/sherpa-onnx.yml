@@ -12,4 +12,7 @@ concurrency:
 jobs:
   binding:
     uses: ./.github/workflows/_binding.yml
-    with: {lib: sherpa-onnx}
+    with:
+      lib: sherpa-onnx
+      # Every model the tests use. Not `tts`, whose lexicon has no stated license: see tools/fetch_model.jai.
+      models: offline online keywords vad speaker whisper voice

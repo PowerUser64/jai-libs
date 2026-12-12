@@ -29,7 +29,7 @@
 //
 // Build and run it from the repo root with `jaic build.jai -interp -- demo`. It writes to out/ beside the program
 // (tests/demo/out/), and runs from any folder. To include speech, pass the models folder, or set SHERPA_ONNX_MODELS to
-// it (`tools/fetch_model.jai` in bindings/sherpa-onnx downloads them):
+// it (`tools/fetch_model.jai` in bindings/sherpa-onnx downloads them, under the names `offline` and `amy`):
 //     tests/demo/demo.bin bindings/sherpa-onnx/models
 // whisper also needs its model, in bindings/whisper/models or WHISPER_MODELS (`tools/fetch_model.jai` there). Without
 // them that part is skipped, and the last lines say so. CI doesn't fetch the voice, whose license isn't stated, so it
