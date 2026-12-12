@@ -20,7 +20,7 @@ Orm_Json_Kind :: enum u8 { NULL; BOOL; NUMBER; STRING; ARRAY; OBJECT; }
 // Any value that a `@json` member can have, as an [Orm_Json]. `problem` says why it can't be, and is "" if it can: infinity has
 // no form in JSON. It comes from `context.allocator`: free it with `free_row`, or write `,, temp` at the call.
 make_json :: (value: $T, $call := #caller_code) -> Orm_Json, problem: string #expand {
-    #insert #run constant_check_code(type_info(T), call, "make_json", "value", 0);
+    #insert #run constant_check_code(type_info(T), call, "make_json", "value", 0, from = "");
     made, why := made_json(value);
     return made, why;
 }
@@ -36,9 +36,11 @@ made_json :: (value: $T) -> Orm_Json, problem: string {
     return out, problem;
 }
 
-// An untyped constant of 2^63 or more is a negative s64 by the time it gets here. Before that it isn't below zero, so that's where to look:
+#scope_export
+
+// For the ORM's macros too. An untyped constant of 2^63 or more is a negative s64 by the time it gets here. Before that it isn't below zero, so that's where to look:
 // in the caller's scope.
-constant_check_code :: (type: *Type_Info, call: Code, procedure: string, parameter: string, position: int) -> string {
+constant_check_code :: (type: *Type_Info, call: Code, procedure: string, parameter: string, position: int, from := "Json.") -> string {
     if type != type_info(s64) return "";
     root := compiler_get_nodes(call);
     if !root || root.kind != .PROCEDURE_CALL return "";
@@ -51,7 +53,7 @@ constant_check_code :: (type: *Type_Info, call: Code, procedure: string, paramet
     Print.print_expression(*b, argument);
     text := builder_to_string(*b);
     location := make_location(argument);
-    print_to_builder(*b, "#if is_constant(#insert,scope(call) %1) { #run check_json_constant(cast,no_check(s64) (#insert,scope(call) %1), (#insert,scope(call) %1) < 0, %2, %3, ", quoted_jai(tprint("%;", text)), quoted_jai(text), quoted_jai(procedure));
+    print_to_builder(*b, "#if is_constant(#insert,scope(call) %1) { #run %4check_json_constant(cast,no_check(s64) (#insert,scope(call) %1), (#insert,scope(call) %1) < 0, %2, %3, ", quoted_jai(tprint("%;", text)), quoted_jai(text), quoted_jai(procedure), from);
     print_to_builder(*b, "%, %, %); }\n", quoted_jai(location.fully_pathed_filename), location.line_number, location.character_number);
     return builder_to_string(*b);
 }
@@ -122,7 +124,7 @@ json_as :: (value: Orm_Json, $T: Type) -> T, problem: string {
 //
 // It allocates and frees as the value does: in temporary storage for a value that is borrowed, such as the row of an `each`.
 json_put :: (value: *Orm_Json, path: string, new: $T, $call := #caller_code) -> problem: string #expand {
-    #insert #run constant_check_code(type_info(T), call, "json_put", "new", 2);
+    #insert #run constant_check_code(type_info(T), call, "json_put", "new", 2, from = "");
     why := put_json(value, path, new);
     return why;
 }

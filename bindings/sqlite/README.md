@@ -585,6 +585,8 @@ if tag     q = q & sql_condition(Doc, "id IN (SELECT doc FROM doc_tags WHERE tag
 
 `sql_condition` is raw SQL for what columns can't say, such as a condition on another table. Write plain `?`, one for each argument: the wrong number is `.RANGE`, and `?1` or `:name` is `.MISUSE`, as they can't survive being joined to other conditions. Arguments can be numbers, text, blobs, bools, `Orm_Id`, `Orm_Nullable`, `Apollo_Time` and distinct types of those; anything else is `.MISUSE` when the query runs. Its text is yours, so don't build it from what the user typed; their values go in as arguments.
 
+**A constant of 2^63 or more without a type finds wrong rows here:** in `Users.age == TOP`, with `TOP :: 0x8000_0000_0000_0000`, Jacket makes it a negative `s64` before the ORM sees it, as in `x: s64 = TOP`. `#code` filters, `find` and `delete_by_id` stop the build for one. The same goes for a value you give such a type yourself, as in `Orm_Id(User).{TOP}` and `s64.[TOP]`.
+
 ### Partial rows
 
 ```jai
@@ -711,7 +713,7 @@ There are no outside users yet, but code from before these should know:
 - **A `float32` column could get a number that no float32 is,** from `it.ratio = 0.1`, `it.ratio = it.ratio / 3` and the like in `update_where` and `upsert`, so `it.ratio == x` didn't find the row, not even with the `x` that was read from it. What is stored is rounded now. To put older rows right: `update t set ratio = ratio * 536870913.0 - (ratio * 536870913.0 - ratio)`, which leaves a float32 as it is. And `it.ratio == 0.1` never found one.
 - **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
 - **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
-- **`make_json` and `json_put` are macros,** to see a constant of 2^63 or more before it turns into a negative number. They can't be passed as procedures.
+- **`make_json`, `json_put`, `find` by key and `delete_by_id` are macros,** to see a constant of 2^63 or more before it turns into a negative number. `delete_by_id(db, T, 0xffff_ffff_ffff_ffff)` deleted the row with the id -1. They can't be passed as procedures.
 - **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `-=` and `*=` in an `update_where` work as before.
 - **A `@default` without a value used to do nothing.** It's the initializer now, so a table made before has no default there. `plan_schema` makes it again.
 - **An index with a `WHERE` isn't the model's,** even with its name and columns, so `check_schema` fails for it and `plan_schema` has a `CHANGE_INDEX` that makes it one of all rows. Give your own another name to keep it.
