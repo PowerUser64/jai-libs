@@ -12,9 +12,11 @@
 #import "Math";
 #import "File";
 
-// Passed to tests that take one. Only its address matters here.
+// Passed to tests that take one. testkit reads the last two.
 Test :: struct {
     name: string;
+    parent: *Test;
+    temp_dir: string;
 }
 
 // Says which module answered `#import "Extensions/Testing"`: Jacket's has no such name.
@@ -60,6 +62,30 @@ require_equal :: (got: $T, want: $U, loc := #caller_location) {
     if !expect_equal(got, want, "", loc) testing_finish();
 }
 
+// Records a failure.
+fail :: (t: *Test, message := "failed", loc := #caller_location) {
+    record_failure(message, loc);
+}
+
+// Checks that a pointer is null. Returns whether it is.
+expect_null :: (pointer: *$T, loc := #caller_location) -> bool {
+    if pointer record_failure("expected null, got a pointer", loc);
+    return pointer == null;
+}
+
+// Runs `body` as part of this test. Jacket's counts it as a test of its own; here it's only more checks.
+run :: (t: *Test, name: string, body: (t: *Test)) -> bool {
+    before := failures;
+    body(t);
+    return failures == before;
+}
+
+run :: (t: *Test, name: string, body: (t: *Test, data: *$T), data: *T) -> bool {
+    before := failures;
+    body(t, data);
+    return failures == before;
+}
+
 // Ends the test as skipped, or as failed if a check has already failed.
 skip :: (t: *Test, reason := "") {
     if !failures {
@@ -76,7 +102,7 @@ log :: (t: *Test, format: string, args: ..Any) {
 }
 
 // A folder for the test's own files, empty when the kit starts the test. The name is in permanent storage.
-temp_dir :: (t: *Test) -> string {
+temp_dir :: (t: *Test, loc := #caller_location) -> string {
     make_directory_if_it_does_not_exist(scratch);
     return scratch;
 }
@@ -160,6 +186,7 @@ values_equal :: (a: *void, a_type: *Type_Info, b: *void, b_type: *Type_Info) -> 
         case .BOOL;    return (cast(*bool) a).* == (cast(*bool) b).*;
         case .STRING;  return (cast(*string) a).* == (cast(*string) b).*;
         case .POINTER; return (cast(**void) a).* == (cast(**void) b).*;
+        case .PROCEDURE; return (cast(**void) a).* == (cast(**void) b).*;
         case .STRUCT;
             if a_info != b_info {
                 assert(false, "expect_equal can't compare two different struct types");

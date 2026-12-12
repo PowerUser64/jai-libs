@@ -1,105 +1,65 @@
 # A trial of real libraries on the official Jai compiler
 
-The probes in `tests/official/` (branch `ci/probes-5`) ask one question each. This kit takes a few of the project's libraries as they are, and
-reports how far each gets on the compiler that runs it: whether its module type-checks, whether its examples compile, link and
-run, and whether each of its tests passes. It needs no network and no Jacket.
+The probes in `tests/official/` ask one question each. This kit takes the project's libraries as they are, and reports how far each gets on the
+compiler that runs it: whether its module type-checks, whether its examples compile, link and run, and whether each of its tests passes. It
+needs no network and no Jacket.
 
-| Library | Why it's here |
-| --- | --- |
-| `sherpa-onnx` | The one wanted most: 189 C procedures, 116 C structs, a large static archive with a C++ runtime inside, and real speech models |
-| `midi` | Pure Jai: no C, so a failure is the language or the standard library |
-| `ebur128` | A small C binding with enums, macros over `for`, and polymorphic procedures with `#modify` |
-| `blake3` | The smallest C binding |
-
-It ran on the official compiler in rounds 6, 7 and 8 (below). What has changed since has run on Jacket only.
+`libraries.txt` names the libraries of the present round, round 9, the most wanted first. Rounds 6 to 8 had sherpa-onnx, midi, ebur128 and blake3, and
+the bindings generator: see their commits, below.
 
 ## Put the kit together
 
 ```sh
-bash tests/official/libs/assemble.sh <commit> <new folder>     # about 48 MB: 15 MB archive, 30 MB models
+bash tests/official/libs/assemble.sh <commit> <new folder>     # about 122 MB: 75 MB of it Whisper's model, 34 MB archives
+bash tests/official/assemble_round.sh <commit> <new folder>    # the probes in ROUND.txt
 ```
 
-The same commit gives the same files. What isn't in the repository is downloaded and checked against checksums the commit pins.
-`--no-models` leaves out the models (17 MB in all then), and `--streaming` adds the streaming recognizer (44 MB more, which lets 4 more tests run).
-`licenses/NOTICE.txt` says where each part comes from and under which terms.
+The same commit gives the same files. What isn't in the repository is downloaded and checked against checksums the commit pins. `--no-models` leaves the
+model out. `licenses/NOTICE.txt`, which the script writes, says where each part comes from and under which terms.
 
-The kit's one compiled file is `archives/sherpa-onnx-linux-x64.tar.gz`, the static archive this project publishes, with at most one byte changed (below): building
-sherpa-onnx and ONNX Runtime there isn't practical. `ebur128` and `blake3` are built on the spot from upstream's C files with the
-compiler's own `BuildCpp` module, which needs a C compiler. BLAKE3 is built without its SIMD versions.
-
-`assemble.sh` leaves out the questions that have been answered, and clears the executable-stack mark in sherpa-onnx's archive if the published one has
-it: that changes one byte, which it checks, and `archives/FROM.txt` says so. The probes that go with it come from `../assemble_round.sh`.
+The compiled files are the static archives this project publishes, each packed on its own with neutral headers. The script stops if one asks for an
+executable stack.
 
 ## Run it
 
 ```sh
-jai run_libs.jai                      # everything; Jacket's compiler is called jaic
-jai run_libs.jai - midi blake3        # only these libraries
-jai run_libs.jai - keep               # keep the programs built
+jai run_libs.jai - base         # the questions and the kit's check of itself; Jacket's compiler is called jaic
+jai run_libs.jai - zstd         # one library
 ```
 
-It works at compile time, starts the running compiler again for each thing it compiles, and starts each test in a process of its
-own. The compile of `run_libs.jai` itself succeeds whatever the results are. It writes only under `.out/`: delete that before a second run.
+It works at compile time, starts the running compiler again for each thing it compiles, and starts each test in a process of its own. It writes only
+under `.out/`: delete that before a second run. A request's `run_libs.sh` gives each library a folder, a process and a time limit of its own.
 
-Other programs it starts: what it builds, `tar` (to unpack the archive), and through `BuildCpp` and `Bindings_Generator` the C
-compiler and whatever tools those use.
+Other programs it starts: what it builds, `tar`, and, if an archive doesn't link for want of a symbol that a C compiler's own link adds, `ar` and the C compiler that `BuildCpp` uses.
+
+No sound is played and no audio device is opened: miniaudio and soloud run on their null devices, and tests and examples that could open a real one are left out or only compiled.
 
 ## What each line means
 
-`PASS`, `FAIL` and `SKIP` are results, `INFO` is a fact. `UNASKED` means that something else went wrong first, such as a folder the compiler
-couldn't write to, so the question has no answer: it's a `FAIL` only if the compiler named an error in the question's own source, or a module it can't find. The lines hold only this project's own text: names and places in its own
-files, names of C symbols, exit codes, and what its tests say. The compiler's messages go to `.out/messages/`, one file per
-failure, and may quote the official library: redact them before showing them to anyone who may not see it.
+`PASS`, `FAIL` and `SKIP` are results, `INFO` is a fact. `UNASKED` means that something else went wrong first, so the question has no answer. The lines hold only this
+project's own text: names and places in its own files, names of C symbols, exit codes, and what its tests say. The compiler's messages go to
+`.out/messages/`, one file per failure, and may quote the official library: redact them before showing them to anyone who may not see it.
 
-**questions.** Each file in `questions/` is something the libraries depend on that nothing public, and no probe, has shown to work on the
-official compiler. The comment at the top of each says which library needs it.
-
-**kit.** The tests use Jacket's `Extensions/Testing`. `testing/module.jai` is a small module of our own with the same procedures,
-put on the import path under that name. Two lines say how it was found:
-
-- `#import "Extensions/Testing"` finds ours: the test files run unchanged.
-- The compiler names that import as the one it can't find, or finds another module there: that one line is replaced with `#import "jai_libs_testing"`, in copies.
-  Any other failure of the question leaves the test files as they are.
-
-Only procedures that the test file itself declares are taken for tests: the official standard library has a procedure noted `@test` too.
-
-The kit then checks itself: 15 tests that end in each way a test can, 13 of them failures, and a file with a type error. If `kit
-check` fails, ignore the results after it.
-
-The official compiler keeps object files in `.build/` beside a program's source, and fails where it can't make that folder. So every program is
-compiled from a place under `.out/` where the kit has made it.
+**kit.** The tests use Jacket's `Extensions/Testing`. `testing/module.jai` is a small module of our own with the procedures they call, put on the import path under that
+name, which the official compiler finds (rounds 7 and 8). `stubs/` does the same for `Extensions/Environment`, and for `Extensions/Regex`, which tree-sitter's module imports: that
+one refuses every pattern, so what uses `#match?` fails. The kit then checks itself, with 15 tests that end in each way a test can.
 
 **Each library**, in this order:
 
 | Step | A FAIL means |
 | --- | --- |
-| `archive` | The static archive couldn't be unpacked, or BuildCpp couldn't build it. |
+| `archive` | The static archive couldn't be unpacked. |
 | `module x/c`, `module x` | The raw C API, then the library, doesn't type-check. Nothing is linked. "It can be imported, but not every procedure type-checks" means that programs not using the broken part could still work. |
-| `module x without link.jai's compile-time checks` | (sherpa-onnx) The same with `c/link.jai`, which runs code while compiling, replaced by one `#library` line. |
-| `x/c: it can be imported without ...` | After a raw module failed: the first copy that compiles, without its layout checks, without `c/link.jai`'s compile-time checks, or without both. The later steps use that copy. |
-| `example` | It didn't compile, didn't link, or didn't run: the line says which. For linking, it names undefined symbols. If an archive doesn't link, `csrc/crt_extras.c` is added to the staged copy, with what a C compiler's own link supplies (`__dso_handle`, `atexit`, `__popcountdi2`), and the later steps use that. |
-| `tests/file.jai` | The file didn't compile. |
-| `tests/file.jai: test` | That test failed: the place and the first failed check, or how its process ended. |
+| `x examples/y` | It didn't compile, didn't link, or didn't run: the line says which. For linking, it names undefined symbols. If one is in `csrc/crt_extras.c`, that's added to the staged archive, and the later steps use it. |
+| `x tests` | The files of `tests/` are one program, as Jacket has them. If that doesn't compile, each file is tried with only the ones it needs. |
+| `x tests: name` | That test failed: the place and the first failed check, or how its process ended. |
 
-sherpa-onnx's stages are these lines: 1 is `module`; 2 is `example hello`, with `question glibc_version` and `archive`; 3 is `tests/basic.jai` and
-`tests/api.jai`; 4 is `example transcribe_file`, `example vad` and `tests/models.jai`; 5 is the other examples. Its layout checks are the `check_layout` lines in `c/module.jai`, with sizes, alignments and offsets from a C compiler: a wrong layout is a
-`module sherpa-onnx/c` failure, at `check_layout`.
+**The raw module.** A binding imports its raw module by file, and tells users to write `#import "zstd/c"`, which the official compiler takes for another module with other types (round 6).
+The kit's copies are written with `C :: #import "zstd/c";` in the library too. Where a program that uses the raw module then doesn't compile, it's tried with a public name for it. The line `raw module` at the end of each
+library says what worked. blake3 and ggml are also tried with `#import,dir "c"`, and with a search of the import path. The questions `raw_*` ask the same of libraries of a few lines, and whether each form still works where the library is imported
+by its folder: `file`, `name`, `dir`, `dot` (`./c`), `absolute`, `find` and `compiler` are the forms. No library's committed code was changed for this.
 
-## The generator stage
-
-Last, the compiler's own `Bindings_Generator` on two of our headers, sherpa-onnx's and ebur128's, to learn how it differs from Jacket's:
-
-1. `generator option`: a small header, with one option set at a time, and whether the output shows its effect. A failure to load the module's native
-   library is told apart from a failure in our code.
-2. `our tools/generate.jai`: the script the project uses, unchanged. Then the same with only the options that passed. Each is tried in `#run`, and
-   if that fails, as a compiled program.
-3. `<library> on the generated module`: the library with that module in place of our committed `c/module.jai`. It type-checks, `hello` runs, and for
-   sherpa-onnx a clip is transcribed. So if our raw module fails, this still shows whether the rest of the library works.
-4. Whether what they made type-checks, and whether it agrees with our committed `c/module.jai`: struct sizes, alignments, field
-   offsets and types, enum members, procedure types and constants, read from both with `type_info` by `generator/compare.jai`. Each
-   difference is a line. Parameter names, linked C symbols, comments and order can't be compared that way.
-
-The generated files are in `.out/generated/<library>/`, and are never printed. A line says if one names a folder of the machine.
+Not run: examples in doc comments, tests that must end by an assertion (`@should_fail`), checks for leaks, and tests that need more than one library of the project's.
 
 ## Results
 
@@ -163,7 +123,7 @@ ebur128. With them in place of ours, both libraries pass all their tests on Jack
 gets the command line, with its folders, at the top of the file. (The lines `PASS generator option` for options that only leave something out could not
 fail in that kit: a second attempt with an empty program counted. The files brought back are the evidence.)
 
-### Jacket
+### Jacket, round 8's kit
 
 0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 30 s: 193 PASS, 0 FAIL, 11 SKIP, 0 UNASKED. (It was 216 with the questions
 that `assemble.sh` now leaves out.)
