@@ -32,6 +32,7 @@ Theme :: struct {
     text := #run rgb(0xE6, 0xE8, 0xEC);
     dim_text := #run rgb(0x9A, 0xA0, 0xAA);
     knob := #run rgb(0x2F, 0x33, 0x3C);
+    modulation := #run rgb(0xF2, 0xA5, 0x4A);   // how far a host's modulation moves a parameter from its value
 }
 
 DRAG_PIXELS :: 200.0;           // logical pixels of vertical drag for a knob's whole range
@@ -158,6 +159,20 @@ set_param :: (ui: *Ui, field: string, value: float64) {
     set_param(ui, param_index(ui, field), value);
 }
 
+// What a parameter is with the host's modulation for all voices, for a control of the plugin's own: `ui.host.value` is the value without it.
+// The same as that while nothing modulates it. The editor is drawn again when it changes.
+modulated_value :: (ui: *Ui, index: int) -> float64 {
+    if index < 0 || index >= ui.params.count return 0;
+    value := ui.host.value(ui.host.data, index);
+    offset := ifx ui.instance then param_offset(ui.instance, index) else 0.0;
+    if offset == 0 return value;
+    return clamp(value + offset, ui.params[index].min, ui.params[index].max);
+}
+
+modulated_value :: (ui: *Ui, field: string) -> float64 {
+    return modulated_value(ui, param_index(ui, field));
+}
+
 // The index of the parameter whose struct field is `field`, or -1.
 param_index :: (ui: *Ui, field: string) -> int {
     for ui.params if it.field == field return it_index;
@@ -199,7 +214,8 @@ label :: (ui: *Ui, x: float64, y: float64, text: string, color: Color) {
 KNOB_SIZE :: 56.0;      // logical pixels across
 
 // A knob for parameter `index`, its top left at (x, y), with its name above and its value below. Drag up or down,
-// turn the wheel, or double-click for the default. Returns whether it changed the value.
+// turn the wheel, or double-click for the default. While a host modulates the parameter, an outer arc goes from the value to where it is.
+// Returns whether it changed the value.
 knob :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
     if index < 0 || index >= ui.params.count return false;
     p := ui.params[index];
@@ -221,6 +237,11 @@ knob :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
     a := A0 + n * (A1 - A0);
     if n > 0.001 draw_arc(ui.canvas, cx * s, cy * s, r, 4 * s, A0, a, ui.theme.accent);
     draw_line(ui.canvas, cx * s, cy * s, cx * s + (r - 6 * s) * det_sin(a), cy * s - (r - 6 * s) * det_cos(a), 3 * s, ui.theme.text);
+    m := normalized(p, modulated_value(ui, index));
+    if abs(m - n) > 0.001 {
+        b := A0 + m * (A1 - A0);
+        draw_arc(ui.canvas, cx * s, cy * s, r + 4 * s, 2 * s, min(a, b), max(a, b), ui.theme.modulation);
+    }
     label_centered(ui, cx, y + 14 + KNOB_SIZE + 4, param_to_text(p, value), ui.theme.dim_text);
     return changed;
 }
@@ -272,6 +293,8 @@ slider :: (ui: *Ui, index: int, x: float64, y: float64, w: float64) -> bool {
     fill_rounded_rect(ui.canvas, x * s, (y + 18) * s, w * s, 6 * s, 3 * s, ui.theme.track);
     if n > 0 fill_rounded_rect(ui.canvas, x * s, (y + 18) * s, n * w * s, 6 * s, 3 * s, ui.theme.accent);
     fill_circle(ui.canvas, (x + n * w) * s, (y + 21) * s, 7 * s, ui.theme.text);
+    m := normalized(p, modulated_value(ui, index));
+    if abs(m - n) > 0.001 fill_rect_l(ui, x + min(m, n) * w, y + 26, abs(m - n) * w, 2, ui.theme.modulation);
     label(ui, x + w + 10, y + 17, param_to_text(p, ui.host.value(ui.host.data, index)), ui.theme.dim_text);
     return changed;
 }

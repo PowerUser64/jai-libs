@@ -47,6 +47,7 @@ gain_in_every_format :: (t: *Test) {
     a_missing_plugin_is_an_error();
     gain_parameter_is_described();
     minus_six_db_halves_the_signal();
+    modulation_is_heard_and_changes_no_value();
     an_automation_point_lands_on_its_sample();
     values_read_back_as_text();
     state_is_the_documented_bytes();
@@ -169,11 +170,61 @@ gain_parameter_is_described :: () {
     expect_equal(p.min, -60.0);
     expect_equal(p.max, 24.0);
     expect_equal(p.default_value, 0.0);
-    expect_equal(p.flags, 32);    // CLAP_PARAM_IS_AUTOMATABLE, and nothing else
+    expect_equal(p.flags, 32 + 1024);    // CLAP_PARAM_IS_AUTOMATABLE and IS_MODULATABLE, and nothing else
     value, ok := param_value(plugin, GAIN_PARAM);
     expect(ok && value == 0.0);
     _, ok2 := param_value(plugin, 12345);
     expect(!ok2);
+}
+
+// A host's modulation through CLAP's own event, in process and in flush: it's heard from its sample on, and the value that the host reads, and
+// the state, are as before.
+modulation_is_heard_and_changes_no_value :: () {
+    library: Clap_Library;
+    plugin := open_gain(*library);
+    defer { close(*plugin); close(*library); }
+    input := ramp(256);
+    out, right := NewArray(256, float,, temp), NewArray(256, float,, temp);
+    before, _ := save_state(plugin,, temp);
+    heard :: (out: [] float, input: [] float, from: int, to: int, level: float) -> bool {
+        worst := 0.0;
+        for from..to - 1 worst = worse(worst, abs(out[it] - level * input[it]));
+        return below(worst, 1.0e-6);
+    }
+    send_modulation(plugin, GAIN_PARAM, -6.0206, time = 100);
+    expect(process(plugin, .[input, input], .[out, right]));
+    expect(heard(out, input, 0, 100, 1) && heard(out, input, 100, 256, 0.5), tprint("samples 99 and 100: % and % of % and %", out[99], out[100], input[99], input[100]));
+    expect(plugin.received.count == 0, tprint("the plugin answered with %", plugin.received));
+    value := param_value(plugin, GAIN_PARAM);
+    expect(value == 0, tprint("the host reads %", value));
+    during, _ := save_state(plugin,, temp);
+    expect(cast(string) during == cast(string) before, "the state changed");
+    // The value changes under it: -6.0206 and -6.0206 is a quarter.
+    set_param(plugin, GAIN_PARAM, -6.0206);
+    expect(process(plugin, .[input, input], .[out, right]));
+    expect(heard(out, input, 0, 256, 0.25), tprint("sample 100: % of %", out[100], input[100]));
+    // In flush, while active, it counts too.
+    send_modulation(plugin, GAIN_PARAM, 0);
+    flush_params(plugin, queued = true);
+    expect(process(plugin, .[input, input], .[out, right]));
+    expect(heard(out, input, 0, 256, 0.5), tprint("after a flush: % of %", out[100], input[100]));
+    // It doesn't outlast a stop, or a reset.
+    send_modulation(plugin, GAIN_PARAM, -6.0206);
+    expect(process(plugin, .[input, input], .[out, right]));
+    restart(plugin);
+    expect(process(plugin, .[input, input], .[out, right]));
+    expect(heard(out, input, 0, 256, 0.5), tprint("after a restart: % of %", out[100], input[100]));
+    send_modulation(plugin, GAIN_PARAM, -6.0206);
+    expect(process(plugin, .[input, input], .[out, right]));
+    plugin.plugin.reset(plugin.plugin);
+    expect(process(plugin, .[input, input], .[out, right]));
+    expect(heard(out, input, 0, 256, 0.5), tprint("after a reset: % of %", out[100], input[100]));
+    // Another event space's event of the same number, and an id that isn't there.
+    send_modulation(plugin, GAIN_PARAM, -6.0206);
+    plugin.state.queued[0].header.space_id = 77;
+    send_modulation(plugin, 12345, -6.0206);
+    expect(process(plugin, .[input, input], .[out, right]));
+    expect(heard(out, input, 0, 256, 0.5), tprint("events for others: % of %", out[100], input[100]));
 }
 
 minus_six_db_halves_the_signal :: () {
@@ -318,7 +369,7 @@ probe_parameters_come_from_notes :: () {
     if plugin.params.count != 5 return;
     // CLAP_PARAM_IS_STEPPED 1, IS_HIDDEN 4, IS_AUTOMATABLE 32, IS_ENUM 65536.
     level := plugin.params[0];
-    expect(level.name == "Level" && level.min == -1 && level.max == 1 && level.default_value == 0.5 && level.flags == 32);
+    expect(level.name == "Level" && level.min == -1 && level.max == 1 && level.default_value == 0.5 && level.flags == 32 + 1024);
     mode := plugin.params[1];
     expect(mode.name == "Mode" && mode.min == 0 && mode.max == 2 && mode.default_value == 1 && mode.flags == 1 | 32 | 65536);
     steps := plugin.params[2];

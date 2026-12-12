@@ -199,6 +199,7 @@ Editor :: struct {
     width: int;             // logical
     height: int;
     shown: [] float64;      // the values last drawn, to tell when the audio thread or host changed one
+    shown_modulated: [] float64;    // and where the host's modulation had them
     preset_loads: int;      // the instance's count when last drawn, to tell when a host loaded a preset
     window: Native_Window;
     dirty: bool;
@@ -215,6 +216,7 @@ create_editor :: (instance: *Plugin_Instance, host: Editor_Host, scale: float64 
     e.preset_loads = instance.preset_loads;
     e.ui.host = host;
     e.shown = NewArray(e.class.params.count, float64,, plugin_heap());
+    e.shown_modulated = NewArray(e.class.params.count, float64,, plugin_heap());
     e.ui.glyphs = make_glyph_cache(font_noto_sans());
     e.ui.glyphs.allocator = plugin_heap();
     set_editor_scale(e, scale);
@@ -228,6 +230,7 @@ destroy_editor :: (e: *Editor) {
     free_canvas(*e.canvas);
     free_glyph_cache(*e.ui.glyphs);
     array_free(e.shown);
+    array_free(e.shown_modulated);
     free(e);
 }
 
@@ -279,7 +282,7 @@ render :: (e: *Editor, event: *Ui_Event = null) {
     else generic_editor(*e.ui, e.class);
     end_pass(*e.ui);
     #if OS != .MACOS if scale_menu_pass(e) return;      // a scale was chosen, and the editor drawn at it
-    for * e.shown it.* = e.ui.host.value(e.ui.host.data, it_index);
+    for * e.shown { it.* = e.ui.host.value(e.ui.host.data, it_index); e.shown_modulated[it_index] = modulated_value(*e.ui, it_index); }
     e.dirty = e.ui.redraw_again;
     if e.rendered e.rendered(e.ui.host.data);
 }
@@ -289,6 +292,6 @@ values_changed :: (e: *Editor) -> bool {
     w, h := instance_editor_size(e.instance);
     if w != e.width || h != e.height return true;
     if e.preset_loads != e.instance.preset_loads return true;
-    for e.shown if it != e.ui.host.value(e.ui.host.data, it_index) return true;
+    for e.shown if it != e.ui.host.value(e.ui.host.data, it_index) || e.shown_modulated[it_index] != modulated_value(*e.ui, it_index) return true;       // no NaN: values are clamped
     return false;
 }

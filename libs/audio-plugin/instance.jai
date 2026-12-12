@@ -22,6 +22,7 @@ Plugin_Class :: struct {
     deactivate: (user: *void);                                  // null unless the author has one
     reset: (user: *void);                                       // null unless the author has one
     latency: (user: *void, sample_rate: float64) -> int;        // null unless the author has one: then it's 0
+    voice_count: (user: *void) -> count: int, capacity: int;    // null unless the author has one: see modulation.jai
 
     // A custom editor, drawn with audio-plugin/gui's widgets into `ui` (a *Ui), `editor_width` by `editor_height`
     // logical pixels; null for the generic editor. From the author's `editor` procedure and `EDITOR_SIZE`.

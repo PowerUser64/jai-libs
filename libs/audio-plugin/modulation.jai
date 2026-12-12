@@ -22,6 +22,10 @@
 //
 // A voice's own offset takes the place of the one for all voices, which a host has already added to it, as CLAP's events.h says. It goes with
 // the voice: start each note with a new Voice_Modulation, or a note that takes another's voice begins with the other's offset.
+//
+// A host that modulates notes one by one keeps a voice of its own for each. So send NOTE_END when a voice has ended, and say how many voices
+// there are: `voice_count :: (p: *T) -> count: int, capacity: int` in the plugin's struct, for how many it uses now and how many it could.
+// CLAP's hosts are told when the first changes.
 
 // The most `per_voice` parameters a plugin may have.
 MAX_VOICE_OFFSETS :: 16;
@@ -58,10 +62,9 @@ voice_value :: (block: *Process_Block, m: *Voice_Modulation, field: string) -> f
     return 0;
 } @UseResult
 
-// What parameter `index` is with the host's modulation for all voices, for an editor that shows it. [param_value] is the value without it.
-// On any thread.
-modulated_param_value :: (instance: *Plugin_Instance, index: int) -> float64 #no_context {
-    return add_offset(*instance.class.params[index], param_value(instance, index), from_bits(atomic_load(*instance.values[index].offset)));
+// What the host's modulation adds to parameter `index` for all voices, or 0, for an editor that shows it. On any thread.
+param_offset :: (instance: *Plugin_Instance, index: int) -> float64 #no_context {
+    return from_bits(atomic_load(*instance.values[index].offset));
 } @UseResult
 
 #scope_module

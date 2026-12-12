@@ -1300,7 +1300,7 @@ number_after :: (text: string, before: string) -> string, float64 {
 
 // Parameter ids, what's said about them, and state bytes, for plugins with no presets, against what trunk's own builds
 // said before presets came in. tests/golden/no_presets.txt was written by this same description run on trunk (c691d2b),
-// one "# <plugin>" section each. Run from the tests that build these plugins (PLUGIN_OWNERS in tests/clap.jai), as two
+// one "# <plugin>" section each. Changed since: floats can be modulated (0x400 in CLAP's flags), and the synth has a cutoff. Run from the tests that build these plugins (PLUGIN_OWNERS in tests/clap.jai), as two
 // builds of one plugin at once clash: run as a test of its own, building them too, the linker once couldn't find
 // Synth's objects (verify_branch, both toolchains).
 #scope_export
