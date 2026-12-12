@@ -80,7 +80,7 @@ doubt, and the others aren't. Their names are in `RESULTS.txt`, by the `USED` li
 binding's own folder, and by file otherwise. On Jacket it always goes by file, where that's the same module. The kit runs it as committed. The line `raw module` at the end of each library counts the programs that use it. The questions
 `raw_*` have the same file in a library of a few lines, which `assemble.sh` compares with the bindings' own: whether a handle passes to the program's own import, with a relative import path, with a folder `modules` beside the program, and
 through a link; and the library imported by its folder, alone and with a copy, another version or a file `c.jai` on the import path. `raw_by_folder_and_on_the_path` is expected to fail there, and says what the choice costs
-([RAW_MODULES.md](../../../docs/RAW_MODULES.md)). `import_path_in_run` says whether `#run` sees the folders of `-import_dir`: if not, the library can't go by name. Round 9 tried a form like this one, which didn't compare folders.
+([RAW_MODULES.md](../../../docs/RAW_MODULES.md)). `import_path_in_run` says whether `#run` sees the folders of `-import_dir`: if not, the library can't go by name. It does (round 10), and all of these passed there but the one expected to fail. `member_named_as_its_type` isn't asked any more: round 10 gave its answer, "circular dependencies", so a member can't have the name of its type there. Round 9 tried a form like this one, which didn't compare folders.
 
 **Time.** A test gets 60 seconds, and 15 in the plugin stage. After two tests of a program that don't end, the rest of that program is skipped. A request's `run_libs.sh` limits each library as a whole: 180 seconds, 300 for audio-plugin, and none is started after 1300.
 

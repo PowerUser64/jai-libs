@@ -54,7 +54,7 @@ for question in "$kit"/questions/*.jai; do
     case "$(basename "$question" .jai)" in
         glibc_version|import_testing) ;;
         # The form of raw.jai that the bindings have, and names in the generated modules.
-        raw_*|import_path_in_run|foreign_parameter_names|member_named_as_its_type|member_of_an_alias) ;;
+        raw_*|import_path_in_run|foreign_parameter_names|member_of_an_alias) ;;
         # What audio-plugin depends on.
         atomics_without_context|code_in_pushed_context|insert_load|methods_from_text|mxcsr_asm|mxcsr_intrinsic|plugin_struct_members|run_returns_nested) ;;
         *) command rm "$question" ;;

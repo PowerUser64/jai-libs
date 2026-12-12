@@ -2515,7 +2515,6 @@ ZDICT_addEntropyTablesFromBuffer :: (dictBuffer: *void, dictContentSize: u64, di
 #run check_layout(type_info(Layout_Of(ZDICT_fastCover_params_t)), 56, 8, string.["k", "d", "f", "steps", "nbThreads", "splitPoint", "accel", "shrinkDict", "shrinkDictMaxRegression", "zParams"], int.[0, 4, 8, 12, 16, 24, 32, 36, 40, 44]);
 #run check_layout(type_info(Layout_Of(ZDICT_legacy_params_t)), 16, 4, string.["selectivityLevel", "zParams"], int.[0, 4]);
 #scope_file
-#import "Math"; // S32_MAX
 #load "link.jai";
 
 // Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
