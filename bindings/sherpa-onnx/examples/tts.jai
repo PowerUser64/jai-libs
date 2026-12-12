@@ -1,6 +1,6 @@
 // Text to speech, writing a WAV file. Get a model first (see the README), then from the binding's folder:
 //   jaic examples/tts.jai -import_dir .. -exe examples/tts.bin
-//   examples/tts.bin models/vits-piper-en_US-amy-low "Hello from Jai." hello-speech.wav
+//   examples/tts.bin models/vits-piper-en_US-kristin-medium "Hello from Jai." hello-speech.wav
 #import "Basic";
 #import "sherpa-onnx";
 

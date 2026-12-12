@@ -86,7 +86,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), an independent compile
 
 ## Testing
 
-The tests compare every struct, number and URI with what a C compiler gets from the same headers, and atom sequences with bytes laid out by hand. They and the example pass in CI on all five platforms. The types of procedures' parameters can't be compared that way. They were read by hand, and audio-plugin's LV2 plugins call them in real hosts in CI. [MAINTAINING.md](MAINTAINING.md) has the details.
+The tests compare every struct, number and URI with what a C compiler gets from the same headers, and atom sequences with bytes laid out by hand. They and the example pass in CI on all five platforms. The types of procedures' parameters can't be compared that way. They're checked only by reading them, and audio-plugin's LV2 plugins call them in real hosts in CI. [MAINTAINING.md](MAINTAINING.md) has the details.
 
 ## License
 

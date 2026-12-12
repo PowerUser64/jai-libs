@@ -4,7 +4,7 @@
 
 A real-time pitch shifter for stereo audio, as a CLAP, VST3 and, on macOS, Audio Unit plugin. It's about 150 lines of Jai, [pitch_shift.jai](pitch_shift.jai), on Audacity's pitch shifting from [staffpad-timestretch](../../README.md) and on [audio-plugin](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/audio-plugin).
 
-**Nobody has tried it in a DAW yet.** It passes the formats' validators in CI. [What to try](TESTING_IN_A_DAW.md) is a list for those who'd like to.
+**It's untested in DAWs.** It passes the formats' validators in CI. [What to try](TESTING_IN_A_DAW.md) is a list for those who'd like to.
 
 | Parameter | Range | What it does |
 |---|---|---|
