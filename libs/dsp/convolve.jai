@@ -68,9 +68,9 @@ convolve_fft :: (a: [] $T, b: [] T, mode := Dsp_Convolve_Mode.FULL) -> [] T #mod
     defer close(*plan);
     padded := NewArray(size, T);
     defer array_free(padded);
-    sa := NewArray(size / 2 + 1, Complex(T), false);
+    sa := NewArray(size / 2 + 1, Dsp_Complex(T), false);
     defer array_free(sa);
-    sb := NewArray(size / 2 + 1, Complex(T), false);
+    sb := NewArray(size / 2 + 1, Dsp_Complex(T), false);
     defer array_free(sb);
 
     memcpy(padded.data, a.data, a.count * size_of(T));
@@ -114,15 +114,15 @@ Partitioned_Convolver :: struct(T: Type) #modify {
 
     // Private to the module.
     plan: Real_Fft_Plan(T); // 2 block_size points
-    partitions: [] Complex(T); // partition_count spectra of block_size + 1 bins
-    delay_line: [] Complex(T); // partition_count input spectra, a ring
+    partitions: [] Dsp_Complex(T); // partition_count spectra of block_size + 1 bins
+    delay_line: [] Dsp_Complex(T); // partition_count input spectra, a ring
     newest: int; // the ring's newest spectrum
-    sum: [] Complex(T); // block_size + 1 bins
+    sum: [] Dsp_Complex(T); // block_size + 1 bins
     frame: [] T; // 2 block_size: the previous input block, then the current one
     result: [] T; // 2 block_size: the inverse transform
     pending: [] T; // block_size: output waiting to be played
     position: int; // samples into the current block
-    tail: [] Complex(T); // zero latency only: the current block's sum over every partition but the first
+    tail: [] Dsp_Complex(T); // zero latency only: the current block's sum over every partition but the first
     allocator: Allocator;
 }
 
@@ -141,13 +141,13 @@ init :: (c: *Partitioned_Convolver($T), impulse_response: [] T, block_size: int,
     p := max(1, (impulse_response.count + b - 1) / b);
     c.partition_count = p;
     c.plan = make_real_fft_plan(T, 2 * b);
-    c.partitions = NewArray(p * bins, Complex(T), false);
-    c.delay_line = NewArray(p * bins, Complex(T));
-    c.sum = NewArray(bins, Complex(T), false);
+    c.partitions = NewArray(p * bins, Dsp_Complex(T), false);
+    c.delay_line = NewArray(p * bins, Dsp_Complex(T));
+    c.sum = NewArray(bins, Dsp_Complex(T), false);
     c.frame = NewArray(2 * b, T);
     c.result = NewArray(2 * b, T, false);
     c.pending = NewArray(b, T);
-    if zero_latency c.tail = NewArray(bins, Complex(T), false);
+    if zero_latency c.tail = NewArray(bins, Dsp_Complex(T), false);
 
     // Each partition is b samples of the response followed by b zeros.
     for k: 0..p - 1 {

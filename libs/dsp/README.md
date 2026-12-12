@@ -179,7 +179,7 @@ features := whisper_log_mel(samples_16k); defer free_frames(*features);   // 80 
 
 | Area | What there is |
 |---|---|
-| Complex numbers | `Complex(T)` with operators, `conjugate`, `abs`, `abs_squared`, `phase`, `complex_exp`, `complex_from_polar`; aliases `Complex32`, `Complex64` |
+| Complex numbers | `Dsp_Complex(T)` with operators, `conjugate`, `abs`, `abs_squared`, `phase`, `complex_exp`, `complex_from_polar`; aliases `Complex32`, `Complex64` |
 | FFT | `Fft_Plan(T)` (complex) and `Real_Fft_Plan(T)`, float32 or float64, any size from 1: radix 4, 2, 3, 5 and a general odd radix up to 31 (Stockham, no bit reversal), Bluestein's algorithm beyond; `fft_forward`, `fft_inverse` (in place or not), `Fft_Norm` `.BACKWARD`/`.ORTHO`/`.FORWARD`; one-shot `fft`, `ifft`, `rfft`, `irfft`; `fft_good_size`, `rfft_frequencies` |
 | Windows | `make_window`, `fill_window`: `Dsp_Window` `.RECTANGULAR`, `.HANN`, `.HAMMING`, `.BLACKMAN`, `.BLACKMAN_HARRIS`, `.FLAT_TOP`, `.KAISER` (β), `.TUKEY` (α); periodic or symmetric, as `scipy.signal.get_window` |
 | Hilbert | `analytic_signal` (planned, or one-shot as `scipy.signal.hilbert`), `hilbert_transform`, `hilbert_envelope` |
@@ -201,8 +201,8 @@ procedures (`fft`, `convolve_fft`, `stft`, `welch_psd`, `mfcc`, ...) allocate th
 **Compile time.** Plans, windows and mel filterbanks can be made in `#run` and kept as constants
 (`BANK :: #run make_mel_filterbank(float32, 16000, 400, 80);`); the tests do so.
 
-**`Complex`.** The stdlib's `Math` has no complex type in Jacket 0.45, so `Complex(T)`, `Complex32` and `Complex64` are
-unambiguous whichever of the two you import first; the tests import `Math` first.
+**`Dsp_Complex`.** Jacket 0.45's `Math` has no complex type, and the official compiler's has one called `Complex`, so a library's own needs another name
+there. `Complex(T)` still works on Jacket, as another name for `Dsp_Complex(T)`. `Complex32` and `Complex64` are the two types it makes.
 
 **Oversampling, measured.** What's asked for is delivered: each stage's design is measured and
 redone until its stopband meets `attenuation_db`, because Kaiser's formulas alone fall up to 10 dB short on the
