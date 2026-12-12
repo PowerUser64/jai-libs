@@ -216,6 +216,8 @@ clamp_param :: (param: Param_Info, value: float64) -> float64 {
 
 // A host's ramp for the parameter, from `start` to `end`, at `fraction` of its way. At 0 and 1 it's exactly what the host gave. Between
 // them an infinity counts as the range's end, since a way from or to infinity has no points. With a NaN for an end they're NaNs, so no change.
+// An Audio Unit's ends are float32. They're subtracted as float64 here: in float32 the difference is rounded, which moves some points by a
+// few millionths and makes some ramps miss their end.
 ramp_value :: (param: Param_Info, start: float64, end: float64, fraction: float64) -> float64 #no_context {
     if fraction <= 0 return start;
     if fraction >= 1 return end;

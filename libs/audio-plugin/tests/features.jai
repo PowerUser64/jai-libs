@@ -363,6 +363,12 @@ a_ramp_keeps_the_end_that_is_a_number :: (t: *Test) {
     }
     for float64.[0, 1] value(param, -10, 10, it, ifx it == 0 then -10.0 else 10.0);
     value(param, -10, 10, 0.25, -5);
+    // An ordinary ramp whose end is missed if the float32 ends are subtracted as float32.
+    start: float32 = -29.969976;
+    end: float32 = 6.423691;
+    rounded := end - start;
+    expect(start + rounded != end, "these ends show nothing: float32 gets there too");
+    value(param, start, end, 1, end);
     value(param, 100, 0, 0.5, 50);              // beyond the range: the ramp keeps its slope, and is clamped later
     inf, minus_inf := not_a_number(2), not_a_number(3);
     value(param, inf, -20, 0, inf);
@@ -378,9 +384,9 @@ a_ramp_keeps_the_end_that_is_a_number :: (t: *Test) {
         value(param, nan, -20, 1, -20);
         value(param, -20, nan, 0, -20);
         between := FC.ramp_value(param, nan, -20, 0.5);
-        expect(between != between, "a NaN at the start gives a value on the way");
+        expect(!(between == between), "a NaN at the start gives a value on the way");
         between = FC.ramp_value(param, -20, nan, 0.5);
-        expect(between != between, "a NaN at the end gives a value on the way");
+        expect(!(between == between), "a NaN at the end gives a value on the way");
     }
 } @test
 
