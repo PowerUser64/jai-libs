@@ -20,7 +20,7 @@ OWNED = {"build_new/owned.jai", "build_new/owned_posix.jai", "build_new/owned_wi
 
 # What the build calls that isn't its own. None of these changes the disk.
 STANDARD = set("""
-    alloc free print tprint print_to_builder append builder_to_string copy_string to_string temp_c_string array_add array_view array_free NewArray size_of type_of cast no_check xx assert exit
+    alloc free print tprint sprint print_to_builder append builder_to_string copy_string to_string temp_c_string array_add array_view array_free NewArray size_of type_of cast no_check xx assert exit
     formatInt formatFloat seconds_since_init sleep_milliseconds get_working_directory set_working_directory get_command_line_arguments
     file_exists read_entire_file visit_files file_modtime_and_size current_time_consensus seconds_to_apollo to_lower_copy memcpy utf8_to_wide wide_to_utf8
     get_path_of_running_executable faults_in_raw_file declared_name

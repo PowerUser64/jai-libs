@@ -5,7 +5,7 @@ test_doc_examples :: (l: Library) -> int {
     sources: [..] Doc_Source;
     found := 0;
     for module_folders(l) {
-        module := ifx it == l.folder then l.name else tprint("%/%", l.name, file_name_of(it));
+        module := name_of_module(l, it);      // what a user imports
         for file: files_in(from_anywhere(it), ".jai") {
             path := tprint("%/%", it, file);
             text, ok := read_entire_file(from_anywhere(path));
@@ -76,20 +76,6 @@ Doc_Source :: struct {
     what: string;        // for the results
     file: string;        // what it's compiled in
 }
-
-// The library's folder, and those of the modules in it.
-module_folders :: (l: Library) -> [..] string {
-    folders: [..] string;
-    array_add(*folders, l.folder);
-    for folders_in(from_anywhere(l.folder)) {
-        if has(NO_MODULES_OF_OURS, it) || begins(it, ".") continue;
-        inside := tprint("%/%", l.folder, it);
-        if file_exists(from_anywhere(tprint("%/module.jai", inside))) array_add(*folders, copy_string(inside));
-    }
-    return folders;
-}
-
-NO_MODULES_OF_OURS :: string.["c", "lib", "vendor", "tests", "examples", "tools", "benches", "target"];
 
 // Compiles those that have a name, in one program. If it doesn't compile, the ones that are wrong get a problem and lose their name, and it's the program of the others.
 compile_examples :: (l: Library, rules: Import_Rules, folder: string, which: string, sources: [] Doc_Source, names: [] string, runs: [] bool, only_check: bool) -> Program {

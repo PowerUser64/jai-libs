@@ -27,7 +27,7 @@ test_library :: (l: Library) {
     rules := rules_for_library(l, tests = true);
     build_what_tests_need(l, rules);
     found := 0;
-    for folders_with_tests(l) found += test_folder(l, it, ifx it == l.folder then l.name else tprint("%/%", l.name, file_name_of(it)), rules);
+    for folders_with_tests(l) found += test_folder(l, it, name_of_module(l, it), rules);
     if !found fail(what, "no tests were found");
     test_doc_examples(l);
     all_chosen_were_found();
@@ -57,14 +57,10 @@ all_chosen_were_found :: () {
     more_for_done = only_chosen(chosen_tests);
 }
 
-// The library's folder, and those of modules inside it that have tests of their own, such as bindings/sqlite/orm.
+// The folders of a library's modules that have tests. The library's own first.
 folders_with_tests :: (l: Library) -> [..] string {
     folders: [..] string;
-    array_add(*folders, l.folder);
-    for folders_in(from_anywhere(l.folder)) {
-        inside := tprint("%/%", l.folder, it);
-        if file_exists(from_anywhere(tprint("%/module.jai", inside))) && file_exists(from_anywhere(tprint("%/tests", inside))) array_add(*folders, copy_string(inside));
-    }
+    for module_folders(l) if it == l.folder || file_exists(from_anywhere(tprint("%/tests", it))) array_add(*folders, it);
     return folders;
 }
 
