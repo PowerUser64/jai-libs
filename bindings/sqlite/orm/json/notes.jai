@@ -450,7 +450,7 @@ type_problem :: (type: *Type_Info, name: string, visiting: *[..] *Type_Info) -> 
             return type_problem((cast(*Type_Info_Array) type).element_type, tprint("%[]", name), visiting);
         case .STRUCT;
             info := cast(*Type_Info_Struct) type;
-            if type == xx type_info(Apollo_Time) return tprint("%: @json can't store an Apollo_Time. Keep it in a column of its own, or store an s64", name);
+            if type == cast(*Type_Info) type_info(Apollo_Time) return tprint("%: @json can't store an Apollo_Time. Keep it in a column of its own, or store an s64", name);
             if type == type_info(Orm_Json) return "";
             if is_table(type) {
                 key, value := table_types(type);
@@ -543,8 +543,14 @@ flattens :: (m: Type_Info_Struct_Member) -> bool {
 
 // ---- Words ---------------------------------------------------------------------------------------------------------
 
+// A cast from `*Type_Info` to `Type` is refused by the official compiler, and what `*info` points at is the same thing as a Type.
+type_of_info :: (t: *Type_Info) -> Type {
+    info := t;
+    return (cast(*Type) *info).*;
+}
+
 type_name :: (t: *Type_Info) -> string {
-    return tprint("%", (cast(*Type) *t).*);
+    return tprint("%", type_of_info(t));
 }
 
 struct_name :: (info: *Type_Info_Struct) -> string {

@@ -960,7 +960,9 @@ sum := query_value(db, int, "select add_up(2, 3)");
 | `blob_open(db, table, column, rowid, writable = false) -> Sqlite_Blob, err` | `close(*stream)`, safe twice |
 | `blob_size`, `blob_read(stream, out, offset)`, `blob_write(stream, data, offset)` | Size is fixed; make room with `bind_zeroblob` |
 
-The raw C API stays out of plain imports. To reach it, write `C :: #import "sqlite/c";`, without SQLite's prefix: `C.db_status(db.handle, ...)`, `C.CONSTRAINT_UNIQUE`. It's the same module the binding uses, so `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
+The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
+
+`#import "sqlite/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and the handles don't pass to them, so use `Sqlite_C`.
 
 `for` over `rows` (and the ORM's `each` and `transaction`) needs a plain `#import`, or a local `using`, as a named import doesn't reach the iterator.
 

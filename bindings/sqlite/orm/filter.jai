@@ -831,8 +831,9 @@ resolve_enum_literal :: (w: *Filter_Walk, literal: *Operand, other: *Operand) ->
 }
 
 enum_info :: (t: *Type_Info) -> *Type_Info_Enum {
-    while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
-    return cast(*Type_Info_Enum) t;
+    base := t;
+    while base.type == .VARIANT base = (cast(*Type_Info_Variant) base).variant_of;
+    return cast(*Type_Info_Enum) base;
 }
 
 // The name of a call the walker treats as SQL. These names always mean SQL in a filter, even with no column in them.
@@ -1513,22 +1514,24 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
     location := make_location(p.node);
     file := location.fully_pathed_filename;
     for p.names {
-        print_to_builder(b, "#if !#insert,scope(call) %1 #run compiler_report(%2, %3, %4, %5);\n",
-                         quoted(tprint("#exists(%)", it)), quoted(file), location.line_number, location.character_number,
+        print_to_builder(b, "#if #insert,scope(call) %1 {} else { #run compiler_report(%2, %3, %4, %5); }\n",
+                         quoted(tprint("#exists(%);", it)), quoted(file), location.line_number, location.character_number,
                          quoted(tprint("Unknown name `%` in this filter", it)));
     }
+    // Text given to #insert ends in a semicolon for the official compiler, also where it's an expression.
+    value := quoted(tprint("%;", p.text));
     literal := p.binding == .JSON && is_written_out(p.node);
     if literal {
         // Its type is the member's, as it would be in a struct literal.
-        print_to_builder(b, "P%1: type_of((cast(*T) null).%2%3) = (#insert,scope(call) %4);\n", index, p.column.member, ifx p.column.nullable then ".value" else "", quoted(p.text));
+        print_to_builder(b, "P%1: type_of((cast(*T) null).%2%3) = (#insert,scope(call) %4);\n", index, p.column.member, ifx p.column.nullable then ".value" else "", value);
     } else if p.binding == .JSON {
         // An Orm_Nullable as it is, and anything else as the member's type, so that an array can be given for a view.
         member := tprint("(cast(*T) null).%", p.column.member);
-        print_to_builder(b, "GIVEN%1 := (#insert,scope(call) %2);\n", index, quoted(p.text));
+        print_to_builder(b, "GIVEN%1 := (#insert,scope(call) %2);\n", index, value);
         if p.column.nullable print_to_builder(b, "#if type_of(GIVEN%1) == type_of(%2) { P%1 := GIVEN%1; } else { P%1: type_of(%2.value); #if #run fits(type_info(type_of(GIVEN%1)), type_info(type_of(P%1))) P%1 = GIVEN%1; }\n", index, member);
         else                 print_to_builder(b, "P%1: type_of(%2); #if #run fits(type_info(type_of(GIVEN%1)), type_info(type_of(P%1))) P%1 = GIVEN%1;\n", index, member);
     } else {
-        print_to_builder(b, "P%1 := (#insert,scope(call) %2);\n", index, quoted(p.text));
+        print_to_builder(b, "P%1 := (#insert,scope(call) %2);\n", index, value);
     }
     if p.binding == .VECTOR {
         print_to_builder(b, "#run check_vector_parameter(type_info(type_of(P%1)), %2, %3, %4, %5, %6, %7);\n", index, p.vector.dimensions,
@@ -1549,7 +1552,7 @@ append_bind :: (b: *String_Builder, w: *Filter_Walk, p: Filter_Parameter, index:
         case .ENUM_TEXT;
             if p.column && p.column.inside_json print_to_builder(b, "if !err.kind err = bind_json_enum(s, %1, P%2, .%3);\n", position, index, p.column.json_enums);
             else                                print_to_builder(b, "if !err.kind err = bind_enum_text(s, %1, P%2);\n", position, index);
-        case .JSON;      print_to_builder(b, "if !err.kind err = bind_json(s, %1, P%2, %3);\n", position, index, quoted(tprint("%.%", table_name(xx w.info), p.column.name)));
+        case .JSON;      print_to_builder(b, "if !err.kind err = bind_json(s, %1, P%2, %3);\n", position, index, quoted(tprint("%.%", table_name(type_of_info(w.info)), p.column.name)));
     }
 }
 

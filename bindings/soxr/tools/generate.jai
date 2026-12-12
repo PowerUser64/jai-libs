@@ -8,6 +8,7 @@
 #import "String";
 #import "File";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
@@ -42,7 +43,7 @@ main :: () {
         print("expected 5 unsigned long uses in soxr.h, replaced %\n", count);
         exit(1);
     }
-    write_entire_file(output, text);
+    write_entire_file(output, Translate.translate_generated(text, output));
 }
 
 FOOTER :: #string END

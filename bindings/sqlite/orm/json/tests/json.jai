@@ -268,7 +268,7 @@ nan_is_null_and_infinity_is_refused :: (t: *Test) {
     nan := zero / zero;
     expect_equal(text_of(Pair.{nan, cast(float32) nan}), "{\"a\":null,\"b\":null}");
     pair := value_of(t, Pair, "{\"a\":null,\"b\":null}");
-    expect(pair.a != pair.a && pair.b != pair.b, "null should be NaN");
+    expect(!(pair.a == pair.a) && !(pair.b == pair.b), "null should be NaN");
     for float64.[1 / zero, -1 / zero] {
         holder := Pair.{b = cast(float32) it};
         _, problem := Ours.json_text(*holder, "it");
@@ -359,6 +359,16 @@ enums_go_by_name_and_flags_by_number :: (t: *Test) {
     expect_equal(text_of(all), "-1");
     expect_equal(value_of(t, Wide, "-1"), all);
     expect_equal(problem_of(Mode, "-1"), "it: -1 doesn't fit in a Mode (at byte 0)");
+} @test
+
+bools_are_words :: (t: *Test) {
+    expect_equal(text_of(bool.[true, false]), "[true,false]");
+    both := value_of(t, [2] bool, " [ true , false ] ");
+    expect(both[0] && !both[1], "true and false");
+    other := value_of(t, [2] bool, "[false,true]");
+    expect(!other[0] && other[1], "false and true");
+    for string.["1", "\"true\"", "null"] expect(begins_with(problem_of(bool, it), "it: expected true or false, not "), it);
+    expect_equal(problem_of(bool, "tru"), "it: expected `true` (at byte 0)");
 } @test
 
 // ---- Strings -------------------------------------------------------------------------------------------------------

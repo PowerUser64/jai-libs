@@ -47,13 +47,18 @@
 // module checks what it can first, and names the file that's missing. A few configs make sherpa-onnx end the program
 // rather than report a problem; those it knows of are errors here, and the README lists what's left.
 //
-// The raw C API stays out of plain imports. To reach it, write `C :: #import "sherpa-onnx/c";`, which is the module this
-// one uses, so `x.handle` passes straight to it. Punctuation, audio tagging, diarization, denoising, source separation,
-// language identification, forced alignment and diacritization are reachable there.
+// The raw C API is in [Sherpa_C], the only name it adds to a plain import. `x.handle` passes straight to it. Punctuation,
+// audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization
+// are reachable there.
 
 #scope_module
 C :: #import,file "c/module.jai";
 #scope_export
+
+// The raw C API. `x.handle` passes straight to it.
+// The same module again, under a name for users. Importing it from outside, by another path, gives other types on the
+// official compiler.
+Sherpa_C :: #import,file "c/module.jai";
 
 #load "config.jai";
 
@@ -925,7 +930,7 @@ generate :: (tts: Tts, text: string, options := Tts_Options.{}) -> Sherpa_Audio,
 generate :: (tts: Tts, text: string, user: *$T, on_chunk: (user: *T, chunk: [] float32, progress: float32) -> keep_going : bool, options := Tts_Options.{}) -> Sherpa_Audio, error: string {
     Thunk :: struct {
         user: *T;
-        on_chunk: type_of(on_chunk);
+        call: type_of(on_chunk); // Not `on_chunk`: the official compiler takes the name in type_of for the member itself.
         caller: *#Context;
     }
     thunk := Thunk.{ user, on_chunk, *context };
@@ -936,7 +941,7 @@ generate :: (tts: Tts, text: string, user: *$T, on_chunk: (user: *T, chunk: [] f
             view: [] float32;
             view.data = samples;
             view.count = n;
-            keep_going = t.on_chunk(t.user, view, progress);
+            keep_going = t.call(t.user, view, progress);
         }
         return ifx keep_going then cast(s32) 1 else 0;
     }

@@ -30,25 +30,23 @@ int main(void) {
 C);
     out :: (c: *String_Builder, format: string, args: ..Any) { print_to_builder(c, format, ..args); }
 
-    // Layout, from the generator's own #assert lines, whose numbers are dropped.
+    // Layout, from the module's own checks, whose numbers are dropped:
+    //     #run check_layout(type_info(Layout_Of(clap_version)), 12, 4, string.["major", "minor"], int.[0, 4]);
     structs := 0;
     fields := 0;
     for line: lines {
-        if !begins_with(line, "#assert(") continue;
-        inner := slice(line, 8, line.count - 8);
-        if begins_with(inner, "size_of(") || begins_with(inner, "align_of(") {
-            is_size := begins_with(inner, "size_of(");
-            open := find_index_from_left(inner, "(");
-            name := slice(inner, open + 1, find_index_from_left(inner, ")") - open - 1);
-            if is_size {
-                out(*c, "    printf(\"    check_size(C.%1, $zu, $zu);\\n\", sizeof(struct %1), _Alignof(struct %1));\n", name);
-                structs += 1;
-            }
-        } else if begins_with(inner, "offset_of(") {
-            comma := find_index_from_left(inner, ", \"");
-            name := slice(inner, 10, comma - 10);
-            field_start := comma + 3;
-            field := slice(inner, field_start, find_index_from_left(slice(inner, field_start, inner.count - field_start), "\""));
+        START :: "#run check_layout(type_info(Layout_Of(";
+        if !begins_with(line, START) continue;
+        rest := slice(line, START.count, line.count - START.count);
+        name := slice(rest, 0, find_index_from_left(rest, ")"));
+        out(*c, "    printf(\"    check_size(C.%1, $zu, $zu);\\n\", sizeof(struct %1), _Alignof(struct %1));\n", name);
+        structs += 1;
+
+        names_start := find_index_from_left(rest, "string.[") + 8;
+        names := slice(rest, names_start, find_index_from_left(rest, "], int.[") - names_start);
+        if !names continue;
+        for split(names, ", ") {
+            field := slice(it, 1, it.count - 2);   // without its quotes
             if begins_with(field, "anonymous_") continue;   // a C anonymous union has no name to take the offset of
             out(*c, "    printf(\"    check_offset(C.%1, \\\"%2\\\", $zu);\\n\", offsetof(struct %1, %2));\n", name, field);
             fields += 1;
@@ -137,13 +135,22 @@ is_number_definition :: (line: string) -> bool {
 // The checks the test makes, each naming what it checks when it fails.
 CHECKS :: #string JAI
 #scope_file
+// The official compiler has no align_of or offset_of.
+After_A_Byte :: struct (T: Type) { byte: u8; value: T; }
+alignment_of :: ($T: Type) -> int { return type_info(After_A_Byte(T)).members[1].offset_in_bytes; }
+
+start_of :: ($T: Type, field: string) -> int {
+    for (cast(*Type_Info_Struct) type_info(T)).members if it.name == field return it.offset_in_bytes;
+    return -1;
+}
+
 check_size :: ($T: Type, size: int, alignment: int) {
     expect(size_of(T) == size, tprint("size_of(%) is %, C says %", T, size_of(T), size));
-    expect(align_of(T) == alignment, tprint("align_of(%) is %, C says %", T, align_of(T), alignment));
+    expect(alignment_of(T) == alignment, tprint("align_of(%) is %, C says %", T, alignment_of(T), alignment));
 }
 
 check_offset :: ($T: Type, $field: string, offset: int) {
-    expect(offset_of(T, field) == offset, tprint("offset_of(%, \"%\") is %, C says %", T, field, offset_of(T, field), offset));
+    expect(start_of(T, field) == offset, tprint("offset_of(%, \"%\") is %, C says %", T, field, start_of(T, field), offset));
 }
 
 check_constant :: (value: s64, expected: s64, call := #caller_location) {

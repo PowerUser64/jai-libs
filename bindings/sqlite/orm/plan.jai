@@ -64,7 +64,7 @@ Schema_Plan :: struct {
 // }
 // ```
 plan_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Schema_Plan, Sqlite_Error
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     MODELS :: #run schema_models(schema, call);
     plan, err := plan_models(orm_db(db), MODELS);
     return plan, err;
@@ -98,7 +98,7 @@ plan_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Schema_Plan,
 //
 // A plan with more in it names what it may do: `allow = .ADDITIVE | .RENAME | .DROP_COLUMN | .REBUILD`.
 apply_plan :: (db: $D, plan: Schema_Plan, allow: Plan_Allow) -> Sqlite_Error
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     return apply_steps(orm_db(db), plan, allow);
 }
 
@@ -135,7 +135,7 @@ free_plan :: (plan: *Schema_Plan) {
 // An error unless the database matches the models. Cheap enough for startup, a handful of PRAGMA queries per table. It
 // changes nothing, so it is a way to notice drift and refuse to run, without adopting automatic changes.
 check_schema :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Error
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     MODELS :: #run schema_models(schema, call);
     plan, err := plan_models(orm_db(db), MODELS,, temp);
     if err.kind return err;

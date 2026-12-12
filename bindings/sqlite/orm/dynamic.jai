@@ -196,7 +196,7 @@ limited :: (q: Orm_Expr($T), limit: int, offset := 0) -> Orm_Expr(T) {
 // }
 // ```
 select_dynamic :: (db: $D, $T: Type, q: Orm_Expr(T)) -> [] T, Sqlite_Error
-#modify { return orm_model_modify(T, D); } {
+#modify { ok, message := orm_model_modify(T, D); return ok, message; } {
     empty: [] T;
     if q.problem return empty, orm_error(.MISUSE, q.problem);
     if !q.sql && !q.every {
@@ -229,7 +229,7 @@ select_dynamic :: (db: $D, $T: Type, q: Orm_Expr(T)) -> [] T, Sqlite_Error
 
 // How many rows match a condition, ignoring its order and limit: the total for a page of results from [select_dynamic].
 count_dynamic :: (db: $D, $T: Type, q: Orm_Expr(T)) -> int, Sqlite_Error
-#modify { return orm_model_modify(T, D); } {
+#modify { ok, message := orm_model_modify(T, D); return ok, message; } {
     if q.problem return 0, orm_error(.MISUSE, q.problem);
     if !q.sql && !q.every {
         return 0, orm_error(.MISUSE, tprint("count_dynamic on % has no condition. Use every_row(%) if you mean all of them", T, T));
@@ -448,7 +448,7 @@ to_sqlite_value :: (value: $V) -> Sqlite_Value {
         out.real = cast(float64) value;
     } else #if SHAPE == .BOOL {
         out.type = .INTEGER;
-        out.integer = ifx value then 1 else 0;
+        out.integer = ifx value then cast(s64) 1 else 0;
     } else #if SHAPE == .ID {
         return to_sqlite_value(value.value);
     } else #if SHAPE == .INT || SHAPE == .ENUM || SHAPE == .FLAGS {

@@ -85,15 +85,16 @@ Things worth knowing:
 
 ### The raw C API
 
-It's private to the module, so that plain imports stay clean. To reach it, import it under a name you choose. It's the same module, so `meter.handle` passes straight to it:
+It's in `Ebur128_C`, the one name it adds to a plain import. `meter.handle` passes straight to it:
 
 ```jai
-C :: #import "ebur128/c";
 out: float64;
-C.ebur128_loudness_global(meter.handle, *out);
+Ebur128_C.ebur128_loudness_global(meter.handle, *out);
 ```
 
-C's `unsigned long`, used for sample rates and durations, is `C.C_Ulong` there: 64 bits on Linux and macOS, 32 on Windows.
+`#import "ebur128/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and `meter.handle` doesn't pass to them, so use `Ebur128_C`.
+
+C's `unsigned long`, used for sample rates and durations, is `Ebur128_C.C_Ulong`: 64 bits on Linux and macOS, 32 on Windows.
 
 ### Using it at compile time
 

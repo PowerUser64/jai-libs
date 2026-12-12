@@ -33,7 +33,7 @@
 // from `context.allocator`; text for display ([vector_info], error messages) is in temporary storage.
 //
 // Importing this costs nothing unless you call [enable_sqlite_vectors] or [enable_vectors]: a program that never does
-// links none of vec1. To reach the raw API, write `C :: #import "sqlite/c";`, where vec1's entry point is `C.vec1_init`.
+// links none of vec1. In the raw API, vec1's entry point is `Sqlite_C.vec1_init`.
 
 // ---- Turning it on ------------------------------------------------------------------------------------------------
 
@@ -373,7 +373,7 @@ SQL
 #import "String";
 #import "Math";
 #import "sqlite";
-C :: #import "sqlite/c";
+C :: Sqlite_C;
 
 // The SQL for [nearest]. Parameter 1 is the query; a filter's parameters follow it.
 nearest_sql :: (table: string, info: Sqlite_Vector_Table, options: Sqlite_Nearest_Options) -> string {

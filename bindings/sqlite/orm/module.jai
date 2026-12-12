@@ -41,7 +41,7 @@
 // neither copied nor freed. Call them under the allocator the row was made with. [free_loaded] and [free_plan] remember
 // theirs.
 //
-// To reach the raw C API alongside this, write `C :: #import "sqlite/c";`, which is the module this one uses.
+// The raw C API is in `Sqlite_C`, which comes with `sqlite`.
 //
 // A `[N] float32` member with `@vector(N,cos)` or `@vector(N,l2)` is stored in a vec1 table of its own and searched with
 // [nearest_models]; that needs `enable_sqlite_vectors()` from `sqlite/vector` before opening the connection. A column
@@ -80,6 +80,6 @@
 #import "File";
 #import "File_Utilities";
 #import "sqlite";
-C :: #import "sqlite/c";
+C :: Sqlite_C;
 Json :: #import,dir "json";
 Print :: #import "Program_Print";

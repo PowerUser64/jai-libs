@@ -254,8 +254,8 @@ same :: (type: *Type_Info, a: *void, b: *void) -> bool {
         case .STRING; return (cast(*string) a).* == (cast(*string) b).*;
         case .FLOAT;
             if memcmp(a, b, type.runtime_size) == 0 return true;
-            if type.runtime_size == 8 return (cast(*float64) a).* != (cast(*float64) a).* && (cast(*float64) b).* != (cast(*float64) b).*;
-            return (cast(*float32) a).* != (cast(*float32) a).* && (cast(*float32) b).* != (cast(*float32) b).*;
+            if type.runtime_size == 8 return !((cast(*float64) a).* == (cast(*float64) a).*) && !((cast(*float64) b).* == (cast(*float64) b).*);
+            return !((cast(*float32) a).* == (cast(*float32) a).*) && !((cast(*float32) b).* == (cast(*float32) b).*);
         case .STRUCT;
             for (cast(*Type_Info_Struct) type).members {
                 if it.flags & .CONSTANT continue;

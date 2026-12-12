@@ -3,7 +3,16 @@
 #import "String";
 #import "Extensions/Testing";
 #import "sqlite";
-C :: #import "sqlite/c";
+C :: Sqlite_C;
+
+// An allocator that counts what it's asked for.
+Counting :: struct { allocations: int; inner: Allocator; }
+
+counting_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+    state := cast(*Counting) data;
+    if mode == .ALLOCATE || mode == .RESIZE state.allocations += 1;
+    return state.inner.proc(mode, size, old_size, old_memory, state.inner.data);
+}
 
 memory_db :: () -> Sqlite_Db {
     db, err := open_sqlite(":memory:");
