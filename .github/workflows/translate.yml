@@ -32,3 +32,36 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Run the tests
         run: jacket test
+      # Windows' shells don't set PWD, so there it takes whole paths only.
+      - name: Run the command once, with a path relative to where it's started
+        if: runner.os != 'Windows'
+        working-directory: tools
+        run: jaic translate/translate.jai - -text_only -quiet translate/translate.jai
+      # Not in the tests: a compiler that rejected a program ends with an error, so each needs a run of its own.
+      - name: A library that doesn't compile isn't reported as fine
+        if: runner.os != 'Windows'
+        working-directory: ${{ github.workspace }}
+        run: |
+          broken="$RUNNER_TEMP/broken"
+          mkdir -p "$broken/bindings" "$broken/libs/Fails"
+          echo 'main :: () { }' > "$broken/build.jai"   # this and bindings/ make it a repository
+          printf 'f: float32 = missing;\ng :: () { }\n' > "$broken/libs/Fails/module.jai"
+          code=0; jaic tools/translate/translate.jai - -quiet -report "$broken/report.txt" "$broken" || code=$?
+          cat "$broken/report.txt"
+          [ "$code" = 1 ]
+          [ "$(grep -c '^failed' "$broken/report.txt")" = 1 ]   # only for this system: it isn't compiled for the others then
+          grep "^library$(printf '\t')Fails$(printf '\t')unknown$(printf '\t')unknown\$" "$broken/report.txt"
+      - name: A generator whose text can't be translated ends with 1 and leaves the file
+        if: runner.os != 'Windows'
+        working-directory: ${{ github.workspace }}
+        run: |
+          folder=tools/translate/.build/generator_step
+          mkdir -p "$folder"
+          echo 'Translate :: #import,dir "../../../translate"; #import "Basic"; main :: () { Translate.write_generated(get_command_line_arguments()[1], get_command_line_arguments()[2]); }' > "$folder/generate.jai"
+          jaic "$folder/generate.jai" -exe "$folder/generate"
+          echo 'committed :: 1;' > "$folder/module.jai"
+          code=0; "$folder/generate" "$folder/module.jai" 'f: () #c_call #align 16;' || code=$?
+          [ "$code" = 1 ]
+          [ "$(cat "$folder/module.jai")" = 'committed :: 1;' ]
+          "$folder/generate" "$folder/module.jai" 'f: () #c_call #align 8;'
+          [ "$(cat "$folder/module.jai")" = 'f: () #c_call;' ]

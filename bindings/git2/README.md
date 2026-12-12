@@ -63,7 +63,7 @@ jacket test
 
 ## What can lose files
 
-The published version, 1.9.7-3, can lose files. An edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. And `apply` deletes a file that isn't what the patch says it removes, and with `.INDEX` replaces what's staged at a path that the patch adds. Both are fixed here, for the next release. Still open: a rare case of `apply` to the working tree on disks that ignore case, as on Windows and macOS, and a stash that can lose a file's text where `core.ignorecase` is on. The details are under the API, at "Edits right after a checkout" and "A file over a staged link".
+The published version, 1.9.7-3, can lose files. An edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. And `apply` deletes a file that isn't what the patch says it removes, and with `.INDEX` replaces what's staged at a path that the patch adds. Both are fixed here, for the next release. Still open: `apply` to the working tree can write over an ignored file where the patch adds one, and on disks that ignore case, as on Windows and macOS, delete a file where the patch needs a folder. And a stash can lose a file's text where `core.ignorecase` is on. The details are under the API, at "Edits right after a checkout" and "A file over a staged link".
 
 ## Getting it into a project
 

@@ -136,7 +136,6 @@ since	faust	b87459178e41574d	code	What ran asks LLVM, and not XGETBV, what the s
 since	dsp	dd8940075bc41f3e	code	What ran takes a root in `rbj_q_from_slope` from the processor, and without that one test fails there by the last bit. It also sets the floating-point mode with inline assembly. The rest differs in comments, and in where `inverse_of_frames` stands
 since	audio-plugin	2d6add1d4d7bc855	code	What ran has changes for that compiler that aren't here yet
 since	uniform	9819f8565dfa63a4	code	What ran has a type for one enum, from ci/round13-singles, which isn't here yet. Without it a compiled pattern keeps twice the memory there, as such an enum has 8 bytes (round 13, probe `enum_sizes`)
-since	testkit	d7a5304c73975a38	code	What ran looks for a NaN by its bits, which isn't here yet
 since	ffmpeg	2df654162856a0c6	code	What ran has changes from ci/bindings-official, which aren't here yet. Without them nothing of ffmpeg compiles there
-since	git2	f6451e89c67fa391	code	Fixes to stashes, patches and other operations have come since, and haven't been tried there
+since	git2	f1b38efc3a9f6788	code	Fixes to stashes, patches and other operations have come since, and haven't been tried there
 since	sqlite	43b6ffd1c89a0956	code	What ran has changes from ci/round13-sqlite, which aren't here yet, and without which nothing of sqlite compiles there

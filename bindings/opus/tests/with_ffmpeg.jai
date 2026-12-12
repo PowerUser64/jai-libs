@@ -117,7 +117,7 @@ Here :: #import,dir "ffmpeg_here";
         r := array_view(right, 4800, TOTAL - 9600);
         expect_near(db(amplitude_at(l, 700, RATE)), db(0.4), 1);
         expect_near(db(amplitude_at(r, 1700, RATE)), db(0.2), 1);
-        expect(amplitude_at(l, 1700, RATE) < 0.01 && amplitude_at(r, 700, RATE) < 0.01, "channels mixed");
+        if !assert_that(amplitude_at(l, 1700, RATE), less_than(0.01)) || !assert_that(amplitude_at(r, 700, RATE), less_than(0.01)) print("channels mixed\n");
         left_in := channel(input, 2, 0);
         defer array_free(left_in);
         expect_equal(best_lag(array_view(left_in, 4800, 24000), l, 40), 0);

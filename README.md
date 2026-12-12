@@ -39,7 +39,7 @@ Bindings, in [bindings/](bindings/):
 | [faust](bindings/faust/) | 🟢 | Faust: compiling and running Faust audio programs | - |
 | [ffmpeg](bindings/ffmpeg/) | ⭐ | FFmpeg decoding, encoding, muxing, scaling and resampling | The published package has wrong callback types in its raw C module. |
 | [ggml](bindings/ggml/) | 🟢 | ggml tensor library, shared by whisper and llama | - |
-| [git2](bindings/git2/) | 🟡 | libgit2: Git repositories, history, diffs, clone, fetch and push | **The published version can lose files.** Fixed here for the next one, but for rare cases: [details](bindings/git2/README.md#what-can-lose-files). |
+| [git2](bindings/git2/) | 🟡 | libgit2: Git repositories, history, diffs, clone, fetch and push | **The published version can lose files.** Most of it is fixed here, for the next one: [details](bindings/git2/README.md#what-can-lose-files). |
 | [kbtextshape](bindings/kbtextshape/) | 🟡 | kb_text_shape text shaping for every script | Some punctuation and joined emoji come out wrong, [as upstream](bindings/kbtextshape/README.md#upstreams-limits). The published raw C module has wrong callback types. |
 | [llama](bindings/llama/) | 🟢 | llama.cpp: running LLMs on the CPU | - |
 | [llvm-faust](bindings/llvm-faust/) | 🟢 | LLVM, as used by libfaust: IR, object files and JIT | - |
@@ -53,7 +53,7 @@ Bindings, in [bindings/](bindings/):
 | [soloud](bindings/soloud/) | 🟡 | SoLoud sound playback, mixing and synthesis | Two bugs of SoLoud's own: 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). |
 | [soxr](bindings/soxr/) | 🟢 | libsoxr sample-rate conversion | - |
 | [sqlite](bindings/sqlite/) | 🟡 | SQLite, with an ORM, full-text search and user functions | SQLite itself is solid. **Don't use the ORM yet for data you can't lose:** [known problems](bindings/sqlite/README.md#known-problems). |
-| [taglib](bindings/taglib/) | 🟡 | TagLib audio metadata reading and writing | **Saving can destroy a file's audio**, so [work on copies](bindings/taglib/README.md#quick-start). Only MP3, WAV and FLAC are tested. |
+| [taglib](bindings/taglib/) | 🔴 | TagLib audio metadata reading and writing | **Saving can destroy a file's audio**, so [work on copies](bindings/taglib/README.md#quick-start). Only MP3, WAV and FLAC are tested. |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars | - |
 | [vst3](bindings/vst3/) | 🟢 | VST3 C API, as Jai types | - |
 | [whisper](bindings/whisper/) | 🟢 | whisper.cpp speech to text | - |
@@ -87,7 +87,7 @@ How each library did when it was last tried on the official Jai compiler. That w
 - ❌ **Not yet:** it, or most of it, didn't compile. Where that has been changed since, the change hasn't been tried there yet.
 - ❔ **Not tried:** nothing of it has run there.
 
-[docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library.
+[docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library. `tools/official_status/status.sh -write` writes that page.
 
 | Library | Result | Notes |
 |---|:---:|---|
@@ -122,7 +122,7 @@ How each library did when it was last tried on the official Jai compiler. That w
 | [sqlite](bindings/sqlite/) | ⚠️ | SQLite and vector search passed, and most of the ORM, with changes that aren't merged yet. Without them nothing compiles. |
 | [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit. The published package is too old. |
 | [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
-| [testkit](libs/testkit/) | ⚠️ | Passed with a change that isn't merged yet. Without it, its checks seem to take a NaN as close. Still needs Jacket's test module. |
+| [testkit](libs/testkit/) | ⚠️ | Passed, with a stand-in for Jacket's test module, which it still needs. |
 | [tree-sitter](bindings/tree-sitter/) | ✅ | Parses as the grammars' own test files say. |
 | [uniform](libs/uniform/) | ⚠️ | Everything passed, with a small change that isn't merged yet. Without it, patterns take twice the memory. |
 | [vst3](bindings/vst3/) | ✅ | Sizes, offsets and IDs are C's. The published package is too old. |
