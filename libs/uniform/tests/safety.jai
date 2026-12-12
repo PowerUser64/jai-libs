@@ -100,6 +100,92 @@ quick_to_compile :: (t: *Test) {
     }
 } @test
 
+// What max_instructions limits is what `instructions` says: with that many the pattern compiles, and with one less it doesn't. Also when hardly any are
+// left in the end, as behind a class that nothing is in.
+instructions_are_what_is_limited :: (t: *Test) {
+    for string.["a", "(?P<n>a+)b|c?", "\\pL", "^[\\pL_][\\pL\\pN_]*$", "(?i)error", "[^a-z]{20}", "(?:a?b?){50}", "\\PL{3}[^\\x{0}-\\x{10ffff}]", "(?:\\b)*", "é|日本",
+        "^[\\x{10000}-\\x{10001}\\x{10003}\\x{10005}]"] {
+        re, error := compile_regex(it);
+        expect_equal(error.kind, Uniform_Error_Kind.NONE, it);
+        needed := re.instructions;
+        close(*re);
+        re, error = compile_regex(it, .{ max_instructions = needed });
+        expect_equal(error_text(error), "no error", it);
+        expect_equal(re.instructions, needed, it);
+        close(*re);
+        re, error = compile_regex(it, .{ max_instructions = needed - 1 });
+        expect_equal(error.message, "the pattern is too large", it);
+        close(*re);
+    }
+} @test
+
+// The same for max_compile_steps and `compile_steps`, and how many steps each kind of work is. They were measured against the clock, at no more than about 5 ns for a step,
+// so a change here needs that done again.
+steps_are_counted_and_limited :: (t: *Test) {
+    Case :: struct {
+        pattern: string;
+        steps: int;
+    }
+    NOTHING :: "[^\\x{0}-\\x{10ffff}]"; // so that no instructions are left
+    for Case.[
+        .{ "a", 724 },
+        .{ repeated("(?i)", 5000), 125_633 }, // reading the pattern
+        .{ repeated("a{0}", 5000), 1_455_708 }, // its tree
+        .{ join("\\pL", NOTHING,, temp), 246_740 }, // a class, and making instructions
+        .{ "\\pL", 326_136 }, // and what's left of them
+        .{ "(?i)\\PL", 416_054 }, // a class made from another
+        .{ join("(?:()?){999}", NOTHING,, temp), 286_060 }, // copies
+        .{ "a{0,900}", 382_186 },
+        .{ join(repeated("(?:bcdefgh", 900), repeated(")", 900),, temp), 6_876_513 }, // text that's copied at each level
+        .{ join(repeated("(?:[ab][ab][ab][ab]", 900), "a", repeated(")", 900),, temp), 3_364_039 }, // and nodes that are
+        .{ join("[", repeated("\\pL", 200), "]",, temp), 2_801_696 }, // ranges that are in the class already
+    ] {
+        name := slice(it.pattern, 0, min(it.pattern.count, 40));
+        re, error := compile_regex(it.pattern);
+        expect_equal(error.kind, Uniform_Error_Kind.NONE, name);
+        steps := re.compile_steps;
+        close(*re);
+        expect_equal(steps, it.steps, name);
+        re, error = compile_regex(it.pattern, .{ max_compile_steps = steps });
+        expect_equal(error_text(error), "no error", name);
+        close(*re);
+        re, error = compile_regex(it.pattern, .{ max_compile_steps = steps - 1 });
+        expect_equal(error.message, "the pattern takes too much work to compile", name);
+        close(*re);
+    }
+} @test
+
+// Adding a character to a class can move all that's in it, so a class of many characters apart from each other takes a time quadratic in them. That's counted too.
+classes_of_many_ranges :: (t: *Test) {
+    scattered :: (count: int) -> string {
+        out: [..] u8;
+        out.allocator = temp;
+        array_add(*out, #char "[");
+        for < i: 1..count {
+            c := 0x100 + 3 * i;
+            if c >= 0xD800 && c < 0xE000 continue;
+            for tprint("\\x{%}", formatInt(c, base = 16)) array_add(*out, it);
+        }
+        array_add(*out, #char "]");
+        return cast(string) out;
+    }
+    re, error := compile_regex(scattered(2000)); // as many as a list of common Chinese characters
+    expect_equal(error_text(error), "no error");
+    expect(matches(*re, "\xc4\x83") && !matches(*re, "\xc4\x84")); // U+0103 and U+0104
+    expect(re.compile_steps > 600_000 && re.compile_steps < 1_500_000, tprint("% steps", re.compile_steps));
+    few := re.compile_steps;
+    close(*re);
+    start := seconds_since_init();
+    re, error = compile_regex(scattered(20_000));
+    expect_equal(error_text(error), "no error");
+    expect(re.compile_steps > 15 * few, tprint("% steps, and % for a tenth", re.compile_steps, few)); // more than linear
+    close(*re);
+    expect(seconds_since_init() - start < 10);
+    re, error = compile_regex(scattered(20_000), .{ max_compile_steps = 10_000_000 });
+    expect_equal(error.message, "the pattern takes too much work to compile");
+    close(*re);
+} @test
+
 // A compiled pattern keeps its program and little else: it kept 30 MB for a large one, and 64 KB for the smallest.
 kept_memory :: (t: *Test) {
     memory: Limited;

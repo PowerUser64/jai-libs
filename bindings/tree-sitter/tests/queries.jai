@@ -140,7 +140,7 @@ regular_expression_limits :: (t: *Test) {
         close(*query);
     }
     over := regexes("(?:a?){1000}(?:b?){1000}(?:a?){1000}(?:b?){1000}(?:a?){1000}", 1); // 10,000 and a few
-    ok(over, .QUERY_PREDICATE, "too large: the pattern is too large (Ts_Query_Options.max_regex_instructions is 10000) at line 1, column 15 (offset 14)");
+    ok(over, .QUERY_PREDICATE, "too large: the pattern is too large (Ts_Query_Options.max_regex_instructions is 10000, and those before it took 0 of max_total_compile_steps, 50000000) at line 1, column 15 (offset 14)");
     ok(over, .NONE, "", .{ max_regex_instructions = 50_000 });
     // Each of about 8,000 is within its limit. The thirteenth is past that of all.
     ok(regexes("[a-d]{999}[e-h]{999}[a-d]{999}[e-h]{999}[a-d]{999}[e-h]{999}[a-d]{999}[e-h]{999}", 12), .NONE, "");
@@ -149,6 +149,46 @@ regular_expression_limits :: (t: *Test) {
     ok(many, .NONE, "", .{ max_total_regex_instructions = 2_000_000 });
     // What a highlighting query may have.
     ok(regexes("^[\\\\pL_][\\\\pL\\\\pN_]*$", 30), .NONE, "");
+} @test
+
+// Expressions that take long to compile and leave next to nothing: only what it took counts. 100 KB of these took 1.7 s, and 1 MB of others 7.8 s.
+regular_expression_compile_time :: (t: *Test) {
+    many :: (expression: string, bytes: int) -> string {
+        out: [..] u8;
+        out.allocator = temp;
+        for "((number) @n" array_add(*out, it);
+        while out.count < bytes for tprint(" (#match? @n \"%\")", expression) array_add(*out, it);
+        array_add(*out, #char ")");
+        return cast(string) out;
+    }
+    Case :: struct {
+        expression: string;
+        text: string; // of the error
+    }
+    for Case.[
+        .{ "\\\\PL{6}[^\\\\x{0}-\\\\x{10ffff}]", "too large together (Ts_Query_Options.max_total_regex_instructions is 100000)" },
+        .{ "(?i)(?:\\\\PL|b){4}[^\\\\x{0}-\\\\x{10ffff}]", "too large together" },
+        // One instruction each, after a lot of work on the class. The steps stop these.
+        .{ "[^\\\\PL\\\\pL]", "takes too much work to compile (Ts_Query_Options.max_regex_instructions is 10000, and those before it took " },
+        .{ "(?i)[^\\\\PL\\\\pL\\\\PN\\\\pN]", "takes too much work to compile" },
+    ] {
+        start := seconds_since_init();
+        query, error := compile_query(language(.JSON), many(it.expression, 200_000));
+        close(*query);
+        seconds := seconds_since_init() - start;
+        expect_equal(error.kind, Ts_Error_Kind.QUERY_PREDICATE, it.expression);
+        expect(contains(error.message, it.text), error.message);
+        expect(seconds < 5, tprint("% took % s", it.expression, seconds)); // about 0.1 s, optimized
+    }
+    // The option raises it, and it's the total of all.
+    source := many("[^\\\\PL\\\\pL]", 600);
+    query, error := compile_query(language(.JSON), source, .{ max_total_compile_steps = 1_000_000 });
+    expect_equal(error.kind, Ts_Error_Kind.QUERY_PREDICATE);
+    expect(error.offset > 60, error.message); // not the first
+    close(*query);
+    query, error = compile_query(language(.JSON), source);
+    expect_equal(error.kind, Ts_Error_Kind.NONE);
+    close(*query);
 } @test
 
 // An error is about the predicate it's in, not the first of that name, nor one in a comment or a string.
