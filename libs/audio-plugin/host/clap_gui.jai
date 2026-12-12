@@ -249,19 +249,7 @@ send_mouse :: (instance: Clap_Instance, what: Mouse, x: int, y: int, time_ms: u6
 }
 
 #if OS == .MACOS {
-    send_frame_height :: (view: *void) -> float64 {
-        f := cast(#type (r: *void, s: *void) -> NS_Rect #c_call) cast(*void) objc_msgSend;
-        #if CPU == .X64 {
-            // A 32-byte struct comes back through memory on x64: objc_msgSend_stret.
-            g := cast(#type (out: *NS_Rect, r: *void, s: *void) #c_call) cast(*void) objc_msgSend_stret;
-            rect: NS_Rect;
-            g(*rect, view, sel("frame"));
-            return rect.size.height;
-        } else {
-            return f(view, sel("frame")).size.height;
-        }
-    }
-    objc_msgSend_stret :: () #foreign objc_lib;
+    send_frame_height :: (view: *void) -> float64 { return send_for_rect(view, "frame").size.height; }
 }
 
 // Calls params.flush with no input, collecting what the plugin sends into `received`, as a host does when the

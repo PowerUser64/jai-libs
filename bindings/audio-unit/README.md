@@ -1,8 +1,12 @@
-# audio-unit for Jai
+# audio-unit
 
-Declarations for Audio Units (version 2) on macOS: the types, constants and procedures of Apple's AudioToolbox, AudioUnit, CoreAudio and CoreFoundation C APIs that an Audio Unit plugin or host needs, with helpers for four-character codes and CFStrings. The procedures come from the system's frameworks, so there's no archive. Types and constants compile on every platform; the procedures exist only on macOS.
+Jai declarations for Audio Units, version 2, on macOS: the parts of Apple's AudioToolbox, AudioUnit, CoreAudio and CoreFoundation that a plugin or a host needs, with helpers for four-character codes and text. Use it to write a host or your own adapter for plugins. To write a plugin, [audio-plugin](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/audio-plugin) is easier, and is built on this.
 
-To write a plugin, use [libs/audio-plugin](../../libs/audio-plugin/README.md), whose AU adapter is built on this.
+| Platforms | macOS ARM64 and x64. On Linux and Windows, only the types and constants |
+|---|---|
+| **License** | MIT: [details](#license) |
+| **At run time** | macOS's own AudioToolbox and CoreFoundation |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -12,7 +16,7 @@ To write a plugin, use [libs/audio-plugin](../../libs/audio-plugin/README.md), w
 C :: #import "audio-unit/c";
 
 main :: () {
-    print("%\n", four_char_text(C.kAudioUnitType_Effect));     // aufx
+    print("%\n", four_char_text(C.kAudioUnitType_Effect));   // aufx
     #if OS == .MACOS {
         d := C.AudioComponentDescription.{componentType = C.kAudioUnitType_Effect};
         print("first effect: %\n", C.AudioComponentFindNext(null, *d));
@@ -20,54 +24,64 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
-From here: `jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin`, and `jacket test`.
+## Install
 
-## Getting it into a project
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
-1. Copy this folder, `bindings/audio-unit/`, into `modules/` beside your program. It needs nothing else.
-2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. Or with Jacket: `jacket dep add <this repository> --name audio-unit --module bindings/audio-unit`, then `jacket run`.
+| From | Steps |
+|---|---|
+| A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/bindings` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=audio-unit&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `audio-unit/`, or put `audio-unit/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name audio-unit --module bindings/audio-unit --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/audio-unit/bindings` |
 
-## What you need
-
-Jacket and, on macOS, Xcode's command line tools, for the linker; programs link AudioToolbox and CoreFoundation, which every Mac has. Elsewhere only the types and constants are usable.
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## API
 
-| | |
-|---|---|
-| `C.AudioStreamBasicDescription`, `C.AudioBufferList`, `C.AudioUnitParameterInfo`, `C.AudioComponentPlugInInterface`, ... | 20 structs under Apple's names, plus four Jai-only names for the anonymous parts of `AudioUnitParameterEvent` and `AudioUnitEvent` |
-| `C.kAudioUnitProperty_StreamFormat`, `C.kAudioUnitErr_InvalidProperty`, `C.kAudioUnitType_Effect`, ... | The properties, selectors, scopes, errors, flags, units and codes an AU v2 plugin and host use: 103 in all |
-| `C.AudioComponentRegister`, `C.AudioUnitRender`, `C.AudioUnitSetProperty`, `C.MusicDeviceMIDIEvent`, ... | AudioToolbox procedures, macOS only |
-| `C.CFDictionaryCreateMutable`, `C.CFDataCreate`, `C.kCFTypeDictionaryKeyCallBacks`, ... | The CoreFoundation it takes to read and write an AU's ClassInfo, macOS only. Pass the callbacks' addresses |
-| `four_char_code("aufx")`, `four_char_text(code)` | Four-character codes both ways; text is temporary |
-| `cf_string(text)`, `from_cf_string(s)` | A CFString you `C.CFRelease`; a CFString's text, temporary. macOS only |
+`C :: #import "audio-unit/c"` has Apple's names:
 
-It's a subset: what the adapter and test host use, and no more. AUv3 (the Objective-C `AUAudioUnit` API) isn't here.
+| Name | What it is | Where |
+|---|---|---|
+| `C.AudioStreamBasicDescription`, `C.AudioBufferList`, `C.AudioUnitParameterInfo`, ... | 24 structs and unions | Everywhere |
+| `C.AURenderCallback`, `C.HostCallbackInfo`, `C.HostCallback_GetBeatAndTempo`, ... | Callbacks, with those that tell a plugin the host's tempo, position and loop | Everywhere |
+| `C.kAudioUnitProperty_StreamFormat`, `C.kAudioUnitType_Effect`, ... | 105 properties, selectors, scopes, errors, flags and codes | Everywhere |
+| `C.AudioComponentRegister`, `C.AudioUnitRender`, `C.AudioUnitSetProperty`, `C.MusicDeviceMIDIEvent`, ... | Procedures of AudioToolbox | macOS |
+| `C.CFDictionaryCreateMutable`, `C.CFDataCreate`, `C.kCFTypeDictionaryKeyCallBacks`, ... | What it takes of CoreFoundation to read and write an Audio Unit's state. Pass the callbacks' addresses | macOS |
 
-## How it was checked
+`#import "audio-unit"` has helpers, which [module.jai](module.jai) documents:
 
-`c/module.jai` is written by hand from Apple's public documentation, because Apple's headers come only inside its SDKs, whose license doesn't let them be redistributed. So nothing of Apple's is in this repository, and a tool checks the hand-written file against the real headers instead:
+| Call | What it does | Where |
+|---|---|---|
+| `four_char_code("aufx")`, `four_char_text(code)` | Four-character codes, both ways | Everywhere |
+| `cf_string(text)` | Makes a CFString. Free it with `C.CFRelease` | macOS |
+| `from_cf_string(s)` | A CFString's text | macOS |
 
-- `tools/layout.jai`, on a Mac, reads `c/module.jai`, writes a C program that includes `<AudioToolbox/AudioToolbox.h>` and the rest, and has clang print `sizeof`, `_Alignof` and `offsetof` of every struct and field, and every constant's value, as `tests/layout_values.jai`: 20 structs, 85 fields, 103 constants.
-- CI runs it on macos-arm64 and macos-x64 (the `audio-unit` workflow) and fails if what it writes differs from the committed file, which then runs as a test on every platform. Both runners gave identical files.
-- That check caught two wrong selector values in the first version (`kAudioUnitAddRenderNotifySelect` and `kAudioUnitRemoveRenderNotifySelect`, which are 15 and 16), now fixed.
+The text that these return is in temporary storage.
 
-`tests/api.jai` checks the code helpers against codes from Apple's documentation, and on macOS a CFString round trip and a CFDictionary built with the type callbacks finding a value by an equal key.
+## Limits
 
-## Platforms
+It's a subset: what an effect, an instrument or a MIDI effect needs, with its parameters, presets, state, sidechain, transport and editor, and what a program needs to load one and render with it. For these, declare Apple's names yourself:
 
-| Platform | Status |
-|---|---|
-| macos-arm64, macos-x64 | Ran in CI (`audio-unit` workflow, run 48213262419): tests, the example, and the layout check against the SDK. With the 103rd constant, `kAudioUnitParameterFlag_DisplayLogarithmic`, the same in run 48215039909 |
-| linux-x64, linux-arm64, windows-x64 | Ran in CI (`audio-unit` workflow, run 48500954411): tests and the example, with types and constants only |
+- **MIDI out of a plugin** (`kAudioUnitProperty_MIDIOutputCallback`), MIDI 2, and calls that start notes or send system exclusive data.
+- **Speaker layouts** (`AudioChannelLayout`), parameter groups' names, parameter history, offline rendering, and most of the less common properties and errors.
+- **Listening to a plugin:** `AudioUnitAddPropertyListener`, `AudioUnitAddRenderNotify`, `AUEventListenerCreate`. The selectors that a plugin answers them by are here.
+- **A component's name and version,** AUGraph, and playing to a device.
+- **Version 3** (`AUAudioUnit`, in Objective-C) isn't here.
 
-The tests and example also ran on all five in integration run 48505388574, on Jacket 0.45.0; that run doesn't include the layout check.
+## Examples
+
+[hello](examples/hello.jai) converts codes, and on macOS finds an effect: `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello`.
+
+## Testing
+
+The declarations are written by hand, as Apple's license doesn't allow passing on its headers. On Macs in CI, a program compares every declaration with the real headers: sizes, fields, constants, and the types of callbacks and procedures. The tests and the example pass in CI on all five platforms, on Linux and Windows with types and constants only. [MAINTAINING.md](MAINTAINING.md) has the details.
 
 ## License
 
-This folder is under the repository's MIT License. It contains no Apple code or headers: the declarations are written from Apple's public documentation, and the numbers in `tests/layout_values.jai` are measurements of the SDK. Audio Unit, AudioToolbox and CoreFoundation are Apple's, and programs using them link the frameworks on the user's Mac under Apple's terms.
+The binding is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE). It has no Apple code or headers in it. Programs that use it link Apple's frameworks on the user's Mac, under Apple's terms.

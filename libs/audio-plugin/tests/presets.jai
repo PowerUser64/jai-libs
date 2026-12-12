@@ -1391,18 +1391,6 @@ au_plugins_with_no_presets_have_no_list :: () {
 
 #if OS == .MACOS {
 
-// Whether AudioComponentRegister worked in this process, or the test fell back to a copy installed in
-// ~/Library/Audio/Plug-Ins/Components: printed, and added to .build/au-registration.txt, which CI shows, since a passing
-// test's output isn't.
-say_how_the_unit_was_found :: (unit: Au_Instance, name: string) {
-    line := tprint("%: %\n", name, ifx unit.registered_here then "registered in this process (AudioComponentRegister)" else "AudioComponentRegister failed, so the installed copy was tested");
-    print("%", line);
-    make_directory_if_it_does_not_exist(plugin_path(".build"));
-    path := plugin_path(".build/au-registration.txt");
-    before := read_entire_file(path, log_errors = false,, temp);
-    write_entire_file(path, join(before, line,, temp));
-}
-
 au_checks :: () {
     au_lists_and_loads_presets();
     au_many_parameters_load_whole();

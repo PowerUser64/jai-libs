@@ -157,7 +157,7 @@ The results are for the code in this repository, whose newest changes can be unt
 
 | Library | Status | Notes | Official | Notes | What it is |
 |---|:---:|---|:---:|---|---|
-| [audio-unit](bindings/audio-unit/) | 🟡 | Covers what plugins need, and no more. Not all of it is compared with Apple's SDK. | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
+| [audio-unit](bindings/audio-unit/) | 🟢 | Covers what plugins need, and no more. | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
 | [blake3](bindings/blake3/) | 🟢 | - | ✅ | Hashes match the published test vectors. Packages up to 1.8.9-2 don't link. | BLAKE3 hashing, MACs and key derivation |
 | [box2d](bindings/box2d/) | 🟢 | - | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. | Box2D 2D rigid-body physics |
 | [chromaprint](bindings/chromaprint/) | 🟢 | - | ✅ | Fingerprints are exactly the reference program's. The package is too old. | Chromaprint audio fingerprinting |
@@ -190,7 +190,7 @@ The results are for the code in this repository, whose newest changes can be unt
 
 | Library | Status | Notes | Official | Notes | What it is |
 |---|:---:|---|:---:|---|---|
-| [audio-plugin](libs/audio-plugin/) | 🟡 | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. On some Linux desktops editors come up small, and their menu has a choice of size, which is untested in DAWs. Audio Units lack transport, sidechain and resizing. | ⚠️ | The gain example works as CLAP, VST3 and LV2, and so does a plugin in a project of its own as CLAP and VST3. One with compiled Faust code couldn't be loaded, and the fix for that is untested. Editor windows and real DAWs are untested. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
+| [audio-plugin](libs/audio-plugin/) | 🟡 | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. On some Linux desktops editors come up small, and their menu has a choice of size, which is untested in DAWs. | ⚠️ | The gain example works as CLAP, VST3 and LV2, and so does a plugin in a project of its own as CLAP and VST3. One with compiled Faust code couldn't be loaded, and the fix for that is untested. Editor windows and real DAWs are untested. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
 | [dsp](libs/dsp/) | 🟢 | - | ✅ | All examples and tests give the right results. The package is too old. | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
 | [font](libs/font/) | 🟢 | - | ✅ | Draws nearly the same pixels as FreeType, and exactly those of the stored images. | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | - | ✅ | Messages and files are right byte for byte. The package is too old. | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |

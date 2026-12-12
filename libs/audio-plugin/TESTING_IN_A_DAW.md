@@ -38,11 +38,11 @@ Report the host, its version, macOS version, Mac (Intel or Apple silicon) and wh
 
 Not done by us. In a clone of jai-libs, as packages don't have `tests/`, build `tests/features/build.jai` and `tests/features/resizing/build.jai` as above and install `Features` and `Resizing`.
 
-1. **Sidechain** (REAPER, Bitwig, Cubase for VST3; REAPER, Bitwig for CLAP): route a track to the plugin's "Sidechain" input. Output 2 (right) shows that signal instead of a steady -1 (keep the monitors off, it's full scale: watch a meter).
+1. **Sidechain** (REAPER, Bitwig, Cubase for VST3; REAPER, Bitwig for CLAP; Logic Pro and REAPER for Audio Units, where Logic's Side Chain menu is at the top right of the plugin's window): route a track to the plugin's "Sidechain" input. Output 2 (right) shows that signal instead of a steady -1 (keep the monitors off, it's full scale: watch a meter).
 2. **Pitch bend and mod wheel in VST3:** the plugin sends MIDI back unchanged: put it before an instrument or a MIDI monitor, move the wheels, and see them come out. Check the host's parameter list doesn't show "MIDI 0" and so on.
 3. **Latency:** change Lookahead while playing. The host should restart the plugin and show the new latency, and compensate. In VST3 with the editor closed it may wait for the next call on the main thread.
-4. **Transport:** set Show to 1, and watch the Beats and Tempo values in the host's generic view (VST3) while playing, stopping and looping.
-5. **Resizing:** drag `Resizing`'s window edge, from 200 x 100 to 600 x 400: the knob stays centred, and the size lasts through closing and opening the editor.
+4. **Transport:** set Show to 1, and watch the Beats and Tempo values in the host's generic view (VST3, and Audio Units in Logic: View > Controls) while playing, stopping and looping.
+5. **Resizing** (Audio Units in Logic Pro and REAPER too): drag `Resizing`'s window edge, from 200 x 100 to 600 x 400: the knob stays centred, and the size lasts through closing and opening the editor.
 
 Report the host, version and platform, and what happened.
 

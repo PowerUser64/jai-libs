@@ -87,10 +87,10 @@ The [standalone program](STANDALONE.md) also needs miniaudio's compiled part, an
 | Automation on its own sample | ✅ | ✅ | At the start of a block | ✅ |
 | Notes and MIDI in | ✅ | ✅ | ✅ | ✅ |
 | Notes and MIDI out | ✅ | ✅ | ✅ | ❌ |
-| Sidechain | ✅ | ✅ | ✅ | ❌ |
-| The host's tempo and position | ✅ | ✅ | ❌ | ❌ |
+| Sidechain | ✅ | ✅ | ✅ | ✅ |
+| The host's tempo and position | ✅ | ✅ | ❌ | ✅ |
 | Factory presets in the host's list | ✅ | ❌ | ✅ | ✅ |
-| The host can resize the editor | Not on macOS without `EDITOR_LIMITS` | Not on macOS without `EDITOR_LIMITS` | ❌ | ❌ |
+| The host can resize the editor | Not on macOS without `EDITOR_LIMITS` | Not on macOS without `EDITOR_LIMITS` | ❌ | With `EDITOR_LIMITS` |
 | The host's own slider follows `scale=log` | ❌, as CLAP can't say it | ✅ | ✅, if the host does it | ✅, if the host does it |
 
 In every format, the editor has its own selector for presets, and its knobs follow the scale. VST 2 isn't supported, as Steinberg no longer licenses it.

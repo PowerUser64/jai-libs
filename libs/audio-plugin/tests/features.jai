@@ -877,6 +877,7 @@ features_through_the_formats :: (t: *Test) {
     features_in_clap(clap_path);
     features_in_vst3(vst3_path);
     features_in_lv2(lv2_path);
+    #if OS == .MACOS au_features_checks(au_beside(clap_path));      // tests/au.jai
     a_plugin_with_no_presets_is_as_it_was("tests/features/Features");   // tests/presets.jai, here as this test builds it
 } @test
 
@@ -1053,6 +1054,7 @@ resizing_in_the_formats :: (t: *Test) {
             expect(size.right == 450 && size.bottom == 320, tprint("getSize %", size));
         }
     }
+    #if OS == .MACOS au_resizing_checks(tprint("%/tests/features/resizing/Resizing.component", root));     // tests/au.jai
 } @test
 
 features_in_clap :: (path: string) {
