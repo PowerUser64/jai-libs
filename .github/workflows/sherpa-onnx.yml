@@ -14,8 +14,9 @@ jobs:
     uses: ./.github/workflows/_binding.yml
     with:
       lib: sherpa-onnx
-      # Every model the tests use. Not `tts`, whose lexicon has no stated license: see tools/fetch_model.jai.
+      # Every model the tests use; integration.yml and onnxruntime.yml have the same list. Not `tts`, whose lexicon has no stated license: see tools/fetch_model.jai.
       models: offline online online-fp32 vad speaker whisper voice
-      # The keyword model was trained on data with terms of its own. To take it out: these two lines, and tests/keywords.jai.
+      # The keyword model is in an entry of its own, since it was trained on data with terms of its own (see there): the user allowed it
+      # in CI on 2026-12-11, and in no package.
       model_apart: keywords
       model_apart_folder: sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01

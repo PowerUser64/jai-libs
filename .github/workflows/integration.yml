@@ -74,25 +74,10 @@ jobs:
             bindings/llama/models
           key: ${{ steps.models.outputs.cache-primary-key }}
           enableCrossOsArchive: true
-      # Silero's voice detector for the integration test, and for the demo a recognizer and a voice: 94 MB. Each one's license is
-      # in the program that fetches them.
-      - name: Restore sherpa-onnx's models
-        id: sherpa-models
-        uses: actions/cache/restore@v4
-        with:
-          path: bindings/sherpa-onnx/models
-          key: sherpa-onnx-models-vad offline voice-${{ hashFiles('bindings/sherpa-onnx/tools/fetch_model.jai') }}
-          enableCrossOsArchive: true
-      - name: Fetch or check sherpa-onnx's models
-        working-directory: bindings/sherpa-onnx
-        run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe vad offline voice
-      - name: Save sherpa-onnx's models
-        if: steps.sherpa-models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: bindings/sherpa-onnx/models
-          key: ${{ steps.sherpa-models.outputs.cache-primary-key }}
-          enableCrossOsArchive: true
+      # For the integration test, the demo, and sherpa-onnx's own tests. The same list as in sherpa-onnx.yml, so that they share the
+      # cache. The keyword model isn't here, so its tests skip.
+      - uses: ./.github/actions/models
+        with: {lib: sherpa-onnx, models: offline online online-fp32 vad speaker whisper voice}
       - name: Run everything
         env: {JAI_LIBS_REQUIRE_MODELS: 1}   # the integration test and the demo fail, rather than skip, if a model isn't there
         # audio-plugin's editor tests open real windows: on Linux they need a display, so everything runs under Xvfb there.

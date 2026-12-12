@@ -58,46 +58,13 @@ jobs:
         with:
           path: ${{ env.ARCHIVES }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
-      - name: Restore the models
-        id: models
-        if: inputs.models != ''
-        uses: actions/cache/restore@v4
-        with:
-          path: bindings/${{ inputs.lib }}/models
-          key: ${{ inputs.lib }}-models-${{ inputs.models }}-${{ hashFiles(format('bindings/{0}/tools/fetch_model.jai', inputs.lib)) }}
-          enableCrossOsArchive: true
-      # On a cache hit too: this checks each file's SHA-256, and fetches again only what's missing or damaged.
-      - name: Fetch or check the models
-        if: inputs.models != ''
-        working-directory: bindings/${{ inputs.lib }}
-        run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe ${{ inputs.models }}
-      - name: Save the models
-        if: inputs.models != '' && steps.models.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: bindings/${{ inputs.lib }}/models
-          key: ${{ steps.models.outputs.cache-primary-key }}
-          enableCrossOsArchive: true
-      # After the save above, so that the one entry never holds the other's files.
-      - name: Restore the model kept apart
-        id: model-apart
-        if: inputs.model_apart != ''
-        uses: actions/cache/restore@v4
-        with:
-          path: bindings/${{ inputs.lib }}/models/${{ inputs.model_apart_folder }}
-          key: ${{ inputs.lib }}-model-apart-${{ inputs.model_apart }}-${{ hashFiles(format('bindings/{0}/tools/fetch_model.jai', inputs.lib)) }}
-          enableCrossOsArchive: true
-      - name: Fetch or check the model kept apart
-        if: inputs.model_apart != ''
-        working-directory: bindings/${{ inputs.lib }}
-        run: ./.build/fetch_model.exe ${{ inputs.model_apart }}
-      - name: Save the model kept apart
-        if: inputs.model_apart != '' && steps.model-apart.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: bindings/${{ inputs.lib }}/models/${{ inputs.model_apart_folder }}
-          key: ${{ steps.model-apart.outputs.cache-primary-key }}
-          enableCrossOsArchive: true
+      - if: inputs.models != ''
+        uses: ./.github/actions/models
+        with: {lib: "${{ inputs.lib }}", models: "${{ inputs.models }}"}
+      # After the other, so that the other's entry never holds this one's files.
+      - if: inputs.model_apart != ''
+        uses: ./.github/actions/models
+        with: {lib: "${{ inputs.lib }}", models: "${{ inputs.model_apart }}", name: "${{ inputs.model_apart }}", folder: "${{ inputs.model_apart_folder }}"}
       - name: Run the examples
         run: jaic build.jai -interp -- examples ${{ inputs.lib }}
       # Runs whether or not an example failed, so one run shows both.
