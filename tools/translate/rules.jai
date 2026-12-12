@@ -79,7 +79,8 @@ Rule :: enum u8 {
     // In it, `x == x` is false with a NaN however it's used (round 8), so the result is right beside `&&` and `||` and after `!` too.
     // `<`, `<=`, `>` and `>=` with a NaN are right there only as the whole condition of an `if`, `while` or `ifx`. As values, beside `&&` and `||`, and after `!` they come out true
     // (round 9, probes nan_condition_*). They are neither changed nor reported: nearly every such comparison never sees a NaN. The report has a line that says so.
-    // By tokens: without the types, an integer may be compared with itself, and that is false in both forms.
+    // By tokens for the form, and the compiler for the type: only for floats. A struct may have a `!=` and a `==` of its own, which needn't be opposites. So a polymorphic
+    // procedure is reported, and so is all code that the compiler wasn't asked about.
     NAN_COMPARISON;
 
     // `cast(Type) info` from a `*Type_Info`: reported. Round 6, generator/compare.jai:137: "Invalid cast." "Source type is *Type_Info." What works on both is
@@ -286,9 +287,10 @@ apply_rules :: (t: *Translator) {
             body := i;
             if is(s, i, "#if") {
                 body = condition_end(s, i + 1);
-                maybe, surely = systems_of(s, i + 1, body);
+                strange: bool;
+                maybe, surely, strange = systems_of(s, i + 1, body);
+                if strange unsure = true;
                 check_static_switch(t, i, body);
-                if !is_about_systems(s, i + 1, body) unsure = true;
             }
             os := current_os(t) & maybe & ~excluded;
             surely |= excluded;
@@ -805,15 +807,15 @@ rule_return :: (t: *Translator, at: int) {
 }
 
 // Could something in the procedure read a variable by its name after this `return`, or otherwise than by a word we see? A `defer`, also one that a macro leaves; inserted
-// text; the expansion of a loop. Only for code the compiler checked: elsewhere any call may be a macro's.
+// text; the expansion of a loop; any sign, if the program has an operator that's a macro. Only for code the compiler checked: elsewhere any call may be a macro's.
 may_read_names_later :: (t: *Translator, from: int, to: int) -> bool {
     s := t.syntax;
     for i: from..to {
         if is(s, i, "defer") || is(s, i, "`defer") || is(s, i, "#insert") return true;
         if is(s, i, "for") && table_find_pointer(*t.all_facts.macros, "for_expansion") return true;
-        if kind_of(s, i) == .WORD && is(s, i + 1, "(") && table_find_pointer(*t.all_facts.macros, s.tokens[i].text) return true;
+        if kind_of(s, i) == .WORD && (table_find_pointer(*t.all_facts.macros, s.tokens[i].text) || calls_macro(t.facts, s.tokens[i])) return true;
     }
-    return false;
+    return t.all_facts.operator_macros;
 }
 
 // For a value the procedure doesn't name: `result` for the first, and for another what its type says it is.
@@ -1142,6 +1144,15 @@ rule_nan :: (t: *Translator, at: int) {
     }
     // A pointer or a literal isn't a NaN.
     if is(s, from, "*") || at - from == 1 && kind_of(s, from) != .WORD return;
+    first := from;
+    while is(s, first, "(") first += 1;   // where the compiler says the comparison starts
+    type := Compared.UNKNOWN;
+    if facts_are_complete(t) type = compared_type(t.facts, s.tokens[first]);
+    if type == .NO_FLOAT return;
+    if type == .UNKNOWN {
+        problem(t, .UNDECIDED, .NAN_COMPARISON, at, "x != x is false for a NaN as a value on the official compiler. Whether this compares floats, or something with an operator of its own, isn't known here: for floats, write !(x == x)");
+        return;
+    }
     if left_calls || right_calls {
         problem(t, .REJECTED, .NAN_COMPARISON, at, "x != x is false for a NaN as a value on the official compiler: put the value in a variable, and write !(x == x)");
         return;
@@ -1836,18 +1847,6 @@ holds_only_on_jacket :: (s: *Syntax, from: int, to: int) -> bool {
     return is(s, from + 4, "&&") && find_outside_brackets(s, from + 4, to, "||") == to;
 }
 
-// Is it made of OS and CPU alone? `#exists(BUILD_OS)` counts too: see above.
-is_about_systems :: (s: *Syntax, from: int, to: int) -> bool {
-    i := from;
-    while i < to {
-        if is(s, i, "#exists") && is(s, i + 1, "(") && is(s, i + 2, "BUILD_OS") { i = s.match[i + 1] + 1; continue; }
-        if kind_of(s, i) == .WORD && !is(s, i - 1, ".") && !is(s, i, "OS") && !is(s, i, "CPU") return false;
-        if kind_of(s, i) == .DIRECTIVE return false;
-        i += 1;
-    }
-    return true;
-}
-
 // Where the condition starting at `from` ends: at its `{`, or where the statement it guards starts.
 condition_end :: (s: *Syntax, from: int) -> int {
     i := from;
@@ -1882,18 +1881,22 @@ Condition :: struct {
     s: *Syntax;
     at, end: int;
     os: int;
+    strange: bool;   // has it something that wasn't understood, and may say more about the system? `CPU == .X64` and `#exists(BUILD_OS)` don't
 }
 
-// The systems for which the condition may be true, and those for which it surely is.
-systems_of :: (s: *Syntax, from: int, to: int) -> maybe: int, surely: int {
+// The systems for which the condition may be true, those for which it surely is, and whether it may be for fewer: `(OS) == .WINDOWS`, `WIN`, and the `OS ==` of a static switch
+// aren't understood here.
+systems_of :: (s: *Syntax, from: int, to: int) -> maybe: int, surely: int, strange: bool {
     maybe, surely := 0;
+    strange := false;
     for os: int.[OS_WINDOWS, OS_LINUX, OS_MACOS, OS_OTHER] {
-        c := Condition.{s, from, to, os};
+        c := Condition.{s = s, at = from, end = to, os = os};
         v := read_or(*c);
         if v != .NO maybe |= os;
         if v == .YES surely |= os;
+        if c.strange || c.at < c.end strange = true;
     }
-    return maybe, surely;
+    return maybe, surely, strange;
 }
 
 at_token :: (c: *Condition, text: string) -> bool { return c.at < c.end && is(c.s, c.at, text); }
@@ -1932,10 +1935,10 @@ read_operand :: (c: *Condition) -> Truth {
     start := c.at;
     if at_token(c, "(") {
         close := s.match[c.at];
-        inner := Condition.{s, c.at + 1, close, c.os};
+        inner := Condition.{s = s, at = c.at + 1, end = close, os = c.os};
         v := read_or(*inner);
         c.at = close + 1;
-        if operand_ends(c) && inner.at == close return v;
+        if operand_ends(c) && inner.at == close { if inner.strange c.strange = true; return v; }
     } else if at_token(c, "OS") && (is(s, c.at + 1, "==") || is(s, c.at + 1, "!=")) && is(s, c.at + 2, ".") && kind_of(s, c.at + 3) == .WORD {
         named := OS_OTHER;
         if s.tokens[c.at + 3].text == {
@@ -1955,6 +1958,8 @@ read_operand :: (c: *Condition) -> Truth {
     while c.at < c.end && !operand_ends(c) {
         c.at = ifx opens_here(s, c.at) then s.match[c.at] + 1 else c.at + 1;
     }
+    about_cpu := c.at == start + 4 && is(s, start, "CPU") && (is(s, start + 1, "==") || is(s, start + 1, "!=")) && is(s, start + 2, ".") && kind_of(s, start + 3) == .WORD;
+    if !about_cpu && !holds_only_on_jacket(s, start, c.at) c.strange = true;
     return .UNKNOWN;
 }
 

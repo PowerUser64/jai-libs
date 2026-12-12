@@ -163,7 +163,7 @@ Each rule's comment in `rules.jai` has the evidence for its difference. Also sho
   | `x > 0` and the other ordered ones, alone as the condition of `if`, `while` or `ifx` | right |
   | the same as a value, beside `&&` or `\|\|`, or after `!` | comes out true: `if x > 0 && yes` is taken, `if !(x > 0)` isn't |
 
-  In `#run` all of them are right. The rule `NAN_COMPARISON` writes `!(x == x)` for `x != x`, also beside `&&` and after `!`. **Ordered comparisons are neither changed nor reported.** Most never see a NaN, and a report of every
+  In `#run` all of them are right. The rule `NAN_COMPARISON` writes `!(x == x)` for `x != x`, also beside `&&` and after `!`, where the compiler says that `x` is a float. Elsewhere, as in a polymorphic procedure, it's reported. **Ordered comparisons are neither changed nor reported.** Most never see a NaN, and a report of every
   `x > 0 && y` would hide the rest. Each report says so in a `left_out` line. A check that refuses a NaN, as `if !(ratio > 0) return error;`, has to be found and written differently by hand: soxr's fails there for that reason. So is
   `x != y` left alone where only one of them is a NaN, which no probe has asked about.
 - `#insert,scope(call) "name"` as an expression, without a semicolon in the text: "Semicolon expected after expression" (round 6). With one, `"name;"`, it works (round 7, probes `insert_scope_call_semicolon` and
@@ -180,4 +180,18 @@ Passed there, so they need no rule (round 7): slash imports such as `#import "li
 has that name.
 
 In a report, `not_translated_yet` is a library whose only findings are edits that weren't written, because the command only showed them. A file that can't be read, or isn't read as Jai, makes its library
-`unknown`. `nothing_found` means that no rule found a reason why a library wouldn't work. Only a run on the official compiler shows that it does.
+`unknown`. `nothing_found` means that no rule found a reason why a library wouldn't work.
+**It isn't proof that it works**: only a run on the official compiler is. The report and the command say so too.
+
+## Known misses
+
+These forms are rejected there, or come out wrong, and no rule finds them. Each `left_out` line of a report names one.
+
+- Ordered comparisons with a NaN (above), and `(x) != x` or `(x + 1) != x + 1`, where only one side has brackets.
+- An integer where a float is wanted, if it's a loop variable or a member that comes through `using`; as the default of a member or a parameter; in a literal at file level; and in a file with neither `float` nor a decimal number, since such
+  a file isn't compiled for this.
+- `.{}` for a fixed array as a global, a constant or a default, or inside another literal.
+- A member, a local variable or a result with the name of its type. For parameters it's reported.
+- A name that one of our modules shares with a standard one: `Complex`, with `#import "Math"` beside `#import "dsp"` (round 9).
+- What stopped realtime and staffpad-timestretch in round 9. In realtime, a name declared under `#if #exists(BUILD_OS) && ...` couldn't be resolved, and then `Allocator` wasn't found either. In staffpad-timestretch, a float64 was
+  given where a float32 is wanted.

@@ -43,6 +43,10 @@ main :: () { }
 #assert(align_of(Small) == 2);
 #assert(size_of(Small) == 6);
 #assert(offset_of(Small, "b") == 2);
+// And two alignments.
+#assert(align_of(Small) == 2);
+#assert(align_of(Small) == 2);
+#assert(offset_of(Small, "a") == 0);
 
 // Left alone:
 #assert(size_of(Config) == 24);
@@ -84,6 +88,9 @@ main :: () { }
 // Two sizes for one struct are two checks.
 #run check_layout(type_info(Layout_Of(Small)), 6, 2, string.[], int.[]);
 #run check_layout(type_info(Layout_Of(Small)), 6, -1, string.["b"], int.[2]);
+// And two alignments.
+#run check_layout(type_info(Layout_Of(Small)), -1, 2, string.[], int.[]);
+#run check_layout(type_info(Layout_Of(Small)), -1, 2, string.["a"], int.[0]);
 
 // Left alone:
 #assert(size_of(Config) == 24);

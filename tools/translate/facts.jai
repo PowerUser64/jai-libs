@@ -19,6 +19,7 @@ Facts :: struct {
     constants: Table(string, bool);   // the constants in all these files and the structs in them, by name: whether one of that name is an s64
     integers: Table(string, bool);    // the names of all integer constants there, with a type of their own or not
     macros: Table(string, bool);      // the names of all macros seen, the standard library's too
+    operator_macros: bool;   // is there one outside the standard library? It's used without a name
     failed: [..] string;   // "file for target", for each program that didn't compile
 }
 
@@ -35,6 +36,8 @@ File_Facts :: struct {
     known: int;                     // the systems for which a program with this file compiled: nothing is missing here for those, even if they don't load it
     returns: Table(s64, int);       // by the place of `return`: how many values the single expression returned gives. 0: not said. -1: it differs
     calls: Table(s64, string);      // by the place a call starts: the name of the procedure, if its first overload is the standard library's, or "" if it's the program's
+    macro_calls: Table(s64, bool);  // by the place a call starts: those of a macro, whatever its name there
+    compared: Table(s64, Compared); // by the place where `a != b` starts: the type of a
     ifxes: Table(s64, string);      // by the place of an `ifx` between integer constants that have no type of their own: the type Jacket gives it. "differs" in a polymorphic body, "other" for
                                     // what isn't a number, and "" for an `ifx` between anything else
     ifx_members: Table(s64, [] string);   // by the same place: the X of each `E.X` or `Module.X` in it, for which the compiler says only that it's a constant
@@ -44,6 +47,8 @@ File_Facts :: struct {
     array_literals: Table(s64, bool);   // by place: each `.{}` for an array that isn't a view
     type_casts: Table(s64, bool);   // by the place of a cast to Type: whether it's from a pointer
 }
+
+Compared :: enum u8 { UNKNOWN; FLOAT; NO_FLOAT; }
 
 Places :: struct { from, to: s64; }
 
@@ -225,6 +230,15 @@ integer_to_float :: (facts: *Facts, f: *File_Facts, token: Token, systems: int) 
 
 is_array_literal :: (f: *File_Facts, token: Token) -> bool { return table_find_pointer(*f.array_literals, place(token.line, token.column)) != null; }
 
+calls_macro :: (f: *File_Facts, token: Token) -> bool { return table_find_pointer(*f.macro_calls, place(token.line, token.column)) != null; }
+
+compared_type :: (f: *File_Facts, token: Token) -> Compared {
+    key := place(token.line, token.column);
+    for f.polymorphic if key >= it.from && key <= it.to return .UNKNOWN;
+    _, type := table_find(*f.compared, key);
+    return type;
+}
+
 cast_to_type :: (f: *File_Facts, token: Token) -> known: bool, from_pointer: bool {
     found, from_pointer := table_find(*f.type_casts, place(token.line, token.column));
     return found, from_pointer;
@@ -298,16 +312,26 @@ note_library :: (facts: *Facts, declaration: *Compiler.Code_Declaration, system:
 
 note_header :: (facts: *Facts, header: *Compiler.Code_Procedure_Header) {
     if header.name && (header.procedure_flags & .MACRO) && !table_find_pointer(*facts.macros, header.name) table_add(*facts.macros, copy_string(header.name), true);
+    if header.name && (header.procedure_flags & .MACRO) && begins_with(header.name, "operator") && header.enclosing_load && !is_standard(header.enclosing_load.fully_pathed_filename) facts.operator_macros = true;
     if !header.name || !header.enclosing_load || is_standard(header.enclosing_load.fully_pathed_filename) return;
     if !table_find_pointer(*facts.own, header.name) table_add(*facts.own, copy_string(header.name), true);
 }
 
 note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
-    if node.kind != .RETURN && node.kind != .PROCEDURE_CALL && node.kind != .IF && node.kind != .CAST return;
+    if node.kind != .RETURN && node.kind != .PROCEDURE_CALL && node.kind != .IF && node.kind != .CAST && node.kind != .BINARY_OPERATOR return;
     if !node.enclosing_load return;
     f := find_file(facts, node.enclosing_load.fully_pathed_filename);
     if !f return;
     key := place(node.l0, node.c0);
+
+    if node.kind == .BINARY_OPERATOR {
+        binary := cast(*Compiler.Code_Binary_Operator) node;
+        if binary.operator_type != .IS_NOT_EQUAL || !binary.left || !binary.left.type return;
+        type := ifx is_float(binary.left.type) then Compared.FLOAT else .NO_FLOAT;
+        found, before := table_find(*f.compared, key);
+        table_set(*f.compared, key, ifx found && before != type then Compared.UNKNOWN else type);
+        return;
+    }
 
     if node.kind == .RETURN {
         arguments := (cast(*Compiler.Code_Return) node).arguments_unsorted;
@@ -347,6 +371,7 @@ note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
     called := call.resolved_procedure_expression;
     if !called || called.kind != .PROCEDURE_HEADER || !called.enclosing_load return;
     note_header(facts, cast(*Compiler.Code_Procedure_Header) called);
+    if (cast(*Compiler.Code_Procedure_Header) called).procedure_flags & .MACRO table_set(*f.macro_calls, key, true);
     standard := is_standard(called.enclosing_load.fully_pathed_filename);
     table_set(*f.calls, key, ifx standard then copy_string((cast(*Compiler.Code_Procedure_Header) called).name) else "");
 }

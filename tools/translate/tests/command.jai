@@ -328,19 +328,28 @@ path_in :: (folder: string, path: string) -> string {
     }
 }
 
-// Only the probes where a rule of kept.txt can't decide by the text are compiled: all of them would take much memory.
+// Only the probes where a rule can't decide by the text are compiled, or those that load such a file: all of them would take much memory.
 check_probes :: (kept: [] Kept) -> without_line: [..] string, for_nothing: [..] string {
     without_line, for_nothing: [..] string;
     root := repository_root();
     if !is_directory(tprint("%/tests/official", root)) return without_line, for_nothing;
-    files, asked, texts: [..] string;
+    files, asked, texts, helpers: [..] string;
     collect_files(tprint("%/tests/official", root), *files);
     for path: files {
         text := read_entire_file(path);
         t := Translate.translate_text(text);
         undecided := false;
-        for problem: t.problems if problem.kind == .UNDECIDED for kept if contains(it.rules, tprint("%", problem.rule)) undecided = true;
-        if undecided && has_main(text) { array_add(*asked, path); array_add(*texts, text); }
+        for t.problems if it.kind == .UNDECIDED && it.rule != .STRUCT_MODIFY undecided = true;
+        if !undecided continue;
+        if has_main(text) { array_add(*asked, path); array_add(*texts, text); }
+        else if contains(path, "/helpers/") array_add(*helpers, path);
+    }
+    for helper: helpers for path: files {
+        text := read_entire_file(path);
+        if path == helper || !contains(text, tprint("#load \"helpers/%\"", path_filename(helper))) continue;
+        array_add(*asked, path); array_add(*texts, text);
+        array_add(*asked, helper); array_add(*texts, read_entire_file(helper));
+        break;
     }
     not_compiled: [..] string;
     facts: Translate.Facts;

@@ -8,7 +8,6 @@ fact	sqlite	known	orm/filter.jai	P%1 := (#insert,scope(call) %2);	ORM only: code
 who	sqlite	Extensions/Json	ci/orm-json
 who	sqlite	ifx between	a look at the place: by reading, orm/dynamic.jai wants an s64 there, so it's harmless
 who	git2	ifx between	a look at the place: by reading, module.jai wants an s64 there, so it's harmless
-who	zstd	ifx between	a round that type-checks zstd/c
 who	tree-sitter	Extensions/Regex	ci/uniform
 who	shell	Extensions/Regex	ci/uniform
 who	shell	Extensions/Io	ci/shell-cmd
@@ -16,14 +15,17 @@ who	shell	delete_directory_tree	ci/shell-cmd
 who	audio-plugin	@Module_Asm	ci/plugin-official
 who	audio-plugin	delete_directory_tree	ci/plugin-official
 who	testkit	Extensions/Testing	ci/build-port-2
-fact	onnxruntime	known	module.jai	T == float16	`float16` doesn't exist there	nobody yet
-fact	zstd	known	c/module.jai	 continue :: cast(u32)	an enum member has the name of a reserved word, `continue`	ci/generators
-fact	kbtextshape	known	c/module.jai	 case :: cast(u32)	an enum member has the name of a reserved word, `case`	ci/generators
-fact	miniaudio	known	c/module.jai	(_context: *_context)	a parameter has the name of its own type, `_context: *_context`	ci/generators
-fact	chromaprint	known	module.jai	    TEST1 = 0;	enum members are written with `=`, which is refused there	nobody yet
+who	onnxruntime	float16	ci/official-round9
+who	zstd	a member named continue	ci/generators
+who	kbtextshape	a member named case	ci/generators
+who	miniaudio	has the name of its type	ci/generators
+who	llvm-faust	has the name of its type	ci/generators
+who	llvm-faust	= in an enum	ci/official-round9
+who	dsp	#modify on a struct	ci/official-round9
+who	chromaprint	= in an enum	ci/official-round9
 fact	dsp	known	complex.jai	Complex :: struct(T: Type) #modify {	`Complex` is also in that compiler's Math module, so a program that imports both doesn't compile. In the library itself, its `#modify` refuses a type it gets	nobody yet
 fact	realtime	known	pool.jai	    allocator: Allocator;	`Allocator`, `Allocator_Mode` and `Type` aren't found there	nobody yet
-fact	vst3	known	module.jai	if text.count != 32 return .{}, false;	`return .{}` for an array type is refused, in `tuid_from_text`. Programs that don't call it work	nobody yet
+who	vst3	.{} for an array	ci/official-round9
 fact	staffpad-timestretch	known	math.jai	(cast(float32) next(m)) / 4294967296.0	a random number is worked out as a float64 there, where a float32 is wanted	nobody yet
 fact	tree-sitter	known	module.jai	Regex.is_match(*p.regex, node_text)	queries: `Regex.is_match` is given a pointer, where that compiler's Regex module wants the value	ci/uniform
 fact	blake3	known	jai-libs.toml	version = "1.8.9-2"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	nobody yet: a new package

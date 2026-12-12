@@ -39,6 +39,8 @@ main :: () {
     y = ifx a == b 5 else N;           // problem: UNDECIDED IFX_LITERALS
     y = ifx a b else 6;
     #if HAS_M { m :: #system_library "m"; } else { m :: #system_library "libm"; }   // problem: UNDECIDED LIBRARY_NAME
+    y = a != a;                        // problem: UNDECIDED NAN_COMPARISON
+    #if (OS) == .WINDOWS { m :: #system_library "m"; }          // problem: UNDECIDED LIBRARY_NAME
     black_box(a);                      // the program's own
     New(Pair, initialized = false);    // problem: UNDECIDED NEW_INITIALIZED
 }
@@ -98,6 +100,8 @@ main :: () {
     y = ifx a == b 5 else N;           // problem: UNDECIDED IFX_LITERALS
     y = ifx a b else 6;
     #if HAS_M { m :: #system_library "m"; } else { m :: #system_library "libm"; }   // problem: UNDECIDED LIBRARY_NAME
+    y = a != a;                        // problem: UNDECIDED NAN_COMPARISON
+    #if (OS) == .WINDOWS { m :: #system_library "m"; }          // problem: UNDECIDED LIBRARY_NAME
     black_box(a);                      // the program's own
     New(Pair, initialized = false);    // problem: UNDECIDED NEW_INITIALIZED
 }

@@ -27,6 +27,12 @@ Report :: struct {
 // What no rule looks at, on any run.
 NEVER_LOOKED_AT :: string.[
     "ordered comparisons with a NaN, which come out true beside && and || and after ! (round 9)",
+    "x != x with a bracket around one side only, as (x) != x",
+    "an integer where a float is wanted, if it's a loop variable or comes through using, is a default value, stands in a file-level literal, or in a file with neither float nor a decimal number",
+    ".{} for a fixed array as a global, a constant or a default, or inside another literal",
+    "a member, a local or a result with the name of its type (round 9 shows it for a parameter)",
+    "names that a module of ours and a standard one both have, as Complex beside Math (round 9, dsp)",
+    "why realtime and staffpad-timestretch fail (round 9): a name behind #if #exists that stops others from being found, and a float64 where a float32 is wanted",
     "whether types agree by the official compiler's rules, beyond the forms that the rules name",
     "code in strings, which some tools and macros write",
 ];

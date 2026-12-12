@@ -8,7 +8,6 @@ tests/official/diff_new_array_jacket_form.jai	NEW_INITIALIZED
 tests/official/diff_return_forward_jacket_form.jai	RETURN_FORWARD
 tests/official/diff_scope_file_expand_jacket_form.jai	SCOPE_IN_MACRO
 tests/official/diff_scope_file_for_expansion_jacket_form.jai	SCOPE_IN_MACRO
-tests/official/helpers/nan.jai	NAN_COMPARISON
 tests/official/kw_New_initialized.jai	NEW_INITIALIZED
 tests/official/library_system_link_always.jai	LIBRARY_NAME
 tests/official/libs/questions/ifx_literals.jai	IFX_LITERALS

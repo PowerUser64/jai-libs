@@ -28,6 +28,9 @@ main :: () {
 #if WIN m1 :: #system_library "m";
 else    m2 :: #system_library "m";
 #if NIX { m3 :: #system_library "m"; #if CPU != .CUSTOM { p3 :: #system_library,link_always "pthread"; } } else { m4 :: #library,system "c"; }
+#if (OS) == .WINDOWS { n1 :: #system_library "m"; } else { n2 :: #system_library "m"; }
+#if ifx OS == .WINDOWS then true else false { n3 :: #system_library "m"; } else { n4 :: #system_library "m"; }
+#if OS == { case .WINDOWS; n5 :: #system_library "m"; case; n6 :: #system_library "m"; }   // problem: PROBABLY_MISSING JACKET_ONLY
 #if NIX { } else #if OS != .MACOS { m5 :: #system_library "m"; }
 #if OS == .MACOS { } else #if NIX { m6 :: #system_library "m"; }
 #if NEVER { m7 :: #system_library "m"; }   // problem: UNDECIDED LIBRARY_NAME
@@ -72,6 +75,9 @@ main :: () {
 #if WIN m1 :: #system_library "m";
 else    m2 :: #system_library "libm";
 #if NIX { m3 :: #system_library "libm"; #if CPU != .CUSTOM { p3 :: #system_library,link_always "libpthread"; } } else { m4 :: #library,system "c"; }
+#if (OS) == .WINDOWS { n1 :: #system_library "m"; } else { n2 :: #system_library "libm"; }
+#if ifx OS == .WINDOWS then true else false { n3 :: #system_library "m"; } else { n4 :: #system_library "libm"; }
+#if OS == { case .WINDOWS; n5 :: #system_library "m"; case; n6 :: #system_library "libm"; }   // problem: PROBABLY_MISSING JACKET_ONLY
 #if NIX { } else #if OS != .MACOS { m5 :: #system_library "m"; }
 #if OS == .MACOS { } else #if NIX { m6 :: #system_library "libm"; }
 #if NEVER { m7 :: #system_library "m"; }   // problem: UNDECIDED LIBRARY_NAME
