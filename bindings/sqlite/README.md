@@ -125,7 +125,7 @@ Import `sqlite` and `sqlite/orm` plainly, as above, or with a local `using`: `fo
 [MIGRATIONS.md](MIGRATIONS.md) says how to change the tables of a database that's in use: numbered SQL files that `migrate` runs once each, and `plan_schema`, which says what a database lacks.
 
 - **Back up the database first,** if you need its data: `backup(source, destination)` works while it's in use. No database outside this project has been through this yet.
-- **A migration can delete rows of other tables.** `migrate` refuses to drop a table that rows of another one refer to, and that's the only guard. `INSERT OR REPLACE`, `REPLACE INTO` and `UPDATE OR REPLACE` delete the row that they replace, and with it the rows that refer to it. A `DELETE` does as it says, and what a migration's own code does isn't looked at.
+- **A migration can delete rows of other tables.** `migrate` refuses to drop a table that rows of another one refer to, and that's the only guard. `INSERT OR REPLACE`, `REPLACE INTO` and `UPDATE OR REPLACE` delete the row that they replace. With `on_delete(cascade)`, the rows that refer to it go too, and with `set_null`, their references are emptied. A `DELETE` does the same, and what a migration's own code does isn't looked at.
 - **`apply_plan` only adds** tables, columns and indexes. Anything else is for a migration that you write, and [making a table again](MIGRATIONS.md#making-a-table-again) has the steps.
 - **A plan compares what SQLite stores,** not what you mean by it. Seconds that become milliseconds are no change to it.
 
