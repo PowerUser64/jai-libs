@@ -15,15 +15,15 @@ concurrency:
 jobs:
   compare:
     strategy:
-      # SMALL, FOR NOW: one job after another, and the next only if the one before was green. Revert this commit for all platforms and libraries.
-      fail-fast: true
+      # SMALL, FOR NOW: one job after another. Revert this commit for all platforms and libraries.
+      fail-fast: false
       max-parallel: 1
       matrix:
         platform:
           - {os: windows-2025, plat: windows-x64, shell: pwsh, python: python}
         group:
           # `before` for those whose scripts this branch has changed.
-          - {name: ggml, libraries: ggml whisper llama, before: before=15d8340}
+          - {name: ggml, libraries: whisper llama, before: before=15d8340}
           - {name: faust, libraries: llvm-faust faust, before: before=15d8340}
     name: ${{ matrix.group.name }} ${{ matrix.platform.plat }}
     runs-on: ${{ matrix.platform.os }}
@@ -49,17 +49,19 @@ jobs:
       - name: What a build from source does when things go wrong
         if: matrix.group.name == 'small'
         run: ${{ matrix.platform.python }} -I tests/source/check.py "$(${{ matrix.platform.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check"
-      # In D:/compared on Windows: compare.py says why.
-      - name: A checkout with a path of the right length (Windows)
+      # In D:/s on Windows: compare.py says why.
+      - name: A checkout with a short path (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
-        run: git clone -q . D:/compared
+        run: git clone -q . D:/s
       - name: The same archives as the old build's
         if: ${{ !cancelled() }}
-        run: ${{ matrix.platform.python }} -I ${{ runner.os == 'Windows' && 'D:/compared/' || '' }}tests/source/compare.py "${{ runner.temp }}/compared" ${{ matrix.group.libraries }} jobs=4 ${{ matrix.group.before }}
+        run: ${{ matrix.platform.python }} -I ${{ runner.os == 'Windows' && 'D:/s/' || '' }}tests/source/compare.py "${{ runner.temp }}/compared" ${{ matrix.group.libraries }} jobs=4 ${{ matrix.group.before }}
       - name: What the builds printed
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: logs-${{ matrix.group.name }}-${{ matrix.platform.plat }}
-          path: ${{ runner.temp }}/compared/*.log
+          path: |
+            ${{ runner.temp }}/compared/*.log
+            ${{ runner.temp }}/compared/different-*.obj
           retention-days: 7

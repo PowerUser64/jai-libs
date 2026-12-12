@@ -2,7 +2,7 @@
 
     python3 -I tests/source/compare.py <output folder, not there yet> <library>... [jobs=<n>] [before=<commit>]
 
-It wants a checkout that nothing else uses, on Windows in a folder with a path of 10 to 20 letters, such as D:/compared (see ROOT_LETTERS): it deletes these libraries' lib/ and .build/, but for what was downloaded. For each library it runs
+It wants a checkout that nothing else uses, on Windows in a folder with a path of 6 letters at most, such as D:/s (see ROOT_LETTERS): it deletes these libraries' lib/ and .build/, but for what was downloaded. For each library it runs
 
     jaic tools/build_libs.jai -interp -- force       and tools/make_shared.jai, if the library publishes a shared library for this platform and zig is here
     jaic build_new.jai - libs <library> force        and build_new.jai - shared <library>
@@ -35,10 +35,9 @@ earlier = next((a[7:] for a in sys.argv[2:] if a.startswith("before=")), None)
 names = [a for a in sys.argv[2:] if "=" not in a]
 failed = []
 
-# On Windows. With more, the old build can't write llama's longest path, as it stops at 259. With fewer, the random name in the new build's path is among the first 32 letters of a path, and MSVC puts those
-# into the name of a string's symbol, cut off and with escapes.
-ROOT_LETTERS = range(10, 21)
-if WINDOWS and len(str(REPO)) not in ROOT_LETTERS: sys.exit(f"{REPO} has {len(str(REPO))} letters, and this needs {ROOT_LETTERS[0]} to {ROOT_LETTERS[-1]}: see the top of this file")
+# On Windows. With more letters, the old build can't write llama's longest path in the folder that it's compared in, as it stops at 259.
+ROOT_LETTERS = 6
+if WINDOWS and len(str(REPO)) > ROOT_LETTERS: sys.exit(f"{REPO} has {len(str(REPO))} letters, and this needs a folder with {ROOT_LETTERS} at most, such as D:/s: see ROOT_LETTERS")
 
 def run(log, *command, cwd=REPO):
     print("$", *command, flush=True)
@@ -155,8 +154,9 @@ def coff(body):
 def is_debug(section): return section[0].startswith(b".debug$")
 
 def without_hash(name):
-    """The symbol of a string constant has a hash of the string in its name."""
-    return re.sub(rb"^(\?\?_C@_[01][0-9A-P]+?@)[A-P]+@", rb"\1@", name)
+    """The symbol of a string constant has a hash of the string in its name, and the string's first 32 letters, with escapes. Those can end in the random name of the new build's folder."""
+    if not name.startswith(b"??_C@_"): return name
+    return re.sub(rb"(\?4build\?2r\?9)[0-9a-f]{1,16}(?=\?|@)", rb"\1", re.sub(rb"^(\?\?_C@_[01][0-9A-P]+?@)[A-P]+@", rb"\1@", name))
 
 def index_names(body):
     """The names in an archive's index. It has two, and the second is sorted, so a hash in a name decides where that is. Where the members are in the file follows from the members."""
@@ -193,6 +193,24 @@ def flipped(body):
     if not code: return None
     at = body.index(code); return body[:at] + bytes([body[at] ^ 1]) + body[at + 1:]
 
+def first_difference(p, q):
+    """Between two results of without_debug_and_paths, for someone who has only the log."""
+    if not isinstance(p, tuple) or not isinstance(q, tuple): return "it isn't an object with sections"
+    told = []
+    for what, a, b, parts in (("section", p[0], q[0], ("name", "flags", "bytes", "relocations")), ("symbol", p[1], q[1], ("name", "value", "section", "type", "class", "what follows"))):
+        if len(a) != len(b): told.append(f"{len(a)} and {len(b)} {what}s")
+        different = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+        if different: told.append(f"{len(different)} {what}s of {len(a)}")
+        for i in different[:3]:
+            for part, x, y in zip(parts, a[i], b[i]):
+                if x == y: continue
+                if isinstance(x, bytes):
+                    at = next((k for k in range(min(len(x), len(y))) if x[k] != y[k]), min(len(x), len(y)))
+                    x, y = (f"{len(v)} bytes, from {at}: {v[max(0, at - 24):at + 40]}" for v in (x, y))
+                told.append(f"{what} {i + 1} {a[i][0]}, its {part}: {x} and {y}")
+    if sorted(p[0]) == sorted(q[0]): told.append("the sections are the same in another order")
+    return "; ".join(told)
+
 def same_but_for_debug_and_paths(new, old):
     """"" if two archives from folders with paths of the same length are the same but for that, or what differs."""
     a, b = members(new), members(old)
@@ -204,7 +222,10 @@ def same_but_for_debug_and_paths(new, old):
             p, q = index_names(x), index_names(y)
             if p != q: return f"other names in the index: only the new one has {sorted(set(p) - set(q))[:5]}, and only the old one {sorted(set(q) - set(p))[:5]}"
             continue
-        if without_debug_and_paths(x) != without_debug_and_paths(y): return f"{name} differs in more than debug information and paths"
+        p, q = without_debug_and_paths(x), without_debug_and_paths(y)
+        if p != q:
+            for side, data in ("new", x), ("old-moved", y): (out / f"different-{side}.obj").write_bytes(data)
+            return f"{name} differs in more than debug information and paths: {first_difference(p, q)}"
         if not tried and flipped(x):
             tried = True
             if without_debug_and_paths(flipped(x)) == without_debug_and_paths(y): return f"this doesn't notice a changed byte in {name}"
