@@ -170,7 +170,7 @@ jit_float_arithmetic :: (t: *Test) {
     fneg := look_up(*bench, "fneg", Un_F64);
     expect(fneg(2.5) == -2.5);
     zero := fneg(0);
-    expect((cast,force(u64) zero) == 0x8000_0000_0000_0000, "fneg(0) should be -0.0"); // a sign flip, not 0 - x
+    expect((cast(*u64) *zero).* == 0x8000_0000_0000_0000, "fneg(0) should be -0.0"); // a sign flip, not 0 - x
 } @test
 
 jit_comparisons_and_select :: (t: *Test) {
@@ -297,7 +297,8 @@ jit_casts :: (t: *Test) {
     fp_ext := look_up(*bench, "fp_ext", F32_To_F64);
     expect(fp_ext(0.1) == 0.100000001490116119384765625);
     fp_trunc := look_up(*bench, "fp_trunc", F64_To_F32);
-    expect_equal(cast,force(u32) fp_trunc(0.1), 0x3DCC_CCCD);
+    tenth := fp_trunc(0.1);
+    expect_equal((cast(*u32) *tenth).*, 0x3DCC_CCCD);
     // IEEE 754 doubles: 1 is 0x3FF0 0000 0000 0000, -2 is 0xC000 0000 0000 0000.
     bitcast := look_up(*bench, "bitcast", F64_To_I64);
     expect_equal(bitcast(1.0), 0x3FF0_0000_0000_0000);
