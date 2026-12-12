@@ -145,7 +145,7 @@ stage :: (proc: (input: *Shell_Reader, output: *Shell_Writer, data: *$T) -> erro
 grep :: (pattern: string, regex := false, ignore_case := false, invert := false, line_numbers := false) -> Shell_Filter {
     params := New(Grep_Params,, temp);
     params.* = .{pattern, regex, ignore_case, invert, line_numbers};
-    return .{proc = run_grep, name = tprint("grep %", pattern), data = params};
+    return .{proc = run_grep, name = tprint("grep %", shown_pattern(pattern)), data = params};
 }
 
 head :: (count: int) -> Shell_Filter {
@@ -195,7 +195,7 @@ tr_delete :: (chars: string) -> Shell_Filter {
 sed :: (pattern: string, replacement: string, regex := false, all := true) -> Shell_Filter {
     params := New(Sed_Params,, temp);
     params.* = .{pattern, replacement, regex, all};
-    return .{proc = run_sed, name = tprint("sed %", pattern), data = params};
+    return .{proc = run_sed, name = tprint("sed %", shown_pattern(pattern)), data = params};
 }
 
 #scope_module

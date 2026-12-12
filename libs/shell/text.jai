@@ -41,7 +41,7 @@ join_lines :: (lines: [] string) -> string {
     return builder_to_string(*builder);
 }
 
-// `grep`: the lines containing `pattern` (a regular expression with `regex`, see Extensions/Regex). With
+// `grep`: the lines containing `pattern` (a regular expression with `regex`: see the README). With
 // `line_numbers` each kept line starts with "N:". `error` is set for a bad regular expression.
 //
 // ```jai

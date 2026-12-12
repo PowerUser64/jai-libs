@@ -25,6 +25,7 @@
 #load "text.jai";
 #load "patterns.jai";
 #load "terminal.jai";
-#load "jacket_only.jai";
+#load "regex.jai";
+#load "interrupts.jai";
 #if OS == .WINDOWS #load "platform_windows.jai";
 else #load "platform_posix.jai";

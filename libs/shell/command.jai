@@ -122,6 +122,11 @@ Shell_Stage_Result :: struct {
 Shell_Options :: struct {
     trace: bool;            // `set -x`: print each command line to stderr, prefixed with "+ ", before it runs
     exit_on_error: bool;    // `set -e`: a failing command prints its error and ends the program with status 1
+
+    // How large a regular expression of [grep] and [sed] may be, at most 100,000; past it, it's an error. 10,000 is twice what a long one
+    // takes, or a list of 1,400 words. The worst of that size takes 0.25 ms for each byte of text, and the time grows with the
+    // size, so lower this for patterns that come from someone else (500 is plenty without `\pL`), and raise it for longer lists of words.
+    max_regex_instructions := 10_000;
 }
 shell_options: Shell_Options;
 

@@ -24,6 +24,8 @@ the_check_on_paths :: (t: *Test) {
     expect(why_not_inside(tprint("%/up/x", dir)) != "");
 } @test
 
+talloc_text :: (count: int) -> string { s := talloc_string(count); memset(s.data, #char "a", count); return s; }
+
 KNOWN :: "pear 3\napple 10\nfig 2\napple 10\nbanana -1\nApple 7\n";
 
 text_built_ins :: (t: *Test) {
@@ -331,6 +333,80 @@ regular_expressions :: (t: *Test) {
     free(text);
     expect(contains(error, "bad regular expression"), error);
 } @test
+
+regular_expressions_in_detail :: (t: *Test) {
+    // What's wrong is said in one line, for someone who wrote a pattern for grep.
+    Bad :: struct { pattern, want: string; }
+    for Bad.[.{"a(b", "`a(b`: missing closing )"}, .{"*a", "`*a`: nothing to repeat before *"}, .{"(a)\\1", "unknown escape \\1 (there are no backreferences)"},
+             .{"(?=a)b", "(there's no look-ahead or look-behind)"}, .{"b(?<!a)", "(there's no look-ahead or look-behind)"}, .{"\\<word\\>", "\\< isn't the edge of a word here: write \\b"},
+             .{"word\\>", "\\> isn't"}, .{"[a]\\<", "\\< isn't"}, .{"[]\\<]\\>", "\\> isn't"}, .{"\\Qa\\E\\<", "\\< isn't"}, .{"a\nb(", "`a\\nb(`: missing"}] {
+        for stage: bool.[false, true] {
+            error: string;
+            if stage {
+                p := to_pipeline(sed(it.pattern, "x", regex = true));
+                p.stdin = from_text("a\n");
+                _, error = run(p);
+            } else {
+                g: [..] string;
+                g, error = grep(string.["a"], it.pattern, regex = true);
+                free_lines(*g);
+            }
+            expect(contains(error, "bad regular expression") && contains(error, it.want) && !contains(error, "\n"), error);
+        }
+    }
+    long := talloc_string(5000);
+    memset(long.data, #char "(", long.count);
+    g, error := grep(string.["a"], long, regex = true);
+    expect(error.count > 100 && error.count < 300, error);
+    g, error = grep(string.["a"], tprint("%é(", talloc_text(99)), regex = true);
+    expect(contains(error, "aaa...`"), error);                                    // not half of the é
+
+    // What it matches, where engines differ: RE2's rules, with \\w, \\d, \\s and \\b about ASCII.
+    Case :: struct { pattern, text: string; want, ignore_case: bool; }
+    for Case.[.{"\\bword\\b", "a word.", true, false}, .{"\\bword\\b", "swords", false, false}, .{"^\\w+$", "caf\xc3\xa9", false, false}, .{"^[\\pL\\d_]+$", "caf\xc3\xa9", true, false}, .{"^.$", "\xc3\xa9", true, false},
+              .{"\xc3\x89", "\xc3\xa9", true, true}, .{"[[:alpha:]]", "1", false, false}, .{"[<\\>]", ">", true, false}, .{"^[[:alpha:]\\>]+$", "a>", true, false}, .{"\\Q\\<\\E", "\\<", true, false}, .{"(a|ab)(c|bcd)$", "abcd", true, false}, .{"", "", true, false}, .{"^$", "x", false, false},
+              .{"x", "\xff x", true, false}] {
+        g, error = grep(string.[it.text], it.pattern, regex = true, ignore_case = it.ignore_case);
+        expect_equal(error, "", it.pattern);
+        expect_equal(g.count == 1, it.want, tprint("% on %", it.pattern, it.text));
+        free_lines(*g);
+    }
+    Edit :: struct { pattern, replacement, text, want: string; all: bool; }
+    for Edit.[.{"(\\w+)@(\\w+)", "$2 at ${1}s", "ada@home, bob@work", "home at adas, work at bobs", true}, .{"(?P<key>\\w+)=(?P<value>\\w*)", "$value:${key}", "a=1 b=", "1:a :b", true},
+              .{"x*", "-", "abc", "-a-b-c-", true}, .{"x*", "-", "abc", "-abc", false}, .{"(a)|(b)", "[$1$2]", "ab", "[a][b]", true}, .{"a", "$$1", "a", "$1", true}, .{"(a)", "$1st$9", "a", "", true}, .{"$", "!", "end", "end!", true},
+              .{"", "-", "\xc3\xa9", "-\xc3\xa9-", true}, .{"b+", "$0$0", "abba", "abbbba", true}] {
+        s, edit_error := sed(string.[it.text], it.pattern, it.replacement, regex = true, all = it.all);
+        expect_equal(edit_error, "", it.pattern);
+        expect_equal(s, string.[it.want], it.pattern);
+        free_lines(*s);
+    }
+    // A pattern that's too large is refused, and how large is up to the program. Restored, as it's for the whole program.
+    saved := shell_options.max_regex_instructions;
+    defer shell_options.max_regex_instructions = saved;
+    g, error = grep(string.["a"], "(a?){1000}(b?){1000}(c?){1000}(d?){1000}(e?){1000}(f?){1000}", regex = true);
+    expect(contains(error, "too large") && contains(error, "shell_options.max_regex_instructions, now 10000"), error);
+    g, error = grep(string.["\xc3\xa9"], "^[\\pL_][\\pL\\pN_]*$", regex = true);
+    expect_equal(error, "");
+    free_lines(*g);
+    shell_options.max_regex_instructions = 500;
+    g, error = grep(string.["\xc3\xa9"], "^[\\pL_][\\pL\\pN_]*$", regex = true);
+    expect(contains(error, "now 500"), error);
+    shell_options.max_regex_instructions = 100_000;
+    g, error = grep(string.["f"], "(a?){1000}(b?){1000}(c?){1000}(d?){1000}(e?){1000}(f?){1000}", regex = true);
+    expect_equal(error, "");
+    free_lines(*g);
+    shell_options.max_regex_instructions = saved;
+    // Patterns that take a backtracking engine for ever.
+    slow := talloc_string(3000);
+    memset(slow.data, #char "a", slow.count);
+    began := current_time_monotonic();
+    for string.["^(a+)+$x", "(a*)*b", "(a|aa)+c", "(.*)(.*)(.*)(.*)(.*)d"] {
+        g, error = grep(string.[slow], it, regex = true);
+        expect_equal(g.count, 0);
+        free_lines(*g);
+    }
+    expect(to_milliseconds(current_time_monotonic() - began) < 10_000, "not in linear time");
+} @test @timeout(60)
 
 // What the README shows: a procedure of the caller's own around cmd, with a check of its own, and one as a stage.
 // `echo` stands in for git.

@@ -112,7 +112,8 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | vst3 | BSD-3-Clause; no right to the VST name or logo | |
 | whisper | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | zstd | BSD-3-Clause, chosen from BSD-3-Clause or GPL-2.0; divsufsort MIT | |
-| audio-plugin, dsp, midi, realtime, shell, testkit | MIT | |
+| audio-plugin, dsp, midi, realtime, testkit | MIT | |
+| shell | MIT; uniform and its parts as below | |
 | font | MIT; Noto Sans OFL-1.1 | |
 | uniform | MIT; parts translated from RE2 BSD-3-Clause; Lucent notice; Unicode License for its tables | |
 | staffpad-timestretch | **GPL-2.0-or-later**, for the whole program that uses it; PFFFT BSD-style. No other library imports it | |

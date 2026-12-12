@@ -52,12 +52,13 @@ The process layer runs against a real child process on every platform, including
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
 
 **The official Jai compiler:** not tried. The module passes the repository's check for forms known to be rejected there
-(`.github/official-forms`). `grep` and `sed` with `regex = true` need `Extensions/Regex`, which only Jacket has: elsewhere they
-return an error that says so, and everything else works without it (`jacket_only.jai`).
+(`.github/official-forms`). It needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io` (`interrupts.jai`), and
+[`shell/interp`](#scripts-under-jaic--interp-jacket-only) is for Jacket alone. `tools/translate` finds nothing in the module that the
+official compiler is known to refuse. The tests need Jacket.
 
 ## Getting it
 
-1. Copy `libs/shell/` into `modules/` beside your program, or
+1. Copy `libs/shell/` and `libs/uniform/` (its regular expressions) into `modules/` beside your program, or
 2. `jaic main.jai -import_dir path/to/jai-libs/libs`, or
 3. `jacket dep add <this repository> --name shell --module libs/shell`, then `jacket run`.
 
@@ -300,6 +301,26 @@ in well under a second, in constant memory, except `sort` and `tail`, which must
   of whole numbers, without padding, and an unmatched brace leaves its text as it is.
 - Paths, as text only: `shell_basename`, `shell_dirname`.
 
+### Regular expressions
+
+With `regex = true`, `grep` and `sed` take the syntax of RE2 and Go, from [uniform](../uniform/README.md#the-syntax), this repository's library for
+it: `[a-z]`, `\d \w \s \b`, `* + ? {2,5}`, lazy with a `?` after, `(...)`, `(?P<name>...)`, `|`, `^ $` for the line, `(?i)`, `[[:alpha:]]`, `\pL`. In a
+replacement, `$1`, `${1}`, `$name` and `${name}` are groups, `$0` is the whole match, and `$$` a dollar sign. (`sed` writes `\1` and `&` for those.)
+
+- **No backreferences and no look-ahead or look-behind,** because the time is linear in the text, whatever the pattern. They're errors.
+- **`\w`, `\d`, `\s` and `\b` are about ASCII,** as in `LC_ALL=C grep`. `\w` isn't `é`: write `[\pL\pN_]` for letters and digits of every script.
+- **`\<` and `\>` are errors,** with a hint to write `\b`. In GNU's `grep` they're the edges of a word, and in RE2 the characters themselves, so such a
+  pattern would match nothing and say nothing.
+- **Text that isn't UTF-8** doesn't stop a search: its stray bytes match only `\C`.
+- **What's wrong with a pattern** is in the error, in one line: ``bad regular expression `a(b`: missing closing )``. A stage with a bad one fails the pipeline.
+- **How large a pattern may be:** 10,000 instructions, set by `shell_options.max_regex_instructions`, at most 100,000. A letter takes one, `\pL` about
+  1,100, `x{100}` a hundred times what `x` does. Long patterns written by hand stay under 5,000, and a list of 1,400 words fits. Past it, or past uniform's other limits (256 KiB, 1000
+  parentheses within each other, the memory and work of compiling), it's an error that says "too large", and nothing has been searched.
+- **Patterns from someone else** are safe to compile, but they can be slow: the worst that fits takes 0.25 ms for each byte, so 4 minutes for one line of a
+  megabyte, and a timeout stops a stage only between lines. The time grows with the size. For such patterns, set the limit to 500, which is
+  enough for anything without `\pL`.
+- **Speed:** 10 to 180 MB a second for ordinary patterns on an x64 desktop, with `-o`. Plain text (no `regex`) is faster: about 600 MB a second.
+
 ### This program's own input and output
 
 `echo`, `prompt(question)`, `die(message, code)`, `is_terminal(.STDOUT)`, and `colored(text, .RED)`, which honours
@@ -379,8 +400,8 @@ What Jacket's stdlib provides, and why this library starts its own processes:
   `platform_posix.jai` (`posix_spawn` with `addchdir_np`, which needs glibc 2.29+ or macOS 10.15+) and
   `platform_windows.jai` (`CreateProcessW` with `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, so concurrent spawns don't
   inherit each other's pipes).
-- Used as they are: `String`, `Thread`, `Sort`, `File_Utilities` (whether a folder exists), and where the compiler
-  is Jacket `Extensions/Regex` (linear time, no backtracking) for `grep` and `sed`, and the Ctrl-C flag of `Extensions/Io`.
+- Used as they are: `String`, `Thread`, `Sort`, `File_Utilities` (whether a file or folder exists), and where the compiler is Jacket the
+  Ctrl-C flag of `Extensions/Io`. Regular expressions are this repository's own [uniform](../uniform/README.md).
 
 Children start with no blocked signals and SIGPIPE at its default. For this program's own writes to a pipe, a closed
 reader is an EPIPE rather than this program dying: pump threads block SIGPIPE on Linux, where it goes to the writing
@@ -431,7 +452,15 @@ No outside users yet, so these were made without a transition. From 0.1.0, the f
   reported even if its reader had gone.
 - `start` gives an error when nothing could be started, rather than a job that `wait` reports on.
 - `sort -n` compares exactly. `glob_match`'s `*`, `?` and `[...]` don't match `/`, as its comment always said.
-- `grep` and `sed` with `regex` give an error on a compiler without `Extensions/Regex`.
+- `grep` and `sed` with `regex = true` use uniform (RE2's rules) and not Jacket's `Extensions/Regex` (Rust's). Over 420,000 random patterns and texts,
+  the matches and replacements were the same except for these:
+  - `\w`, `\d`, `\s`, `\b` and their opposites are about ASCII. They took letters, digits and spaces of every script.
+  - In a class, `--`, `&&` and `[` are themselves: no `[a-z&&[^b]]` and no class within a class.
+  - In text that isn't UTF-8, `.` and classes such as `[^a]` also take a surrogate and a character written with too many bytes.
+  - Refused now: `(?x)`, `(?-u)`, `a**`, `a{2}{3}`, `\u00e9` (write `\x{e9}`), long names such as `\p{Alphabetic}` and `\p{Uppercase_Letter}` (write `\pL`,
+    `\p{Lu}`), counts over 1000, `\<` and `\>`. Accepted now: `\Q...\E`, `\C`, `\101`, a `{` that begins no count. `\b{start}` is a `\b` and then the text.
+  - It takes 4 to 12 times as long.
+  - The error says what's wrong with the pattern.
 - A child's stderr is this program's, with no pipe in between. An error message no longer has the end of stderr unless
   `c.stderr = CAPTURE`.
 - `start` and `timeout_ms` put commands in a process group of their own, and take away a terminal as stdin; see
@@ -441,4 +470,5 @@ No outside users yet, so these were made without a transition. From 0.1.0, the f
 ## License
 
 MIT, like the rest of this repository. All code here is new. Error and option behaviour is modelled on the tools
-above, but no code is taken from them.
+above, but no code is taken from them. A program that uses it also holds uniform, most of which is translated
+from RE2: MIT and BSD-3-Clause, with two smaller notices, which the program has to carry ([uniform's license section](../uniform/README.md#license)).

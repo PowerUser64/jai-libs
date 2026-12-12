@@ -20,9 +20,9 @@ Where the answers come from:
 | Works | 6 | The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line |
 | Worked with other code | 5 | The same, but with code that isn't quite what's here. Its line says what differs |
 | Works in part | 8 | Some of it ran there, and something is missing or failed, or its main use was never tried. Its line says what |
-| Nothing found | 5 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
+| Nothing found | 6 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
 | Unknown | 1 | Something in it may not work there, and nothing has shown either way |
-| Doesn't work | 12 | It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile |
+| Doesn't work | 11 | It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile |
 
 ## The libraries
 
@@ -61,7 +61,7 @@ Where the answers come from:
 | font | Works | Round 9, linux-x64. Tests: 21 passed, 0 failed, 0 skipped. `hello` and `render_text` ran. Archive: none | — | — |
 | midi | Works | Round 8, linux-x64. Tests: 38 passed, 0 failed, 0 skipped. `hello`, `dump_smf` and `write_melody` ran. Archive: none | — | — |
 | realtime | Doesn't work | Round 9, linux-x64. Tests: 0 passed, 0 failed, 0 skipped. The library can't be imported. Archive: none | `Allocator`, `Allocator_Mode` and `Type` aren't found there | nobody yet |
-| shell | Doesn't work | Nothing has run there | delete_directory_tree is Jacket's (2 places)<br>the module "Extensions/Regex" is Jacket's<br>the module "Extensions/Io" is Jacket's | ci/shell-cmd<br>ci/uniform<br>ci/shell-cmd |
+| shell | Nothing found | Nothing has run there | — | a round that tries it |
 | testkit | Doesn't work | Nothing has run there | the module "Extensions/Testing" is Jacket's | ci/build-port-2 |
 | uniform | Nothing found | Nothing has run there | — | a round that tries it |
 | staffpad-timestretch | Doesn't work | Round 9, linux-x64. Tests: 0 passed, 0 failed, 0 skipped. No example or test file compiled. Archive: none | a random number is worked out as a float64 there, where a float32 is wanted | nobody yet |
