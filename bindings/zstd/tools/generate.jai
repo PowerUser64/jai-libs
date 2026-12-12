@@ -66,15 +66,32 @@ fix_ternaries :: (path: string) {
     write_entire_file(path, text);
 }
 
-// The value of `NAME :: 123;` in the generated text.
+// The value of `NAME :: 123;` in the generated text. Decimal digits, with a C suffix such as u or l at most: anything else, such as `31-5` or `0x1b`, stops
+// this script, as working out the value is the compiler's part.
 constant_number :: (text: string, name: string) -> int {
+    start := tprint("% :: ", name);
     for line: split(text, "\n") {
-        start := tprint("% :: ", name);
         if !begins_with(line, start) continue;
-        value, ok := string_to_int(slice(line, start.count, line.count - start.count));
-        if ok return value;
+        value := slice(line, start.count, line.count - start.count);
+        end := find_index_from_left(value, #char ";");
+        if end >= 0 value.count = end;
+        value = trim(value);
+        digits := 0;
+        number := 0;
+        while digits < value.count && value[digits] >= #char "0" && value[digits] <= #char "9" {
+            number = number * 10 + cast(int) (value[digits] - #char "0");
+            digits += 1;
+        }
+        plain := end >= 0 && digits > 0 && digits < 10 && (digits == 1 || value[0] != #char "0");   // a leading 0 is octal in C
+        for digits..value.count - 1 {
+            c := to_lower(value[it]);
+            if c != #char "u" && c != #char "l" plain = false;
+        }
+        if plain return number;
+        print("% isn't a plain number in the output, but \"%\"\n", name, value);
+        exit(1);
     }
-    print("expected a whole number for % in the output\n", name);
+    print("expected % in the output\n", name);
     exit(1);
     return 0;
 }
