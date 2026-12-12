@@ -117,7 +117,7 @@ jobs:
         run: jaic tools/fetch_pluginval.jai -interp
       # The components are installed where the system looks, and the registrar restarted so it finds them at once.
       - name: Validate the Audio Units with auval
-        if: runner.os == 'macOS'
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
           cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
@@ -195,6 +195,8 @@ jobs:
           done
           cp ../../LICENSE plugins/licenses/jai-libs-LICENSE
           cp ../../NOTICE plugins/licenses/jai-libs-NOTICE
+          cp examples/faust_lowpass/NOTICE plugins/licenses/Lowpass-licenses/Faust-libraries-NOTICE
+          cp examples/faust_reverb/NOTICE plugins/licenses/Reverb-licenses/Faust-libraries-NOTICE
           echo "https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > plugins/licenses/source.txt
           tar -czf plugins.tar.gz plugins
       - name: Keep them for two weeks
