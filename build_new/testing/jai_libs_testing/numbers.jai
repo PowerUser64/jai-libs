@@ -27,6 +27,8 @@ assert_that :: (value: $T, matcher: Matcher, loc := #caller_location) -> bool {
         case .GREATER;  words = "greater than"; if v > limit  holds = true;
         case .AT_LEAST; words = "at least";     if v >= limit holds = true;
     }
+    if is_nan(v)     holds = false;     // by its bits, whatever the comparisons say
+    if is_nan(limit) holds = false;
     if !holds record_failure(tprint("got %, expected % %", v, words, limit), loc);
     return holds;
 }
