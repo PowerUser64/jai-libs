@@ -101,6 +101,6 @@ since	faust	b87459178e41574d	code	What was tried names libm for the linker, whic
 since	ffmpeg	2df654162856a0c6	code	What was tried hadn't the latest change to how a subtitle's times are worked out, as `float64` all the way
 since	llvm-faust	59fa626165f01051	code	What ran names libm for the linker, which isn't here yet
 since	sqlite	43b6ffd1c89a0956	code	What was tried had `Sqlite_C` as a second import of the raw module, and it's another name for it now
-since	audio-plugin	367b30feeac268b0	code	What ran is here now. It hadn't some changes since: the text "nan" is refused as a value, what's taken for the end of an Audio Unit's ramp, and which bundles a build on macOS refuses
+since	audio-plugin	2a6823837756d550	code	What ran is here now. It hadn't some changes since: the text "nan" is refused as a value, "inf" is the range's end, what's taken for the end of an Audio Unit's ramp, and which bundles a build on macOS refuses
 since	dsp	deb6b34aad9289d3	code	What ran hadn't three changes: `design_rbj` refuses an infinite `q`, an impossible shelf slope gives a NaN where `sqrt` of a negative number is 0, and a number's sign is read from its bits
 since	testkit	d7a5304c73975a38	code	What ran looks for a NaN by its bits, from ci/nan-tests, which isn't here yet
