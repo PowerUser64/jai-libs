@@ -32,9 +32,10 @@ Orm_Id :: struct(Target: Type, Key: Type = s64) {
 operator == :: (a: Orm_Id($T, $K), b: Orm_Id(T, K)) -> bool { return a.value == b.value; }
 
 // The `Orm_Id` of a stored row. With a text key it shares the row's string.
-id_of :: (row: $T) -> Orm_Id(T, #run orm_key_type(T)) #modify { return orm_id_modify(T); } {
+id_of :: (row: $T) -> Orm_Id(T, #run orm_key_type(T)) #modify { ok, message := orm_id_modify(T); return ok, message; } {
     out: Orm_Id(T, #run orm_key_type(T));
-    out.value = cast(type_of(out.value)) #insert #run tprint("row.%;", single_key_member(T));
+    key := #insert #run tprint("row.%;", single_key_member(T));
+    out.value = cast(type_of(out.value)) key;
     return out;
 } @UseResult
 
@@ -60,6 +61,8 @@ Model_Column :: struct {
     on_update: string;
     as_text: bool;
     as_json: bool;
+    inside_json: bool;       // Not a column, but a place in one with @json, as a filter sees it.
+    json_enums: Json.Json_Enums;    // For that: how an enum there is stored.
     as_blob: bool;
     renamed_from: string;
     notes: [] string;
@@ -145,6 +148,8 @@ model_problem :: (T: Type) -> string {
         if !it.sql_type {
             return tprint("%.%: % has no SQL form. Use a supported type, or add @ignore, or @json", info.name, it.member, type_text(it.type));
         }
+        bad_json := json_column_problem(info, it);
+        if bad_json return bad_json;
         for other: columns {
             if it_index < 0 break;
             if *other != *it && other.name == it.name {
@@ -321,7 +326,7 @@ create_indexes_sql :: (T: Type, table := "") -> string {
 // A model with `@vector` members also gets their vec1 tables and the triggers keeping them in step, which needs vec1
 // enabled on the connection: `enable_sqlite_vectors()` from `sqlite/vector`. Then it runs in one transaction.
 create_table :: (db: $D, $T: Type) -> Sqlite_Error
-#modify { return orm_model_modify(T, D); } {
+#modify { ok, message := orm_model_modify(T, D); return ok, message; } {
     SQL :: #run -> string {
         return tprint("%1;\n%2%3", create_table_sql(T), create_indexes_sql(T), create_vectors_sql(T));
     };
@@ -363,7 +368,7 @@ create_table :: (db: $D, $T: Type) -> Sqlite_Error
 // }
 // ```
 create_tables :: (db: $D, $schema: [] Type, $call := #caller_code) -> Sqlite_Error
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     SQL :: #run schema_sql(schema, call);
     conn := orm_db(db);
     if in_transaction(conn) {
@@ -512,7 +517,7 @@ add_columns :: (out: *[..] Model_Column, info: *Type_Info_Struct, member_prefix:
 
         if is_poly(c.value_type, type_info(Orm_Id(Orm_Nullable(int)))) {
             c.target = id_target(c.value_type);
-            c.reference_table = table_name(xx c.target);
+            c.reference_table = table_name(type_of_info(c.target));
             key := single_key_name(c.target);
             c.reference_column = key;
         }
@@ -707,7 +712,7 @@ append_column_sql :: (b: *String_Builder, c: Model_Column, info: *Type_Info_Stru
         if c.on_update print_to_builder(b, " ON UPDATE %", c.on_update);
     }
     if c.as_json print_to_builder(b, " CHECK (json_valid(%))", sql_name(c.name));
-    fixed := fixed_blob_size(c.value_type);
+    fixed := ifx c.as_json then 0 else fixed_blob_size(c.value_type);
     if fixed > 0 {
         column := sql_name(c.name);
         if c.nullable print_to_builder(b, " CHECK (% IS NULL OR length(%) = %)", column, column, fixed);
@@ -750,7 +755,7 @@ add_after_parents :: (out: *[..] Type, schema: [] Type, done: [] bool, index: in
     for columns_for_checks(cast(*Type_Info_Struct) schema[index]) {
         if !it.target continue;
         for parent, parent_index: schema {
-            if (cast(*Type_Info) parent) == xx it.target add_after_parents(out, schema, done, parent_index);
+            if (cast(*Type_Info) parent) == it.target add_after_parents(out, schema, done, parent_index);
         }
     }
     array_add(out, schema[index]);
@@ -811,8 +816,22 @@ default_mismatch :: (info: *Type_Info_Struct, c: Model_Column) -> string {
     return "";
 }
 
+// Why a @json member can't be stored, or "".
+json_column_problem :: (info: *Type_Info_Struct, c: Model_Column) -> string {
+    if !c.as_json return "";
+    if note_value(c.notes, "json") return tprint("%.%: @json takes no options on a column. They go on the members of what it stores", info.name, c.member);
+    return Json.json_problem(c.value_type, tprint("%.%", info.name, c.member));
+}
+
+// The type that some type info is of. A cast from `*Type_Info` to `Type` is refused by the official compiler, and what `*info` points at
+// is the same thing as a Type.
+type_of_info :: (t: *Type_Info) -> Type {
+    info := t;
+    return (cast(*Type) *info).*;
+}
+
 type_text :: (t: *Type_Info) -> string {
-    return tprint("%", << cast(*Type) *t);
+    return tprint("%", type_of_info(t));
 }
 
 // ---- Notes --------------------------------------------------------------------------------------------------------

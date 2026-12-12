@@ -40,6 +40,9 @@ else #if OS == .MACOS && CPU == .X64   sqlite3_lib :: #library,no_dll "../lib/ma
 else #if OS == .WINDOWS && CPU == .X64 sqlite3_lib :: #library,no_dll "../lib/windows-x64/sqlite3";
 else #assert false "sqlite: no prebuilt library for this OS and CPU";
 
+// Jacket links libm by itself. The official compiler links only what's named, and SQLite's math functions need it.
+#if OS == .LINUX sqlite3_m :: #system_library,link_always "libm";
+
 // sqlite3.c calls these Win32 functions directly. MSVC objects name only the CRT, so say so here.
 #if OS == .WINDOWS kernel32 :: #system_library,link_always "kernel32";
 

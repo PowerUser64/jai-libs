@@ -360,6 +360,28 @@ refuses_nans :: (t: *Test) {
     expect_equal(beta, 0.0);
 } @test
 
+// The steepest slope for a gain makes the number under the root 0: 1 / slope = 1 - 2 / (A + 1/A), with A = 10^(gain / 40). That's 1.89595
+// at 24 dB, and as much at -24 dB, and 5.02861 at 12 dB.
+refuses_impossible_slopes_and_an_infinite_q :: (t: *Test) {
+    Slope :: struct { slope, gain_db: float64; possible: bool; }
+    for Slope.[.{ 1.89, 24, true }, .{ 1.90, 24, false }, .{ 1.89, -24, true }, .{ 1.90, -24, false }, .{ 3, 24, false }, .{ 10, 12, false }, .{ 3, 12, true }] {
+        name := tprint("slope % at % dB", it.slope, it.gain_db);
+        q := rbj_q_from_slope(it.slope, it.gain_db);
+        is_number := q == q;
+        expect_equal(is_number, it.possible, name);
+        for kind: Dsp_Filter_Kind.[.LOW_SHELF, .HIGH_SHELF] {
+            c, error := design_rbj(kind, 500, 48000, q, it.gain_db);
+            expect_equal(error, ifx it.possible then "" else "dsp.design_rbj: q must be positive", name);
+            // Its poles are inside the unit circle, so it dies away.
+            if it.possible expect(abs(c.a2) < 1, name);
+        }
+    }
+    _, error := design_rbj(.PEAKING, 500, 48000, FLOAT64_INFINITY, 6);
+    expect_equal(error, "dsp.design_rbj: q must be finite");
+    _, error = design_rbj(.BANDPASS, 500, 48000, rbj_q_from_bandwidth(0, 500, 48000)); // no width at all
+    expect_equal(error, "dsp.design_rbj: q must be finite");
+} @test
+
 #scope_file
 
 design_golden :: (c: Golden_Sos_Case) -> Sos, string {

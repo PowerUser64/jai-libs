@@ -11,16 +11,10 @@
 #import "opus";
 
 #scope_file
-#if OS == .WINDOWS FFMPEG_ARCHIVE :: "ffmpeg.lib"; else FFMPEG_ARCHIVE :: "libffmpeg.a";
-#if OS == .LINUX && CPU == .X64        FFMPEG_PLATFORM :: "linux-x64";
-else #if OS == .LINUX                  FFMPEG_PLATFORM :: "linux-arm64";
-else #if OS == .MACOS && CPU == .ARM64 FFMPEG_PLATFORM :: "macos-arm64";
-else #if OS == .MACOS                  FFMPEG_PLATFORM :: "macos-x64";
-else                                   FFMPEG_PLATFORM :: "windows-x64";
-HAS_FFMPEG :: #run file_exists(tprint("%../../ffmpeg/lib/%/%", #filepath, FFMPEG_PLATFORM, FFMPEG_ARCHIVE));
+Here :: #import,dir "ffmpeg_here";
 #scope_export
 
-#if HAS_FFMPEG {
+#if Here.HAS_FFMPEG {
     FC :: #import "ffmpeg/c";
     #import "ffmpeg"; // plainly, as a program using both would: their public names must coexist
 
@@ -130,6 +124,6 @@ HAS_FFMPEG :: #run file_exists(tprint("%../../ffmpeg/lib/%/%", #filepath, FFMPEG
     } @test
 } else {
     ffmpeg_interop :: (t: *Test) {
-        skip(t, tprint("bindings/ffmpeg/lib/%/% isn't here: run `jaic build.jai -interp -- libs ffmpeg`", FFMPEG_PLATFORM, FFMPEG_ARCHIVE));
+        skip(t, tprint("bindings/ffmpeg/lib/%/% isn't here: run `jaic build.jai -interp -- libs ffmpeg`", Here.FFMPEG_PLATFORM, Here.FFMPEG_ARCHIVE));
     } @test
 }

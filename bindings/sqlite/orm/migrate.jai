@@ -117,7 +117,7 @@ load_migrations :: (folder: string, loc := #caller_location) -> [] Orm_Migration
 // }
 // ```
 migrate :: (db: $D, migrations: [] Orm_Migration, allow_modified := false, allow_out_of_order := false, code: [] Orm_Migration_Code = .[]) -> applied: int, Sqlite_Error
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     applied, err := run_migrations(orm_db(db), migrations, allow_modified, allow_out_of_order, code);
     return applied, err;
 }
@@ -125,7 +125,7 @@ migrate :: (db: $D, migrations: [] Orm_Migration, allow_modified := false, allow
 // Where each migration stands, in version order, without changing anything but creating the ledger table. The array and
 // its names are in `context.allocator`: free them with `free_rows`, or pass `,, temp`.
 migration_status :: (db: $D, migrations: [] Orm_Migration) -> [] Orm_Migration_State, Sqlite_Error
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     states, err := migration_states(orm_db(db), migrations);
     return states, err;
 } @UseResult
