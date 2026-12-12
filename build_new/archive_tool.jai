@@ -111,12 +111,14 @@ fetch :: (name: string, holder: int, base_given: string) {
     unpacking := owned(l.folder, .UNPACKING, token);
     made := make_place(unpacking, new = true);
     if made.count die("%", made);
-    aside := path_of(unpacking);
+    held, not_held := hold_folder(unpacking);
+    if not_held.count die("%", not_held);
+    aside := held.path;      // for curl and tar. They can't be sent elsewhere by a link in its place: see owned.jai
 
     PACKED :: "package";
     base := ifx base_given.count then base_given else PREBUILT_BASE;
     give_up_on = unpacking;
-    download(tprint("%/%-%/%", base, l.name, l.version, p.asset), unpacking, PACKED, only_https = !base_given.count);
+    download(tprint("%/%-%/%", base, l.name, l.version, p.asset), unpacking, aside, PACKED, only_https = !base_given.count);
     got := checksum_of(path_of(unpacking, PACKED));
     if got != want die("% isn't the package it should be, so nothing was unpacked: its SHA-256 is %, and %/tools/prebuilts.sha256 says %", p.asset, got, l.folder, want);
 
@@ -124,7 +126,9 @@ fetch :: (name: string, holder: int, base_given: string) {
     if !has(names, p.marker) die("% holds no %", p.asset, p.marker);
     problem := make_folders(unpacking, FILES);
     if problem.count die("%", problem);
-    new_files := unpack(aside, PACKED, p, names);
+    new_files := unpack(unpacking, aside, PACKED, p, names);
+    release_folder(*held);
+    if kind_of(unpacking) != .FOLDER || kind_of(unpacking, FILES) != .FOLDER die("% isn't the folder that it was when % was unpacked, so something else is changing it", path_of(unpacking), p.asset);
 
     b: String_Builder;
     print_to_builder(*b, "%\n", want);
@@ -197,11 +201,11 @@ RETRY_WAITS_S :: int.[2, 8];
 
 // Downloads to one side, so that being stopped can't leave part of a file under the name that's used. A failed connection is tried
 // again, since one can be lost on the way; an answer from the server isn't, whatever it says, and neither is a certificate that doesn't check out.
-download :: (url: string, unpacking: Owned, name: string, only_https: bool) {
+download :: (url: string, unpacking: Owned, aside: string, name: string, only_https: bool) {
     print("GET %\n", url);
     part := copy_string(tprint("%.part", name));
     command := start_with("curl");
-    array_add(*command, ..curl_arguments(url, path_of(unpacking, part), only_https));
+    array_add(*command, ..curl_arguments(url, tprint("%/%", aside, part), only_https));
     for attempt: 0..RETRY_WAITS_S.count {
         result, output, error := run_command(..command, capture_and_return_output = true);
         if result.type == .FAILED_TO_LAUNCH || (result.type == .EXITED && result.exit_code == NOT_FOUND) die("can't start curl, which downloads the archives. Is it installed, and on PATH?");
@@ -287,12 +291,15 @@ wanted_files :: (folder: string, packed: string, p: Package) -> [..] string {
 }
 
 // Unpacks, and checks that what's there is what was listed. Returns the folder that holds the wanted files, in the folder of the unpacking.
-unpack :: (aside: string, packed: string, p: Package, wanted: [] string) -> string {
+unpack :: (unpacking: Owned, aside: string, packed: string, p: Package, wanted: [] string) -> string {
     inside := cut(p.inside, 0, p.inside.count - 1);
-    run_tar(aside, "-x", "-m", "--no-same-owner", "--no-same-permissions", "-f", packed, "-C", FILES, inside);
+    into, not_held := hold_folder(unpacking, FILES);
+    if not_held.count die("%", not_held);
+    run_tar(aside, "-x", "-m", "--no-same-owner", "--no-same-permissions", "-f", packed, "-C", into.path, inside);
+    release_folder(*into);
     // From the folder that tar was given down, as a link could be on the way too.
     found: [..] string;
-    collect_files(tprint("%/%", aside, FILES), "", *found);
+    collect_files(path_of(unpacking, FILES), "", *found);
     for wanted if !has(found, tprint("%1%2", p.inside, it)) die("% listed %, but unpacking it didn't write it", p.asset, it);
     for found {
         if !begins(it, p.inside) die("unpacking % wrote %, outside what was asked for", p.asset, it);

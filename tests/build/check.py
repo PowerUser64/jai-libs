@@ -150,7 +150,7 @@ def installed():
     return (lib / ARCHIVE).exists() and (lib / ARCHIVE).read_bytes() == GOOD and (lib / "more/extra.txt").read_bytes() == EXTRA and stamp.exists()
 
 def nothing_left():
-    return sorted(p.name for p in (tiny / "lib").iterdir()) == [HOST] and not any(p.name.startswith(("r-", "new-build")) for p in (tiny / ".build").iterdir())
+    return sorted(p.name for p in (tiny / "lib").iterdir()) == [HOST] and [p.name for p in (tiny / ".build").iterdir()] == ["run.lock"]
 
 def snapshot(folder):
     return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
@@ -391,6 +391,47 @@ def outside():
             write(kept, "kept")
         check(True in swapped and False in swapped, f"links were swapped in before and inside: {swapped}")
         unharmed("a link swapped in", was)
+    # A link that's put in a program's folder before the compiler writes there. On Linux the compiler has the folder itself, so it can't be sent elsewhere.
+    if sys.platform == "linux":
+        fresh()
+        write(marker_folder / "tests", "mine"); write(marker_folder / "i" / "mine.txt", "mine")
+        with_those = snapshot(marker_folder)
+        swapped = said = 0
+        for i in range(8):
+            stop = threading.Event()
+            def swap():
+                nonlocal swapped
+                while not stop.is_set():
+                    for p in (x / ".build").glob("r-*/p1-*"):
+                        try: p.rename(f"{p}-was"); p.symlink_to(marker_folder); swapped += 1; return
+                        except OSError: pass
+            thread = threading.Thread(target=swap); thread.start()
+            ran = build("test", "x")
+            stop.set(); thread.join()
+            said += ran.code != 0 and "something else is changing it" in ran.out
+            check(snapshot(marker_folder) == with_those, f"round {i}: the compiler wrote nothing where the link leads", snapshot(marker_folder))
+        check(swapped > 0 and said > 0, f"a link took the place of a program's folder {swapped} times, {said} of them in time to be seen", ran.out)
+        shutil.rmtree(marker_folder / "i"); (marker_folder / "tests").unlink()
+
+    # A library that can't be written, with its archive there.
+    if not WINDOWS and os.geteuid() != 0:
+        clear()
+        libs()
+        shutil.rmtree(tiny / ".build", ignore_errors=True)
+        for p in (tiny / "lib", tiny): p.chmod(0o555)
+        try:
+            passes("a library that can't be written, with a good archive", libs("offline"), "here, and matches")
+            check(not (tiny / ".build").exists() and not list((repo / ".build").glob("r-*")), "its run was in the repository's own .build, and is gone")
+        finally:
+            for p in (tiny, tiny / "lib"): p.chmod(0o755)
+
+    # On Linux a folder can be called a\\b, and it isn't b in a.
+    if sys.platform == "linux":
+        one, other = scratch / "clones" / "a\\b", scratch / "clones" / "a" / "b"
+        for clone in (one, other): shutil.copytree(repo, clone, symlinks=True, ignore=shutil.ignore_patterns(".build", "lib"))
+        p = subprocess.run([compiler, str(one / "build_new.jai"), "-", "libs", "tiny", BASE], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        check((one / "bindings/tiny/lib" / HOST / ARCHIVE).exists() and not (other / "bindings/tiny/lib").exists() and not (other / ".build").exists(), "a clone with a backslash in its path is the one that's changed", p.stdout.decode(errors="replace"))
+        shutil.rmtree(scratch / "clones")
     shutil.rmtree(x, ignore_errors=True)
     clear()
 
@@ -509,6 +550,16 @@ def changes_under_way():
     write(lib / "more/extra.txt", EXTRA)
     refuses("offline, after a fetch that was killed as it put files in place", libs("offline"), "so the old ones are back", "from an older release")
     unchanged("that", was)
+    # One of them can't go back. Nothing that's aside is lost, however often it's tried.
+    clear()
+    for name, text in ((ARCHIVE, "older"), ("more/extra.txt", "older extra"), (".prebuilt.sha256", "1" * 64 + "\n")): write(old / name, text)
+    write(lib / "more/extra.txt/mine.txt", "mine")
+    for i in (1, 2):
+        refuses(f"old files that can't all go back, try {i}", libs("offline"), "can't be put back", "in the way")
+        check((old / ARCHIVE).read_text() == "older" and (old / "more/extra.txt").read_text() == "older extra" and not (lib / ARCHIVE).exists(), "they're still aside", list((tiny / "lib").rglob("*")))
+    shutil.rmtree(lib / "more/extra.txt")
+    refuses("once nothing is in the way", libs("offline"), "so the old ones are back")
+    check((lib / ARCHIVE).read_text() == "older" and (lib / "more/extra.txt").read_text() == "older extra", "they're back")
     clear()
     write(lib / ARCHIVE, "built here"); write(lib / ".prebuilt.sha256", "")
     passes("an archive with an empty record counts as built here", libs(), "built here")
@@ -556,7 +607,7 @@ def locks():
         except OSError: pass
         time.sleep(0.02)
     check(bool(text) and text.startswith(f"{p.pid}\n"), "a run holds a lock with its process in it", text)
-    refuses("a second run meanwhile", libs(), f"process {p.pid}")
+    refuses("a second run meanwhile", libs(), "another run of this build is working in")
     kill(p)
     passes("a run after that one is killed", libs(), "taking it over", "fetched")
     check(nothing_left() and snapshot(lib) == good, "it's all in place, and nothing else is", list((tiny / "lib").rglob("*")))
@@ -965,7 +1016,7 @@ def tests():
     shutil.rmtree(folder / "tests")
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\npasses :: () { expect(true); } @test\n')
     passes("only passing tests", build("test", name))
-    check(not list((folder / ".build").iterdir()), "then nothing stays", list((folder / ".build").iterdir()))
+    check([p.name for p in (folder / ".build").iterdir()] == ["run.lock"], "then only the lock's file stays", list((folder / ".build").iterdir()))
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\npasses :: () { expect(nonsense); } @test\n')
     ran = build("test", name)
     refuses("tests that don't compile", ran, "they didn't compile")
@@ -984,6 +1035,13 @@ def tests():
     both = [subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "test", name], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(3)]
     said = [p.communicate()[0].decode(errors="replace") for p in both]
     check(any(p.returncode == 0 for p in both) and all(p.returncode == 0 or "another run of this build" in t for p, t in zip(both, said)), "several at once: one runs, and the others say why they don't", said)
+    write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\n#load "more/loaded.jai";\na :: () { expect(true); } @test\n')
+    write(folder / "tests" / "more" / "loaded.jai", '#load "deeper.jai";\nin_a_loaded_file :: () { expect(false); } @test\n')
+    write(folder / "tests" / "more" / "deeper.jai", 'in_one_that_it_loads :: () { expect(false); } @test\n')
+    ran = build("test", name)
+    check(ran.code != 0 and all(f"FAIL test outcomes.{n}:" in ran.results for n in ("in_a_loaded_file", "in_one_that_it_loads")) and "1 passed, 2 failed" in ran.results, "tests in files that a test file loads are run too", ran.results)
+    shutil.rmtree(folder / "tests" / "more")
+    write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\na :: () { expect(true); } @test\n')
     write(folder / "jai-libs.toml", 'version = "1"\narchive = "outcomes"\n')
     refuses("tests whose archive isn't here", build("test", name), "its archive isn't here")
     write(folder / "jai-libs.toml", 'version = "1"\n')
@@ -1123,6 +1181,9 @@ def imports():
     limit.write_text(text.replace("EXAMPLE_TIME_LIMIT_S :: 120;", "EXAMPLE_TIME_LIMIT_S :: 2;"))
     write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\nmain :: () { sleep_milliseconds(60000); }\n')
     refuses("an example that hangs", build("examples", "middle"), "killed after 2 s")
+    if not WINDOWS:
+        write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\n#import "Process";\nmain :: () { p: Process; create_process(*p, "sh", "-c", "sleep 6 &", kill_process_if_parent_exits = false); }\n')
+        refuses("an example that ends well and leaves something running that holds its output", build("examples", "middle"), "something it started still held its output")
     limit.write_text(text)
     for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
 

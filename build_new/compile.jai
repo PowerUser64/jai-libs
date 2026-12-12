@@ -13,7 +13,8 @@ Program :: struct {
     path: string;              // the executable
     used: [..] string;         // names of this repository's libraries that it brought in, each once
     loaded: [..] string;       // the same, for those whose file it read with #load rather than #import
-    tests: [..] Found_Test;    // the procedures noted @test in the files given, in name order
+    tests: [..] Found_Test;    // the procedures noted @test in the main program's files, in name order
+    own_files: [..] string;    // the files given, and those of this repository that they #load: the main program
     same_names: [..] string;   // names that more than one of those has. They can't be told apart on a command line, so none of them is in `tests`
 }
 
@@ -29,20 +30,29 @@ Compile_Request :: struct {
     tests: bool;               // find @test procedures, and add a main that runs the one named on the command line
 }
 
-// This run's own folder in its library's .build, for its programs and its tests' files. It's made at the start, with a name that can't be guessed, and cleared at the end
-// unless something failed. A run that was killed leaves its own, which the next one clears.
+// This run's own folder, for its programs and its tests' files: in its library's .build, or in the repository's own when the library can't be written, as with a library that's there to be used only.
+// It's made at the start, with a name that can't be guessed, and cleared at the end unless something failed. A run that was killed leaves its own, which the next one there clears.
 this_run: Owned;
+run_lock: Lock_Handle;
 
 begin_run :: (l: Library) -> problem: string {
-    for tokens_of(l.folder, .RUN) {
-        leftover := clear_place(owned(l.folder, .RUN, it));
+    in_library := l.folder;
+    lock, got, problem := lock_run(in_library);
+    if got == .CAN_NOT && kind_of(owned(l.folder, .RUN, "0000000000000000")) == .NOTHING {
+        in_library = "";
+        lock, got, problem = lock_run(in_library);
+    }
+    if got != .HELD return problem;
+    run_lock = lock;
+    for tokens_of(in_library, .RUN) {
+        leftover := clear_place(owned(in_library, .RUN, it));
         if leftover.count print("note  %, which an earlier run left\n", leftover);
     }
     token, ok := new_token();
     if !ok return "can't make a name that nobody can guess";
-    this_run = owned(l.folder, .RUN, token);
-    problem := make_place(this_run, new = true);
-    return problem;
+    this_run = owned(in_library, .RUN, token);
+    made := make_place(this_run, new = true);
+    return made;
 }
 
 end_run :: (keep: bool) {
@@ -62,15 +72,18 @@ compile :: (r: Compile_Request) -> Program {
 
     // A new folder for each program, made just before: the compiler writes into it at a path. Its intermediate files have one too, as the official
     // compiler doesn't make the one that it would use otherwise, and then can't write to it.
-    folder := "";
+    folder, in_run := "", "";
+    held: Held_Folder;
     if r.name.count {
         if !is_plain_path(r.name) || find_byte(r.name, #char "/") >= 0 { print("\"%\" can't be a program's name\n", r.name); return program; }
         token, ok := new_token();
         programs_compiled += 1;
         name := copy_string(tprint("p%-%", programs_compiled, token));
         problem := ifx ok then make_folders(this_run, tprint("%/i", name)) else "can't make a name that nobody can guess";
+        if !problem.count held, problem = hold_folder(this_run, name);
         if problem.count { print("%\n", problem); return program; }
-        folder = path_of(this_run, name);
+        folder = held.path;
+        in_run = name;
     }
     w := compiler_create_workspace(r.label);
     options := get_build_options(w);
@@ -92,7 +105,9 @@ compile :: (r: Compile_Request) -> Program {
     compiler_begin_intercept(w);
     if r.tests add_build_string(TEST_SUPPORT, w);
     for r.files add_build_file(it, w);
+    array_add(*program.own_files, ..r.files);
     main_added := false;
+    main_import := "";
     while true {
         message := compiler_wait_for_message();
         if !message || message.workspace != w continue;
@@ -102,13 +117,19 @@ compile :: (r: Compile_Request) -> Program {
             if owner.count add_once(*program.used, owner);
           case .FILE;
             file := cast(*Message_File) message;
-            if is_one_of(file.fully_pathed_filename, r.files) continue;
+            if is_one_of(file.fully_pathed_filename, r.files) {
+                // Whatever this file is in is the main program. On Jacket that import has the name of what was added first, which can be text.
+                if file.enclosing_import main_import = copy_string(file.enclosing_import.fully_pathed_filename);
+                continue;
+            }
+            in_main := is_main_program(file.enclosing_import, r.files) || (file.enclosing_import && main_import.count && file.enclosing_import.fully_pathed_filename == main_import);
+            if in_main && begins(with_plain_slashes(file.fully_pathed_filename), tprint("%/", repository)) array_add(*program.own_files, copy_string(file.fully_pathed_filename));
             owner := library_of_path(file.fully_pathed_filename);
             if !owner.count continue;
             add_once(*program.used, owner);
-            if is_main_program(file.enclosing_import, r.files) add_once(*program.loaded, owner);
+            if in_main add_once(*program.loaded, owner);
           case .TYPECHECKED;
-            if r.tests collect_tests(*program, cast(*Message_Typechecked) message, r.files);
+            if r.tests collect_tests(*program, cast(*Message_Typechecked) message);
           case .PHASE;
             phase := cast(*Message_Phase) message;
             if r.tests && phase.phase == .TYPECHECKED_ALL_WE_CAN && !main_added {
@@ -123,8 +144,16 @@ compile :: (r: Compile_Request) -> Program {
         }
     }
     compiler_end_intercept(w);
+    if folder.count {
+        release_folder(*held);
+        // What owned.jai says can't be prevented everywhere.
+        if kind_of(this_run, in_run) != .FOLDER || kind_of(this_run, tprint("%/i", in_run)) != .FOLDER {
+            print("% isn't the folder that it was when % was compiled, so something else is changing it. What was compiled may be where a link led\n", path_of(this_run, in_run), r.label);
+            program.ok = false;
+        }
+    }
     if folder.count && program.ok {
-        program.path = copy_string(tprint("%/%", folder, r.name));
+        program.path = path_of(this_run, tprint("%/%", in_run, r.name));
         if !file_exists(program.path) program.path = copy_string(tprint("%.exe", program.path));
         if !file_exists(program.path) && r.may_write_nothing program.path = "";
         else if !file_exists(program.path) {
@@ -137,13 +166,13 @@ compile :: (r: Compile_Request) -> Program {
 
 #scope_file
 
-collect_tests :: (program: *Program, m: *Message_Typechecked, files: [] string) {
+collect_tests :: (program: *Program, m: *Message_Typechecked) {
     for m.procedure_headers {
         header := it.expression;
         is_test := false;
         for header.notes if it.text == "test" is_test = true;
-        // Modules have @test procedures of their own: the official compiler's String has one.
-        if !is_test || !is_one_of(get_filename(header), files) continue;
+        // Modules have @test procedures of their own: the official compiler's String has one. A file that a test file loads is part of the tests.
+        if !is_test || !is_one_of(get_filename(header), program.own_files) continue;
         t: Found_Test;
         t.name = copy_string(header.name);
         t.place = copy_string(tprint("%:%:%", file_name_of(with_plain_slashes(get_filename(header))), header.l0, header.c0));
