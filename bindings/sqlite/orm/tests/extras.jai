@@ -457,6 +457,8 @@ filters_know_how_json_stores_enums_and_ids :: (t: *Test) {
     // A u64 is fine with what SQLite has integers for, whatever is stored.
     { n, e := count(db, Nightly, #code it.nights.big > five);         expect_equal(n, 1, e.message); }
     { n, e := count(db, Nightly, #code it.nights.big <= 5);           expect_equal(n, 2, e.message); }
+    { n, e := count(db, Nightly, #code it.nights.big > -5);           expect_equal(n, 3, e.message); }
+    { n, e := count(db, Nightly, #code between(it.nights.big, -1, 4)); expect_equal(n, 1, e.message); }
 } @test
 
 With_Union :: struct @table(with_union) {
