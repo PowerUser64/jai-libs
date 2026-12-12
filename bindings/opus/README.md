@@ -120,6 +120,8 @@ C :: #import "opus/c";
 C.opus_shim_encoder_set(encoder.handle, C.OPUS_SET_EXPERT_FRAME_DURATION_REQUEST, C.OPUS_FRAMESIZE_ARG);
 ```
 
+**Changed after 1.6.1:** C's `long` in `C.ogg_packet`, `C.ogg_page`, `C.ogg_stream_state` and `C.oggpack_buffer` is `C.C_Long`: 32 bits on Windows, 64 elsewhere. It was `s64` everywhere, so on Windows a procedure given to `C.op_set_decode_callback` read wrong fields. Code for Linux and macOS alone doesn't change. Elsewhere, write `bytes: s64 = packet.bytes;`, not `bytes := packet.bytes;`, for an `s64` on every system.
+
 opus's `*_ctl` functions are variadic, which Jai can't call portably (arm64 macOS passes variadic arguments differently), so they're left out and reached through fixed-arity ones in [tools/opus_shim.c](tools/opus_shim.c): `opus_shim_encoder_set(st, request, value)`, `opus_shim_encoder_get(st, request, *value)` and the same for decoders and multistream ones.
 
 ### Using it at compile time

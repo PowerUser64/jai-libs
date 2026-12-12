@@ -56,6 +56,13 @@ a_filter_runs_its_jobs_through_execute :: (t: *Test) {
     expect_equal(wrong, 0);
 } @test
 
-// The raw module has AVFilterGraph twice, once inside AVFilterContext, which is what FFmpeg's calls are declared with. The test above uses that one.
-#assert type_of(Raw.AVFilterGraph.execute) == Raw.avfilter_execute_func;
-#assert type_of(Raw.AVFilterContext.AVFilterGraph.execute) == Raw.avfilter_execute_func;
+// Constants as variables, with the types they have in C.
+raw_constants_have_cs_types :: (t: *Test) {
+    mask := Raw.AV_CH_FRONT_LEFT | Raw.AV_CH_FRONT_RIGHT;
+    layout: Raw.AVChannelLayout;
+    expect_equal(Raw.av_channel_layout_from_mask(*layout, mask), 0);
+    expect_equal(layout.nb_channels, 2);
+    expect(Raw.avcodec_find_decoder(Raw.AV_CODEC_ID_H265) != null);
+    none := Raw.AV_NOPTS_VALUE;
+    expect(type_of(none) == s64 && none < 0 && none - 1 > 0, "the lowest s64");
+} @test

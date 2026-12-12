@@ -3766,8 +3766,8 @@ feature_tag_enum :: enum u32 {
  KBTS_FEATURE_TAG_blws :: blws;
  calt :: cast(u32) (1953259875); // Contextual Alternates
  KBTS_FEATURE_TAG_calt :: calt;
- case :: cast(u32) (1702060387); // Case-sensitive Forms
- KBTS_FEATURE_TAG_case :: case;
+ _case :: cast(u32) (1702060387); // Case-sensitive Forms
+ KBTS_FEATURE_TAG_case :: _case;
  ccmp :: cast(u32) (1886217059); // Glyph Composition / Decomposition
  KBTS_FEATURE_TAG_ccmp :: ccmp;
  chws :: cast(u32) (1937205347); // Contextual Half-width Spacing
