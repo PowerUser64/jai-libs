@@ -31,6 +31,8 @@ Place :: enum {
     EXAMPLE_FILES;      // examples: audio-plugin's compiled Faust programs, in folders called faust/lib. The rest there is in git
     RUN;                // .build/r-<token>: the programs of one run, and its tests' files. In the library, or in the repository when that can't be written
     RESULTS;            // .build/results, in the repository itself
+    DOWNLOADS;          // .build/downloads: the sources that were downloaded for a build from source, for the next one
+    FROM_SOURCE;        // the library itself, for the headers, licenses and test texts that its tools/build_libs.jai takes from the sources: see is_from_source
     GENERATED;          // the library itself, for the files that its tools/generate.jai writes and nothing else: see is_generated
 }
 
@@ -61,6 +63,8 @@ place_path :: (o: Owned) -> string {
         case .EXAMPLE_FILES;    return "examples";
         case .RUN;              return tprint(".build/r-%", o.token);
         case .RESULTS;          return ".build/results";
+        case .DOWNLOADS;        return ".build/downloads";
+        case .FROM_SOURCE;      return ".";
         case .GENERATED;        return ".";
     }
     return "";
@@ -78,15 +82,20 @@ request_problem :: (o: Owned, doing: Doing, name: string) -> string {
     }
     if doing == .CLEAR {
         if name.count return "only a whole place is cleared";
-        if o.place == .RESULTS || o.place == .EXAMPLE_FILES || o.place == .GENERATED return tprint("% isn't the build's to clear", where);
+        if o.place == .RESULTS || o.place == .EXAMPLE_FILES || o.place == .GENERATED || o.place == .FROM_SOURCE return tprint("% isn't the build's to clear", where);
         return "";
     }
     if !name.count return "";
     if !is_plain_path(name) return tprint("\"%\" isn't a plain name", name);
     if o.place == .GENERATED && !may_be_generated(name) return tprint("% isn't a file that a generator writes", name);
+    if o.place == .FROM_SOURCE && !is_from_source(name) return tprint("% isn't a file that comes from a library's sources", name);
     if o.place == .EXAMPLE_FILES && name != STAMP && !holds(tprint("/%", name), tprint("/faust/lib/%", HOST)) return tprint("examples/% isn't the build's", name);
     return "";
 }
+
+// What a build from source may write in a library, beside its archive. What's committed there can be got back from git, but an edit that isn't committed is lost, as it is with the old build.
+// source.jai writes only what differs, and names each file that it wrote.
+is_from_source :: (name: string) -> bool { return begins(name, "vendor/") || begins(name, "tests/corpus/"); }
 
 // Letters, digits and . _ + - at every step, none of which begins with "-" or is "." or "..".
 is_plain_path :: (path: string) -> bool {
@@ -188,6 +197,7 @@ make_folders :: (o: Owned, name: string) -> problem: string {
 // Writes a whole file: to a new one beside it, which then takes its place. So nobody sees half of it, and a link that's there is replaced, and not written through.
 write_file :: (o: Owned, name: string, text: string) -> problem: string {
     if o.place == .GENERATED return BY_REPLACING;
+    if o.place == .FROM_SOURCE return "what comes from a library's sources is only replaced: see replace_from_source";
     problem := write_file_at(o, name, text);
     return problem;
 }
@@ -236,9 +246,23 @@ replace_generated :: (library: string, name: string, text: string) -> problem: s
     return problem;
 }
 
+// Writes a file that a library has from its sources, with the folders that it's in. Only the copy in this run's folder is ever put there.
+replace_from_source :: (library: string, name: string, run: Owned, run_name: string) -> problem: string {
+    if run.place != .RUN return "such a file comes from a run's folder";
+    text, ok := read_entire_file(path_of(run, run_name));
+    if !ok return tprint("can't read %", path_of(run, run_name));
+    o := owned(library, .FROM_SOURCE);
+    way, problem := open_inside_place(o, folder_of(name), make = true, whole_name = name);
+    close_way(*way);
+    if problem.count return problem;
+    problem = write_file_at(o, name, text);
+    return problem;
+}
+
 // Moves a file, or a folder, from one place to another. What's there already stays, and is a problem, unless it's a file to be replaced.
 move_file :: (from_place: Owned, from_name: string, to_place: Owned, to_name: string, replace := false) -> problem: string {
     if from_place.place == .GENERATED || to_place.place == .GENERATED return BY_REPLACING;
+    if from_place.place == .FROM_SOURCE || to_place.place == .FROM_SOURCE return "what comes from a library's sources is only replaced: see replace_from_source";
     a, a_problem := open_inside_place(from_place, folder_of(from_name), make = false, whole_name = from_name);
     defer close_way(*a);
     if a_problem.count return a_problem;

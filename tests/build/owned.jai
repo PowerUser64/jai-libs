@@ -57,7 +57,7 @@ token_for :: (place: Place) -> string {
 EXPECTED :: string.[
     "LIB", "lib/#", "LIB_BEFORE_BUILD", "lib/#.before-build", "LIB_AFTER_BUILD", "lib/#.after-build", "LIB_LOCK", "lib/#.lock", "LIB_STALE_LOCK", "lib/#.lock.stale-7",
     "UNPACKING", "lib/#.unpacking-0123456789abcdef", "EXAMPLE_FILES", "examples",
-    "RUN", ".build/r-0123456789abcdef", "RESULTS", ".build/results", "GENERATED", ".",
+    "RUN", ".build/r-0123456789abcdef", "RESULTS", ".build/results", "GENERATED", ".", "DOWNLOADS", ".build/downloads", "FROM_SOURCE", ".",
 ];
 
 with_host :: (s: string) -> string {
@@ -77,7 +77,7 @@ requests :: () {
         while i < EXPECTED.count { if EXPECTED[i] == it want = with_host(EXPECTED[i+1]); i += 2; }
         check(place_path(o) == want, "% is %, not %", it, want, place_path(o));
         check(request_problem(o, .WRITE, "") == "", "% may be made", it);
-        clears := place != .RESULTS && place != .EXAMPLE_FILES && place != .GENERATED;
+        clears := place != .RESULTS && place != .EXAMPLE_FILES && place != .GENERATED && place != .FROM_SOURCE;
         check((request_problem(o, .CLEAR, "") == "") == clears, "% may be cleared: %", it, clears);
         check(request_problem(o, .CLEAR, "a").count > 0, "% isn't cleared in part", it);
 
@@ -180,7 +180,7 @@ really :: (temporary: string) {
     // Every place, made, written in, and cleared, with a neighbour that stays.
     for type_info(Place).names {
         place := cast(Place) type_info(Place).values[it_index];
-        if place == .GENERATED continue;   // generated_files, below
+        if place == .GENERATED || place == .FROM_SOURCE continue;   // generated_files and files_from_source, below
         o := owned(ifx place == .RESULTS then "" else library, place, token_for(place));
         name := ifx place == .EXAMPLE_FILES then tprint("x/faust/lib/%/a.txt", HOST) else "one/two/a.txt";
         neighbour := copy_string(tprint("%-neighbour/a.txt", path_of(o)));
@@ -215,6 +215,7 @@ really :: (temporary: string) {
     linking(run);
     make_problem(run);
     generated_files(in_library, run);
+    files_from_source(run);
     one_at_a_time();
     holding(run);
     #if OS != .WINDOWS { without_permission(run); short_of_space(run); }
@@ -306,6 +307,50 @@ generated_files :: (in_library: string, run: Owned) {
         file_delete(raw);
     }
     file_delete(tprint("%/kept.jai", outside));
+    clear_place(run);
+}
+
+// vendor/ and tests/corpus/ are all that a build from source may write in a library, beside its archive.
+files_from_source :: (run: Owned) {
+    in_library := copy_string(tprint("%/%", owned_root, library));
+    make_problem(run);
+    write_file(run, "new.h", "new");
+    o := owned(library, .FROM_SOURCE);
+    for string.["vendor/include/a/new.h", "tests/corpus/c/a.txt"] {
+        path := tprint("%/%", in_library, it);
+        check(replace_from_source(library, it, run, "new.h") == "" && text_of(path) == "new", "% is written, with its folders", it);
+        put(path, "old");
+        check(replace_from_source(library, it, run, "new.h") == "" && text_of(path) == "new" && names_beside(path) == 1, "and replaced, with nothing left beside it: %", it);
+    }
+    for string.["module.jai", "jai-libs.toml", "c/module.jai", "tools/build_libs.jai", "tests/a.jai", "vendor", "vendor/", "vendor/../module.jai", "vendor-more/a.h", "tests/corpus", "../a/vendor/x", "lib/x"]
+        check(replace_from_source(library, it, run, "new.h").count > 0, "% doesn't come from a library's sources", it);
+    check(text_of(tprint("%/jai-libs.toml", in_library)) == "", "the manifest is as it was");
+    check(replace_from_source(library, "vendor/b.h", o, "vendor/include/a/new.h").count > 0, "and it only comes from a run");
+    check(write_file(o, "vendor/b.h", "x").count > 0 && move_file(run, "new.h", o, "vendor/b.h").count > 0 && move_file(o, "vendor/include/a/new.h", run, "b").count > 0 && clear_place(o).count > 0, "there's no other way to change one");
+    #if OS != .WINDOWS {
+        put(tprint("%/kept.h", outside), "kept");
+        make_link(tprint("%/kept.h", outside), tprint("%/vendor/link.h", in_library), folder = false);
+        check(replace_from_source(library, "vendor/link.h", run, "new.h") == "" && text_of(tprint("%/kept.h", outside)) == "kept", "a link is replaced, and not written through");
+        file_delete(tprint("%/kept.h", outside));
+    }
+    // A folder on the way that's a link, to one that this test made.
+    target := copy_string(tprint("%/linked", outside));
+    put(tprint("%/new.h", target), "kept");
+    for string.["vendor", "vendor/include", "tests/corpus"] {
+        link := copy_string(tprint("%/%", in_library, it));
+        aside := copy_string(tprint("%-aside", link));
+        check(file_move(link, aside), "% moves aside", it);
+        make_link(target, link, folder = true);
+        for name: string.["new.h", "deeper/new.h"] {
+            problem := replace_from_source(library, tprint("%/%", it, name), run, "new.h");
+            check(holds(problem, "is a link, so nothing is written"), "% is a link, and the problem with %/% says so: %", it, it, name, problem);
+        }
+        check(text_of(tprint("%/new.h", target)) == "kept" && names_beside(tprint("%/new.h", target)) == 1, "nothing is written where % leads", it);
+        remove_link(link);
+        check(file_move(aside, link), "% is back", it);
+    }
+    file_delete(tprint("%/new.h", target));
+    delete_directory(target);   // it's empty
     clear_place(run);
 }
 

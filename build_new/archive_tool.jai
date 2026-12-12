@@ -2,6 +2,7 @@
 // runs it, as hashing hundreds of megabytes at compile time would take minutes. Nobody else should need to:
 //
 //     archive_tool verify <folder>                      are the files that its .prebuilt.sha256 lists here, and as they were?
+//     archive_tool whole <file>                         is it an archive of objects, from its beginning to its end?
 //     archive_tool fetch <library> <process> [base=<url>]  install this platform's archive for the process that holds the library's lock
 //
 // The system's curl downloads and its tar unpacks, with none of the user's settings for them. What either did is checked:
@@ -40,6 +41,7 @@ main :: () {
     if problem.count die("%", problem);
     set_working_directory(repository);
     if words.count == 3 && words[1] == "verify" verify(words[2]);
+    else if words.count == 3 && words[1] == "whole" whole(words[2]);
     else if (words.count == 4 || (words.count == 5 && begins(words[4], "base="))) && words[1] == "fetch"
         fetch(words[2], whole_number(words[3]), ifx words.count == 5 then from(words[4], 5) else "");
     else die("usage: archive_tool verify <folder> | fetch <library> <process> [base=<url>]");
@@ -79,6 +81,26 @@ verify :: (folder: string) {
     }
     if !listed die("%/% lists no files, from an older fetch", folder, STAMP);
     if bad exit(1);
+}
+
+// Goes from member to member, so an archive that was cut off is found. A thin one, which only names its objects, begins in another way.
+whole :: (path: string) {
+    bytes, ok := read_entire_file(path);
+    if !ok die("can't read %", path);
+    START :: "!<arch>\n";
+    HEADER :: 60;
+    if !begins(bytes, START) die("% isn't an archive of objects", path);
+    at := START.count;
+    members := 0;
+    while at < bytes.count {
+        size := -1;
+        if at + HEADER <= bytes.count && bytes[at + 58] == #char "`" && bytes[at + 59] == #char "\n" size = whole_number(trimmed(cut(bytes, at + 48, 10)));
+        if size < 0 || at + HEADER + size > bytes.count die("% is broken, or cut off, at byte %", path, at);
+        at += HEADER + size + (size & 1);
+        members += 1;
+    }
+    if members < 2 die("% holds no objects", path);   // the first is the list of names
+    print("% members\n", members);
 }
 
 checksum_of :: (path: string) -> string {
@@ -203,11 +225,11 @@ keep :: (command: *[..] string, name: string) {
 // `env` says that it couldn't find a program with this exit code.
 NOT_FOUND :: 127;
 
-// Waits between tries when a connection fails, so three tries in all.
+// Waits between tries when a download may be tried again, so three tries in all.
 RETRY_WAITS_S :: int.[2, 8];
 
 // Downloads to one side, so that being stopped can't leave part of a file under the name that's used. A failed connection is tried
-// again, since one can be lost on the way; an answer from the server isn't, whatever it says, and neither is a certificate that doesn't check out.
+// again, since one can be lost on the way, and so is an answer of 502, 503 or 504. Any other answer isn't, and neither is a certificate that doesn't check out.
 download :: (url: string, unpacking: Owned, aside: string, name: string, only_https: bool) {
     print("GET %\n", url);
     part := copy_string(tprint("%.part", name));
@@ -224,16 +246,17 @@ download :: (url: string, unpacking: Owned, aside: string, name: string, only_ht
         }
         why := one_line(error);
         if result.type != .EXITED die("GET %: curl was stopped: %", url, why);
-        if attempt == RETRY_WAITS_S.count || !is_lost_connection(result.exit_code) die("GET %: %", url, why);
+        if attempt == RETRY_WAITS_S.count || !(is_lost_connection(result.exit_code) || is_passing_answer(result.exit_code, output)) die("GET %: %", url, why);
         print("GET %: %, trying again in % s\n", url, why, RETRY_WAITS_S[attempt]);
         sleep_milliseconds(cast(s32) (RETRY_WAITS_S[attempt] * 1000));
     }
 }
 
 // -q must come first: it ignores the user's own settings, which could turn checks off. A redirect may only lead to https, and not for ever.
+// The file goes to --output, so all that curl prints to its standard output is the last answer's status, for is_passing_answer.
 curl_arguments :: (url: string, to: string, only_https: bool) -> [..] string {
     a: [..] string;
-    array_add(*a, "-q", "--fail", "--location", "--max-redirs", "10", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "300");
+    array_add(*a, "-q", "--fail", "--location", "--max-redirs", "10", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "300", "--write-out", "%{http_code}");
     if only_https array_add(*a, "--proto", "=https");
     array_add(*a, "--proto-redir", "=https", "--output", to, url);
     return a;
@@ -256,6 +279,12 @@ is_lost_connection :: (code: s32) -> bool {
         92,  // an HTTP/2 stream broke
     ] if code == it return true;
     return false;
+}
+
+// Whether curl stopped for an answer (22) that says a server behind this one didn't answer, which passes: bad gateway, service
+// unavailable, gateway timeout.
+is_passing_answer :: (code: s32, status: string) -> bool {
+    return code == 22 && (status == "502" || status == "503" || status == "504");
 }
 
 run_tar :: (folder: string, args: ..string) -> string {

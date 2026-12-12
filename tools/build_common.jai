@@ -3,6 +3,9 @@
 //
 // Covers: naming the host platform, running tools with logging, downloading and verifying pinned source
 // archives, and compiling plus archiving C sources with the host's compiler.
+//
+// build_new.jai gives the same scripts tools/build_common_new.jai in place of this file. A change to one belongs in the other
+// too: tests/source/helpers.py checks that both offer the same names with the same parameters.
 #import "Extensions/Environment";
 #import "Basic";
 #import "File";
@@ -348,4 +351,17 @@ compare_versions :: (a: string, b: string) -> int {
         if x != y return x - y;
     }
     return 0;
+}
+
+// ---- Other libraries ------------------------------------------------------------------------------------------
+
+// The archive of another library of this repository: kept if it's here, else downloaded, else built. A script's working folder is its library's.
+provide_library :: (name: string) { run("jaic", "build.jai", "-interp", "--", "libs", name, cwd = "../.."); }
+
+// The same, only ever built: by that library's own script, which does nothing when the archive is here.
+build_library :: (name: string, options: ..string) {
+    args: [..] string;
+    array_add(*args, "jaic", "tools/build_libs.jai", "-interp", "--");
+    array_add(*args, ..options);
+    run(..args, cwd = tprint("../%", name));
 }

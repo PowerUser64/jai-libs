@@ -37,7 +37,7 @@ POSIX = {"errno", "ESRCH", "getpid"}
 SIGNALS, SPAWNS = "build_new/signals.jai", "build_new/test_process.jai"
 ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid".split()),
            SPAWNS: {"waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
-STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", SPAWNS, "build_new/programs.jai", "build_new/examples.jai", "build_new/generator.jai", "build_new/generate.jai"}
+STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/source.jai", "build_new/archive_tool.jai", SPAWNS, "build_new/programs.jai", "build_new/examples.jai", "build_new/generator.jai", "build_new/generate.jai"}
 WORDS = {"if", "for", "while", "return", "case", "then", "else", "ifx", "defer", "push_context"}
 
 # The test module runs in the tests, not in the build. It may do this more: make the test's own folder, and say in which process it is.

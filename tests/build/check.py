@@ -204,13 +204,13 @@ def fetching():
     passes("one that was built here is kept", libs(), "built here")
     refuses("but isn't a published one", libs("prebuilt-only"), "wasn't fetched, so nothing can check it")
     check((lib / ARCHIVE).read_bytes() == b"built here", "and it stays")
-    refuses("force isn't here yet, and says so", libs("force"), "isn't in this build yet")
+    refuses("force, for a library with nothing to build it with", libs("force"), "it has no tools/build_libs.jai")
     check((lib / ARCHIVE).read_bytes() == b"built here", "and it stays")
 
     clear()
     release(USUAL)
     write(tiny / "tools" / "prebuilts.sha256", f"{'0' * 64}  tiny-another-platform.tar.gz\n")
-    refuses("a platform with nothing published", libs(), "can't build from source yet")
+    refuses("a platform with nothing published, and how to build it", libs(), "has none for", "To build it from source", "libs tiny force")
     if NET:
         release(USUAL)
         refuses("a release that GitHub doesn't have", build("libs", "tiny"), "GET https://github.com/PowerUser64/jai-libs/releases/download/tiny-1.0/", "404", never=["trying again"])

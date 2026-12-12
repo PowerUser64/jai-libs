@@ -6,7 +6,9 @@
 //
 //     list                 every library: its version, whether this platform's archive is here, and what it needs
 //     libs <library>       provide its archive, and those of the libraries it needs: keep what's here and good, else download the published one
-//                          and check it. Words: `offline`, `prebuilt-only` (fail on an archive that wasn't fetched), `base=<url>` (download from there)
+//                          and check it. Words: `offline`, `prebuilt-only` (fail on an archive that wasn't fetched), `base=<url>` (download from there).
+//                          `force` builds it from source instead, and then `jobs=<n>` and other words with a "=" are for its script: build_new/source.jai
+//     shared <library>     make its shared library for `#run` from the archive that's here. Linux, and maintainers only. Words for its script: `local`, `all`
 //     examples <library>   build its examples, and run those that need no arguments. Words: as for libs, for what an example folder needs
 //     imports <library>    check that its examples and tests import only what's declared, compiling them and writing nothing
 //     test <library>       find its @test procedures and the programs with an expected output, and run each in a process of its own
@@ -24,7 +26,7 @@
 // How it went is in .build/results/<command>-<library>.txt too, whose last line starts with DONE if the run got to its end. Check for that as well
 // as the exit code: build_new/results.jai says why.
 //
-// Not here yet, and said plainly when asked for: building archives from source, examples in doc comments, tests that start a compiler (all of libs/audio-plugin's), and the combined programs.
+// Not here yet, and said plainly when asked for: examples in doc comments, tests that start a compiler (all of libs/audio-plugin's), and the combined programs.
 // libs/shell is paused by the user, and refused.
 #import "Basic";
 #import "Compiler";
@@ -45,6 +47,7 @@ else               #load "build_new/owned_posix.jai";
 #load "build_new/compile.jai";
 #load "build_new/imports.jai";
 #load "build_new/archives.jai";
+#load "build_new/source.jai";
 #load "build_new/examples.jai";
 #load "build_new/test_process.jai";
 #load "build_new/tests.jai";
@@ -56,7 +59,7 @@ else               #load "build_new/owned_posix.jai";
 
 #run,stallable build();
 
-COMMANDS :: string.["list", "libs", "examples", "imports", "test", "rejections", "generate"];
+COMMANDS :: string.["list", "libs", "shared", "examples", "imports", "test", "rejections", "generate"];
 
 // Libraries whose own code starts a compiler, so this can't build them yet.
 BUILT_WITH_A_COMPILER :: string.["libs/audio-plugin"];
@@ -78,7 +81,7 @@ build :: () {
 
     options: Provide_Options;
     options.offline = environment("JAI_LIBS_OFFLINE").count > 0;
-    chosen: [..] string;
+    chosen, for_script: [..] string;
     part, parts: int;
     only_check := false;
     for words {
@@ -87,7 +90,9 @@ build :: () {
         else if it == "prebuilt-only" options.prebuilt_only = true;
         else if it == "check" && command == "generate" only_check = true;
         else if begins(it, "base=")   options.base = from(it, 5);
-        else if it == "force"         { refuse("`force` builds from source, which isn't in this build yet. The old one does it: build.jai, at its top"); return; }
+        else if it == "force" && command == "libs" options.from_source = true;
+        else if command == "shared" && (it == "local" || it == "all") array_add(*for_script, it);
+        else if command == "libs" && is_script_option(it) array_add(*for_script, it);
         else if find_library(it)      add_once(*chosen, it);
         else if command == "rejections" && find_byte(it, #char "/") >= 0 {
             ok: bool;
@@ -96,6 +101,9 @@ build :: () {
         }
         else                          { refuse(tprint("no library, and no word that `%` takes, is called %", command, it)); return; }
     }
+    if command == "libs" && for_script.count && !options.from_source { refuse(tprint("`%` is for building from source, so it goes with `force`", for_script[0])); return; }
+    if options.from_source && options.prebuilt_only { refuse("`force` builds from source, and `prebuilt-only` says not to"); return; }
+    options.script_options = for_script;
     // For what's started from here too. Anything in the repository that can reach the network looks at it.
     if options.offline set_environment("JAI_LIBS_OFFLINE", "1");
 
@@ -119,6 +127,7 @@ build :: () {
     print("% % on %\n", command, l.name, HOST);
     if command == {
         case "libs";     provide_archive(l, options);
+        case "shared";   make_shared_library(l, for_script);
         case "examples"; build_examples(l, options);
         case "imports";  check_imports(l);
         case "test";     test_library(l);
@@ -134,8 +143,8 @@ build :: () {
 // Says why nothing was done, and makes the compiler exit with an error.
 refuse :: (why: string) {
     print("build_new.jai: %\n\nusage: <your Jai compiler> build_new.jai - <command> [library] [word...]\n", why);
-    print("  list | libs <library> | examples <library> | imports <library> | test <library> | rejections <library> [<part>/<parts>] | generate <library> [check]\n");
-    print("  words: offline, prebuilt-only, base=<url>. The top of build_new.jai explains them\n");
+    print("  list | libs <library> | shared <library> | examples <library> | imports <library> | test <library> | rejections <library> [<part>/<parts>] | generate <library> [check]\n");
+    print("  words: offline, prebuilt-only, base=<url>, force. The top of build_new.jai explains them\n");
     compiler_report(why);
 }
 

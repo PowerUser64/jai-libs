@@ -1,0 +1,62 @@
+# Archives built from source by build_new.jai, compared with the old build's: tests/source/compare.py. It publishes nothing and can't: its token only reads. Linux and Windows
+# only, as macOS runners are few. It's for the branch that changes this, as it takes hours, and goes when the old build does.
+#
+# Windows steps use pwsh, as in _binding.yml: under bash, `link` is Git's and not MSVC's.
+name: source
+on:
+  push:
+    branches: ["ci/build-source"]
+    paths: ["build_new.jai", "build_new/**", "tools/build_common*.jai", "tools/compat_popcount.c", "bindings/*/tools/**", "tests/source/**", ".github/workflows/source.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - {os: ubuntu-22.04, plat: linux-x64, shell: bash, python: python3}
+          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash, python: python3}
+          - {os: windows-2025, plat: windows-x64, shell: pwsh, python: python}
+        group:
+          - {name: small, libraries: blake3 box2d chromaprint ebur128 git2 kbtextshape miniaudio opus rnnoise sodium soloud soxr sqlite taglib tree-sitter zstd}
+          - {name: ggml, libraries: ggml whisper llama}
+          - {name: onnxruntime, libraries: onnxruntime sherpa-onnx}
+          - {name: ffmpeg, libraries: ffmpeg}
+          - {name: faust, libraries: llvm-faust faust}
+    name: ${{ matrix.group.name }} ${{ matrix.platform.plat }}
+    runs-on: ${{ matrix.platform.os }}
+    timeout-minutes: 340
+    defaults:
+      run:
+        shell: ${{ matrix.platform.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          ffmpeg-tools: ${{ matrix.group.name == 'ffmpeg' }}
+      - name: Put LLVM's tools on PATH (Windows)
+        if: runner.os == 'Windows' && matrix.group.name == 'ggml'
+        run: Add-Content $env:GITHUB_PATH "C:\Program Files\LLVM\bin"
+      - if: matrix.platform.plat == 'linux-x64'
+        uses: mlugg/setup-zig@v2
+        with: {version: 0.14.1}
+      - name: The two files of helpers offer the same
+        if: matrix.group.name == 'small'
+        run: ${{ matrix.platform.python }} -I tests/source/helpers.py
+      - name: What a build from source does when things go wrong
+        if: matrix.group.name == 'small'
+        run: ${{ matrix.platform.python }} -I tests/source/check.py "$(${{ matrix.platform.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check"
+      - name: The same archives as the old build's
+        if: ${{ !cancelled() }}
+        run: ${{ matrix.platform.python }} -I tests/source/compare.py "${{ runner.temp }}/compared" ${{ matrix.group.libraries }} jobs=4
+      - name: What the builds printed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.group.name }}-${{ matrix.platform.plat }}
+          path: ${{ runner.temp }}/compared/*.log
+          retention-days: 7

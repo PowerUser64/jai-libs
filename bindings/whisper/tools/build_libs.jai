@@ -38,7 +38,7 @@ main :: () {
     ggml_archive := tprint("../ggml/lib/%/%", platform, ifx windows then "ggml.lib" else "libggml.a");
     if !file_exists(ggml_archive) {
         if option("target") die("% isn't here: provide it first, for the same target", ggml_archive);
-        run("jaic", "build.jai", "-interp", "--", "libs", "ggml", cwd = "../..");
+        provide_library("ggml");
     }
 
     work := ".build";

@@ -25,10 +25,15 @@ on:
         options: [release, build]
         default: release
       platforms:
-        description: "Only for mode=build: linux leaves out macOS and Windows"
+        description: "Only for mode=build: linux leaves out macOS and Windows, and no-macos leaves out macOS"
         type: choice
-        options: [all, linux]
+        options: [all, no-macos, linux]
         default: all
+      build:
+        description: "Which build makes the archive: build.jai's way, or build_new.jai. new is only for mode=build until the repository has switched to it"
+        type: choice
+        options: [old, new]
+        default: old
       test:
         description: "A trial: marks the release a prerelease and commits nothing. Name the version so it's clearly one, such as 1.2.3-test1"
         type: boolean
@@ -52,11 +57,18 @@ jobs:
           LIB: ${{ inputs.lib }}
           MODE: ${{ inputs.mode }}
           PLATFORMS: ${{ inputs.platforms }}
+          BUILD: ${{ inputs.build }}
         run: |
+          case "$MODE/$BUILD" in
+            release/old|release/|build/old|build/|build/new) ;;
+            *) echo "::error::No such combination: mode '$MODE', build '$BUILD'. The new build doesn't make releases yet."; exit 1 ;;
+          esac
           linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'",$windows"
           case "$MODE/$PLATFORMS" in
             release/all|release/|build/all) matrix="[$linux,$others]" ;;
+            build/no-macos) matrix="[$linux,$windows]" ;;
             build/linux) matrix="[$linux]" ;;
             *) echo "::error::No such combination: mode '$MODE', platforms '$PLATFORMS'. A release is always for all platforms."; exit 1 ;;
           esac
@@ -133,7 +145,7 @@ jobs:
           touch "$RUNNER_TEMP/build-started"
           sleep 2
       - name: Build the archive
-        working-directory: bindings/${{ inputs.lib }}
+        working-directory: ${{ inputs.build == 'new' && '.' || format('bindings/{0}', inputs.lib) }}
         env:
           JAI_LIBS_CCACHE: ${{ runner.os != 'Windows' && '1' || '' }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -142,7 +154,7 @@ jobs:
           CMAKE_C_COMPILER_LAUNCHER: ${{ runner.os != 'Windows' && 'ccache' || '' }}
           CMAKE_CXX_COMPILER_LAUNCHER: ${{ runner.os != 'Windows' && 'ccache' || '' }}
         run: |
-          jaic tools/build_libs.jai -interp -- force
+          ${{ inputs.build == 'new' && format('jaic build_new.jai - libs {0} force', inputs.lib) || 'jaic tools/build_libs.jai -interp -- force' }}
           ${{ runner.os != 'Windows' && 'ccache --show-stats || true' || '' }}
       - name: Save the compiler cache
         if: ${{ always() && runner.os != 'Windows' }}
@@ -163,8 +175,8 @@ jobs:
         with: {version: 0.14.1}
       - name: Build the shared library
         if: steps.shared.outputs.wanted == 'true'
-        working-directory: bindings/${{ inputs.lib }}
-        run: jaic tools/make_shared.jai -interp
+        working-directory: ${{ inputs.build == 'new' && '.' || format('bindings/{0}', inputs.lib) }}
+        run: ${{ inputs.build == 'new' && format('jaic build_new.jai - shared {0}', inputs.lib) || 'jaic tools/make_shared.jai -interp' }}
       - name: Check that everything in lib is from this run
         shell: bash
         run: |
