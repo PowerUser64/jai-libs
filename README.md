@@ -134,7 +134,7 @@ This says what happened on the official compiler the last time each was tried, w
 
 ❔ **shell:** what's here wasn't tried. Of its replacement, which wasn't merged then, the module and two examples compiled, and 8 tests passed. The others didn't compile, because of one line in them.
 
-Published packages can be older than this table. Those of chromaprint, miniaudio, realtime, staffpad-timestretch and zstd that were out on 2026-12-12 are from before the changes that make them work on the official compiler. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules.
+Published packages can be older than this table. Those of chromaprint, clap, ebur128, lv2, midi, miniaudio, realtime, soxr, staffpad-timestretch, vst3 and zstd that were out on 2026-12-12 are from before the changes that make them compile on the official compiler. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules.
 
 ## Licenses
 
