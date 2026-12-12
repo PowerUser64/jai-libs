@@ -25,7 +25,7 @@ Some things have no license to name, or no clear one. This is what we found by s
   - tubes.lib, "from the Guitarix project", states no license, and the sources conflict. Its predecessor tube.lib declared "LGPL" (Faust's commit fead0106, 2013-10-27).
     Guitarix's COPYING says "GPL version 2 or later" of the code written for it, and the script that makes the tables, tools/tube_transfer.py, has the GPL's notice,
     "either version 2 of the License, or (at your option) any later version", Copyright (C) 2009, 2010 Hermann Meyer, James Warden, Andreas Degert, Copyright (C) 2011
-    Pete Shorthose. valve.h, which held the tables in that commit of Faust, has the same notice and the same copyright lines.
+    Pete Shorthose. valve.h, which came with the tables in that commit of Faust, has the same notice and the same copyright lines.
   - motion.lib states no license and no copyright for the file. motionEnvelopeRange, motionEnvelopeUD, totalAccelRange and totalAccelUD declare MIT. The other 24
     definitions declare none, and 17 of them name Christophe Lebreton as author.
   - In files that otherwise declare a license for each function, these declare none: clip, _clip, softclipEnv, _wavefold and the helpers Rsqrt, Rlog, Rtan, Racos,
