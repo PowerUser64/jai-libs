@@ -39,10 +39,7 @@ check_imports :: (l: Library) {
     for example: l.example_folders for string_list: ([] string).[example.run, example.compile] for string_list
         check_one(tprint("imports of %/%.jai", example.folder, it), folder_example_program(example, it), rules_for_example_folder(example));
 
-    folders: [..] string;
-    array_add(*folders, l.folder);
-    for folders_in(from_anywhere(l.folder)) if file_exists(from_anywhere(tprint("%/%/module.jai", l.folder, it))) array_add(*folders, copy_string(tprint("%/%", l.folder, it)));
-    for folder: folders {
+    for folder: module_folders(l) {
         files := test_files_in(folder);
         if !files.unit.count continue;
         rules := rules_for_library(l, tests = true);
