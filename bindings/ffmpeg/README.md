@@ -201,7 +201,7 @@ This API has no outside users yet, and these changed when it was tried against r
 - Variables, fields and parameters of yours declared as `*C.avfilter_execute_func` or `*C.avfilter_action_func` lose the `*`.
 - `graph.execute = xx my_execute` still compiles. Drop the `xx`, so that the compiler checks the procedure's type.
 
-**Types:** seven have just the names they have in C: `C.AVFilterGraph`, which was `C.AVFilterGraph_1` or `C.AVFilterContext.AVFilterGraph`, and likewise `AVBitStreamFilter`, `AVBitStreamFilterGraph`, `AVCodecParser`, `AVHWAccel`, `AVOption` and `AVStreamGroup`. `C.AV_CODEC_ID_H265` and `C.AV_CODEC_ID_H266` pass where an `AVCodecID` is wanted, without a cast.
+**Types:** seven have just the names they have in C: `C.AVFilterGraph`, which was `C.AVFilterGraph_1` or `C.AVFilterContext.AVFilterGraph`, and likewise `AVBitStreamFilter`, `AVBitStreamFilterGraph`, `AVCodecParser`, `AVHWAccel`, `AVOption` and `AVStreamGroup`. `C.AV_CODEC_ID_H265` and `C.AV_CODEC_ID_H266` pass where an `AVCodecID` is wanted, without a cast. `C.AV_CODEC_FLAG_CLOSED_GOP` and `C.AV_CODEC_FLAG2_ICC_PROFILES` are `u32`, as in C, so shifting them wraps at 32 bits.
 
 **Logging** goes to stderr at FFmpeg's default INFO level until you change it. `use_ffmpeg_context_logger()` sends it to `context.logger`, captured at that call. `set_ffmpeg_log_handler` sends it to a procedure instead. Either can run on FFmpeg's worker threads, with a fresh context that has its own temporary storage. All of these are process-wide.
 

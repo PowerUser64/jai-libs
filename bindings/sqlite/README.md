@@ -838,6 +838,8 @@ sum := query_value(db, int, "select add_up(2, 3)");
 
 The raw C API stays out of plain imports. To reach it, write `C :: #import "sqlite/c";`, without SQLite's prefix: `C.db_status(db.handle, ...)`, `C.CONSTRAINT_UNIQUE`. It's the same module the binding uses, so `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
 
+**Changed after 3.54.1-1:** `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C.
+
 `for` over `rows` (and the ORM's `each` and `transaction`) needs a plain `#import`, or a local `using`, as a named import doesn't reach the iterator.
 
 ### Callbacks and context

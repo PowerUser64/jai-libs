@@ -95,7 +95,13 @@ C :: #import "zstd/c";
 C.ZSTD_CCtx_setParameter(compressor.handle, .targetCBlockSize, 4096);
 ```
 
-**Changed after 1.6.0-1:** `C.ZSTD_EndDirective.continue` is `._continue`, because `continue` is a reserved word that the official Jai compiler doesn't take as a name. C's own name, `.ZSTD_e_continue`, works as before. The experimental parameters, such as `C.ZSTD_c_format`, pass to `C.ZSTD_CCtx_setParameter` without a cast now. `x := C.ZSTD_MAGICNUMBER` is a `u32`, as in C.
+**Changed after 1.6.0-1:**
+
+- `C.ZSTD_EndDirective.continue` is `._continue`, because `continue` is a reserved word that the official Jai compiler doesn't take as a name. C's own name, `.ZSTD_e_continue`, works as before.
+- The experimental parameters, such as `C.ZSTD_c_format`, pass to `C.ZSTD_CCtx_setParameter` without a cast. A cast still works.
+- `C.ZSTD_MAGICNUMBER`, `C.ZSTD_MAGIC_DICTIONARY` and `C.ZSTD_MAGIC_SKIPPABLE_MASK` are `u32`, as in C. They were plain numbers. **Arithmetic with them wraps at 32 bits,** without an error: write `cast(int) C.ZSTD_MAGICNUMBER << 8`.
+- Constants such as `C.ZSTD_WINDOWLOG_MAX` no longer have the type `s32`. A variable made from one is an `s64`: write `x: s32 = C.ZSTD_WINDOWLOG_MAX;`, not `x := C.ZSTD_WINDOWLOG_MAX;`, to pass it to an `s32` parameter.
+- `C.ZSTD_STATIC_LINKING_ONLY` and `C.ZDICT_STATIC_LINKING_ONLY` are gone. They said how this binding reads the headers: the advanced API is always there.
 
 ### Using it at compile time
 
