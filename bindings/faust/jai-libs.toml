@@ -5,4 +5,4 @@ compile = []
 version = "2.95.5-3"
 license = "LGPL-2.1-or-later; LLVM; libstdc++ on Linux; Faust library files under their own terms, some functions GPL or AGPL"
 source = ["https://github.com/grame-cncm/faust/releases/download/2.95.5/faust-2.95.5.tar.gz#0ae56172af8b44199b7cecf4ac96fc613a6ead69b8e244bd524464e5e4a1b98e"]
-license_files = ["vendor/LICENSE-faust.txt", "vendor/licenses/LLVM-LICENSE.TXT", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/LLVM-third-party.txt", "vendor/licenses/Faust-third-party.txt", "vendor/licenses/STK-4.3.md", "vendor/licenses/LGPL-3.0.txt", "vendor/licenses/GPL-3.0.txt", "vendor/licenses/AGPL-3.0.txt"]
+license_files = ["vendor/LICENSE-faust.txt", "vendor/licenses/LLVM-LICENSE.TXT", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/LLVM-third-party.txt", "vendor/licenses/Faust-third-party.txt", "vendor/licenses/STK-4.3.md", "vendor/licenses/LGPL-3.0.txt", "vendor/licenses/GPL-3.0.txt", "vendor/licenses/AGPL-3.0.txt", "vendor/licenses/libstdc++-more-notices.txt"]

@@ -105,7 +105,7 @@ Published packages can be older than this table. Those of box2d, kbtextshape and
 
 ## Licenses
 
-What you ship when you use each library, from its `jai-libs.toml` and the license files in its folder (mostly `vendor/`). **LGPL** marks the libraries whose terms require relinking and source when you distribute a program; the releases with a `-source.tar.gz` hold upstream's exact source. Each library's README has the detail.
+What you ship when you use each library, from its `jai-libs.toml` and the license files in its folder (mostly `vendor/`). **LGPL** marks the libraries under that license, whose section 6 is about programs that contain them; the releases with a `-source.tar.gz` hold upstream's exact source. Each library's README has the detail.
 
 | Library | License of what you ship | Source in release |
 |---|---|---|
@@ -124,10 +124,10 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | llvm-faust | Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; libstdc++ on Linux (GCC Runtime Library Exception) | |
 | lv2 | ISC | |
 | miniaudio | Unlicense or MIT-0 | |
-| onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
+| onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts, and Lucent's notice; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | opus | BSD-3-Clause (opus, opusfile and libogg) | |
 | rnnoise | BSD-3-Clause | |
-| sherpa-onnx | Apache-2.0; ONNX Runtime and its parts as above; Kaldi and OpenFst parts Apache-2.0; KissFFT BSD-3-Clause; Darts-clone and fastcluster BSD-2-Clause; utf8proc and Supertonic parts MIT; a libc++ part on macOS MIT or NCSA; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
+| sherpa-onnx | Apache-2.0; ONNX Runtime and its parts as above; Kaldi and OpenFst parts Apache-2.0; KissFFT BSD-3-Clause; Darts-clone and fastcluster BSD-2-Clause; utf8proc, Supertonic and whisper.cpp parts MIT; a libc++ part on macOS MIT or NCSA; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | sodium | ISC; SHA-2 and scrypt parts BSD-2-Clause | |
 | soloud | zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL | |
 | soxr | **LGPL-2.1-or-later**; PFFFT BSD-style; Ooura notice | yes |

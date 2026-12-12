@@ -164,13 +164,13 @@ TagLib is **dual-licensed: LGPL 2.1 (`COPYING.LGPL`) or MPL 1.1 (`COPYING.MPL`),
 |---|---|---|
 | TagLib 2.3.2, less the tracker formats | LGPL 2.1 or MPL 1.1, your choice | Yes |
 | utfcpp 4.2.0 | Boost Software License 1.0 | Yes, inlined into TagLib's string code. The BSL asks for its notice with source copies only, not with binaries |
-| libstdc++ and libgcc, on Linux | GPL 3 with the GCC Runtime Library Exception | Yes, on Linux. The exception lets programs built with GCC carry these under terms of their choice ([vendor/licenses/libstdc++-COPYING3](vendor/licenses/libstdc++-COPYING3), [libstdc++-COPYING.RUNTIME](vendor/licenses/libstdc++-COPYING.RUNTIME)) |
+| libstdc++ and libgcc, on Linux | GPL 3 with the GCC Runtime Library Exception | Yes, on Linux. Section 1 of the exception says: "You may then convey such a combination under terms of your choice, consistent with the licensing of the Independent Modules" ([vendor/licenses/libstdc++-COPYING3](vendor/licenses/libstdc++-COPYING3), [libstdc++-COPYING.RUNTIME](vendor/licenses/libstdc++-COPYING.RUNTIME), and older notices in [libstdc++-more-notices.txt](vendor/licenses/libstdc++-more-notices.txt)) |
 | This binding's shim and Jai code | MIT, as the repository | Yes |
 
 **Which to rely on, for a program you distribute.** This binding links TagLib statically, so the program contains TagLib's code.
 
-- Under the **LGPL 2.1**, you must let recipients relink your program against a modified TagLib, for example by providing your program's object files or source, along with TagLib's source and license.
-- Under the **MPL 1.1**, the obligations attach to TagLib's own files rather than to the program. Sections 3.2 and 3.6 ask you to make the source of TagLib as used available, with any changes you made to its files, and to say in your program's notices that TagLib's source is available under the MPL and where. The rest of the program may be under any terms, with no relinking requirement. This binding doesn't change TagLib's files, so the source is upstream's 2.3.2 release, which `tools/build_libs.jai` names and checks by SHA-256.
+- Under the **LGPL 2.1**, section 6 gives as one way to comply that you provide TagLib's source and your program "as object code and/or source code, so that the user can modify the Library and then relink to produce a modified executable containing the modified Library".
+- Under the **MPL 1.1**, the license covers TagLib's own files and changes to them. Its section 3.7 is about putting them into a "Larger Work". Sections 3.2 and 3.6 ask you to make the source of TagLib as used available, with any changes you made to its files, and to say in your program's notices that TagLib's source is available under the MPL and where. This binding doesn't change TagLib's files, so the source is upstream's 2.3.2 release, which `tools/build_libs.jai` names and checks by SHA-256.
 
 **We rely on the MPL 1.1 option** for the archives here, as the simpler fit for static linking, and you may choose either. This is our reading rather than legal advice, so check what it means for your project. A program you don't distribute isn't affected.
 

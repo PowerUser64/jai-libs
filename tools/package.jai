@@ -151,7 +151,7 @@ write_note :: (dest: string, lib: *Library, platform: string) {
     write_what_examples_need(*b, lib);
     if platform == "windows-x64" && lib.windows_needs.count print_to_builder(*b, "On Windows it also needs: %.\n", join(..lib.windows_needs, ", "));
     if lib.gpl print_to_builder(*b, "\nTHIS LIBRARY IS UNDER THE GPL (GPL-2.0-or-later), unlike most of jai-libs. A program using it must be distributed under the GPL's terms. See LICENSE and NOTICE.\n");
-    if lib.source.count print_to_builder(*b, "\nThis library is copyleft as built. Linking it statically brings relinking obligations for programs you distribute: see the README's License section. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
+    if lib.source.count print_to_builder(*b, "\nThis library, or a part of it, is under the LGPL, the MPL or the GPL. The License line above and the README's License section say which, and the texts are in this folder. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
     if !write_entire_file(tprint("%/PACKAGE.txt", dest), builder_to_string(*b)) die("cannot write PACKAGE.txt in %", dest);
 }
 

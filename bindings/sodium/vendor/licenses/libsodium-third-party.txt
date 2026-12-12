@@ -1,7 +1,10 @@
 Code from other projects inside libsodium 1.0.22, whose notices aren't in libsodium-LICENSE
 
-libsodium's source has these notices in the files themselves. They're copied from there, for the archive that's compiled from them. Other parts are in the public
-domain or under CC0-1.0, which ask for no notice: BLAKE2, Argon2, ChaCha20, Salsa20 and the curve code.
+libsodium's source has these notices in the files themselves. They're copied from there, for the archive that's compiled from them. These files say that
+they're in the public domain or under CC0-1.0: Argon2, BLAKE2b's reference code and its SSE2 and SSE4.1 loading code, and the reference code of ChaCha20, Salsa20,
+Salsa20/8, Salsa20/12 and HSalsa20. Other files state no license and no copyright, among them ChaCha20's faster versions (dolbeau), the curve code (ref10 and sandy2x),
+Salsa20's assembly (xmm6) and its version with intrinsics (xmm6int), Poly1305 and SipHash. libsodium's AUTHORS file names their authors, and libsodium-LICENSE is the
+license of libsodium as a whole.
 
 ================================================================================
 crypto_hash/sha256/cp/hash_sha256_cp.c

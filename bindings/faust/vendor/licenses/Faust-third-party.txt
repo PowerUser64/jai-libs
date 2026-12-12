@@ -16,11 +16,17 @@ function, with its copyright line. These are the licenses they declare or state,
   BSD-3-Clause, ISC                    the terms below, with the copyright line at the function
   The Unlicense: quantizers.lib        in that file. It asks nothing
 
-Two things have no license to name:
+Some things have no license to name, or no clear one:
 
   - Several files say of their MarkDown comments: "Copyright 2016-2017 by Romain Michon and Julius O. Smith III, and is released under the CCA4I license (TODO: if/when
     Romain agrees)", with small differences and the address https://creativecommons.org/licenses/by/4.0/
-  - tubes.lib, amplifier tubes from the Guitarix project, and dx7presets/dx7_brass.syx.lib, made from a preset file of Yamaha's DX7, state no license and no copyright.
+  - mi.lib states no license. It declares the copyright "2018-2020 GRAME / GIPSA-Lab". Upstream's commit 8dba3217 (2019-06-20) added the MIT License to it, with
+    "Copyright (c) <2019> <GRAME-CNCM (Lyon, France) and Gipsa-Lab (Grenoble, France)>", and commit af35b764 (2020-04-30) removed it.
+  - tubes.lib, "from the Guitarix project", states no license, and the sources conflict. Its predecessor tube.lib declared "LGPL" (Faust's commit fead0106, 2013-10-27).
+    Guitarix's COPYING says "GPL version 2 or later" of the code written for it, and the script that makes the tables, tools/tube_transfer.py, has the GPL's notice,
+    "either version 2 of the License, or (at your option) any later version", Copyright (C) 2009, 2010 Hermann Meyer, James Warden, Andreas Degert, Copyright (C) 2011
+    Pete Shorthose.
+  - dx7presets/dx7_brass.syx.lib, made from a preset file for Yamaha's DX7, states no license and no copyright.
 
 2. The compiler
 
