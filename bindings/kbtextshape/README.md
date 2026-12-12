@@ -10,9 +10,7 @@ Jai bindings for [kb_text_shape](https://github.com/JimmyLefevre/kb) 2.33 by Jim
 
 ## Quick start
 
-**Use 2.33-2 or later.** 2.33-1 can write outside its memory with some texts. It also breaks up many emoji, and gets mixed directions wrong: [details](CHANGELOG.md#233-2).
-
-**Khmer text can crash it** with ordinary fonts: a fix is being made.
+**Use 2.33-3 or later.** 2.33-2 and 2.33-1 crash with ordinary Khmer words and fonts: [details](CHANGELOG.md#233-3). 2.33-1 can also write outside its memory with some texts, breaks up many emoji, and gets mixed directions wrong: [details](CHANGELOG.md#233-2).
 
 This shapes a text in two scripts, with two fonts. Any TrueType or OpenType fonts will do:
 
@@ -123,7 +121,7 @@ kb_text_shape's own documentation lists these:
 |---|---|
 | Hinting, vertical text | No |
 | Zawgyi, the Syriac abbreviation mark, probably Egyptian hieroglyphs | Not shaped |
-| Words in Chinese, Japanese and Korean | No breaks that need a dictionary |
+| Words in Chinese, Japanese and Korean, and words and lines in Thai, Lao, Khmer and Burmese | No breaks that need a dictionary. Thai, Lao, Khmer and Burmese have no spaces between words, so `find_breaks` lets their lines break only at spaces. If you find the places in another way, shape each line by itself |
 | Indic fonts | Only with the v2 shaping model (`dev2`, not `deva`) |
 | Arabic fonts for Windows 3.1, Thai and Lao fonts with private characters, the feature `stch` | No |
 | Explicit direction controls | Not in the raw C API. This module follows them |
@@ -138,13 +136,31 @@ Of Unicode 17's own tests, 9 of 766 for characters, 2 of 1,944 for words and 154
 
 ## Differences from HarfBuzz
 
-34 texts in Latin, Arabic, Hebrew, Devanagari, Thai, Japanese, emoji and mixed scripts are compared with HarfBuzz 15.0.0: every glyph, cluster, advance and offset, and every run. **31 agree exactly.** The others:
+63 texts are compared with HarfBuzz 15.0.0 in the tests: every glyph, cluster, advance and offset, and every run. They're in Latin, Cyrillic, Greek, Arabic, Hebrew, Devanagari, Thai, Japanese, emoji and mixed scripts, and a few words each in 26 other scripts. **57 agree exactly.** The others:
 
 | Text | kb_text_shape | HarfBuzz, or Unicode |
 |---|---|---|
 | Emoji with U+FE0F: 🏳️‍🌈 ❤️ | Keeps each U+FE0F as a glyph that can't be seen and has no width | Folds it into the emoji. What's seen, and the width, agree |
 | Emoji with a skin tone, and flags: 👍🏽 🇯🇵 🇫🇷 | Begins another run before the flags | One run. The glyphs agree |
 | Hebrew forced to go left to right | Kerns differently | From right to left, as Hebrew is written, both agree |
+| Odia, with a font cut down to a few words | Keeps a letter and its dot apart in one word | One glyph. With the whole font both agree |
+| Tibetan | Doesn't kern some of the marks between syllables | Kerns them |
+| Korean | Spaces have another width. Syllables written as single letters (jamo) begin another run | One run. The letters' glyphs agree |
+
+### With ordinary words
+
+On 2026-12-12, up to 800 words in each of 30 languages were compared, with up to 10 fonts installed on one computer, mostly Noto. The words are from programs' translations, without digits and punctuation. This isn't part of the tests. Counts are of words with each font.
+
+| Languages | Words that differ from HarfBuzz |
+|---|---|
+| Hebrew, Hindi, Marathi, Nepali, Bengali, Assamese, Gujarati, Tamil, Malayalam, Sinhala, Khmer, Amharic, Armenian, Georgian, Greek, Russian, Vietnamese | None. Of words with a zero-width joiner or non-joiner, 8 of 44 in Bengali, 28 of 80 in Assamese, 8 of 1,600 in Malayalam, 18 of 3,300 in Sinhala and 4 of 1,600 in Persian |
+| Arabic, Persian, Urdu, Uyghur | None or 2 in 800 with Naskh and sans fonts. 9 to 24% with Noto Nastaliq Urdu |
+| Burmese | 8 to 10%, with other glyphs |
+| Telugu | 5 to 11%, half of them or more with other glyphs. 22% of those with a joiner |
+| Kannada | 2%, with other glyphs. 12% of those with a joiner |
+| Thai, Lao, Punjabi | None with some fonts, and up to 31% with others, such as Noto Sans Thai Looped. The glyphs agree, and marks stand a little to the side |
+| Odia | 3 of 2,397 |
+| Tibetan, Dzongkha | None, but there were only a few words, 42 with each font counted |
 
 [UPSTREAM.md](UPSTREAM.md) says what this library changes in kb_text_shape, and what it does itself.
 

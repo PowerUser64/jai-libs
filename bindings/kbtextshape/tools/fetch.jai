@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs kbtextshape` runs this. VERSION is the release tag's version: release kbtextshape-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "2.33-2";
+VERSION :: "2.33-3";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

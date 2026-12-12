@@ -3,6 +3,6 @@ archive = "kbtextshape"
 run = ["hello", "wrap"]
 compile = []
 shared = ["linux-x64"]
-version = "2.33-2"
+version = "2.33-3"
 license = "zlib; Unicode data, Unicode-3.0"
 license_files = ["vendor/licenses/kb_text_shape-LICENSE", "vendor/licenses/Unicode-LICENSE.txt"]

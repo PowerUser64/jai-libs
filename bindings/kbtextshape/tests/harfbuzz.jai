@@ -116,6 +116,45 @@ END },
 glyph 1: id 10 cluster 2 advance 489,0 offset 0,0; want id 10 cluster 2 advance 519,0 offset 30,0
 glyph 2: id 17 cluster 4 advance 254,0 offset -10,0; want id 17 cluster 4 advance 264,0 offset 0,0
 END },
+    .{ "words_oriya", "The first word's U+0B21 U+0B3C stays a letter and a dot, where the font's cut down to these words has one glyph for both only as a ligature. With the whole font it agrees.",
+#string END
+runs: [font 0, LTR, ODIA, 22 glyphs]
+want: [font 0, LTR, ODIA, 21 glyphs]
+22 glyphs, want 21
+glyph 1: id 107 cluster 3 advance 734,0 offset 0,0; want id 109 cluster 3 advance 734,0 offset 0,0
+glyph 3: id 14 cluster 6 advance 0,0 offset -680,-39; want id 105 cluster 12 advance 894,0 offset 0,0
+glyph 4: id 105 cluster 12 advance 894,0 offset 0,0; want id 1 cluster 15 advance 258,0 offset 0,0
+glyph 5: id 1 cluster 15 advance 258,0 offset 0,0; want id 106 cluster 16 advance 833,0 offset 0,0
+glyph 6: id 106 cluster 16 advance 833,0 offset 0,0; want id 15 cluster 19 advance 201,0 offset 0,0
+glyph 7: id 15 cluster 19 advance 201,0 offset 0,0; want id 111 cluster 22 advance 741,0 offset 0,0
+glyph 8: id 111 cluster 22 advance 741,0 offset 0,0; want id 15 cluster 25 advance 201,0 offset 0,0
+glyph 9: id 15 cluster 25 advance 201,0 offset 0,0; want id 1 cluster 28 advance 258,0 offset 0,0
+glyph 10: id 1 cluster 28 advance 258,0 offset 0,0; want id 8 cluster 29 advance 718,0 offset 0,0
+glyph 11: id 8 cluster 29 advance 718,0 offset 0,0; want id 16 cluster 32 advance 0,0 offset -665,0
+glyph 12: id 16 cluster 32 advance 0,0 offset -665,0; want id 7 cluster 35 advance 752,0 offset 0,0
+glyph 13: id 7 cluster 35 advance 752,0 offset 0,0; want id 42 cluster 38 advance 430,0 offset 0,0
+glyph 14: id 42 cluster 38 advance 430,0 offset 0,0; want id 15 cluster 44 advance 201,0 offset 0,0
+glyph 15: id 15 cluster 44 advance 201,0 offset 0,0; want id 11 cluster 47 advance 776,0 offset 0,0
+glyph 16: id 11 cluster 47 advance 776,0 offset 0,0; want id 20 cluster 50 advance 848,0 offset 0,0
+glyph 17: id 20 cluster 50 advance 848,0 offset 0,0; want id 1 cluster 53 advance 258,0 offset 0,0
+glyph 18: id 1 cluster 53 advance 258,0 offset 0,0; want id 71 cluster 54 advance 749,0 offset 0,0
+glyph 19: id 71 cluster 54 advance 749,0 offset 0,0; want id 84 cluster 63 advance 0,0 offset -489,-164
+glyph 20: id 84 cluster 63 advance 0,0 offset -489,-164; want id 10 cluster 66 advance 833,0 offset 0,0
+END },
+    .{ "words_tibetan", "The mark between syllables (tsheg) isn't kerned after a vowel sign.",
+#string END
+glyph 10: id 37 cluster 34 advance 210,0 offset 0,0; want id 37 cluster 34 advance 140,0 offset 0,0
+glyph 18: id 37 cluster 58 advance 210,0 offset 0,0; want id 37 cluster 58 advance 180,0 offset 0,0
+END },
+    .{ "words_korean", "Spaces have the font's other glyph and width, and syllables written as single letters (jamo) begin another run and share one cluster.",
+#string END
+runs: [font 0, LTR, HANGUL, 10 glyphs] [font 0, LTR, HANGUL, 4 glyphs]
+want: [font 0, LTR, HANGUL, 14 glyphs]
+glyph 3: id 1 cluster 9 advance 220,0 offset 0,0; want id 21 cluster 9 advance 280,0 offset 0,0
+glyph 9: id 1 cluster 25 advance 220,0 offset 0,0; want id 21 cluster 25 advance 280,0 offset 0,0
+glyph 12: id 34 cluster 35 advance 0,0 offset 0,0; want id 34 cluster 38 advance 0,0 offset 0,0
+glyph 13: id 46 cluster 35 advance 0,0 offset 0,0; want id 46 cluster 41 advance 0,0 offset 0,0
+END },
 ];
 
 matches_harfbuzz :: (t: *Test) {

@@ -20,6 +20,7 @@ import urllib.request
 
 import uharfbuzz as hb
 from fontTools import subset
+from fontTools.varLib import instancer
 from fontTools.ttLib import TTFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,6 +37,39 @@ FONTS = {
     "japanese": ("notosansjp/NotoSansJP%5Bwght%5D.ttf", "c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f"),
     "emoji": ("notocoloremoji/NotoColorEmoji-Regular.ttf", "4d82a18d8d95f60ba883ce242bbadbf84a576e987745dd7ba38d71c67cff2d73"),
 }
+
+# One font for each script that only has ordinary words, below. They're cut down to one weight, as they're only for the glyphs' places.
+WORD_FONTS = {
+    "khmer": ("notosanskhmer/NotoSansKhmer%5Bwdth,wght%5D.ttf", "f37a8431a0c5d5ed2f81a767417546aca576a81fb7eff9c924d46aecf828f2ca"),
+    "naskh": ("notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf", "67b5a525a661b607971fbd3f96a81b89d3a768e74534fca84f18ac97e6fab72f"),
+    "greek": ("notosans/NotoSans%5Bwdth,wght%5D.ttf", "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d"),
+    "bengali": ("notosansbengali/NotoSansBengali%5Bwdth,wght%5D.ttf", "dcd42978094e584a849c84a51450eeac40c8826057d566ea6d4b9627a403a05a"),
+    "gurmukhi": ("notosansgurmukhi/NotoSansGurmukhi%5Bwdth,wght%5D.ttf", "1e6f728fa620e566f842d81e220265813faa12771214765d289c98e035adc5f2"),
+    "gujarati": ("notosansgujarati/NotoSansGujarati%5Bwdth,wght%5D.ttf", "9901d8552f1dd5d2c50dbd4caa6f6e174e74e8264f06594ab259ae6e7b1ac428"),
+    "oriya": ("notosansoriya/NotoSansOriya%5Bwdth,wght%5D.ttf", "910342275d619081b896b4ed25fd9ad6ff320c25591b810de1fcc4beb153ba82"),
+    "tamil": ("notosanstamil/NotoSansTamil%5Bwdth,wght%5D.ttf", "aa3a9b321f4b0bb2c40203ffbde9af89713227866e0e13f76e5b9eeea727cf88"),
+    "telugu": ("notosanstelugu/NotoSansTelugu%5Bwdth,wght%5D.ttf", "e618af7bf999df192ed4f388eba2e563f2b5015034e9cbb317b5bd793bd7334d"),
+    "kannada": ("notosanskannada/NotoSansKannada%5Bwdth,wght%5D.ttf", "cca4f3b3a8cb12fb261f1b43baf5d2f7f59d90fe123d41f0065ed3a183997ec9"),
+    "malayalam": ("notosansmalayalam/NotoSansMalayalam%5Bwdth,wght%5D.ttf", "312e0e7c3cc15fa09eb42a8f749eeb246b593ed420e3c81aafe8d910c3a6fb56"),
+    "sinhala": ("notosanssinhala/NotoSansSinhala%5Bwdth,wght%5D.ttf", "9bd93e407a278075be403324063bc94a7e306c44de4df81214e932330c22eecf"),
+    "myanmar": ("notosansmyanmar/NotoSansMyanmar%5Bwdth,wght%5D.ttf", "7abbbfbe2514105d7ce94937aee3feb2ba89b73a256c8b77b5866bd9b83e32ec"),
+    "lao": ("notosanslao/NotoSansLao%5Bwdth,wght%5D.ttf", "9608b94603a82d09a8038946f9775242f99e3b3459b7f1e4d5b335b578cd7ab3"),
+    "tibetan": ("notoseriftibetan/NotoSerifTibetan%5Bwght%5D.ttf", "060ec022b04c306de3f58d051fb0e1cf81a5b610c5910fbfc43bba154c057cda"),
+    "ethiopic": ("notosansethiopic/NotoSansEthiopic%5Bwdth,wght%5D.ttf", "0dbccc00b22d180ebd6a4bd8a733918a29e709fa6798023adc3e6cd40da65077"),
+    "armenian": ("notosansarmenian/NotoSansArmenian%5Bwdth,wght%5D.ttf", "0870908d8318435a5daf1cd280ae15063f990cd9ad60f3e94c734ce9e1ffef71"),
+    "georgian": ("notosansgeorgian/NotoSansGeorgian%5Bwdth,wght%5D.ttf", "dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9"),
+    "korean": ("notosanskr/NotoSansKR%5Bwght%5D.ttf", "194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252"),
+    "thaana": ("notosansthaana/NotoSansThaana%5Bwght%5D.ttf", "a296795c892a9ec2b0f4d3af315568506ef9fd55920386170992d3935d8866ca"),
+    "syriac": ("notosanssyriac/NotoSansSyriac%5Bwght%5D.ttf", "775585cc3c12877115d588f70af3aa140c78cb440f9d42c98273bf05bed3f6b1"),
+    "nko": ("notosansnko/NotoSansNKo-Regular.ttf", "97954444367ad6708c36e85a89aec2830720e34968398d9caf07e7c3307c7993"),
+    "javanese": ("notosansjavanese/NotoSansJavanese%5Bwght%5D.ttf", "0bcb88de05a855aec38471d6317e860fa2a40d1c3ca93f2736b7c34ad9288d90"),
+    "balinese": ("notosansbalinese/NotoSansBalinese%5Bwght%5D.ttf", "ccca9d3492b86930d8e0272d1e06d9e2e11147489b04d9858aa58e766cc30374"),
+    "mongolian": ("notosansmongolian/NotoSansMongolian-Regular.ttf", "caea465b44ff4a2c0ab7bc4a2da4abcb1cf10658d70c5e49f08c9e07ae589c3a"),
+    "adlam": ("notosansadlam/NotoSansAdlam%5Bwght%5D.ttf", "fda98eedbbad51d6c80319065bb193a1b3c9410a8309f09063082b768a54159f"),
+    "cherokee": ("notosanscherokee/NotoSansCherokee%5Bwght%5D.ttf", "865d9e644f5011f2020a10325b7242f85c9c8ef0edece00e5ed743e5dfb275fd"),
+    "canadian": ("notosanscanadianaboriginal/NotoSansCanadianAboriginal%5Bwght%5D.ttf", "81b0f7e7ca48b28e343bb6a523a066743acedfbb29f374cbe4501e6d5f08f7af"),
+}
+FONTS.update(WORD_FONTS)
 
 # kb_text_shape's script, the ISO 15924 tag HarfBuzz takes, and the run direction, for a run.
 LATN = ("LATIN", "Latn")
@@ -106,6 +140,37 @@ CASES = [
     case("explicit_hebrew_rtl", ["hebrew"], one("שלום", "R", HEBR), direction="RTL", script="HEBREW"),
     case("explicit_hebrew_ltr", ["hebrew"], one("שלום", "L", HEBR), direction="LTR", script="HEBREW"),
     case("explicit_devanagari", ["devanagari"], one("हिन्दी", "L", DEVA), direction="LTR", script="DEVANAGARI"),
+    # Ordinary words in scripts that have no case above, with one font each.
+    case("words_khmer", ["khmer"], one("ម៉ាស៊ីន ភាសាខ្មែរ កម្ពុជា ប៉ុន្តែ ខ្ញុំ ក្រុម", "L", ("KHMER", "Khmr"))),
+    case("words_naskh", ["naskh"], one("الإعدادات الإنسان إلى الأرض", "R", ("ARABIC", "Arab"))),
+    case("words_greek", ["greek"], one("Καλημέρα κόσμε", "L", ("GREEK", "Grek"))),
+    case("words_bengali", ["bengali"], one("বাংলা ভাষা ক্ষমা বিদ্যালয় প্রার্থনা", "L", ("BENGALI", "Beng"))),
+    case("words_gurmukhi", ["gurmukhi"], one("ਪੰਜਾਬੀ ਭਾਸ਼ਾ ਸ੍ਰੀ ਕਿਤਾਬ", "L", ("GURMUKHI", "Guru"))),
+    case("words_gujarati", ["gujarati"], one("ગુજરાતી ભાષા ક્ષમા વિદ્યાર્થી", "L", ("GUJARATI", "Gujr"))),
+    case("words_oriya", ["oriya"], one("ଓଡ଼ିଆ ଭାଷା ବିଦ୍ୟାଳୟ ସ୍କୁଲ", "L", ("ODIA", "Orya"))),
+    case("words_tamil", ["tamil"], one("தமிழ் மொழி கோயில் ஸ்ரீ", "L", ("TAMIL", "Taml"))),
+    case("words_telugu", ["telugu"], one("తెలుగు భాష విద్యార్థి స్కూల్", "L", ("TELUGU", "Telu"))),
+    case("words_kannada", ["kannada"], one("ಕನ್ನಡ ಭಾಷೆ ವಿದ್ಯಾರ್ಥಿ ಕೃಷ್ಣ", "L", ("KANNADA", "Knda"))),
+    case("words_malayalam", ["malayalam"], one("മലയാളം ഭാഷ വിദ്യാർത്ഥി സ്കൂൾ", "L", ("MALAYALAM", "Mlym"))),
+    case("words_sinhala", ["sinhala"], one("සිංහල භාෂාව ශ්‍රී ලංකා", "L", ("SINHALA", "Sinh"))),
+    case("words_myanmar", ["myanmar"], one("မြန်မာ ဘာသာ ကျောင်း", "L", ("MYANMAR", "Mymr"))),
+    case("words_lao", ["lao"], one("ພາສາລາວ ສະບາຍດີ ນ້ຳ", "L", ("LAO", "Laoo"))),
+    case("words_tibetan", ["tibetan"], one("བོད་སྐད་ བཀྲ་ཤིས་བདེ་ལེགས", "L", ("TIBETAN", "Tibt"))),
+    case("words_ethiopic", ["ethiopic"], one("አማርኛ ቋንቋ", "L", ("ETHIOPIC", "Ethi"))),
+    case("words_armenian", ["armenian"], one("Հայերեն լեզու", "L", ("ARMENIAN", "Armn"))),
+    case("words_georgian", ["georgian"], one("ქართული ენა", "L", ("GEORGIAN", "Geor"))),
+    case("words_korean", ["korean"], one("한국어 안녕하세요 \u1112\u1161\u11ab\u1100\u1173\u11af", "L", ("HANGUL", "Hang"))),
+    case("words_thaana", ["thaana"], one("ދިވެހި ބަސް", "R", ("THAANA", "Thaa"))),
+    case("words_syriac", ["syriac"], one("ܠܫܢܐ ܣܘܪܝܝܐ", "R", ("SYRIAC", "Syrc"))),
+    case("words_nko", ["nko"], one("ߒߞߏ ߞߊ߲", "R", ("NKO", "Nkoo"))),
+    case("words_javanese", ["javanese"], one("ꦧꦱꦗꦮ ꦲꦏ꧀ꦱꦫ", "L", ("JAVANESE", "Java"))),
+    case("words_balinese", ["balinese"], one("ᬩᬲᬩᬮᬶ ᬅᬓ᭄ᬱᬭ", "L", ("BALINESE", "Bali"))),
+    case("words_mongolian", ["mongolian"], one("ᠮᠣᠩᠭᠣᠯ ᠬᠡᠯᠡ", "L", ("MONGOLIAN", "Mong"))),
+    case("words_adlam", ["adlam"], one("𞤀𞤣𞤤𞤢𞤥 𞤆𞤵𞤤𞤢𞤪", "R", ("ADLAM", "Adlm"))),
+    case("words_cherokee", ["cherokee"], one("ᏣᎳᎩ ᎦᏬᏂᎯᏍᏗ", "L", ("CHEROKEE", "Cher"))),
+    case("words_canadian", ["canadian"], one("ᐃᓄᒃᑎᑐᑦ ᓄᓇᕗᑦ", "L", ("CANADIAN_SYLLABICS", "Cans"))),
+    # The same Khmer words, with a font whose contexts have no class tables for what comes before and after: see leave_out_class_tables.
+    case("khmer_without_class_tables", ["khmer_no_classes"], one("ម៉ាស៊ីន ភាសាខ្មែរ កម្ពុជា ប៉ុន្តែ ខ្ញុំ ក្រុម", "L", ("KHMER", "Khmr"))),
 ]
 
 
@@ -125,6 +190,32 @@ def fetch(cache, path, sha):
     return local
 
 
+def leave_out_class_tables(source, dest):
+    """Sets the offsets of the class tables for what comes before and after to 0, in every chained context of format 2."""
+    data = bytearray(open(source, "rb").read())
+    u16 = lambda o: int.from_bytes(data[o:o + 2], "big")
+    u32 = lambda o: int.from_bytes(data[o:o + 4], "big")
+    tables = {bytes(data[12 + 16 * i:16 + 16 * i]): u32(20 + 16 * i) for i in range(u16(4))}
+    changed = 0
+    for tag, chained, extension in ((b"GSUB", 6, 7), (b"GPOS", 8, 9)):
+        lookups = tables[tag] + u16(tables[tag] + 8)
+        for i in range(u16(lookups)):
+            lookup = lookups + u16(lookups + 2 + 2 * i)
+            for j in range(u16(lookup + 4)):
+                table, kind = lookup + u16(lookup + 6 + 2 * j), u16(lookup)
+                if kind == extension:
+                    table, kind = table + u32(table + 4), u16(table + 2)
+                if kind == chained and u16(table) == 2:
+                    for offset in (table + 4, table + 8):
+                        if u16(offset):
+                            data[offset:offset + 2] = bytes(2)
+                            changed += 1
+    if not changed:
+        sys.exit(f"{source} has no class table to leave out, so the case would test nothing")
+    open(dest, "wb").write(data)
+    print(f"wrote {dest}: {changed} class tables left out")
+
+
 def make_fonts(cache):
     os.makedirs(os.path.join(ROOT, "tests", "fonts"), exist_ok=True)
     texts = {name: set() for name in FONTS}
@@ -132,7 +223,7 @@ def make_fonts(cache):
     for c in CASES:
         text = "".join(r[0] for r in c["runs"])
         for f in c["fonts"]:
-            texts[f].update(text)
+            texts["khmer" if f == "khmer_no_classes" else f].update(text)
     out = {}
     for name, (path, sha) in FONTS.items():
         source = fetch(cache, path, sha)
@@ -144,9 +235,11 @@ def make_fonts(cache):
         options.notdef_outline = True
         options.hinting = False
         options.glyph_names = False
-        font = TTFont(source)
+        font = TTFont(source, recalcTimestamp=name not in WORD_FONTS)   # so these come out the same each time
         if "SVG " in font:
             del font["SVG "]   # the emoji font's COLR outlines are enough
+        if name in WORD_FONTS and "fvar" in font:
+            instancer.instantiateVariableFont(font, {a.axisTag: a.defaultValue for a in font["fvar"].axes}, inplace=True)
         sub = subset.Subsetter(options)
         chars = "".join(sorted(texts[name] | set(" ")))
         sub.populate(text=chars)
@@ -155,12 +248,15 @@ def make_fonts(cache):
         font.save(dest)
         out[name] = dest
         print(f"wrote {dest}: {os.path.getsize(dest)} bytes")
+    out["khmer_no_classes"] = os.path.join(ROOT, "tests", "fonts", "khmer_no_classes.ttf")
+    leave_out_class_tables(out["khmer"], out["khmer_no_classes"])
     # Each family's own license, which differ only in their copyright lines. They come from the same pinned commit.
     with open(os.path.join(ROOT, "tests", "fonts", "OFL.txt"), "w", encoding="utf-8") as g:
         for name, (path, _) in FONTS.items():
             ofl = fetch(cache, path.split("/")[0] + "/OFL.txt", None)
             g.write(f"==== tests/fonts/{name}.ttf: subset of {GOOGLE_FONTS}{path}\n\n")
             g.write(open(ofl, encoding="utf-8").read().strip() + "\n\n")
+        g.write("==== tests/fonts/khmer_no_classes.ttf: khmer.ttf with some of its offsets set to 0, under the same license\n")
     return out
 
 

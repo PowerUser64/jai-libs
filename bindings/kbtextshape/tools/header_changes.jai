@@ -20,6 +20,22 @@
 // Classes over 31. KBTS__IN_SET shifted a 32-bit 1 by the class, and Indic classes go up to 36, for which C has no answer. x86 and ARM take 36 as 4,
 //   which is the virama's class. In 165,480 short Indic texts with such characters, no glyph came out differently without the shift, so this is for
 //   compilers, which may assume that it never happens. A class over 31 is in no set of 32 now.
+//
+// Offsets of 0, with which a font leaves something out. These are ours.
+//   Anchors. A font can have no anchor for a kind of mark on a ligature, as Noto's Khmer fonts do. That was read through a null pointer, and
+//     ended the program. The mark isn't attached by this subtable now, and the next one can try, as in HarfBuzz. Nor is it if the ligature has no
+//     components at all, whose last one was then number -1.
+//   Class tables. A chained context can have none for what comes before or after. Every glyph is in class 0 then, as in HarfBuzz.
+//   Conditions for a variable font's other glyphs. A missing set of them was read as if the table's start were one. It's skipped now. HarfBuzz
+//     takes it as always true. No font with one was seen.
+//
+// Marks after a split glyph. A mark goes to the first glyph of those that one was split into, or to a later one that has a place for it. "First" was
+//   forgotten when that glyph was substituted again, and one glyph that became one other counted as split. So the hamza in "\u0627\u0644\u0625" went to
+//   the alef before the lam with Noto Naskh Arabic. Both are as in HarfBuzz now. This is ours.
+//
+// Joiners in syllables. For the scripts of the Universal Shaping Engine, a zero-width joiner ended the syllable, so the conjuncts that it asks for never
+//   came: "\u0DC1\u0DCA\u200D\u0DBB\u0DD3" (Sri) fell apart. The syllable goes on over it now, as in HarfBuzz. With six Noto fonts, 3,234 of 3,300
+//   Sinhala words with joiners differed from HarfBuzz before, and 18 do now. This is ours.
 #import "Basic";
 #import "String";
 
@@ -50,6 +66,69 @@ END;
     SETS       :: "#define KBTS__IN_SET(X, Set) ((1u << (X)) & (Set))\n";
     SETS_FIXED :: "#define KBTS__IN_SET(X, Set) ((((kbts_u32)(X) < 32) ? (1u << (X)) : 0u) & (Set)) // jai-libs: was a shift by any class\n";
 
+    ANCHOR :: #string END
+              kbts_s32 LigatureAnchorX, LigatureAnchorY;
+END;
+    ANCHOR_FIXED :: #string END
+              if(!LigatureAnchor) // jai-libs: was read without looking
+              {
+                break;
+              }
+              kbts_s32 LigatureAnchorX, LigatureAnchorY;
+END;
+
+    COMPONENTS       :: "            if(LigatureComponentIndexPlusOne <= LigatureAttach_Count)\n";
+    COMPONENTS_FIXED :: "            if(LigatureAttach_Count && (LigatureComponentIndexPlusOne <= LigatureAttach_Count)) // jai-libs: the first part is new\n";
+
+    CLASSES :: #string END
+static kbts__glyph_class_from_table_result kbts__GlyphClassFromTable(kbts_u16 *ClassDefinitionBase, kbts_un Id)
+{
+  kbts__glyph_class_from_table_result Result = KBTS__ZERO;
+END;
+    CLASSES_FIXED :: #string END
+static kbts__glyph_class_from_table_result kbts__GlyphClassFromTable(kbts_u16 *ClassDefinitionBase, kbts_un Id)
+{
+  kbts__glyph_class_from_table_result Result = KBTS__ZERO;
+  if(!ClassDefinitionBase) // jai-libs: was read without looking
+  {
+    return Result;
+  }
+END;
+
+    CONDITIONS       :: "                    kbts_un ConditionSet_Count = kbts__ReadU16Unaligned(&ConditionSet->Count);\n";
+    CONDITIONS_FIXED :: "                    kbts_un ConditionSet_Count = kbts__ReadU32Unaligned(&VariationRecord->ConditionSetOffset) ? kbts__ReadU16Unaligned(&ConditionSet->Count) : 0; // jai-libs: was read without looking\n";
+
+    FIRST       :: "  Glyph->Flags = (Glyph->Flags & ~KBTS_GLYPH_FLAG_FIRST_IN_MULTIPLE_SUBSTITUTION) | Flags;\n";
+    FIRST_FIXED :: "  Glyph->Flags |= Flags; // jai-libs: forgot which glyph was the first\n";
+
+    SPLIT       :: "                    kbts_u32 NewGlyphFlags = GeneratedGlyphFlags | KBTS_GLYPH_FLAG_MULTIPLE_SUBSTITUTION;\n";
+    SPLIT_FIXED :: "                    kbts_u32 NewGlyphFlags = GeneratedGlyphFlags | ((Sequence_GlyphCount > 1) ? KBTS_GLYPH_FLAG_MULTIPLE_SUBSTITUTION : 0); // jai-libs: one glyph isn't several\n";
+
+    LATER :: #string END
+                      NewGlyph->Uid = kbts__NextGlyphUid(Scratchpad);
+                    }
+                    else
+                    {
+                      NewGlyphFlags |= KBTS_GLYPH_FLAG_FIRST_IN_MULTIPLE_SUBSTITUTION;
+END;
+    LATER_FIXED :: #string END
+                      NewGlyph->Uid = kbts__NextGlyphUid(Scratchpad);
+                      NewGlyph->Flags &= ~KBTS_GLYPH_FLAG_FIRST_IN_MULTIPLE_SUBSTITUTION; // jai-libs: it's a copy of the first
+                    }
+                    else if(Sequence_GlyphCount > 1)
+                    {
+                      NewGlyphFlags |= KBTS_GLYPH_FLAG_FIRST_IN_MULTIPLE_SUBSTITUTION;
+END;
+
+    JOINER       :: "        if(Glyph->UseClass < KBTS_USE_SYLLABIC_CLASS_COUNT)\n";
+    JOINER_FIXED :: #string END
+        if((Glyph->Codepoint == 0x200D) && (Glyph != StartGlyph)) // jai-libs: ended the syllable
+        {
+          Glyph = Glyph->Next;
+        }
+        else if(Glyph->UseClass < KBTS_USE_SYLLABIC_CLASS_COUNT)
+END;
+
     MARK :: "// Changed by jai-libs: see bindings/kbtextshape/tools/header_changes.jai there. This isn't the original file.\n";
     text := header;
     text = replace_once(text, GRAPHEMES, GRAPHEMES_FIXED);
@@ -57,6 +136,14 @@ END;
     text = replace_once(text, ROOM, ROOM_FIXED);
     text = replace_once(text, WRITE, WRITE_FIXED);
     text = replace_once(text, SETS, SETS_FIXED);
+    text = replace_once(text, ANCHOR, ANCHOR_FIXED);
+    text = replace_once(text, COMPONENTS, COMPONENTS_FIXED);
+    text = replace_once(text, CLASSES, CLASSES_FIXED);
+    text = replace_once(text, CONDITIONS, CONDITIONS_FIXED);
+    text = replace_once(text, FIRST, FIRST_FIXED);
+    text = replace_once(text, SPLIT, SPLIT_FIXED);
+    text = replace_once(text, LATER, LATER_FIXED);
+    text = replace_once(text, JOINER, JOINER_FIXED);
     return join(MARK, text);
 }
 

@@ -2,6 +2,15 @@
 
 Only what can break a program, newest first. Versions are those of the packages.
 
+## 2.33-3
+
+**Update to this version.** 2.33-2 and 2.33-1 crash with some ordinary Khmer words and ordinary fonts, such as Noto Sans Khmer. They could also crash with a font that leaves out a table which it may leave out.
+
+### Texts can come out differently
+
+- **Sinhala, and other scripts of the Universal Shaping Engine:** words with a zero-width joiner, such as ශ්‍රී, get the conjuncts that the joiner asks for.
+- **Arabic:** the hamza below in words such as الإعدادات stood at the wrong letter with some fonts, such as Noto Naskh Arabic. Marks after other glyphs that a font splits can move as well.
+
 ## 2.33-2
 
 **Update to this version.** 2.33-1 can write outside its memory with some texts.
