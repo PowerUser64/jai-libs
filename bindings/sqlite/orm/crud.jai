@@ -73,7 +73,7 @@ insert_row :: (conn: Orm_Conn, value: *$T) -> T, Sqlite_Error {
     out: T;
     err = read_model(s.stmt, *out);
     if err.kind return no_row(T), err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, .{};
 }
 
@@ -236,7 +236,7 @@ find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
     out: T;
     err = read_model(s.stmt, *out);
     if err.kind return no_row(T), false, err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, true, .{};
 } @UseResult
 
@@ -888,11 +888,83 @@ owned_paths :: (T: Type) -> [] string {
     return out;
 }
 
-copy_members :: (out: *$T) {
+// Can this type have a string or an array in it, at any depth?
+holds_views :: (type: *Type_Info) -> bool {
+    if type.type == {
+        case .STRING;  return true;
+        case .VARIANT; return holds_views((cast(*Type_Info_Variant) type).variant_of);
+        case .ARRAY;
+            array := cast(*Type_Info_Array) type;
+            return array.array_type != .FIXED || holds_views(array.element_type);
+        case .STRUCT;
+            info := cast(*Type_Info_Struct) type;
+            if info.textual_flags & .UNION return false;
+            for info.members if !(it.flags & .CONSTANT) && holds_views(it.type) return true;
+    }
+    return false;
+}
+
+// What a codec's `sql_decode` took from the text or blob it was given is SQLite's, and gone with the next row. So every string and
+// array that points into one of this row's gets memory of its own. What the codec allocated itself stays as it is.
+copy_borrowed :: (s: Sqlite_Stmt, type: *Type_Info, value: *void) {
+    count := column_count(s);
+    values := NewArray(count, string,, temp);
+    for i: 0..count - 1 {
+        stored := column_type(s, i);
+        if stored == .TEXT || stored == .BLOB values[i] = cast(string) column(s, i, [] u8);
+    }
+    copy_borrowed(values, type, value);
+}
+
+copy_borrowed :: (values: [] string, type: *Type_Info, p: *void) {
+    if type.type == {
+        case .VARIANT; copy_borrowed(values, (cast(*Type_Info_Variant) type).variant_of, p);
+        case .STRING;  copy_borrowed_view(values, cast(*string) p, 1);
+        case .ARRAY;
+            info := cast(*Type_Info_Array) type;
+            size := info.element_type.runtime_size;
+            items := cast(*u8) p;
+            number := info.array_count;
+            if info.array_type != .FIXED {
+                view := cast(*string) p;    // A view and a resizable array start with the same two fields.
+                copy_borrowed_view(values, view, size);
+                items = view.data;
+                number = view.count;
+            }
+            if holds_views(info.element_type) for 0..number - 1 copy_borrowed(values, info.element_type, items + it * size);
+        case .STRUCT;
+            info := cast(*Type_Info_Struct) type;
+            if info.textual_flags & .UNION return;
+            for info.members if !(it.flags & .CONSTANT) copy_borrowed(values, it.type, (cast(*u8) p) + it.offset_in_bytes);
+    }
+}
+
+copy_borrowed_view :: (values: [] string, view: *string, item_size: int) {
+    if !view.data return;
+    for values {
+        if !it.data || view.data < it.data || view.data > it.data + it.count continue;
+        if !view.count {
+            view.data = null;
+            return;
+        }
+        bytes: string;
+        bytes.count = view.count * item_size;
+        bytes.data = alloc(bytes.count);
+        memcpy(bytes.data, view.data, bytes.count);
+        view.data = bytes.data;
+        return;
+    }
+}
+
+copy_members :: (s: Sqlite_Stmt, out: *$T) {
     #insert #run -> string {
         b: String_Builder;
         for owned_paths(T) print_to_builder(*b, "copy_view(*out.%);\n", it);
         for columns_for_checks(cast(*Type_Info_Struct) T) if it.as_json print_to_builder(*b, "copy_json_member(*out.%);\n", it.member);
+        for columns_for_checks(cast(*Type_Info_Struct) T) {
+            if it.as_json || it.class != .SPECIAL || !holds_views(it.value_type) continue;
+            print_to_builder(*b, "copy_borrowed(s, type_info(type_of(out.%1)), *out.%1);\n", ifx it.nullable then tprint("%.value", it.member) else it.member);
+        }
         return builder_to_string(*b);
     };
 }
@@ -912,7 +984,7 @@ collect_rows :: (s: *Orm_Stmt, $T: Type, first_error: Sqlite_Error) -> [] T, Sql
         item: T;
         err = read_model(s.stmt, *item);
         if !err.kind {
-            copy_members(*item);
+            copy_members(s.stmt, *item);
             array_add(*out, item);
             continue;
         }
@@ -932,7 +1004,7 @@ first_row :: (s: *Orm_Stmt, $T: Type, first_error: Sqlite_Error) -> T, found: bo
     out: T;
     err = read_model(s.stmt, *out);
     if err.kind return no_row(T), false, err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, true, .{};
 }
 
@@ -950,15 +1022,17 @@ free_view :: (value: $V) {
 }
 
 // Copies a value read in place, so that it outlives the statement.
-own_value :: (out: *$V) {
+own_value :: (s: Sqlite_Stmt, out: *$V) {
     SHAPE :: #run shape_of(type_info(V));
     #if SHAPE == .STRING || SHAPE == .BYTES {
         copy_view(out);
     } else #if SHAPE == .ID || SHAPE == .NULLABLE {
-        own_value(*out.value);
+        own_value(s, *out.value);
     } else #if SHAPE == .VARIANT {
         Base :: #run base_type(type_info(V));
-        own_value(cast(*Base) out);
+        own_value(s, cast(*Base) out);
+    } else #if SHAPE == .CODEC {
+        #if #run holds_views(type_info(V)) copy_borrowed(s, type_info(V), out);
     }
 }
 
@@ -976,7 +1050,7 @@ collect_values :: (s: *Orm_Stmt, $V: Type, first_error: Sqlite_Error) -> [] V, S
             empty: [] V;
             return empty, with_sql(err, sql_text(s.stmt));
         }
-        own_value(*item);
+        own_value(s.stmt, *item);
         array_add(*out, item);
     }
     return out, .{};
@@ -992,7 +1066,7 @@ first_value :: (s: *Orm_Stmt, $V: Type, first_error: Sqlite_Error) -> V, Sqlite_
     err = read_value(s.stmt, 0, *out, "the result");
     if err.kind return out, err;
     // A string read in place wouldn't outlive the statement's release, below.
-    own_value(*out);
+    own_value(s.stmt, *out);
     return out, .{};
 }
 
@@ -1014,7 +1088,7 @@ finish_upsert :: (s: *Orm_Stmt, value: *$T, first_error: Sqlite_Error) -> T, Sql
     out: T;
     err = read_model(s.stmt, *out);
     if err.kind return no_row(T), err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, .{};
 }
 

@@ -436,7 +436,7 @@ finish_load_many :: (s: *Orm_Stmt, parents: [] $P, $Child: Type, first_error: Sq
             free_loaded(*out);
             return out, err;
         }
-        copy_members(*item);
+        copy_members(s.stmt, *item);
         array_add(*rows, item);
     }
     out.rows = rows;
@@ -500,7 +500,7 @@ finish_load_one :: (s: *Orm_Stmt, children: [] $C, $Parent: Type, first_error: S
             free_loaded(*out);
             return out, err;
         }
-        copy_members(*item);
+        copy_members(s.stmt, *item);
         array_add(*rows, item);
     }
     out.rows = rows;

@@ -180,9 +180,26 @@ Member types:
 | `#type,distinct` | as its base | `Unix_Seconds :: #type,distinct s64` works with SQL's date functions |
 | `Apollo_Time` | INTEGER, unix milliseconds | |
 | `[N] float32` with `@vector` | A vec1 table, `<table>_<member>` (`<table>_<member>_<field>` through `@flatten`) | See [Vector members](#vector-members) |
-| A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. Anything it allocates is yours to free |
+| A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. See [below](#codecs) |
 
 Anything else, such as pointers, `Any` or `[..] T`, is a compile error naming the member, unless it has `@json` or `@ignore`.
+
+### Codecs
+
+A struct chooses how it's stored with `SQL_TYPE` and two procedures:
+
+```jai
+Url :: struct {
+    text: string;
+    SQL_TYPE   :: "TEXT";                                       // INTEGER, REAL, TEXT or BLOB.
+    sql_encode :: (url: Url) -> string { return url.text; }
+    sql_decode :: (raw: string) -> Url { return .{raw}; }
+}
+```
+
+- **`sql_decode` may keep what it's given, or parts of it.** In a row that's yours, from `find`, `select`, `fetch` and the rest, each string and array of its result that points into `raw` gets memory of its own. In an `each` it's borrowed until the next row, as every string is.
+- **What is in a codec is yours to free,** before the row: those copies, and whatever `sql_decode` allocated. `free_row` and `copy_row` leave it alone, since only you know what it holds. So a `copy_row` in an `each` needs its codecs copied by you.
+- **`sql_encode` is called for every write and comparison,** and SQLite copies what it returns. Let it allocate in `temp`.
 
 ### JSON columns
 
@@ -666,6 +683,7 @@ There are no outside users yet, but code from before these should know:
   - A literal that doesn't fit stops the build.
   - Its bits are still used with a `@u64_bits` column, with `&` and `|`, and in raw SQL, as in `sql("%(it.n) = %big")` and `fetch`.
   - To find what was written wrongly, look for negative numbers where there should be none. `select id, n from t where n < 0` has them all, but only you can tell them from others.
+- **A [codec](#codecs) that kept the string its `sql_decode` was given** had it point into freed memory as soon as the row was read, and an `update` of that row stored the garbage. It's copied now, and yours to free. A codec that made its own copy works as before. Rows that were damaged stay so: look for values your `sql_decode` wouldn't accept.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs

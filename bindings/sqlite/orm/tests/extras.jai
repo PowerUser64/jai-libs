@@ -748,6 +748,99 @@ codecs_choose_their_own_storage :: (t: *Test) {
     expect_equal(rows.count, 1);
 } @test
 
+// A codec that keeps the text it's given, and parts of it, which is the obvious way to write one.
+Url :: struct {
+    text: string;
+    host: string;
+    parts: [..] string;    // The array is the codec's own, and the strings in it are parts of the text.
+    nothing: string;
+    SQL_TYPE :: "TEXT";
+    sql_encode :: (u: Url) -> string { return u.text; }
+    sql_decode :: (raw: string) -> Url {
+        out: Url;
+        out.text = raw;
+        parts := split(raw, "/",, temp);
+        out.host = parts[2];
+        for parts array_add(*out.parts, it);
+        out.nothing = slice(raw, raw.count, 0);
+        return out;
+    }
+}
+free_url :: (u: *Url) {
+    free(u.text);
+    free(u.host);
+    for u.parts if it.count free(it);
+    array_free(u.parts);
+}
+// One that makes its own, as they had to before.
+Upper :: struct {
+    text: string;
+    SQL_TYPE :: "BLOB";
+    sql_encode :: (u: Upper) -> [] u8 { return xx u.text; }
+    sql_decode :: (raw: [] u8) -> Upper { return .{to_upper_copy(xx raw)}; }
+}
+Linked :: struct @table(linked) {
+    id: s64; @primary_key
+    url: Url;
+    maybe: Orm_Nullable(Url);
+    upper: Upper;
+    title: string;
+}
+
+// They used to point into a row that SQLite had moved on from, and an update wrote that garbage back.
+what_a_codec_keeps_of_its_text_outlives_the_row :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Linked);
+    COUNT :: 50;
+    for 1..COUNT {
+        row: Linked;
+        row.url.text = tprint("https://example.org/feed/%", it);
+        if it & 1 { row.maybe.has_value = true; row.maybe.value.text = tprint("ftp://other%/x", it); }
+        row.upper.text = tprint("up %", it);
+        row.title = tprint("title %", it);
+        insert_id(db, row);
+    }
+    check :: (t: *Test, row: *Linked, loc := #caller_location) {
+        n := row.id;
+        expect_equal(row.url.text, tprint("https://example.org/feed/%", n), loc = loc);
+        expect_equal(row.url.host, "example.org", loc = loc);
+        expect_equal(row.url.parts.count, 5, loc = loc);
+        expect_equal(row.url.parts[4], tprint("%", n), loc = loc);
+        expect_equal(row.maybe.has_value, n % 2 == 1, loc = loc);
+        if row.maybe.has_value expect_equal(row.maybe.value.host, tprint("other%", n), loc = loc);
+        expect_equal(row.upper.text, tprint("UP %", n), loc = loc);
+        expect_equal(row.title, tprint("title %", n), loc = loc);
+        free_url(*row.url);
+        if row.maybe.has_value free_url(*row.maybe.value);
+        free(row.upper.text);
+    }
+    rows, err := select(db, Linked, order_by = #code it.id);
+    expect_equal(rows.count, COUNT, err.message);
+    for * rows check(t, it);
+    free_rows(rows);
+
+    one, found := find(db, Linked, 7);
+    expect(found);
+    reused := fetch_value(db, string, "select 'something quite different, in the same place as before'"); defer free(reused);
+    expect_equal(update(db, one).kind, Sqlite_Error_Kind.NONE);
+    check(t, *one);
+    free_row(*one);
+    expect_equal(raw_text(db, "select url from linked where id = 7"), "https://example.org/feed/7");
+
+    fetched, err2 := fetch(db, Linked, "select title, upper, maybe, url, id from linked order by id desc limit 3");
+    expect_equal(fetched.count, 3, err2.message);
+    for * fetched check(t, it);
+    free_rows(fetched);
+
+    urls, err3 := select_values(db, Url, Linked, #code it.url, order_by = #code it.id, limit = 3);
+    expect_equal(err3.kind, Sqlite_Error_Kind.NONE, err3.message);
+    for * urls { expect_equal(it.text, tprint("https://example.org/feed/%", it_index + 1)); free_url(it); }
+    free_values(urls);
+    url, err4 := fetch_value(db, Url, "select url from linked where id = 3");
+    expect_equal(url.parts[4], "3", err4.message);
+    free_url(*url);
+} @test
+
 interpolated_holes_are_bound :: (t: *Test) {
     db := users_db(); defer close(*db);
     min := 20;

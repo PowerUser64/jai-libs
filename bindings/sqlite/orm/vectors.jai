@@ -636,7 +636,7 @@ collect_neighbors :: (s: *Orm_Stmt, $T: Type, first_error: Sqlite_Error, conn: O
         err = read_model(s.stmt, *item.row);
         if err.kind break;
         item.distance = column(s.stmt, distance_column, float64);
-        copy_members(*item.row);
+        copy_members(s.stmt, *item.row);
         array_add(*out, item);
     }
     if err.kind {

@@ -62,7 +62,7 @@ fetch :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> [
             empty: [] T;
             return empty, err;
         }
-        copy_members(*item);
+        copy_members(s.stmt, *item);
         array_add(*out, item);
     }
     return out, .{};
@@ -85,7 +85,7 @@ fetch_one :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) 
     out: T;
     err = read_mapped(s.stmt, *out, map);
     if err.kind return no_row(T), false, err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, true, .{};
 } @UseResult
 
@@ -104,7 +104,7 @@ fetch_value :: (db: $D, $V: Type, sql: string, args: ..Any) -> V, Sqlite_Error
     if !has_row return out, orm_error(.DONE, "the query returned no rows");
     err = read_value(s.stmt, 0, *out, column_name(s.stmt, 0));
     if err.kind return out, err;
-    own_value(*out);
+    own_value(s.stmt, *out);
     return out, .{};
 } @UseResult
 
