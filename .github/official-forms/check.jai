@@ -311,10 +311,15 @@ is_raw_module :: (path: string) -> bool {
     return false;
 }
 
-// Whether the body follows `enum` or `enum_flags` at `i`, with nothing between but directives such as #specified.
+// Whether the body follows `enum` or `enum_flags` at `i`, with nothing between but directives such as #specified and notes.
 enum_has_no_type :: (t: [] Token, i: int) -> bool {
     j := i + 1;
-    while j < t.count && t[j].kind == .DIRECTIVE j += 1;
+    while j < t.count {
+        if t[j].kind == .DIRECTIVE { j += 1; continue; }
+        if t[j].kind != .PUNCT || t[j].text != "@" break;
+        j += 2;   // the note's name
+        if j < t.count && t[j].kind == .PUNCT && t[j].text == "(" j = match_close(t, j) + 1;
+    }
     return j < t.count && t[j].kind == .PUNCT && t[j].text == "{";
 }
 

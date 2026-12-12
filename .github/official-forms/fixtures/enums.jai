@@ -6,6 +6,9 @@ Open_Below :: enum_flags   // expect: P14
 {
     A;
 }
+Noted :: enum_flags @Note { A; }   // expect: P14
+Noted_More :: enum_flags @Note(a=1,b) #specified @Other { A :: 1; }   // expect: P14
+Typed_Noted :: enum_flags u32 @Note { A; }
 Typed_Flags :: enum_flags u32 { A; B; }
 Typed_Said :: enum_flags u16 #specified { A :: 1; }
 Plain :: enum { A; B; }
