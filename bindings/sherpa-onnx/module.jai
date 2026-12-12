@@ -14,7 +14,7 @@
 // assert(wave.sample_rate == 16000 && wave.samples.count == 4);
 // ```
 //
-// With a model from `tools/fetch_model.jai`:
+// With a model (the README says where to get one):
 //
 // ```jai,no_run
 // config, config_error := offline_config_from_folder("models/sherpa-onnx-zipformer-small-en-2023-06-26");

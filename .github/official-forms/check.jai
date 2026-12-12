@@ -18,6 +18,13 @@
 //   P10 #import "Extensions/..." in a library module. Tests, tools, examples, benches and build.jai are left out for now
 //       The ordered atomics, the notes and P10 are fine inside `#if #exists(BUILD_OS) { ... }`, which only Jacket compiles; more
 //       conditions may follow with &&, and its else isn't covered.
+//   P11 offset_of and align_of, which only Jacket has: read type_info (round 6 of the probes, question layout_directives)
+//   P12 `return with a backtick: write  return,invoker  (deprecated, and to be removed: round 6, question return_backtick)
+//   P13 tprint, print, sprint, log or print_to_builder with a literal format string that has more % than there are arguments. `%%` is two
+//       of them, not a percent sign (round 6, probe ws_memory: an error for tprint; Jacket only warns)
+//
+// Two more differences need types, so only tools/translate finds them: `x | (ifx c then 2 else 0)` beside anything but an s64, and a cast to Type
+// from a *Type_Info.
 //
 // It reads Jai source as tokens, so comments, strings and here-strings never match.
 //
@@ -237,9 +244,12 @@ PATTERN_NAMES :: string.[
     "system library named without its \"lib\" prefix where the branch can run on Linux or macOS",
     "a name or note only Jacket has",
     "a library module imports one of Jacket's Extensions",
+    "offset_of and align_of are Jacket's: read type_info(T).members, or what comes after a byte in a struct",
+    "a backticked return: write  return,invoker",
+    "a format string with more % than arguments (%% is two of them)",
 ];
 
-PATTERN_COUNT :: 10;
+PATTERN_COUNT :: 13;
 
 JACKET_NAMES :: string.["BUILD_OS", "BUILD_CPU", "black_box"];
 JACKET_NOTES :: string.["Interpolates", "Module_Asm"];
@@ -609,6 +619,10 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
         }
 
         if tok.kind == .IDENT {
+            called := i + 1 < t.count && t[i+1].kind == .PUNCT && t[i+1].text == "(" && !(i > 0 && t[i-1].text == ".");
+            if called && (tok.text == "offset_of" || tok.text == "align_of") add(tok.line, 11);
+            if tok.text == "return" && i > 0 && t[i-1].kind == .PUNCT && t[i-1].text == "`" add(tok.line, 12);
+            if too_few_arguments(t, i) add(tok.line, 13);
             if tok.text == "return" {
                 proc := nearest_proc();
                 if proc.kind == .PROC && proc.nret >= 2 {
@@ -706,6 +720,57 @@ statement_end :: (t: [] Token, from: int) -> int {
         else if s == ";" && depth == 0 return j;
     }
     return t.count;
+}
+
+// A call of one of the standard library's formatting procedures, with a literal format string that takes more arguments than it's given.
+too_few_arguments :: (t: [] Token, i: int) -> bool {
+    name := t[i].text;
+    index := 0;
+    if name == "print_to_builder" index = 1;
+    else if !(name == "tprint" || name == "print" || name == "sprint" || name == "log") return false;
+    if i + 1 >= t.count || t[i+1].kind != .PUNCT || t[i+1].text != "(" return false;
+    close := match_close(t, i + 1);
+    if close >= t.count return false;
+    number, given, wanted := 0;
+    depth := 0;
+    start := i + 2;
+    for j: i+2..close {
+        s := t[j];
+        ends := j == close;
+        if s.kind == .PUNCT && !ends {
+            if s.text == "(" || s.text == "[" || s.text == "{" depth += 1;
+            else if s.text == ")" || s.text == "]" || s.text == "}" depth -= 1;
+            else if s.text == "," && depth == 0 ends = true;
+        }
+        if !ends continue;
+        if start >= j break;   // `,, temp` sets the context
+        if number == index {
+            if j != start + 1 || !(t[start].kind == .STRING || t[start].kind == .HERE_STRING) return false;
+            wanted = format_arguments(t[start].text);
+        } else if number > index {
+            if t[start].text == ".." && t[start].kind == .PUNCT return false;
+            if !(t[start].kind == .IDENT && t[start+1].text == "=") given += 1;
+        }
+        number += 1;
+        start = j + 1;
+    }
+    return wanted > given;
+}
+
+// `%` takes the next argument and `%2` the second, after which `%` is the third.
+format_arguments :: (text: string) -> int {
+    next, most := 0;
+    i := 0;
+    while i < text.count {
+        if text[i] == #char "\\" { i += 2; continue; }
+        if text[i] != #char "%" { i += 1; continue; }
+        i += 1;
+        number := 0;
+        while i < text.count && is_digit(text[i]) { number = number * 10 + text[i] - #char "0"; i += 1; }
+        next = ifx number then number else next + 1;
+        most = max(most, next);
+    }
+    return most;
 }
 
 has_named_argument :: (t: [] Token, open: int, close: int) -> bool {
@@ -982,7 +1047,7 @@ read_allowed :: () -> [..] Allowed, ok: bool {
         if l.count == 0 || begins_with(l, "#") continue;
         fields := split(l, "\t");
         if fields.count != 3 || !begins_with(fields[1], "P") {
-            print("%:%: expected three fields separated by tabs: path, pattern (P1-P10), source line\n", file, n + 1);
+            print("%:%: expected three fields separated by tabs: path, pattern (P1-P13), source line\n", file, n + 1);
             good = false;
             continue;
         }
@@ -1076,8 +1141,8 @@ run_self_test :: () -> int {
 
     per: [PATTERN_COUNT + 1] int;
     for expected per[it.pattern] += 1;
-    print("self-test: % files, % expected findings (P1 % P2 % P3 % P4 % P5 % P6 % P7 % P8 % P9 % P10 %), % findings, % failures\n",
-        files.count, expected.count, per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], per[10], findings.count, failures);
+    print("self-test: % files, % expected findings (P1 % P2 % P3 % P4 % P5 % P6 % P7 % P8 % P9 % P10 % P11 % P12 % P13 %), % findings, % failures\n",
+        files.count, expected.count, per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], per[10], per[11], per[12], per[13], findings.count, failures);
     for p: 1..PATTERN_COUNT if per[p] == 0 { print("self-test: the fixtures have no case of P%\n", p); failures += 1; }
     if failures > 0 { print("self-test: FAILED\n"); return 1; }
     print("self-test: OK\n");

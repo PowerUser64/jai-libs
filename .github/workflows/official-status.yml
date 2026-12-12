@@ -1,0 +1,24 @@
+# docs/OFFICIAL_STATUS.md says where each library stands on the official Jai compiler. This fails when it's out of date. See tools/official_status/status.jai.
+# Linux only: it asks Jacket's compiler about all systems from one.
+name: official-status
+on:
+  push:
+    branches: [trunk, "ci/translate-release", "ci/status-round9"]
+    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", "docs/OFFICIAL_STATUS.md", ".github/workflows/official-status.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", "docs/OFFICIAL_STATUS.md", ".github/workflows/official-status.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: The archives that the compiler needs to see
+        run: jaic build.jai -interp -- libs ffmpeg git2 sherpa-onnx sqlite zstd
+      - name: The page is what the libraries are
+        run: jaic tools/official_status/status.jai -

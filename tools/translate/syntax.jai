@@ -41,7 +41,8 @@ read_syntax :: (s: *Syntax, text: string) -> ok: bool, message: string {
         for at: from..to-1 if text[at] == #char "\n" { `line += 1; `line_start = at + 1; }
     }
 
-    if begins_with(text, "#!") while i < n && text[i] != #char "\n" i += 1;
+    if begins_with(text, "\xEF\xBB\xBF") i = 3;   // a byte order mark
+    if begins_with(slice(text, i, n - i), "#!") while i < n && text[i] != #char "\n" i += 1;
 
     while i < n {
         c := text[i];
@@ -271,6 +272,18 @@ loaded_files :: (text: string) -> [] string {
         array_add(*paths, copy_string(slice(quoted, 1, quoted.count - 2)));
     }
     return paths;
+}
+
+// Does the text build other programs as it compiles? `#run,stallable` is what such a #run needs.
+is_metaprogram :: (text: string) -> bool {
+    s: Syntax;
+    defer free_syntax(*s);
+    if !read_syntax(*s, text) return false;
+    for s.tokens {
+        if is(*s, it_index, "compile_time_command_line") return true;
+        if is(*s, it_index, "#run") && is(*s, it_index + 1, ",") && is(*s, it_index + 2, "stallable") return true;
+    }
+    return false;
 }
 
 // The modules the text imports by name, as written: not `#import,dir` or `#import,file`.
