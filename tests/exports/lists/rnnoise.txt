@@ -1,0 +1,18 @@
+== rnnoise
+RNNOISE_FRAME_DELAY
+RNNOISE_FRAME_SIZE
+RNNOISE_SAMPLE_RATE
+RNNOISE_STREAM_LATENCY
+RNNOISE_VERSION
+Rnnoise_Denoiser
+Rnnoise_Model
+close
+denoise
+denoise_frame
+load_rnnoise_model
+make_rnnoise_model
+open_rnnoise
+reset
+rnnoise
+rnnoise_default_model_blob
+rnnoise_simd

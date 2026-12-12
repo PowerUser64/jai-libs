@@ -177,7 +177,7 @@ resampling_changes_rate_and_keeps_pitch :: (t: *Test) {
     expect(abs(zero_crossings(collected) - 880) <= 4, tprint("% crossings", zero_crossings(collected)));
     // Amplitude stays near 0.8 in the middle of the signal.
     peak: float32;
-    for 4000..12000 peak = max(peak, abs(collected[it]));
+    for 4000..12000 peak = max_or_nan(peak, abs(collected[it]));
     expect_near(peak, 0.8, 0.02);
 } @test
 
@@ -194,7 +194,7 @@ channel_mix_to_mono :: (t: *Test) {
     require_equal(out.ch_layout.nb_channels, 1);
     require(values.count > 100);
     // Default rematrixing mixes stereo to mono with a scale that keeps it from clipping.
-    expect(values[100] > 0.3 && values[100] <= 0.75, tprint("got %", values[100]));
+    if !assert_that(values[100], greater_than(0.3)) || !assert_that(values[100], at_most(0.75)) print("got %\n", values[100]);
 } @test
 
 video_filter_flips :: (t: *Test) {

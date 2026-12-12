@@ -2222,6 +2222,8 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     return .{};
 }
 
+#scope_module
+
 // An error if the diff copies a file in a way that libgit2's git_apply (1.9.7) gets wrong, as `git apply` doesn't:
 //
 // - In the working tree, the file copied from is deleted: its checkout is told of that path, and then finds no file for it among
@@ -2259,6 +2261,8 @@ refuse_copies :: (diff: *C.git_diff, location: Git_Apply_Location, included: [] 
     }
     return .{};
 }
+
+#scope_export
 
 // ---- Checkout -----------------------------------------------------------------------------------------------------
 
@@ -6059,7 +6063,7 @@ raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, loca
     if proof.passed && !C.git_diff_num_deltas(diff) return 0;
     // The caller's callbacks are called by the check's, and those by the look's, once it has loaded the index.
     check := Apply_Check.{ repo = repo, diff = diff, location = location, caller = *context, delta_cb = opts.delta_cb, hunk_cb = opts.hunk_cb, payload = opts.payload };
-    defer if check.why refusal.* = .{ .APPLY_FAIL, .PATCH, tprint("git2.apply: %: %", check.path, check.why) };
+    defer if check.why refusal.* = .{ check.code, .PATCH, tprint("git2.apply: %: %", check.path, check.why) };
     check.given_modes.allocator = temp;
     defer for check.given_modes it.new_file.mode = 0; // The diff is the caller's.
     opts.delta_cb = check_delta;
@@ -6147,8 +6151,9 @@ Apply_Check :: struct {
     diff: *C.git_diff;
     location: Git_Apply_Location;
     caller: *#Context;
-    path: string; // Of a deletion that doesn't fit, and why.
+    path: string; // Of a file that doesn't fit, and why.
     why: string;
+    code: Git_Error_Code; // And which error that is.
     next: int; // The delta the next call is for.
     given_modes: [..] *C.git_diff_delta; // Those whose mode `check_delta` has filled in.
     setting_read: bool;
@@ -6168,10 +6173,12 @@ check_delta :: (delta: *C.git_diff_delta, payload: *void) -> s32 #c_call {
             code = check_deletion(check, index);
         }
         if code < 0 return code;
-    } else if check.location != .WORKDIR && (delta.status == .ADDED || delta.status == .RENAMED || delta.status == .COPIED) {
+    } else if delta.status == .ADDED || delta.status == .RENAMED || delta.status == .COPIED {
         code: s32;
         push_context check.caller.* {
-            code = check_arrival(check, index, to_string(delta.new_file.path));
+            path := to_string(delta.new_file.path);
+            if check.location != .WORKDIR code = check_arrival(check, index, path);
+            if code == 0 && check.location != .INDEX code = check_arrival_on_disk(check, index, path);
         }
         if code < 0 return code;
     }
@@ -6253,6 +6260,7 @@ check_deletion :: (check: *Apply_Check, number: int) -> s32 {
         }
         check.path = path;
         check.why = why;
+        check.code = .APPLY_FAIL;
         return xx Git_Error_Code.APPLY_FAIL;
     }
 
@@ -6295,8 +6303,8 @@ check_deletion :: (check: *Apply_Check, number: int) -> s32 {
 
 // It also puts an added, renamed or copied file into the index over whatever is staged at that path, and takes out what's staged at a
 // folder above it, or below it. `git` refuses, unless the same patch deletes that or renames it away, before or after.
-// For `.WORKDIR`, the index doesn't change. libgit2's checkout refuses a file in the way on disk itself, for `.BOTH` too, but not
-// where what's staged is missing there.
+// For `.WORKDIR`, the index doesn't change, and `check_arrival_on_disk` is what counts. `.BOTH` needs both: what's staged may be missing
+// on disk.
 check_arrival :: (check: *Apply_Check, number: int, path: string) -> s32 {
     auto_release_temp();
     index: *C.git_index;
@@ -6307,6 +6315,7 @@ check_arrival :: (check: *Apply_Check, number: int, path: string) -> s32 {
     refuse :: (check: *Apply_Check, number: int) -> s32 {
         check.path = to_string(C.git_diff_get_delta(check.diff, cast(u64) number).new_file.path);
         check.why = "already exists in index";
+        check.code = .APPLY_FAIL;
         return xx Git_Error_Code.APPLY_FAIL;
     }
 
@@ -6333,6 +6342,78 @@ check_arrival :: (check: *Apply_Check, number: int, path: string) -> s32 {
     return 0;
 }
 
+// The same for the working tree. libgit2's checkout refuses most files in the way itself, but not all:
+//
+// - One that's ignored is written over.
+// - One where the patch needs a folder is deleted, where `core.ignorecase` is on. Elsewhere that fails, but for a rename only after the
+//   old file is gone.
+// - A folder where the patch makes a file is deleted with all that's in it, if that's ignored. Where `core.ignorecase` is on, also what
+//   isn't tracked, if the patch takes away a file from there. Elsewhere that fails, after the patch's file is gone.
+// - One whose name is the same to the disk, but not to libgit2, is written over: "readme.txt" for "README.txt", if the disk ignores case
+//   and `core.ignorecase` is off.
+//
+// `git` looks on disk before it writes anything, and refuses any file there that the patch doesn't delete or rename away, and a folder
+// that isn't empty by then. This sees that at once.
+check_arrival_on_disk :: (check: *Apply_Check, number: int, path: string) -> s32 {
+    auto_release_temp();
+    index: *C.git_index;
+    code := C.git_repository_index(*index, check.repo.handle);
+    if code < 0 return code;
+    defer C.git_index_free(index);
+    ignore_case := (C.git_index_caps(index) & cast(s32) C.GIT_INDEXCAP_IGNORE_CASE) != 0;
+    top := to_string(C.git_repository_workdir(check.repo.handle));
+
+    On_Disk :: enum { NOTHING; FILE; FOLDER; }
+    look :: (top: string, path: string) -> On_Disk {
+        on_disk := tprint("%1%2", top, path);
+        if link_state(on_disk) != .NOT_LINK return .NOTHING; // Or a link, which the guards see to.
+        is_folder, exists := is_directory(on_disk);
+        return ifx !exists then On_Disk.NOTHING else ifx is_folder then .FOLDER else .FILE;
+    }
+    // Its folder has files of its own, and what becomes of them is as it was.
+    is_submodule :: (index: *C.git_index, path: string) -> bool {
+        entry := C.git_index_get_bypath(index, temp_c_string(path), 0);
+        return entry && entry.mode == cast(u32) Git_File_Mode.COMMIT;
+    }
+    refuse :: (check: *Apply_Check, number: int, why: string) -> s32 {
+        check.path = to_string(C.git_diff_get_delta(check.diff, cast(u64) number).new_file.path);
+        check.why = why;
+        check.code = .CONFLICT; // As libgit2 has it for the ones it sees.
+        return xx Git_Error_Code.CONFLICT;
+    }
+
+    there := look(top, path);
+    if there == .FILE && !leaves(check, path, ignore_case, number) return refuse(check, number, "already exists in working directory");
+    if there == .FOLDER && !is_submodule(index, path) {
+        Looking :: struct {
+            check: *Apply_Check;
+            top: string;
+            ignore_case: bool;
+            stays: bool; // Something does.
+        }
+        looking := Looking.{ check, top, ignore_case, false };
+        listed := visit_files(tprint("%1%2", top, path), true, *looking, (info: *File_Visit_Info, looking: *Looking) {
+            if looking.stays return;
+            name := info.full_name;
+            name.data += looking.top.count;
+            name.count -= looking.top.count;
+            if info.is_directory && !info.is_symlink {
+                // A folder goes with the last file that the patch takes from it. An empty one stays, and makes the checkout fail halfway.
+                // Where case is ignored, it's removed.
+                if !looking.ignore_case && !takes_from(looking.check, name) looking.stays = true;
+                return;
+            }
+            if !leaves(looking.check, name, looking.ignore_case) looking.stays = true;
+        }, visit_files = true, visit_directories = true, visit_symlinks = true, follow_directory_symlinks = false);
+        if !listed || looking.stays return refuse(check, number, "there's a folder with other files in it");
+    }
+    for 1..path.count - 1 if path[it] == #char "/" {
+        above := string.{ it, path.data };
+        if look(top, above) == .FILE && !leaves(check, above, ignore_case) return refuse(check, number, "there's a file where it needs a folder");
+    }
+    return 0;
+}
+
 // Whether the patch deletes `path` or renames it away. With `number`, what counts is the last thing done there before that delta: if
 // the patch has made a file there since, that's in the way, whatever comes later.
 //
@@ -6353,6 +6434,17 @@ leaves :: (check: *Apply_Check, path: string, ignore_case: bool, number := -1) -
         }
     }
     return last == .LEFT;
+}
+
+// Whether the patch deletes a file somewhere in `folder`, or renames one away.
+takes_from :: (check: *Apply_Check, folder: string) -> bool {
+    for 0..cast(int) C.git_diff_num_deltas(check.diff) - 1 {
+        delta := C.git_diff_get_delta(check.diff, cast(u64) it);
+        if delta.status != .DELETED && delta.status != .RENAMED continue;
+        path := to_string(delta.old_file.path);
+        if path.count > folder.count && path[folder.count] == #char "/" && has_prefix(path, folder) return true;
+    }
+    return false;
 }
 
 // The file that a patch of text deletes: all the lines it removes. False if it says that any stay.

@@ -2,9 +2,9 @@ name: miniaudio
 on:
   push:
     branches: [trunk, "ci/audio-io"]
-    paths: ["bindings/miniaudio/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/miniaudio/**", "libs/testkit/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/miniaudio/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/miniaudio/**", "libs/testkit/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

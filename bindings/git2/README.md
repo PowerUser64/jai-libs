@@ -63,7 +63,9 @@ jacket test
 
 ## What can lose files
 
-The published version, 1.9.7-3, can lose files. An edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. And `apply` deletes a file that isn't what the patch says it removes, and with `.INDEX` replaces what's staged at a path that the patch adds. Both are fixed here, for the next release. Still open: a rare case of `apply` to the working tree on disks that ignore case, as on Windows and macOS, and a stash that can lose a file's text where `core.ignorecase` is on. The details are under the API, at "Edits right after a checkout" and "A file over a staged link".
+The published version, 1.9.7-3, can lose files, in `apply` and `stash_save`, without an error. [Changed after 1.9.7-3](#changed-after-197-3-lost-files-and-edits) lists how, and what changes for your code. All of that is fixed here, for the next release.
+
+Still open: a stash can lose a file's text where `core.ignorecase` is on, as by default on Windows and macOS. See "A file over a staged link" under the API.
 
 ## Getting it into a project
 
@@ -162,7 +164,8 @@ Things worth knowing:
     - With `core.ignorecase` on, as it is by default on Windows and macOS, names that differ only in case are one path in the index. Changing the case of a name works. Adding `F.txt` where `f.txt` is staged is refused, where `git apply --cached` stages both. And with `.INDEX`, a patch that changes or deletes `F.txt` is applied to `f.txt`, which is called `F.txt` from then on if it's changed, where `git apply --cached` refuses.
     - While the index has conflicts, `.WORKDIR` and `.BOTH` refuse patches with `.CONFLICT`, where `git apply` takes those for other files.
     - A patch that adds the same new file twice leaves both contents in it, one after the other. `git apply` leaves the second.
-    - With `.WORKDIR`, a patch that adds a file where the same patch has just changed, copied or made one is applied, where `git apply` refuses with "already exists in working directory". One that adds a file where there is one on disk, and then deletes it, is refused with `.CONFLICT`, where `git apply` accepts it.
+    - A patch that adds a file where there is one on disk, and then deletes it, is refused with `.CONFLICT`, where `git apply` accepts it.
+    - On a disk that ignores case, a patch that changes the case of a name is applied to the working tree, and the file keeps its content. `git apply` refuses that there.
     - With `.INDEX`, a patch that adds a file and deletes it again fails with `.NOT_FOUND`, and so does a diff in which the raw `git_diff_find_similar` has found two renames of one file. `git apply --cached` accepts both. Nothing changes, in the file or in the `Git_Index`.
     - A patch's text that adds or deletes an empty file, with nothing after its header, isn't read by `parse_patch`. A diff made here of the same change can be applied.
     - This is for ordinary files. Patches to symbolic links and submodules haven't been compared with `git apply`.
@@ -279,6 +282,28 @@ Looking for links and bad names before writing costs time. On the Linux kernel's
 | `stash_pop` | 410 | about 1,600 |
 | `merge_commits` | 64 | about 115 |
 | `status` | unchanged | |
+
+### Changed after 1.9.7-3: lost files and edits
+
+**1.9.7-3 and earlier can lose files without an error.** If you use `apply` or `stash_save`, update. What 1.9.7-3 does wrong, each of it returning `.OK`:
+
+- **`apply` deletes a file that isn't what the patch removes,** from the working tree, the index or both. If somebody has changed the file since the patch was made, the change is gone.
+- **`apply` with `.WORKDIR` or `.BOTH` writes over an ignored file** where the patch adds a file or renames one to. Ignored files are often local settings that are in no commit.
+- **`apply` with `.WORKDIR` or `.BOTH` deletes a folder with everything in it** where the patch makes a file, if the folder is ignored. Where `core.ignorecase` is on, as by default on Windows and macOS, it also deletes untracked and ignored files in a folder that the patch turns into a file.
+- **`apply` with `.INDEX` replaces what's staged** at a path that the patch adds, or renames or copies a file to.
+- **`apply` deletes the file that a patch copies from** (`git diff -C`), with `.WORKDIR` and `.BOTH`. The content is in the copy.
+- **On disks that ignore case, as on Windows and macOS, `apply` deletes a file** where the patch needs a folder of that name.
+- **`stash_save` can leave out an edit, and then reset the file,** if the edit keeps the file's size and was made within the same few milliseconds as the checkout before it. After `merge`, `cherry_pick`, `revert`, a rebase step, `apply`, `reset(.MIXED)` and `read_tree`, such an edit goes unseen, and the next checkout can write over it.
+- **`apply` makes an executable file one that isn't,** if the patch doesn't say its mode. That loses no content.
+
+`git` does none of this: it refuses the patches that would lose something, copies files without deleting them, stashes the edit and keeps the mode. Now this does the same, except that it refuses most patches that copy. What that means for your code:
+
+- `apply` fails where it returned `.OK` before: with `.APPLY_FAIL` if a file or what's staged isn't what the patch needs, and with `.CONFLICT` if there's a file in the way on disk, or a folder with other files in it. Nothing is changed then. Check its error, if you didn't.
+- Patches that copy a file are refused in most cases: make them without `-C`.
+- A patch with no files in it does nothing. With `.INDEX` it used to write the index, and with that what you'd staged: call `write`.
+- If `apply` fails with `.INDEX` or `.BOTH`, the `Git_Index` is as it was before. It used to keep half of the patch, which the next `write` saved.
+
+The other differences between `apply` and `git apply` are under [Where `apply` differs](#api).
 
 ### Breaking changes
 

@@ -2,9 +2,9 @@ name: rnnoise
 on:
   push:
     branches: [trunk, "ci/rnnoise"]
-    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["bindings/rnnoise/**", "libs/testkit/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/rnnoise/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["bindings/rnnoise/**", "libs/testkit/**", "bindings/soxr/**", "tools/**", ".github/workflows/rnnoise.yml", ".github/workflows/_binding.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   workflow_dispatch:
     inputs:
       platforms: {description: "all, no-macos or linux", default: all}
@@ -65,7 +65,7 @@ jobs:
       - name: Build and run upstream's rnnoise_demo and dump_weights_blob
         if: runner.os != 'Windows'
         working-directory: bindings/rnnoise
-        run: jaic tools/oracle.jai -interp -- out=.build/ci-golden
+        run: jaic tools/oracle.jai -exe .build/oracle.exe && ./.build/oracle.exe out=.build/ci-golden
       - name: Show what it wrote
         if: runner.os != 'Windows'
         working-directory: bindings/rnnoise

@@ -9,17 +9,18 @@
 #import "String";
 #import "Extensions/Testing";
 #import "faust";
+Raw_Faust :: #import "faust/c";
 X64 :: #import "Machine_X64";
 
 Leaves :: [X64.x86_Feature_Leaf.NUMBER] u32;
 
 leaves_of :: (edx1: u32, ecx1: u32, ext_edx: u32, ext_ecx: u32, ext_ebx: u32, ebx7: u32, ecx7: u32, edx7: u32, eax71: u32, eaxd1: u32) -> Leaves {
-    using X64.x86_Feature_Leaf;
+    Leaf :: X64.x86_Feature_Leaf;
     result: Leaves;
-    result[_01H_EDX] = edx1;           result[_01H_ECX] = ecx1;
-    result[_01H_EXT_EDX] = ext_edx;    result[_01H_EXT_ECX] = ext_ecx;   result[_08H_EXT_EBX] = ext_ebx;
-    result[_07H_00H_EBX] = ebx7;       result[_07H_00H_ECX] = ecx7;      result[_07H_00H_EDX] = edx7;
-    result[_07H_01H_EAX] = eax71;      result[_0DH_01H_EAX] = eaxd1;
+    result[cast(int) Leaf._01H_EDX] = edx1;           result[cast(int) Leaf._01H_ECX] = ecx1;
+    result[cast(int) Leaf._01H_EXT_EDX] = ext_edx;    result[cast(int) Leaf._01H_EXT_ECX] = ext_ecx;   result[cast(int) Leaf._08H_EXT_EBX] = ext_ebx;
+    result[cast(int) Leaf._07H_00H_EBX] = ebx7;       result[cast(int) Leaf._07H_00H_ECX] = ecx7;      result[cast(int) Leaf._07H_00H_EDX] = edx7;
+    result[cast(int) Leaf._07H_01H_EAX] = eax71;      result[cast(int) Leaf._0DH_01H_EAX] = eaxd1;
     return result;
 }
 
@@ -35,7 +36,10 @@ QEMU_GENOA_XCR0: u64 = 0x207;
 
 without :: (leaves: Leaves, flags: ..X64.x86_Feature_Flag) -> Leaves {
     result := leaves;
-    for flags result[it / 32] &= ~(cast(u32) 1 << (cast(u16) it % 32));
+    for flag: flags {
+        bit := cast(u16) flag;
+        result[bit / 32] &= ~((cast(u32) 1) << (bit % 32));
+    }
     return result;
 }
 
@@ -129,6 +133,20 @@ the_default_target_runs_here :: (t: *Test) {
     print("  this machine: % runs %\n", faust_machine_target(,, temp), target);
     #if CPU != .X64 expect_equal(target, faust_machine_target(,, temp));
 } @test
+
+// A machine that LLVM sees AVX2 and the rest of level 3 on mustn't be taken for one without: that's slower, and silent.
+#if CPU == .X64 {
+    avx_is_used_where_llvm_sees_it :: (t: *Test) {
+        text := Raw_Faust.LLVMGetHostCPUFeatures();
+        defer Raw_Faust.LLVMDisposeMessage(text);
+        features := split(to_string(text), ",",, temp);
+        found := 0;
+        for string.["+avx", "+avx2", "+bmi", "+bmi2", "+f16c", "+fma", "+lzcnt", "+movbe"] if array_find(features, it) found += 1;
+        if found < 8 { skip(t, "this machine has no AVX2, or lacks something else of x86-64-v3"); return; }
+        target := faust_runnable_target(,, temp);
+        expect(!ends_with(target, ":x86-64") && !ends_with(target, ":x86-64-v2"), target);
+    } @test
+}
 
 a_given_target_overrides_the_choice :: (t: *Test) {
     machine := faust_machine_target(,, temp);
