@@ -678,7 +678,7 @@ def locks():
         time.sleep(0.02)
     check(bool(text) and text.startswith(f"{p.pid}\n"), "a run holds a lock with its process in it", text)
     refuses("a second run meanwhile", libs(), "another run of this build is working in")
-    kill(p)
+    check(kill(p), "it was still at work when it was killed")
     passes("a run after that one is killed", libs(), "taking it over", "fetched")
     check(nothing_left() and snapshot(lib) == good, "it's all in place, and nothing else is", list((tiny / "lib").rglob("*")))
     me = text.splitlines()[1]
@@ -776,16 +776,20 @@ def killed_at_any_moment():
     ended = {"whole": 0, "older": 0, "none": 0}
     by_hand = killed = 0
     for i in range(120):
-        if killed == 40: break
         clear()
         # From nothing every other time: an archive left with no record would pass as one that was built here.
         if i % 2:
             write(lib / ARCHIVE, b"older")
             write(lib / ".prebuilt.sha256", "1" * 64 + "\n" + hashlib.sha256(b"older").hexdigest() + "  " + ARCHIVE + "\n")
         p = subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "libs", "tiny", BASE], env=environment(), cwd=scratch, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own_group())
-        time.sleep(chance.uniform(0.3, 1.05) * usual)
-        if kill(p): killed += 1
-        elif p.returncode: check(False, f"a build that ended by itself before the kill ({i}) ended with {p.returncode}"); return
+        slept = chance.uniform(0.3, 1.05) * usual
+        time.sleep(slept)
+        if not kill(p):
+            # It ended by itself, so it has to have done all of its work. And it took no longer than this slept.
+            if p.returncode or snapshot(lib) != good or not nothing_left(): check(False, f"a build that ended by itself before the kill ({i}), with {p.returncode}", list((tiny / "lib").rglob("*"))); return
+            usual = min(usual, slept)
+            continue
+        killed += 1
         there = (lib / ARCHIVE).read_bytes() if (lib / ARCHIVE).exists() else None
         if there not in (None, b"older", GOOD): check(False, "killed, it left an archive that's neither the old one nor the new", there[:100])
         ended["none" if there is None else "older" if there == b"older" else "whole"] += 1
@@ -802,7 +806,8 @@ def killed_at_any_moment():
         if not (ran.code == 0 and ran.done and snapshot(lib) == good and nothing_left()):
             check(False, f"the run after a kill ({i})", ran.out + str(list((tiny / "lib").rglob("*"))))
             return
-    check(killed == 40, f"40 builds were killed before they ended by themselves: {killed} of {sum(ended.values())}")
+        if killed == 40: break
+    check(killed == 40, f"40 builds were killed before they ended by themselves: {killed} of {i + 1}")
     check(True, f"killed {killed} times, it left the old archive, the new one or none, and the next run put it right: {ended}. Locks to delete by hand first: {by_hand}")
     if WINDOWS:
         left = tiny / ".build" / "r-0123456789abcdef" / "p1-0123456789abcdef" / "archive_tool.exe"
@@ -1296,7 +1301,7 @@ def tests():
         spinning = int(in_this.read_text()) if in_this.exists() else 0
         check(spinning > 0 and is_running(spinning), "a test that spins is running")
         # The build and its group, as a closed terminal does. The test has a group of its own.
-        kill(p)
+        check(kill(p), "the build was still at work when it was killed")
         waited = time.time()
         while is_running(spinning) and time.time() - waited < 5: time.sleep(0.05)
         check(not is_running(spinning), "and ends with the build when that's killed")
