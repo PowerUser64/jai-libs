@@ -69,7 +69,7 @@ match :: (text: string, re: Regexp, re_anchor_in: Anchor = .UNANCHORED) -> match
 
 	if re.prefix.count && matched {
 		// Prepend prefix to full match
-		submatches[0].data -= re.prefix.count;
+		submatches[0].data -= re.prefix.count;	// jai-libs 16
 		submatches[0].count += re.prefix.count;
 	}
 

@@ -23,7 +23,7 @@ match_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_in
 // or -1, -1 for a group that took no part (they were 0, 0). With no positions it only says whether there's a match, and stops
 // at the first sign of one.
 search_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_in: Prog.Anchor, kind: Prog.MatchKind, positions: [] int) -> bool {
-	nfa: Nfa;
+	nfa: Nfa;	// jai-libs: the matches are match_nfa's now
 
 	// jai-libs: was a Pool, which took and gave back 64 KB for every search
 	buffer: [8192] u8 = ---;
@@ -34,7 +34,7 @@ search_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_i
 	#if REGEXP_DEBUG	scratch.pool.overwrite_memory = true;
 
 	{
-		push_allocator(scratch_allocator_proc, *scratch);
+		push_allocator(scratch_allocator_proc, *scratch);	// jai-libs: see Scratch
 		nfa.prog = prog;
 
 		init(*nfa.q0, prog.inst.count);
@@ -50,7 +50,7 @@ search_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_i
 			anchor = .ANCHORED;
 		}
 
-		if nfa.start == 0	return false;
+		if nfa.start == 0	return false;	// jai-libs: and the next two, without the matches
 		if prog.anchor_start && ctx_offset != 0		return false;
 		if prog.anchor_end && ctx.count != ctx_offset + text.count	return false;
 
@@ -62,10 +62,10 @@ search_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_i
 			nfa.endmatch = true;
 		}
 
-		nfa.any_match_will_do = positions.count == 0 && kind != .kFullMatch;
+		nfa.any_match_will_do = positions.count == 0 && kind != .kFullMatch;	// jai-libs: with no positions there's still the start and end to keep
 		nfa.ncaptures = max(positions.count, 2);
 		nfa.match = NewArray(nfa.ncaptures, int, false);
-		memset(nfa.match.data, 0xFF, nfa.match.count * size_of(type_of(nfa.match[0])));	// -1 everywhere
+		memset(nfa.match.data, 0xFF, nfa.match.count * size_of(type_of(nfa.match[0])));	// -1 everywhere (jai-libs 16)
 
 		runq := *nfa.q0;
 		nextq := *nfa.q1;
@@ -81,7 +81,7 @@ search_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_i
 			id := step(*nfa, runq, nextq, c, text, ctx, ctx_offset, pos);
 			assert(runq.count == 0);
 			nextq, runq = runq, nextq;
-			if nfa.matched && nfa.any_match_will_do		return true;
+			if nfa.matched && nfa.any_match_will_do		return true;	// jai-libs: nobody asked where
 
 			if id != 0 {
 				// We're done: full match ahead.
@@ -146,13 +146,13 @@ search_nfa :: (prog: *Prog, text: string, ctx: string, ctx_offset: int, anchor_i
 		}
 	}
 
-	if !nfa.matched		return false;
+	if !nfa.matched		return false;	// jai-libs 16
 	if kind == .kFullMatch && nfa.match[1] != text.count	return false;
 	for * positions		it.* = nfa.match[it_index];
 	return true;
 }
 
-#scope_file
+#scope_file	// jai-libs: from here to Nfa
 
 // jai-libs: memory for one search. A small program needs none from the caller's allocator.
 Scratch :: struct {
@@ -161,7 +161,7 @@ Scratch :: struct {
 	buffer: [] u8;
 }
 
-scratch_allocator_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {
+scratch_allocator_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, data: *void) -> *void {	// jai-libs: see Scratch
 	scratch := cast(*Scratch) data;
 	if mode == .ALLOCATE || mode == .RESIZE {
 		start := (scratch.used + 15) & ~15;
@@ -358,6 +358,7 @@ add_to_queue :: (using nfa: *Nfa, q: *Thread_Queue, id0: int, c: int, ctx: strin
 	//   one entry per Nop.
 	// This reflects the maximum number of stack pushes that each can
 	// perform. (Each instruction can be processed at most once.)
+	// jai-libs 2: stack_size was here, for the assertion below
 	stack.count = 0;
 	array_add(*stack, make_state(id0, null));
 	t0 := t0_in;

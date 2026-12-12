@@ -133,6 +133,8 @@ replacements :: (t: *Test) {
         .{ "\\b", "ab cd", "|", "|ab cd", "|ab| |cd|" },
         .{ "", "", "-", "-", "-" },
         .{ "", "\xff\xc3", "-", "-\xff\xc3", "-\xff-\xc3-" },
+        .{ "", "\x80\x80", "-", "-\x80\x80", "-\x80\x80-" }, // the start isn't inside a character
+        .{ "(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(b)", "aaaaaaaaaaab", "$12 $123", "b ", "b " }, // a number of two digits, and one too many
     ] {
         re, error := compile_regex(it.pattern);
         expect_equal(error.kind, Uniform_Error_Kind.NONE, it.pattern);

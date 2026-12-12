@@ -10,7 +10,7 @@ CharClass :: struct {
 	// TODO: Clean up the builders properly!!
 	ranges: [..] RuneRange;
 	folds_ascii: bool;
-	work: int;	// jai-libs: calls of add_range not yet counted, see MAX_CLASS_WORK
+	work: int;	// jai-libs: steps that the budget hasn't been charged for
 }
 
 uninit :: (using cc: *CharClass) {
@@ -63,7 +63,7 @@ make_range :: (lo: Rune, hi: Rune) -> RuneRange {
 
 add_range :: (using ccb: *CharClass, lo: Rune, hi: Rune) -> bool {
 	if hi < lo	 return false;
-	work += 1;	// jai-libs
+	work += 100 + ranges.count / 16;	// jai-libs: it searches the class a few times, and can move all of it
 
 	if lo <= #char "z" && hi >= #char "A" {
 		// Overlaps some alpha, maybe not all.

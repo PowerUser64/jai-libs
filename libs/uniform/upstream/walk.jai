@@ -76,7 +76,7 @@ walk :: (ctx: C, re: *Regexp_Node, initial_value: T, w: Walk($C, $T)) -> T, stop
 	}
 	assert(re != null, "Missing regexp");
 
-	stack: [..] Walk_State(T);
+	stack: [..] Walk_State(T);	// jai-libs 19
 	array_add(*stack, walk_state(re, initial_value));
 	stopped_early := false;
 

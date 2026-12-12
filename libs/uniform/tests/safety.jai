@@ -2,10 +2,11 @@
 #import "Basic";
 #import "Extensions/Testing";
 #import "Random";
+#import "String";
 #import "uniform";
 
 // The most memory a compile and its searches may hold at once, whatever the pattern.
-LIMIT :: 200_000_000;
+LIMIT :: 100_000_000;
 
 // Patterns near a limit, and over it. `large` says whether it must be refused.
 worst_patterns :: (t: *Test) {
@@ -21,6 +22,8 @@ worst_patterns :: (t: *Test) {
         .{ "(?:", "a", 99, "){1000}", false },
         .{ "", "abcdefghij", 11_000, "", true },
         .{ "", "a?", 8_000, "", false },
+        .{ "", "a{0,3}", 16_666, "", true }, // merged into a{0,49998}
+        .{ "", "a{0,3}", 5_000, "", false },
         .{ "", "a{1000}", 37_000, "", true }, // merged into one count of 37 million
         .{ "", "a{0,1000}", 29_000, "", true },
         .{ "", "a{1000}b{1000}", 18_000, "", true },
@@ -31,61 +34,88 @@ worst_patterns :: (t: *Test) {
         .{ "", "()", 20_000, "", true }, // a group's positions, for every thread
         .{ "", "(a)", 2_000, "", true },
         .{ "", "(a)", 1_000, "", false },
-        .{ "", "(", 250_000, "", true }, // not balanced: that's only seen at the end
+        .{ "", "(", 250_000, "", true }, // too deep before it's seen that they aren't closed
         .{ "", "(?:", 40_000, "a", true },
         .{ "", "|", 250_000, "", true },
-        .{ "", "[", 250_000, "", true },
         .{ "", "a*", 130_000, "", false },
         .{ "", "(?i)", 65_000, "", false },
         .{ "", "(?i)", 66_000, "", true }, // longer than a pattern may be, and nothing else
         .{ "", "[ab]", 65_000, "", false },
         .{ "", "x", 300_000, "", true }, // longer than a pattern may be
     ] {
-        pattern: [..] u8;
-        add :: (out: *[..] u8, text: string) {
-            for text array_add(out, it);
-        }
-        add(*pattern, it.before);
-        for i: 1..it.times add(*pattern, it.piece);
-        add(*pattern, it.after);
-
-        memory: Limited;
-        memory.under = context.allocator;
-        name := tprint("%(% times %)%", it.before, it.times, it.piece, it.after);
-        {
-            push_allocator(Allocator.{ limited, *memory });
-            re, error := compile_regex(cast(string) pattern);
-            expect_equal(error.kind != .NONE, it.large, name);
-            matches(*re, "aa");
-            groups := find_groups(*re, "aa");
-            array_free(groups);
-            close(*re);
-        }
-        expect(memory.peak < LIMIT, tprint("% held % bytes", name, memory.peak));
-        expect_equal(memory.live, 0, name);
-        array_free(pattern);
+        check_limits(join(it.before, repeated(it.piece, it.times), it.after,, temp), it.large);
         reset_temporary_storage();
     }
 } @test
 
-// Balanced nesting, as deep as a pattern can hold: nothing here may recurse.
-deep_nesting :: (t: *Test) {
-    for string.["(?:", "("] {
-        pattern: [..] u8;
-        pattern.allocator = temp;
-        depth := ifx it.count == 1 then 500 else 50_000;
-        open := it;
-        for 1..depth for c: open array_add(*pattern, c);
-        array_add(*pattern, #char "a");
-        for 1..depth {
-            array_add(*pattern, #char ")");
-            if it % 2 array_add(*pattern, #char "*");
-        }
-        re, error := compile_regex(cast(string) pattern);
-        expect_equal(error_text(error), "no error");
-        expect(matches(*re, "a"));
-        close(*re);
+// Each level of parentheses is copied into the one around it, so memory was quadratic in the depth: (?:b 8,000 deep took 340 MB, and 50,000 deep
+// over 4 GB, whatever max_instructions was.
+nesting :: (t: *Test) {
+    Shape :: struct {
+        open: string;
+        close: string;
     }
+    for Shape.[
+        .{ "(?:b", ")" },
+        .{ "(?:", "b)" },
+        .{ "(", ")" },
+        .{ "(?:", ")*" },
+        .{ "(?:a|", ")" },
+        .{ "(?:", "|a)" },
+        .{ "(?:a?", "b?)" },
+        .{ "(?i:ab", ")" },
+        .{ "(?:^", ")?" },
+        .{ "(?P<n>", ")" },
+        .{ "(?:[ab]", "[cd])+" },
+    ] {
+        nested :: (shape: Shape, depth: int) -> string {
+            return join(repeated(shape.open, depth), "a", repeated(shape.close, depth),, temp);
+        }
+        check_limits(nested(it, 1000), false);
+        check_limits(nested(it, 1001), true);
+        check_limits(nested(it, 8000), true);
+        check_limits(nested(it, 250_000 / (it.open.count + it.close.count)), true, 1000);
+        reset_temporary_storage();
+    }
+    re, error := compile_regex(join(repeated("(a)", 1500), repeated("(?:", 1001), repeated(")", 1001),, temp));
+    expect_equal(error_text(error), "TOO_LARGE at 7503: more than 1000 parentheses within each other"); // after those that are closed
+    close(*re);
+} @test
+
+// Within the limit on nesting, a pattern as wide as can be at each level: the budget of memory is what stops it.
+wide_nesting :: (t: *Test) {
+    level := join("(?:", repeated("[ab]", 50),, temp);
+    check_limits(join(repeated(level, 999), "a", repeated(")", 999),, temp), true);
+    check_limits(join(repeated(level, 30), "a", repeated(")", 30),, temp), false);
+} @test
+
+// What took a time quadratic in the pattern: a{0,3} 16,666 times took 12 s, optimized.
+quick_to_compile :: (t: *Test) {
+    for string.["a{0,3}", "a?", "(?:a?b?)", "ab?|", "\\pL|", "(?:a{0,1000})", "[a-z]{0,9}"] {
+        start := seconds_since_init();
+        re, error := compile_regex(repeated(it, 100_000 / it.count));
+        close(*re);
+        seconds := seconds_since_init() - start;
+        expect(seconds < 10, tprint("% repeated took % s", it, seconds)); // under 1 s, not optimized
+    }
+} @test
+
+// A compiled pattern keeps its program and little else: it kept 30 MB for a large one, and 64 KB for the smallest.
+kept_memory :: (t: *Test) {
+    memory: Limited;
+    memory.under = context.allocator;
+    push_allocator(Allocator.{ limited, *memory });
+    small, _ := compile_regex("(?P<name>a+)b");
+    expect(memory.live < 2000, tprint("% bytes", memory.live));
+    expect(small.instructions > 4 && small.instructions < 20, tprint("% instructions", small.instructions));
+    close(*small);
+    expect_equal(memory.live, 0);
+    large, error := compile_regex(repeated("abcdefghij", 9000));
+    expect_equal(error.kind, Uniform_Error_Kind.NONE);
+    expect(large.instructions > 90_000 && large.instructions < 90_010, tprint("% instructions", large.instructions));
+    expect(memory.live < 1_000_000, tprint("% bytes", memory.live));
+    close(*large);
+    expect_equal(memory.live, 0);
 } @test
 
 // Patterns that take a backtracking engine time exponential in the text. The text is long enough that even quadratic time would show.
@@ -146,6 +176,31 @@ random_patterns :: (t: *Test) {
 } @test
 
 #scope_file
+
+// In temporary storage.
+repeated :: (piece: string, times: int) -> string {
+    result := talloc_string(piece.count * times);
+    for 0..times - 1 memcpy(result.data + it * piece.count, piece.data, piece.count);
+    return result;
+}
+
+// Compiles and searches, and checks that it's refused or not, what it held, and that it gave everything back.
+check_limits :: (pattern: string, large: bool, max_instructions := 100_000) {
+    memory: Limited;
+    memory.under = context.allocator;
+    name := tprint("% bytes: %...", pattern.count, slice(pattern, 0, min(pattern.count, 24)));
+    {
+        push_allocator(Allocator.{ limited, *memory });
+        re, error := compile_regex(pattern, .{ max_instructions = max_instructions });
+        expect_equal(error.kind, ifx large then Uniform_Error_Kind.TOO_LARGE else .NONE, name);
+        matches(*re, "aa");
+        groups := find_groups(*re, "aa");
+        array_free(groups);
+        close(*re);
+    }
+    expect(memory.peak < LIMIT, tprint("% held % bytes", name, memory.peak));
+    expect_equal(memory.live, 0, name);
+}
 
 // Counts the bytes held, and has none left over a limit, so that a pattern that gets past the limits fails the test rather than
 // filling the machine's memory.

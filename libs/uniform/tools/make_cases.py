@@ -5,7 +5,7 @@
     v/bin/python tools/make_cases.py path/to/re2 > tests/data/cases.txt
 
 path/to/re2 is a clone of github.com/google/re2, for the patterns of its re2/testing/search_test.cc (BSD-3-Clause, licenses/RE2-LICENSE).
-The other patterns are random, from a fixed seed: well-formed ones, and junk, of which RE2 refuses most. A line is a pattern, a text and the
+The other patterns are random, from a fixed seed: well-formed ones, junk, of which RE2 refuses most, and small ones about groups. A line is a pattern, a text and the
 answer, separated by tabs: E for a pattern that's refused, - for no match, or the start and end of the match and of each group, or x for a
 group that took no part. A byte that isn't printable ASCII, and ~, is ~ and two hexadecimal digits.
 """
@@ -33,6 +33,16 @@ def pattern(depth):
     repeat = R.choice(['*', '+', '?', '*?', '+?', '??', '{2}', '{0}', '{1,3}', '{2,}', '{0,1}', '{1,2}?', '{0,}?', '{,2}', '{3'])
     p = pattern(depth - 1)
     return (p if R.random() < .4 else '(?:' + p + ')' if R.random() < .5 else '(' + p + ')') + repeat
+
+
+def small(depth):
+    """Groups within repetitions of what can be empty, where the order in which ways are tried shows in the groups and nowhere else."""
+    if depth == 0: return R.choice(['a', 'b', '', '^', '$', '(a)', '(b)', 'a|b', '.', r'\b', '(a|b)', '(a|ab)', '()', '(b|)', '(|a)', r'\B'])
+    k = R.randint(0, 5)
+    if k == 0: return '(' + small(depth - 1) + '|' + small(depth - 1) + ')'
+    if k < 3: return small(depth - 1) + small(depth - 1)
+    if k < 5: return ('(?:' if k == 3 else '(') + small(depth - 1) + ')' + R.choice(['*', '+', '?', '*?', '+?', '??'])
+    return '(?:' + small(depth - 1) + '|' + small(depth - 1) + ')'
 
 
 def text():
@@ -85,4 +95,7 @@ for _ in range(2000):
     # Two differences that are meant: a smaller limit on the program, and ASCII names of groups.
     if re.search(r'\\p.*\{1000', p, re.I) or re.search(r'\(\?P?<\w*[^\x00-\x7f]', p): continue
     cases.append((p.encode(), text()))
+for _ in range(2500):
+    p = R.choice(['', '', '^', r'\A']) + small(R.randint(1, 4)) + R.choice(['', '', '$', r'\z'])
+    cases.append((p.encode(), R.choice([b'', b'a', b'ab', b'aab', b'ba', b'abab'])))
 for p, t in cases: print(show(p), show(t), answer(p, t, options), sep='\t')

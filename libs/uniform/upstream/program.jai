@@ -195,6 +195,7 @@ Prog :: struct {
 	// dfa_longest: *DFA;        // DFA cached for kLongestMatch/kFullMatch
 
 	bytemap: [256] u8;    // map from input bytes to byte classes
+	budget: *Budget;	// jai-libs: while compiling
 
 	// std::once_flag dfa_first_once_;
 	// std::once_flag dfa_longest_once_;
@@ -688,8 +689,10 @@ flatten :: (using prog: *Prog) {
 	});
 
 	for < sorted {
+		if over(budget)		return;	// jai-libs
 		if it.index != start_unanchored && it.index != start {
 			mark_dominator(prog, it.index, *rootmap, predmap, preds_list, *reachable, *stk);
+			charge(budget, reachable.count);	// jai-libs: quadratic for a{0,50000}, which a{0,3}a{0,3}... becomes
 		}
 	}
 
@@ -701,8 +704,10 @@ flatten :: (using prog: *Prog) {
 	array_reserve(*flat, inst.count);
 
 	for rootmap {
+		if over(budget)		return;	// jai-libs
 		flatmap[it.value] = flat.count;
 		emit_list(prog, it.index, *rootmap, *flat, *reachable, *stk);
+		charge(budget, reachable.count);	// jai-libs
 		set_last(*flat[flat.count - 1]);
 		// We have the bounds of the "list", so this is the
 		// most convenient point at which to compute hints.
@@ -864,7 +869,9 @@ mark_dominator :: (using prog: *Prog, root: int, rootmap: *Sparse_Array(int), pr
 	}
 
 	for id: reachable {
+		if contains(rootmap.*, id)	continue;	// jai-libs: RE2 asks this last, so a{0,1000} checks the same thousand predecessors a thousand times
 		if contains(predmap, id) {
+			charge(budget, preds_list[get(predmap, id)].count);	// jai-libs
 			for pred: preds_list[get(predmap, id)] {
 				if !contains(reachable.*, pred) {
 					// id has a predecessor that cannot be reached from root!

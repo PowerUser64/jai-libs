@@ -1,59 +1,69 @@
 Regexp :: struct {
 	prefix: string;
-	prefix_foldcase: bool;
-	suffix_regexp: *Regexp_Node;
+	prefix_foldcase: bool;	// jai-libs: suffix_regexp was here. The tree goes with the pool
 	prog: *Prog;
 	num_capture_groups: int;
-	pool: Regexp_Pool;
+	names: [] string;		// jai-libs: each group's name, or "", by its number
+	allocator: Allocator;	// jai-libs: of all this. There was the pool, with everything that compiling took: 30 MB for a large pattern, 64 KB for a small one
 }
 
 uninit :: (re: *Regexp) {
-	uninit(*re.pool);
+	// jai-libs: see allocator
+	if !re.prog		return;
+	push_allocator(re.allocator);
+	free(re.prefix);
+	for re.names	free(it);
+	array_free(re.names);
+	array_free(re.prog.inst);
+	free(re.prog);
+	re.* = .{};
 }
 
-// jai-libs: returns why it failed instead of logging it, frees everything when it fails, copies the pattern (names of groups and
-// error_arg pointed into the caller's), and takes the limit on the program's size. Everything it needs is in the pool.
-// On failure, status.error_arg is part of the given pattern.
+// jai-libs: returns why it failed instead of logging it, frees what compiling took, also when it fails, and takes the limit on the program's
+// size. The result has its own copies of what it needs. status.error_arg is part of the given pattern.
 compile :: (pattern: string, parse_flags := ParseFlags.LikePerl, max_instructions := MAX_INSTRUCTIONS) -> Regexp, success: bool, status: Status {
 	regexp: Regexp;
-	if pattern.count > MAX_PATTERN	return regexp, false, make_status(.TooLarge, pattern);
+	if pattern.count > MAX_PATTERN	return regexp, false, make_status(.TooLarge, pattern);	// jai-libs 20
 
-	init(*regexp.pool);
-	push_allocator(pool_allocator_proc, regexp.pool.pool);
-
-	own_pattern := copy_string(pattern);
-	entire_regexp, status := parse(own_pattern, *regexp.pool, parse_flags);
-	if status.code != .Success {
-		offset := status.error_arg.data - own_pattern.data;
-		if status.error_arg.data && offset >= 0 && offset <= pattern.count	status.error_arg.data = pattern.data + offset;
-		else																status.error_arg = "";
-		uninit(*regexp);
-		return .{}, false, status;
-	}
-
+	entire_regexp, status, pool := parse(pattern, parse_flags, max_instructions);	// jai-libs 18
+	defer uninit(*pool);
+	if status.code != .Success	return regexp, false, status;
 	#if REGEXP_DEBUG	print("Parsed: \"%\"\n", to_string(entire_regexp));
 
-	regexp.prefix, regexp.prefix_foldcase, regexp.suffix_regexp = required_prefix(entire_regexp, *regexp.pool);
-	#if REGEXP_DEBUG	print("Split: \"%\" (foldcase: %) + \"%\"\n", regexp.prefix, regexp.prefix_foldcase, to_string(regexp.suffix_regexp));
+	prefix, prefix_foldcase, suffix_regexp := required_prefix(entire_regexp, *pool);	// jai-libs 18
+	#if REGEXP_DEBUG	print("Split: \"%\" (foldcase: %) + \"%\"\n", prefix, prefix_foldcase, to_string(suffix_regexp));
 
-	regexp.num_capture_groups = compute_num_captures(regexp.suffix_regexp);
-	regexp.prog = compile(regexp.suffix_regexp, *regexp.pool, max_instructions = max_instructions);
+	prog: *Prog;	// jai-libs 18, 19
+	{
+		push_allocator(pool_allocator_proc, pool.pool);
+		regexp.num_capture_groups = compute_num_captures(suffix_regexp);
+		prog = compile(suffix_regexp, *pool, max_instructions = max_instructions);
+	}
 	// Each thread of the matcher holds every group's position, and there can be a thread for every instruction.
-	if !regexp.prog || regexp.prog.inst.count * (regexp.num_capture_groups + 1) > MAX_THREAD_MEMORY {
-		uninit(*regexp);
+	if !prog || over(pool.budget) || prog.inst.count * (regexp.num_capture_groups + 1) > MAX_THREAD_MEMORY {
 		return .{}, false, make_status(.TooLarge, pattern);
 	}
+	#if REGEXP_DEBUG	print("Compiled suffix:\n%\n", to_string(prog));	// jai-libs 18, and from here what outlives the pool
 
-	#if REGEXP_DEBUG	print("Compiled suffix:\n%\n", to_string(regexp.prog));
+	regexp.allocator = context.allocator;
+	regexp.prefix = copy_string(prefix);
+	regexp.prefix_foldcase = prefix_foldcase;
+	regexp.names = group_names(suffix_regexp, regexp.num_capture_groups, *pool);
+	regexp.prog = New(Prog);
+	regexp.prog.* = prog.*;
+	regexp.prog.budget = null;
+	instructions: [..] Inst;
+	array_copy(*instructions, prog.inst);
+	regexp.prog.inst = instructions;
+	no_heads: [..] u16;		// for an engine that isn't here yet
+	regexp.prog.list_heads = no_heads;
 
+	// jai-libs: num_capture_groups was counted here, after compiling
 // 	// @ToDo: For one-pass NFA
 // 	// is_one_pass = compute_is_one_pass(prog);
 
-	return regexp, true, status;
+	return regexp, true, status;	// jai-libs 18
 }
-
-MAX_INSTRUCTIONS :: 100_000;	// jai-libs: was written in the code
-MAX_THREAD_MEMORY :: 1 << 23;	// jai-libs: groups times instructions, 16 bytes each
 
 #scope_module
 
@@ -123,11 +133,11 @@ Frag :: struct {
 	nullable: bool;	// jai-libs: from a later RE2, see star
 }
 
-make_frag :: (begin: int, end: PatchList, nullable := false) -> Frag {
+make_frag :: (begin: int, end: PatchList, nullable := false) -> Frag {	// jai-libs 13
 	f: Frag;
 	f.begin = cast(u32)begin;
 	f.end = end;
-	f.nullable = nullable;
+	f.nullable = nullable;	// jai-libs 13
 	return f;
 }
 
@@ -161,7 +171,7 @@ Compiler :: struct {
 // If reversed is true, compiles a program that expects
 // to run over the input string backward (reverses all concatenations).
 // The reversed flag is also recorded in the returned program.
-compile :: (re: *Regexp_Node, pool: *Regexp_Pool, reversed := false, max_mem := 0, max_instructions := MAX_INSTRUCTIONS) -> *Prog {
+compile :: (re: *Regexp_Node, pool: *Regexp_Pool, reversed := false, max_mem := 0, max_instructions := MAX_INSTRUCTIONS) -> *Prog {	// jai-libs 20
 
 	push_allocator(pool_allocator_proc, pool.pool);
 	// Init compiler
@@ -169,6 +179,7 @@ compile :: (re: *Regexp_Node, pool: *Regexp_Pool, reversed := false, max_mem := 
 	c.pool = pool;
 
 	c.prog = New(Prog);
+	c.prog.budget = pool.budget;	// jai-libs
 	c.reversed = reversed;
 
 	array_reserve(*c.inst, 8);
@@ -207,7 +218,7 @@ compile :: (re: *Regexp_Node, pool: *Regexp_Pool, reversed := false, max_mem := 
 	// Simplify to remove things like counted repetitions
 	// and character classes like \d.
 	sre := simplify(re, pool);
-	if sre == null || pool.copies > MAX_COPIES		return null;
+	if sre == null || over(pool.budget)		return null;	// jai-libs: the budget
 	#if REGEXP_DEBUG	print("Simplified: \"%\" -> \"%\"\n", to_string(re), to_string(sre));
 
 	// Record whether prog is anchored, removing the anchors.
@@ -277,6 +288,7 @@ finish :: (using comp: *Compiler, re: *Regexp_Node) -> *Prog {
 	optimize(prog);
 	#if REGEXP_DEBUG	print("Optimized:\n%\n", to_string(prog.*));
 	flatten(prog);
+	if over(prog.budget)	return null;	// jai-libs
 	#if REGEXP_DEBUG	print("Flattened:\n%\n", to_string(prog.*));
 	compute_byte_map(prog);
 
@@ -333,7 +345,7 @@ alloc_inst :: (using comp: *Compiler, n: int) -> int {
 
 // Returns an unmatchable fragment.
 no_match :: () -> Frag {
-	return .{0, NULL_PATCH_LIST, false};
+	return .{0, NULL_PATCH_LIST, false};	// jai-libs 13
 }
 
 // Is a an unmatchable fragment?
@@ -356,11 +368,11 @@ cat :: (using comp: *Compiler, a: Frag, b: Frag) -> Frag {
 	// To run backward over string, reverse all concatenations.
 	if reversed {
 		patch(*inst, b.end, a.begin);
-		return make_frag(b.begin, a.end, b.nullable && a.nullable);
+		return make_frag(b.begin, a.end, b.nullable && a.nullable);	// jai-libs 13
 	}
 
 	patch(*inst, a.end, b.begin);
-	return make_frag(a.begin, b.end, a.nullable && b.nullable);
+	return make_frag(a.begin, b.end, a.nullable && b.nullable);	// jai-libs 13
 }
 
 // Given fragments for a and b, returns fragment for a|b.
@@ -369,10 +381,10 @@ alt :: (using comp: *Compiler, a: Frag, b: Frag) -> Frag {
 	if is_no_match(a)	return b;
 	if is_no_match(b)	return a;
 
-	id := alloc_inst(comp, 1);
+	id := alloc_inst(comp, 1);	// jai-libs 3: it reserves the memory too
 	if id <	0	return no_match();
 	init_alt(*inst[id], a.begin, b.begin);
-	return make_frag(id, append(*inst, a.end, b.end), a.nullable || b.nullable);
+	return make_frag(id, append(*inst, a.end, b.end), a.nullable || b.nullable);	// jai-libs 13
 }
 
 // When capturing submatches in like-Perl mode, a kOpAlt Inst
@@ -387,20 +399,20 @@ alt :: (using comp: *Compiler, a: Frag, b: Frag) -> Frag {
 plus :: (using comp: *Compiler, a: Frag, nongreedy: bool) -> Frag {
 	id := alloc_inst(comp, 1);
 	if id <	0	return no_match();
-	pl: PatchList;
+	pl: PatchList;	// jai-libs 13
 	if nongreedy {
-		init_alt(*inst[id], 0, a.begin);
+		init_alt(*inst[id], 0, a.begin);	// jai-libs 13
 		pl = make_patch_list(id << 1);
 	} else {
-		init_alt(*inst[id], a.begin, 0);
+		init_alt(*inst[id], a.begin, 0);	// jai-libs 13
 		pl = make_patch_list((id << 1) | 1);
 	}
-	patch(*inst, a.end, id);
+	patch(*inst, a.end, id);	// jai-libs 13
 	return make_frag(a.begin, pl, a.nullable);
 }
 
 // Given a fragment a, returns a fragment for a* or a*? (if nongreedy)
-star :: (using comp: *Compiler, a: Frag, nongreedy: bool) -> Frag {
+star :: (using comp: *Compiler, a: Frag, nongreedy: bool) -> Frag {	// jai-libs 13
 	// When the subexpression is nullable, one Alt isn't enough to guarantee
 	// correct priority ordering within the transitive closure. The simplest
 	// solution is to handle it as (a+)? instead, which adds the second Alt.
@@ -424,7 +436,7 @@ quest :: (using comp: *Compiler, a: Frag, nongreedy: bool) -> Frag {
 		init_alt(*inst[id], a.begin, 0);
 		pl = make_patch_list((id << 1) | 1);
 	}
-	return make_frag(id, append(*inst, pl, a.end), true);
+	return make_frag(id, append(*inst, pl, a.end), true);	// jai-libs 13
 }
 
 dot_star :: (using comp: *Compiler) -> Frag {
@@ -444,7 +456,7 @@ nop :: (using comp: *Compiler) -> Frag {
 	id := alloc_inst(comp, 1);
 	if id <	0	return no_match();
 	init_nop(*inst[id]);
-	return make_frag(id, make_patch_list(id << 1), true);
+	return make_frag(id, make_patch_list(id << 1), true);	// jai-libs 13
 }
 
 // Returns a fragment that signals a match.
@@ -460,7 +472,7 @@ empty_width :: (using comp: *Compiler, empty: EmptyOp) -> Frag {
 	id := alloc_inst(comp, 1);
 	if id <	0	return no_match();
 	init_empty_width(*inst[id], empty, 0);
-	return make_frag(id, make_patch_list(id << 1), true);
+	return make_frag(id, make_patch_list(id << 1), true);	// jai-libs 13
 }
 
 // Given a fragment a, returns a fragment with capturing parens around a.
@@ -471,7 +483,7 @@ capture :: (using comp: *Compiler, a: Frag, n: s32) -> Frag {
 	init_capture(*inst[id], 2 * n, a.begin);
 	init_capture(*inst[id + 1], 2 * n + 1, 0);
 	patch(*inst, a.end, id + 1);
-	return make_frag(id, make_patch_list((id + 1) << 1), a.nullable);
+	return make_frag(id, make_patch_list((id + 1) << 1), a.nullable);	// jai-libs 13
 }
 
 // A Rune is a name for a Unicode code point.

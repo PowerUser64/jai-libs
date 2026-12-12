@@ -26,3 +26,4 @@ REGEXP_DEBUG :: false;
 #load "unicode_group.jai";
 #load "walk.jai";
 #load "search.jai";	// jai-libs: what ../module.jai needs
+#load "budget.jai";	// jai-libs: what compiling may take

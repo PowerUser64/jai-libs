@@ -34,18 +34,20 @@ search :: (re: *Regexp, text: string, start: int, whole: bool, positions: [] int
 	return true;
 }
 
-// Each group's name by its number, or "". The array is from context.allocator, the names are in re's pool.
-group_names :: (re: *Regexp) -> [] string {
-	names := NewArray(re.num_capture_groups + 1, string);
-
+// Copies of each group's name by its number, or "". From context.allocator.
+group_names :: (re: *Regexp_Node, count: int, pool: *Regexp_Pool) -> [] string {
 	visit :: (names: *[] string, re: *Regexp_Node, v: *void) -> *void, bool {
 		if re.op == .Capture && re.cap < names.count {
 			(names.*)[re.cap] = re.name;
 		}
 		return null, false;
 	}
-	push_allocator(pool_allocator_proc, re.pool.pool);
-	walk(*names, re.suffix_regexp, null, Walk(*[] string, *void).{pre_visit = visit});
+	names := NewArray(count + 1, string);
+	{
+		push_allocator(pool_allocator_proc, pool.pool);
+		walk(*names, re, null, Walk(*[] string, *void).{pre_visit = visit});
+	}
+	for * names		it.* = copy_string(it.*);	// they're parts of the pattern
 	return names;
 }
 

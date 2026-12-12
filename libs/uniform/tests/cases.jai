@@ -5,7 +5,7 @@
 #import "String";
 #import "uniform";
 
-// RE2's own search tests, random patterns, and junk that RE2 mostly refuses: whether it compiles, whether it matches, where, and
+// RE2's own search tests, random patterns, small ones with groups in repetitions, and junk that RE2 mostly refuses: whether it compiles, whether it matches, where, and
 // where each group did.
 agrees_with_re2 :: (t: *Test) {
     data := read_entire_file(tprint("%data/cases.txt", #filepath));
@@ -22,9 +22,9 @@ agrees_with_re2 :: (t: *Test) {
         else if got != "-" matched += 1;
     }
     // So that a reader that skipped lines would fail.
-    expect_equal(cases, 5685);
+    expect_equal(cases, 8185);
     expect_equal(refused, 1501);
-    expect_equal(matched, 1708);
+    expect_equal(matched, 3599);
 } @test
 
 // Every Unicode class, some in either case or negated, and random ranges, over a text with 20,000 characters once each: how many runs

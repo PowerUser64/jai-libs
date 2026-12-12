@@ -104,7 +104,7 @@ Everything from `#import "tree-sitter"`. The doc comments in [module.jai](module
 | `descendant_for_bytes`, `named_descendant_for_bytes`, `descendant_for_points` | The smallest node covering a span |
 | `for children(node)`, `for named_children(node)`, `for walk(node)` | Children with `it_index`; every node below, as `.node`, `.depth` and `.field` |
 | `make_tree_cursor(node)`, `goto_first_child`, `goto_next_sibling`, `goto_parent`, `current_node`, `current_field_name`, `current_depth` | A cursor, by hand |
-| `compile_query(language, source)`, `close(*query)` | A `Ts_Query`, with `.capture_names` and `.pattern_count` |
+| `compile_query(language, source, options)`, `close(*query)` | A `Ts_Query`, with `.capture_names` and `.pattern_count`. `Ts_Query_Options` limits its regular expressions |
 | `for matches(*query, node)`, `for captures(*query, node)`, `capture(match, name)` | Matches (`.pattern`, `.captures`) or captures (`.node`, `.name`, `.index`, `.pattern`) |
 | `point_at(source, byte)`, `error_text(error)`, `==` on points and ranges | |
 
@@ -130,8 +130,9 @@ Things worth knowing:
 - **`\d`, `\w`, `\s` and `\b` are about ASCII only**, as they are in JavaScript, and so in web-tree-sitter. `^\w+$` no longer matches `é`, or `^\d+$` an Arabic digit. Write `[\pL\d_]` or `\p{Nd}` to mean those.
 - **Refused now:** the `x` flag, a class within a class (`[a-z&&[^b]]`), long names of categories (`\p{Letter}`; write `\pL`), and one repetition after another (`a**`).
 - **`[[a]` is a class of `[` and `a`**, where Rust refused it.
-- **Errors** are `.QUERY_PREDICATE` with the same offset. The text of the reason is new, and says where in the expression it is.
-- **Patterns are limited** to 256 KiB and 100,000 instructions, so a query from someone else can't crash or fill memory. It can still be slow on purpose: time grows with the expression's size times the node's. See [Patterns from someone else](../../libs/uniform/README.md#patterns-from-someone-else).
+- **Errors** are `.QUERY_PREDICATE`. The offset is now that of the predicate itself, where it was that of the first one of its name in the query. The text of the reason is new, and says where in the expression it is.
+- **Expressions are limited**, so that a query from someone else can't crash or fill memory: each to 10,000 instructions of `libs/uniform`, and all of a query's together to 100,000, which keep 800 KB. Over that, the error says which option to raise: `compile_query(language, source, .{ max_regex_instructions = 50_000, max_total_regex_instructions = 500_000 })`. Of the 352 expressions below, the largest takes 5,001, a list of a few hundred words, and a whole file at most 10,576. A letter takes one instruction and `\pL` about 1,100. See [Patterns from someone else](../../libs/uniform/README.md#patterns-from-someone-else).
+- **A query can still be slow on purpose.** A search takes at most the expression's instructions times the length of the node's text: at 10,000 instructions that's about 1 ms per byte, and a query can ask it of many nodes. Lower the limits if you run queries that you don't trust on long texts.
 - **Speed:** one search takes a few hundred nanoseconds instead of about ten. In whole queries that hardly shows: 900,787 captures took 0.66 s before and after.
 
 Checked on the 352 expressions in the `#match?` predicates of 178 query files, from 19 grammar repositories and the Helix and nvim-treesitter editors. Each was tried on 34,642 texts with both engines. The same 13, which use look-around or Vim's syntax, are refused by both. Four of the others gave another answer, for 28 of the 11.7 million pairs, all with `\d` or `\w` and a character beyond ASCII. The captures of 35 query files for ten languages, over their own source files, were the same.

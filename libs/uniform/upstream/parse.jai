@@ -157,17 +157,13 @@ RegexpOp :: enum {
 
 Regexp_Pool :: struct {
 	pool: *Pool;
-	allocator: Allocator;	// jai-libs: what pool itself came from, so that uninit works under another allocator
 	bucket: Bucket_Array(Regexp_Node, 64);
-	copies: int;		// jai-libs: made by simplify_repeat, see MAX_COPIES
+	budget: *Budget;	// jai-libs
 }
 
-// jai-libs: simplify merges a{1000}a{1000}... into one repetition, which can ask for a hundred million copies from a pattern within the
-// limits. Each copy becomes at least one instruction, so over this many the program is too large anyway.
-MAX_COPIES :: 2 * MAX_INSTRUCTIONS;
-
-init :: (pool: *Regexp_Pool) {
-	pool.allocator = context.allocator;
+init :: (pool: *Regexp_Pool, max_instructions: int) {	// jai-libs: max_instructions, and the budget between pool and allocator
+	pool.budget = make_budget(max_instructions);
+	push_allocator(budget_allocator_proc, pool.budget);
 	pool.pool = New(Pool);
 	set_allocators(pool.pool);
 	#if REGEXP_DEBUG	pool.pool.overwrite_memory = true;
@@ -176,11 +172,17 @@ init :: (pool: *Regexp_Pool) {
 }
 
 uninit :: (pool: *Regexp_Pool) {
-	if !pool.pool	return;
-	push_allocator(pool.allocator);
-	release(pool.pool);
-	free(pool.pool);
-	pool.pool = null;
+	// jai-libs: freed with whatever allocator was current
+	if !pool.budget	return;
+	budget := pool.budget;
+	{
+		push_allocator(budget_allocator_proc, budget);
+		release(pool.pool);
+		free(pool.pool);
+	}
+	pool.* = .{};
+	push_allocator(budget.under);
+	free(budget);
 }
 
 #scope_module
@@ -403,10 +405,11 @@ StatusCode :: enum {
 	BadUTF8;            // invalid UTF-8 in regexp
 	BadNamedCapture;    // bad named capture
 
-	TooLarge;           // jai-libs: the pattern, or what it compiles to, is over the limits
+	TooLarge;           // jai-libs: the pattern, or what it compiles to, is over the limits. See budget.jai
+	TooNested;          // jai-libs: more than MAX_NESTING parentheses within each other
 };
 
-Status :: struct {
+Status :: struct {	// jai-libs 18: moved here, to be exported
 	code: StatusCode;
 	error_arg: string;
 }
@@ -437,14 +440,8 @@ ParseState :: struct {
 	ncap: s32;  // number of capturing parens seen
 	rune_max := Runemax;  // maximum char value for this encoding
 	pool: Regexp_Pool;
-	class_work: int;  // jai-libs: ranges added to character classes so far, see MAX_CLASS_WORK
+	depth: int;  // jai-libs: parentheses open
 }
-
-// jai-libs: a class such as \pL costs three bytes of pattern and hundreds of ranges, so a pattern of nothing else would take
-// gigabytes. This many ranges take about 50 MB.
-MAX_CLASS_WORK :: 2_000_000;
-// jai-libs: the longest pattern, in bytes.
-MAX_PATTERN :: 1 << 18;
 
 make_status :: (code := StatusCode.Success, error_arg := "") -> Status {
 	status: Status;
@@ -482,23 +479,24 @@ rep :: (ps: *ParseState, op: RegexpOp, t: *string, lastunary: string) -> isunary
 // Parses the regular expression given by s,
 // returning the corresponding Regexp_Node tree.
 // Returns null on error.
-// jai-libs: the caller makes the pool, pushes it as the allocator, and frees it.
-parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlags) -> *Regexp_Node, status: Status {
+parse :: (s: string, global_flags: ParseFlags = .NoParseFlags, max_instructions := MAX_INSTRUCTIONS) -> *Regexp_Node, status: Status, pool: Regexp_Pool {	// jai-libs: max_instructions
 	ps: ParseState;
 	ps.whole_regexp = s;
 	ps.flags = global_flags;
-	ps.pool = pool.*;
-	defer pool.* = ps.pool;
+
+	init(*ps.pool, max_instructions);	// jai-libs: max_instructions
+	push_allocator(pool_allocator_proc, ps.pool.pool);
 
 	lastunary: string;
 	t := s;
 	while t.count {
 		isunary: string;
-		if ps.class_work > MAX_CLASS_WORK	return null, make_status(.TooLarge, s);	// jai-libs
+		if over(ps.pool.budget)		return null, make_status(.TooLarge, s), ps.pool;	// jai-libs
+		if ps.depth > MAX_NESTING	return null, make_status(.TooNested, t), ps.pool;	// jai-libs
 		if t[0] == {
 			case; {
 				r, len, status := consume_rune(*t);
-				if !len		return null, status;
+				if !len		return null, status, ps.pool;
 				push_literal(*ps, r);
 			}
 
@@ -508,7 +506,7 @@ parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlag
 					// Flag changes and non-capturing groups.
 					success: bool;
 					ps.status, success = parse_perl_flags(*ps, *t);
-					if !success		return null, ps.status;
+					if !success		return null, ps.status, ps.pool;
 				} else if ps.flags & .NeverCapture {
 					do_left_paren_no_capture(*ps);
 					advance(*t); // '('
@@ -522,7 +520,7 @@ parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlag
 				advance(*t);  // '|'
 
 			case #char ")";
-				if !do_right_paren(*ps)		return null, ps.status;
+				if !do_right_paren(*ps)		return null, ps.status, ps.pool;
 				advance(*t);  // ')'
 
 			case #char "^";  // Beginning of line.
@@ -539,21 +537,21 @@ parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlag
 
 			case #char "[";   // Character class.
 				re, status, success := parse_char_class(*ps, *t);
-				if !success					return null, status;
+				if !success					return null, status, ps.pool;
 				push_regexp(*ps, re);
 
 			case #char "*";  // Zero or more.
 				success: bool;
 				isunary, success = rep(*ps, .Star, *t, lastunary);
-				if !success		return null, ps.status;
+				if !success		return null, ps.status, ps.pool;
 			case #char "+";  // One or more.
 				success: bool;
 				isunary, success = rep(*ps, .Plus, *t, lastunary);
-				if !success		return null, ps.status;
+				if !success		return null, ps.status, ps.pool;
 			case #char "?";  // Zero or one.
 				success: bool;
 				isunary, success = rep(*ps, .Quest, *t, lastunary);
-				if !success		return null, ps.status;
+				if !success		return null, ps.status, ps.pool;
 
 			case #char "{";   // Counted repetition.
 				opstr := t;
@@ -565,7 +563,7 @@ parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlag
 				} else {
 					nongreedy := false;
 					if ps.flags & .PerlX {
-						if t.count && t[0] == #char "?" {
+						if t && t[0] == #char "?" {
 							nongreedy = true;
 							advance(*t);  // '?'
 						}
@@ -573,12 +571,12 @@ parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlag
 							// Not allowed to stack repetition operators.
 							ps.status.code = .RepeatOp;
 							ps.status.error_arg = slice(lastunary, 0, t.data - lastunary.data);
-							return null, ps.status;
+							return null, ps.status, ps.pool;
 						}
 					}
 					opstr.count -= t.count;
 					if !push_repetition(*ps, lo, hi, opstr, nongreedy) {
-						return null, ps.status;
+						return null, ps.status, ps.pool;
 					}
 					isunary = opstr;
 				}
@@ -620,7 +618,7 @@ parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlag
 								break;	// jai-libs: was missing, so the literal text went on after \E
 							}
 							r, len, status := consume_rune(*t);
-							if !len		return null, status;
+							if !len		return null, status, ps.pool;
 							push_literal(*ps, r);
 						}
 						parsed = true;
@@ -634,12 +632,12 @@ parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlag
 					parseStatus, parseResult := maybe_parse_unicode_group(*t, ps.flags, re.char_class);
 					if parseResult == {
 						case .kParseOk;
-							push_regexp(*ps, re);
+							push_regexp(*ps, re);	// jai-libs 11: set lastunary here, and nowhere else
 							parsed = true;
 						case .kParseError;
 							remove_regexp(*ps.pool, re);
 							ps.status = parseStatus;
-							return null, ps.status;
+							return null, ps.status, ps.pool;
 						case .kParseNothing;
 							remove_regexp(*ps.pool, re);
 					}
@@ -659,15 +657,15 @@ parse :: (s: string, pool: *Regexp_Pool, global_flags: ParseFlags = .NoParseFlag
 
 				if !parsed {
 					r, status, success := parse_escape(*t, ps.rune_max);
-					if !success		return null, status;
+					if !success		return null, status, ps.pool;
 					push_literal(*ps, r);
 				}
 		}
 		lastunary = isunary;	// jai-libs: was done only after \p, so a** was accepted
 	}
-	if ps.class_work > MAX_CLASS_WORK	return null, make_status(.TooLarge, s);	// jai-libs
+	if over(ps.pool.budget)		return null, make_status(.TooLarge, s), ps.pool;	// jai-libs
 	finished := do_finish(*ps);	// jai-libs: first, since it sets ps.status
-	return finished, ps.status;
+	return finished, ps.status, ps.pool;
 }
 
 new_literal_string :: (pool: *Regexp_Pool, runes: [] Rune, flags: ParseFlags) -> *Regexp_Node {
@@ -804,7 +802,7 @@ new_capture :: (pool: *Regexp_Pool, sub: *Regexp_Node, flags: ParseFlags, cap: s
 	return re;
 }
 
-new_repeat :: (pool: *Regexp_Pool, sub: *Regexp_Node, flags: ParseFlags, min: s32, max: s32) -> *Regexp_Node {
+new_repeat :: (pool: *Regexp_Pool, sub: *Regexp_Node, flags: ParseFlags, min: s32, max: s32) -> *Regexp_Node {	// jai-libs 15
 	re := new_regexp(pool, .Repeat, flags);
 	array_resize(*re.subs, 1, false);
 	re.subs[0] = sub;
@@ -1125,8 +1123,7 @@ push_regexp :: (using ps: *ParseState, re: *Regexp_Node) {
 	// Similarly, [Aa] can be rewritten as a literal A with ASCII case folding.
 	if re.op == .CharClass && re.char_class != null {
 		remove_above(re.char_class, rune_max);
-		class_work += re.char_class.work;	// jai-libs
-		re.char_class.work = 0;
+		charge(ps.pool.budget, re.char_class);	// jai-libs
 		if re.char_class.nrunes == 1 {
 			r := re.char_class.ranges[0].lo;
 			// @ToDo, @Speed: No need to remove and create a new one, just clean up and repurpose the old one
@@ -1301,7 +1298,7 @@ push_repeat_op :: (using ps: *ParseState, op: RegexpOp, s: string, nongreedy: bo
 
 	re := new_regexp(*ps.pool, op, fl);
 	re.down = stacktop.down;
-	re.subs = NewArray(1, *Regexp_Node, false);
+	re.subs = NewArray(1, *Regexp_Node, false);	// jai-libs: by position, as elsewhere here. Not every compiler has the name
 	re.subs[0] = finish_regexp(stacktop);
 	re.simple = compute_simple(re);
 	stacktop = re;
@@ -1355,12 +1352,12 @@ push_repetition :: (using ps: *ParseState, min: int, max: int, s: string, nongre
 	fl := ifx nongreedy then flags ^ .NonGreedy else flags;
 
 	down := stacktop.down;
-	re := new_repeat(*ps.pool, finish_regexp(stacktop), fl, cast(s32)min, cast(s32)max);
+	re := new_repeat(*ps.pool, finish_regexp(stacktop), fl, cast(s32)min, cast(s32)max);	// jai-libs 15
 	re.down = down;
 	re.simple = compute_simple(re);
 	stacktop = re;
 	if min >= 2 || max >= 2 {
-		if !repetition_is_valid(stacktop, MAX_REPEAT) {
+		if !repetition_is_valid(stacktop, MAX_REPEAT) {	// jai-libs 4
 			status.code = .RepeatSize;
 			status.error_arg = s;
 			return false;
@@ -1379,6 +1376,7 @@ is_marker :: (op: RegexpOp) -> bool {
 // Pushes a marker onto the stack.
 do_left_paren :: (using ps: *ParseState, name: string = "") {
 	re := new_regexp(*ps.pool, .kLeftParen, flags);
+	depth += 1;	// jai-libs
 	ncap += 1;
 	re.cap = ncap;
 	if name {
@@ -1389,6 +1387,7 @@ do_left_paren :: (using ps: *ParseState, name: string = "") {
 
 // Pushes a non-capturing marker onto the stack.
 do_left_paren_no_capture :: (using ps: *ParseState) {
+	depth += 1;	// jai-libs
 	re := new_regexp(*ps.pool, .kLeftParen, flags);
 	re.cap = -1;
 	push_regexp(ps, re);
@@ -1454,6 +1453,7 @@ do_right_paren :: (using ps: *ParseState) -> bool {
 
 	r2 := r1.down;
 
+	depth -= 1;	// jai-libs
 	// Pop off r1, r2.  Will Decref or reuse below.
 	stacktop = r2.down;
 
@@ -1465,7 +1465,7 @@ do_right_paren :: (using ps: *ParseState) -> bool {
 	if re.cap > 0 {
 		re.op = .Capture;
 		// re.cap is already set
-		re.subs = NewArray(1, *Regexp_Node, false);
+		re.subs = NewArray(1, *Regexp_Node, false);	// jai-libs: by position, as elsewhere here. Not every compiler has the name
 		re.subs[0] = finish_regexp(r1);
 		re.simple = compute_simple(re);
 	} else {
@@ -1528,8 +1528,9 @@ remove_leading_regexp :: (using ps: *ParseState, re: *Regexp_Node) -> *Regexp_No
 		// @Stability: We won’t be able to free this array ever again
 		// because we modify it’s base pointer.
 		// But it doesn’t matter because we’re working within a Pool anyway.
+		// jai-libs: printed the array here
 		re.subs.data += 1;
-		re.subs.count -= 1;
+		re.subs.count -= 1;	// jai-libs: and here
 		return re;
 	} else {
 		pf := re.parse_flags;
@@ -2148,20 +2149,20 @@ maybe_parse_repetition :: (sp: *string) -> lo: int, hi: int, success: bool {
 	// jai-libs: parse_integer, as RE2. to_integer takes signs and spaces, so a{-1} crashed.
 	lo, success := parse_integer(*s);
 	if !success		return 0, 0, false;
-	if !s.count		return 0, 0, false;
+	if !s.count		return 0, 0, false;	// jai-libs 10
 
 	hi: int;
 	if s[0] == #char "," {
 		advance(*s); // ','
-		if !s.count	return 0, 0, false;
+		if !s.count	return 0, 0, false;	// jai-libs 10
 
 		if s[0] == #char "}" {
 			// {2,} means at least 2
 			hi = -1;
 		} else {
 			// {2,4} means 2, 3, or 4.
-			hi, success = parse_integer(*s);
-			if !success		return 0, 0, false;
+			hi, success = parse_integer(*s);	// jai-libs 10
+			if !success		return 0, 0, false;	// jai-libs 10
 		}
 	} else {
 		// {2} means exactly two
@@ -2254,7 +2255,7 @@ parse_escape :: (s: *string, rune_max: s32) -> r: Rune, status: Status, success:
 			for 1..2 {	// jai-libs: \0 at the end was refused, and \01 there read past it
 				if !s.count || (s.*)[0] < #char "0" || (s.*)[0] > #char "7"	break;
 				code = code * 8 + (s.*)[0] - #char "0";
-				advance(s); // digit
+				advance(s); // digit	(jai-libs 8)
 			}
 			if code > rune_max		return 0, bad_escape(begin, s), false;
 
@@ -2312,11 +2313,11 @@ parse_escape :: (s: *string, rune_max: s32) -> r: Rune, status: Status, success:
 		// Less common C escapes.
 		// jai-libs: were refused.
 		case #char "a";
-			return 0x07, status, true;
+			return 0x07, status, true;	// jai-libs 8
 		case #char "f";
-			return 0x0c, status, true;
+			return 0x0c, status, true;	// jai-libs 8
 		case #char "v";
-			return 0x0b, status, true;
+			return 0x0b, status, true;	// jai-libs 8
 
 		// This code is disabled to avoid misparsing
 		// the Perl word-boundary \b as a backspace
@@ -2374,7 +2375,7 @@ lookup_perl_group :: (name: string) -> *UGroup {
 #if true {
 	// Fake UGroup containing all Runes
 	any16 :: URange16.{0, 65535};
-	any32 :: URange32.{65536, Runemax};
+	any32 :: URange32.{65536, Runemax};	// jai-libs 6
 	any16array :: URange16.[any16];
 	any32array :: URange32.[any32];
 	anygroup :: UGroup.{"Any", 1, any16array, any32array};
@@ -2561,7 +2562,7 @@ parse_cc_name :: (s: *string, parse_flags: ParseFlags, cc: *CharClass) -> status
 	if s.count < 2	|| (s.*)[0] != #char "[" || (s.*)[1] != #char ":"		return Status.{}, .kParseNothing;
 
 	// Look for closing :].
-	end := find_index_from_left(slice(s.*, 2, s.count - 2), ":]");
+	end := find_index_from_left(slice(s.*, 2, s.count - 2), ":]");	// jai-libs 7
 
 	// If no closing :], then ignore.
 	if end == -1	return Status.{}, .kParseNothing;	// jai-libs: was !end, so [[:a] crashed
@@ -2573,7 +2574,7 @@ parse_cc_name :: (s: *string, parse_flags: ParseFlags, cc: *CharClass) -> status
 		return make_status(.BadCharRange, name), .kParseError;
 	}
 
-	advance(s, name.count);
+	advance(s, name.count);	// jai-libs 7
 	add_unicode_group(cc, g, g.sign, parse_flags);
 	return Status.{}, .kParseOk;
 }
@@ -2582,7 +2583,7 @@ parse_cc_name :: (s: *string, parse_flags: ParseFlags, cc: *CharClass) -> status
 // There are fewer special characters here than in the rest of the regexp.
 // Sets *s to span the remainder of the string.
 parse_cc_character :: (using ps: *ParseState, s: *string, whole_class: string) -> rune: Rune, status: Status, success: bool {
-	if !s.count	return 0, make_status(.MissingBracket, whole_class), false;
+	if !s.count	return 0, make_status(.MissingBracket, whole_class), false;	// jai-libs 10
 
 	// Allow regular escape sequences even though
 	// many need not be escaped in this context.
@@ -2662,7 +2663,8 @@ parse_char_class :: (using ps: *ParseState, s: *string) -> *Regexp_Node, status:
 			return null, make_status(.BadCharRange, slice(s.*, 0, 1 + n)), false;
 		}
 		first = false;
-		if re.char_class.work > MAX_CLASS_WORK	return null, make_status(.TooLarge, whole_class), false;	// jai-libs
+		charge(ps.pool.budget, re.char_class);	// jai-libs
+		if over(ps.pool.budget)		return null, make_status(.TooLarge, whole_class), false;	// jai-libs
 
 		// Look for [:alnum:] etc.
 		if s.count > 2 && (s.*)[0] == #char "[" && (s.*)[1] == #char ":" {
@@ -2788,7 +2790,7 @@ parse_perl_flags :: (using ps: *ParseState, s: *string) -> Status, success: bool
 		}
 
 		// t is "name>...", t[end] == '>'
-		capture := slice(s.*, 0, 2 + opening + end + 1);
+		capture := slice(s.*, 0, 2 + opening + end + 1);	// jai-libs 17
 		name := slice(t, 0, end);
 		valid, status := is_valid_utf8(name);
 		if !valid		return status, false;
@@ -2797,7 +2799,7 @@ parse_perl_flags :: (using ps: *ParseState, s: *string) -> Status, success: bool
 
 		do_left_paren(ps, name);
 
-		advance(s, capture.count);
+		advance(s, capture.count);	// jai-libs 17
 		return status, true;
 	}
 

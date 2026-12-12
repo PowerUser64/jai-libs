@@ -1,6 +1,7 @@
 // One test for each thing that was wrong in upstream's code at 9059cd1, in the order of the list in README.md. Each fails there.
 #import "Basic";
 #import "Extensions/Testing";
+#import "String";
 #import "uniform";
 
 // The span of the first match as "start,end", "-" for none, and "E" for a pattern that's refused.
@@ -48,7 +49,7 @@ unicode_class_names :: (t: *Test) {
     for string.["\\p{Greek", "\\p{", "\\p", "[\\p{Greek", "\\P{}", "\\p{Grek}"] expect_equal(span(it, "a"), "E", it);
 } @test
 
-// 6. The negation of a class that ends at U+FFFF in the table's first half wrapped around: \P{Any} matched.
+// 6. The negation of a class that ends at U+FFFF in the table's first half wrapped around.
 negated_class_at_the_end_of_16_bits :: (t: *Test) {
     expect_equal(span("\\P{Any}", "aé日😀"), "-");
 } @test
@@ -68,6 +69,7 @@ escapes :: (t: *Test) {
     expect_equal(span("\\x41", "A"), "0,1");
     expect_equal(span("\\x4z", "A"), "E");
     expect_equal(span("\\xz4", "A"), "E");
+    for string.["\\x", "\\x4", "\\x{", "\\x{4", "\\x{}", "\\x{110000}"] expect_equal(span(it, "A"), "E", it);
     expect_equal(span("\\a\\f\\v", "\x07\x0c\x0b"), "0,3");
     expect_equal(span("a\\0", "a\x00"), "0,2"); // at the end
     expect_equal(span("a\\01", "a\x01"), "0,2");
@@ -165,7 +167,46 @@ group_syntax :: (t: *Test) {
     for string.["(?P<a b>x)", "(?<>x)", "(?<a", "(?P<", "(?", "(?P"] expect_equal(span(it, "x"), "E", it);
 } @test
 
+// ---- What mutations of the code got past ----
+
+// Text that must be at the start is compared by itself, and the rest has to follow at once.
+rest_after_a_prefix :: (t: *Test) {
+    expect_equal(span("^ab+", "axb"), "-");
+    expect_equal(span("^ab+", "abbx"), "0,3");
+    expect_equal(span("^a(?:b|c)", "aac"), "-");
+    expect_equal(span("(?i)^a[bc]", "Axc"), "-");
+} @test
+
+// The order in which ways through a repetition are tried shows in groups that can be empty. The answers are RE2's.
+groups_that_can_be_empty :: (t: *Test) {
+    expect_equal(groups("\\A(?:((?:^)?)*)+?$", ""), "0,0 0,0");
+    expect_equal(groups("(?:(?:((|(b|)))+?)?)+?$", "ba"), "2,2 2,2 2,2 x");
+    expect_equal(groups("(?:((?:a|b(|a))*?|(?:((a))*)+))+$", "ab"), "0,2 0,2 2,2 x x");
+    expect_equal(groups("^(((().)*?|(.)*(b|.)))*?\\z", "aab"), "0,3 1,3 1,3 0,1 0,0 1,2 2,3");
+} @test
+
+// Unclosed names say that it's the name.
+unclosed_names :: (t: *Test) {
+    for string.["(?<a", "(?P<a"] {
+        _, error := compile_regex(it);
+        expect_equal(error.message, tprint("bad name of a group: %", it));
+    }
+} @test
+
 #scope_file
+
+// The span of the match and of each group, as in data/cases.txt.
+groups :: (pattern: string, text: string) -> string {
+    re, error := compile_regex(pattern);
+    defer close(*re);
+    found, ok := find_groups(*re, text);
+    defer array_free(found);
+    if !ok return "-";
+    pieces: [..] string;
+    pieces.allocator = temp;
+    for found array_add(*pieces, ifx it.start < 0 then "x" else tprint("%,%", it.start, it.end));
+    return join(..pieces, " ",, temp);
+}
 
 // The part of a look-around that the error shows: "(?=", "(?!", "(?<=" or "(?<!".
 array_to_text :: (pattern: string) -> string {

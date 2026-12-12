@@ -41,7 +41,7 @@ Uniform_Options :: struct {
     swap_greed: bool; // `x*` takes as little as it can, and `x*?` as much.
 
     // How many instructions the pattern may compile to, at most 100,000. A search looks at up to this many for each byte of text, so lower it to
-    // bound the time that a pattern from someone else can take. A letter takes one, `\pL` several hundred, and `x{100}` a hundred
+    // bound the time that a pattern from someone else can take. A letter takes one, `\pL` about 1,100, and `x{100}` a hundred
     // times what `x` does.
     max_instructions := 100_000;
 }
@@ -50,7 +50,7 @@ Uniform_Options :: struct {
 Uniform_Error_Kind :: enum u8 {
     NONE;
     SYNTAX; // Not a regular expression, or one that uses what this library doesn't have.
-    TOO_LARGE; // Over 256 KiB, over `max_instructions`, or with too many groups or characters in its classes to hold in memory.
+    TOO_LARGE; // Over a limit: 256 KiB, `max_instructions`, 1000 parentheses within each other, or the memory or work of compiling. README.md has them.
 }
 
 // Why [compile_regex] failed.
@@ -70,8 +70,8 @@ error_text :: (error: Uniform_Error) -> string {
 Uniform_Regex :: struct {
     group_count: int; // Groups in parentheses, not counting group 0, the whole match.
     names: [] string; // Each group's name, or "", by its number: `names[0]` is "".
+    instructions: int; // How large the program is: what `max_instructions` limits, and what a search's worst time grows with.
     compiled: Engine.Regexp;
-    allocator: Allocator; // Where `names` came from.
 }
 
 // One match, or one group's part of it.
@@ -100,16 +100,15 @@ compile_regex :: (pattern: string, options := Uniform_Options.{}) -> Uniform_Reg
     if !ok return re, make_error(pattern, status);
 
     re.compiled = compiled;
-    re.allocator = context.allocator;
     re.group_count = compiled.num_capture_groups;
-    re.names = Engine.group_names(*re.compiled);
+    re.names = compiled.names;
+    re.instructions = compiled.prog.inst.count;
     return re, .{};
 } @Opens
 
 // Frees a compiled pattern. Safe to call twice, and on one that failed to compile.
 close :: (re: *Uniform_Regex) {
     if !re.compiled.prog return;
-    array_free(re.names,, re.allocator);
     Engine.uninit(*re.compiled);
     re.* = .{};
 }
@@ -377,7 +376,7 @@ group_of :: (re: *Uniform_Regex, name: string) -> int {
 
 make_error :: (pattern: string, status: Engine.Status) -> Uniform_Error {
     error: Uniform_Error;
-    error.kind = ifx status.code == .TooLarge then Uniform_Error_Kind.TOO_LARGE else .SYNTAX;
+    error.kind = ifx status.code == .TooLarge || status.code == .TooNested then Uniform_Error_Kind.TOO_LARGE else .SYNTAX;
     where := status.error_arg;
     if where.data error.position = where.data - pattern.data;
 
@@ -398,6 +397,7 @@ make_error :: (pattern: string, status: Engine.Status) -> Uniform_Error {
         case .BadUTF8; error.message = "not UTF-8";
         case .BadNamedCapture; error.message = tprint("bad name of a group: %", where);
         case .TooLarge; error.message = "the pattern is too large";
+        case .TooNested; error.message = "more than 1000 parentheses within each other";
     }
     return error;
 }
