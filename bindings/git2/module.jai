@@ -6064,6 +6064,12 @@ check_delta :: (delta: *C.git_diff_delta, payload: *void) -> s32 #c_call {
             code = check_deletion(check, index);
         }
         if code < 0 return code;
+    } else if check.location != .WORKDIR && (delta.status == .ADDED || delta.status == .RENAMED || delta.status == .COPIED) {
+        code: s32;
+        push_context check.caller.* {
+            code = check_arrival(check, index, to_string(delta.new_file.path));
+        }
+        if code < 0 return code;
     }
     return ifx check.delta_cb then check.delta_cb(delta, check.payload) else cast(s32) 0;
 }
@@ -6130,6 +6136,59 @@ check_deletion :: (check: *Apply_Check, number: int) -> s32 {
     if code < 0 return code;
     if same(*actual, *expected) return 0;
     return refuse(check, number, path, "patch does not apply");
+}
+
+// It also puts an added, renamed or copied file into the index over whatever is staged at that path, and takes out what's staged at a
+// folder above it, or below it. `git` refuses, unless the same patch deletes that or renames it away, before or after.
+// For `.WORKDIR`, the index doesn't change. libgit2's checkout refuses a file in the way on disk itself, for `.BOTH` too, but not
+// where what's staged is missing there.
+check_arrival :: (check: *Apply_Check, number: int, path: string) -> s32 {
+    auto_release_temp();
+    index: *C.git_index;
+    code := C.git_repository_index(*index, check.repo.handle);
+    if code < 0 return code;
+    defer C.git_index_free(index);
+
+    refuse :: (check: *Apply_Check, number: int) -> s32 {
+        check.path = to_string(C.git_diff_get_delta(check.diff, cast(u64) number).new_file.path);
+        check.why = "already exists in index";
+        return xx Git_Error_Code.APPLY_FAIL;
+    }
+
+    // `git add --intent-to-add` stages no content, and `git` takes the path as free.
+    entry := C.git_index_get_bypath(index, temp_c_string(path), 0);
+    if entry && !(entry.flags_extended & cast(u16) C.GIT_IDXENTRY_INTENT_TO_ADD) && !leaves(check, path, number) return refuse(check, number);
+
+    // A file staged where this needs a folder.
+    for 1..path.count - 1 if path[it] == #char "/" {
+        above := string.{ it, path.data };
+        if C.git_index_get_bypath(index, temp_c_string(above), 0) && !leaves(check, above) return refuse(check, number);
+    }
+
+    // Files staged below it, as if it were a folder.
+    below := tprint("%/", path);
+    position: u64;
+    if C.git_index_find_prefix(*position, index, temp_c_string(below)) < 0 return 0;
+    for cast(int) position..cast(int) C.git_index_entrycount(index) - 1 {
+        inside := C.git_index_get_byindex(index, cast(u64) it);
+        if !has_prefix(to_string(inside.path), below) break;
+        if (inside.flags & cast(u16) 0x3000) == 0 && !leaves(check, to_string(inside.path)) return refuse(check, number);
+    }
+    return 0;
+}
+
+// Whether the patch deletes `path` or renames it away. With `number`, what counts is the last thing done there before that delta: if
+// the patch has made a file there since, that's in the way, whatever comes later.
+leaves :: (check: *Apply_Check, path: string, number := -1) -> bool {
+    Last :: enum u8 { NOTHING; MADE; LEFT; }
+    last := Last.NOTHING;
+    for 0..cast(int) C.git_diff_num_deltas(check.diff) - 1 {
+        if it == number && last != .NOTHING return last == .LEFT;
+        delta := C.git_diff_get_delta(check.diff, cast(u64) it);
+        if it < number && delta.status != .DELETED && to_string(delta.new_file.path) == path last = .MADE;
+        if (delta.status == .DELETED || delta.status == .RENAMED) && to_string(delta.old_file.path) == path last = .LEFT;
+    }
+    return last == .LEFT;
 }
 
 // The file that a patch of text deletes: all the lines it removes. False if it says that any stay.
