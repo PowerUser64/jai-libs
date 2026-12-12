@@ -48,6 +48,29 @@ judge_file :: (name: string, old: *string, new: *string, listed: [] string) -> r
     return true, "";
 }
 
+// What git says: git_state.jai asks it.
+Git_State :: struct {
+    why_not: string;           // git can't say, and why. Then nothing else here means anything
+    untracked: [..] string;    // files that it doesn't have and isn't told to ignore
+    untracked_files: string;   // the same with their sizes and times, as text
+    changed: [..] string;      // files that aren't as in the last commit
+    differences: string;       // all of what's changed, as text
+}
+
+// The files that aren't as they were, going by two answers of git, or none. There are some whenever anything that git can see has changed, though which can be unclear.
+changed_between :: (before: Git_State, after: Git_State) -> [..] string {
+    names: [..] string;
+    if before.differences == after.differences && before.untracked_files == after.untracked_files return names;
+    for in_one_only(before.changed, after.changed)     add_once(*names, it);
+    for in_one_only(before.untracked, after.untracked) add_once(*names, it);
+    for in_one_only(lines_of(before.untracked_files), lines_of(after.untracked_files)) {
+        for name: after.untracked if begins(it, tprint("% ", name)) add_once(*names, name);
+    }
+    if !names.count for after.changed add_once(*names, it);    // one that had been changed already
+    if !names.count array_add(*names, "a file that git can't name");
+    return names;
+}
+
 // Git gives names that end with a zero byte each.
 names_from_git :: (text: string) -> [..] string {
     names: [..] string;

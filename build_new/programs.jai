@@ -46,6 +46,7 @@ compare_output :: (l: Library, folder: string, what: string, file: string, progr
     number, files, problem := next_folder();
     if problem.count { fail(what, tprint("can't make a folder for what it prints: %", problem)); return; }
     keep_results_so_far(tprint("running %", what));
+    tests_that_ran += 1;
     ended, unknown := run_by_itself(number, copy_string(from_anywhere(folder)), h.timeout_s, program.path);
     expected := without_jai(file);
     wanted_code := 0;

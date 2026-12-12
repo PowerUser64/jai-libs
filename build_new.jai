@@ -107,8 +107,9 @@ build :: () {
         else if it == "optimized" && command == "test" optimized_tests = true;
         else if it == "show" && command == "test"      show_passed = true;
         else if begins(it, "only=") && command == "test" {
-            chosen_tests = parts_of(from(it, 5), #char ",");
-            if !chosen_tests.count { refuse("`only=` needs a part of a test's name, such as only=round_trip"); return; }
+            texts := parts_of(from(it, 5), #char ",");
+            for texts add_once(*chosen_tests, it);     // a second `only=` adds to the first
+            if !texts.count { refuse("`only=` needs a part of a test's name, such as only=round_trip"); return; }
         }
         else if it == "force"         { refuse("`force` builds from source, which isn't in this build yet. The old one does it: build.jai, at its top"); return; }
         else if find_library(it)      add_once(*chosen, it);

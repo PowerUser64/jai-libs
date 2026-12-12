@@ -6,7 +6,8 @@
 // The generator works on a copy of the library in this run's own folder, where its generated files are missing. So one that writes nothing, writes somewhere else in the library or leaves another file
 // behind is noticed, and the library is as it was if anything goes wrong. Then, before anything is replaced:
 //
-//   - the repository has to be as it was, going by git, as a generator could write somewhere with an absolute path. Where git isn't there the result says so;
+//   - the repository has to be as it was, going by git, as a generator could write somewhere with an absolute path: what's in the files that git has, and the names, sizes and times of those that it doesn't have.
+//     Files that git is told to ignore, such as archives, and everything outside the repository aren't looked at. Where git isn't there the result says so;
 //   - every file of the copy is compared with the library's, and those of the archives, the needed headers and the tools with the repository's (generated_tool.jai, which is compiled, as it reads megabytes);
 //   - the raw module has no name that users couldn't reach or that's a reserved word on the official compiler (tools/raw_module.jai);
 //   - the raw module is type-checked as a program of its own. When it's only imported, the compiler looks at what's used and no more, so a mistake in it can stay hidden.
@@ -40,10 +41,8 @@ generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
     if !before.why_not.count {
         after := ask_git();
         if after.why_not.count { fail(what, tprint("git can't say any more whether it changed something outside its copy: %", after.why_not)); return; }
-        if before.differences != after.differences || before.untracked.count != after.untracked.count || in_one_only(before.untracked, after.untracked).count {
-            others := in_one_only(before.changed, after.changed);
-            array_add(*others, ..in_one_only(before.untracked, after.untracked));
-            if !others.count array_add(*others, ..after.changed);
+        others := changed_between(before, after);
+        if others.count {
             fail(what, tprint("something changed in the repository while its generator ran, which may only write in its copy: %. Nothing was replaced", joined(others, ", ")));
             return;
         }

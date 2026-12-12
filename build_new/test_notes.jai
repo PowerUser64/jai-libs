@@ -59,6 +59,16 @@ texts_without_a_test :: (texts: [] string, names: [] string) -> [..] string {
     return missing;
 }
 
+// What's wrong when tests were chosen and `ran` of them ran, or "". Somebody who names a test wants to see it run, so it's not enough that they were all skipped.
+nothing_chosen_ran :: (texts: [] string, ran: int) -> string {
+    return ifx texts.count && !ran then "every test that was chosen was skipped, so none has run" else "";
+}
+
+// For the last line of the results, so that nobody takes a few tests for all.
+only_chosen :: (texts: [] string) -> string {
+    return ifx texts.count then tprint(", only those with % in their names", joined(texts, " or ")) else "";
+}
+
 #scope_file
 
 SYSTEMS :: string.["LINUX", "MACOS", "WINDOWS"];

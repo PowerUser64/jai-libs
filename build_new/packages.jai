@@ -64,7 +64,8 @@ version_of_release :: (l: Library, checksums: string) -> version: string, proble
         if !two || !begins(name, start) || !ends(name, end) continue;
         version := cut(name, start.count, name.count - start.count - end.count);
         if !is_plain_path(version) || find_byte(version, #char "/") >= 0 continue;
-        if found.count return "", tprint("it has checksums of two releases, % and %", found, version);
+        if found == version return "", tprint("it lists % twice", name);
+        if found.count      return "", tprint("it has checksums of two releases, % and %", found, version);
         found = version;
     }
     return ifx found.count then found else l.version, "";

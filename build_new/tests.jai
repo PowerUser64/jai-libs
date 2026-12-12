@@ -50,7 +50,11 @@ test_example_folder :: (l: Library, example: Library, options: Provide_Options) 
 }
 
 all_chosen_were_found :: () {
-    for texts_without_a_test(chosen_tests, tests_there) fail(tprint("tests chosen by \"%\"", it), "no test has that in its name");
+    missing := texts_without_a_test(chosen_tests, tests_there);
+    for missing fail(tprint("tests chosen by \"%\"", it), "no test has that in its name");
+    problem := nothing_chosen_ran(chosen_tests, tests_that_ran);
+    if problem.count && !missing.count && !failed fail("the chosen tests", problem);
+    more_for_done = only_chosen(chosen_tests);
 }
 
 // The library's folder, and those of modules inside it that have tests of their own, such as bindings/sqlite/orm.
@@ -100,6 +104,7 @@ test_main :: (tests: [] Found_Test) -> string {
 tests_run := 0;
 chosen_tests: [..] string;    // parts of the names of those to run, or none for all
 tests_there: [..] string;     // the names of all that there are
+tests_that_ran := 0;          // and weren't skipped
 show_passed, optimized_tests: bool;
 tests_at_once := 0;   // 0 is one for each processor
 
@@ -284,6 +289,7 @@ run_in_runner :: (folder: string, jobs: [] Job) -> results: [] Ended, told: [] b
 judge :: (p: *Planned) {
     if p.ended.note.count print("note  %: %\n", p.what, p.ended.note);
     verdict, text := verdict_of(p.plan, p.ended, p.mark);
+    if verdict != .SKIP tests_that_ran += 1;
     if verdict == {
         case .PASS;
             if show_passed show_output(p.name, p.number, p.files, p.ended.output, p.ended.error);

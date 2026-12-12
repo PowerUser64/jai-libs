@@ -1761,6 +1761,21 @@ def generating():
         untouched("a link in the copy", was)
     check(snapshot(marker_folder) == outside_was, "nothing was written outside")
 
+    # The repository as a folder in another one of git's, where git gives some paths from the top of that one. And a file that git doesn't have, which a generator overwrites.
+    if comparable and shutil.which("git"):
+        def git(*words): subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false", *words], cwd=scratch, check=True, capture_output=True)
+        write(scratch / ".gitignore", ".build/\n")   # as the real one has
+        fresh(); git("init", "-q"); git("add", "--", ".gitignore", repo.name); git("commit", "-q", "-m", "x")
+        try:
+            passes("in a folder of another git repository", build("generate", "made", "check"), "the same as what's in git")
+            write(header, MADE_H.replace("// A point.", "// Another."))
+            ran = build("generate", "made")   # its raw module has the comment too
+            passes("a header and a raw module that aren't committed, there", build("generate", "made", "check"), "which isn't what's in the last commit: ", "bindings/made/vendor/include/made.h")
+            theirs = repo / "bindings" / "theirs.txt"; write(theirs, "theirs"); os.utime(theirs, (time.time() - 60,) * 2)
+            fresh(f'write_entire_file("{theirs.as_posix()}", "spoilt");')
+            refuses("a generator that overwrites a file that git doesn't have", build("generate", "made", "check"), "something changed in the repository", "bindings/theirs.txt")
+            theirs.unlink()
+        finally: shutil.rmtree(scratch / ".git"); (scratch / ".gitignore").unlink()
     # Headers of a library that it needs, as llama's are ggml's.
     other = repo / "bindings" / "other"
     write(other / "jai-libs.toml", 'version = "1"\n'); write(other / "module.jai", "OTHER :: 1;\n"); write(other / "vendor" / "include" / "other.h", "#define OTHER_SIZE 3\ntypedef int other_int;\n")

@@ -143,6 +143,20 @@ with_git :: () {
     check(begins(said("", H, NONE, false), "the same as what's in this folder, which isn't what's in the last commit: bindings/a/vendor/new.h"), "the same without a check: %", said("", H, NONE, false));
     for bool.[true, false] check(begins(said("", NONE, H, it), "the same as what's in this folder, which isn't"), "a header that's changed: %", said("", NONE, H, it));
     check(holds(said("there's no git here", NONE, NONE, true), "isn't known: there's no git here"), "without git");
+    state :: (changed: [] string, differences: string, untracked: [] string, files: string) -> Git_State {
+        s: Git_State;
+        array_add(*s.changed, ..changed); array_add(*s.untracked, ..untracked);
+        s.differences = differences; s.untracked_files = files;
+        return s;
+    }
+    was := state(string.["a.h"], "A", string.["new.h"], "new.h 5 100\n");
+    check(!changed_between(was, was).count, "nothing has changed");
+    between :: (before: Git_State, after: Git_State) -> string { return joined(changed_between(before, after), " "); }
+    check(between(was, state(string.["a.h", "README.md"], "AB", string.["new.h"], "new.h 5 100\n")) == "README.md", "a file that git has: %", between(was, state(string.["a.h", "README.md"], "AB", string.["new.h"], "new.h 5 100\n")));
+    check(between(was, state(string.["a.h"], "AB", string.["new.h"], "new.h 5 100\n")) == "a.h", "one that had been changed already");
+    check(between(was, state(string.["a.h"], "A", string.["new.h", "more.h"], "new.h 5 100\nmore.h 1 100\n")) == "more.h", "a new file");
+    for string.["new.h 6 100\n", "new.h 5 101\n"] check(between(was, state(string.["a.h"], "A", string.["new.h"], it)) == "new.h", "one that git doesn't have, with another size or time: %", it);
+    check(between(was, state(string.["a.h"], "A", string.[], "")) == "new.h", "one that's gone");
     check(joined(in_one_only(string.["a", "b"], string.["b", "c"]), " ") == "a c" && !in_one_only(H, H).count, "what's in one only");
 }
 
@@ -277,6 +291,8 @@ releases :: () {
     for string.["other-1.0.json", "tree-sitter-.json", "tree-sitter-../../x.json", "tree-sitter-a/b.json"] check(version_of_release(l, tprint("%  %\n", SUM, it)) == "0.27.2-2", "% isn't one", it);
     neither, two := version_of_release(l, tprint("%1  tree-sitter-0.27.2-1.json\n%1  tree-sitter-0.27.2-2.json\n", SUM));
     check(neither == "" && holds(two, "0.27.2-1 and 0.27.2-2"), "checksums of two releases are a problem: %", two);
+    neither, two = version_of_release(l, tprint("%1  tree-sitter-0.27.2-1.json\n%1  tree-sitter-0.27.2-1.json\n", SUM));
+    check(neither == "" && two == "it lists tree-sitter-0.27.2-1.json twice", "the same one twice isn't two releases: %", two);
     check(version_of_release(l, "tree-sitter-0.1.json\n") == "0.27.2-2", "nor is a line without a checksum");
 }
 

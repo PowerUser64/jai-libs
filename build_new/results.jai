@@ -23,6 +23,7 @@ results_path: string;      // for messages
 results_file: string;      // its name in .build/results
 passed, failed, skipped, later, rejected, uncompared: int;
 later_uncounted: bool;
+more_for_done: string;     // what the last line says after the counts
 started: float64;
 
 UNFINISHED :: "UNFINISHED: this run hasn't ended yet, or was stopped before it could say how it went";
@@ -67,6 +68,7 @@ finish_results :: (command: string, library: string) -> error: string {
     done := tprint("DONE % %: % passed, % failed, % skipped, % not possible here yet%", command, library, passed, failed, skipped, later, uncounted);
     done = tprint("%1%2", done, not_compiled);
     if uncompared done = tprint("%1, % tried and not compared", done, uncompared);
+    done = tprint("%1%2", done, more_for_done);
     b: String_Builder;
     for results print_to_builder(*b, "%\n", it);
     print_to_builder(*b, "%\n", done);

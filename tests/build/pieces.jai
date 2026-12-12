@@ -71,6 +71,8 @@ notes :: () {
     T :: string.["round_trip", "a_round_trip_of_zeros", "bindings/x/tests/mutants/no_tag.jai"];
     chosen :: (texts: ..string) -> string { names: [..] string; for T if is_chosen(it, texts) array_add(*names, it); return joined(names, " "); }
     check(chosen() == joined(T, " ") && chosen("zeros") == T[1] && chosen("round_trip") == tprint("% %", T[0], T[1]) && chosen("no_tag", "zeros") == tprint("% %", T[1], T[2]) && chosen("nothing") == "", "tests chosen by a part of their names");
+    check(nothing_chosen_ran(string.["a"], 0).count > 0 && !nothing_chosen_ran(string.["a"], 1).count && !nothing_chosen_ran(string.[], 0).count, "chosen tests that were all skipped are a problem");
+    check(only_chosen(string.[]) == "" && only_chosen(string.["a", "b c"]) == ", only those with a or b c in their names", "the last line says that only some were asked for: %", only_chosen(string.["a", "b c"]));
     check(joined(texts_without_a_test(string.["zeros", "gone", "no_tag", "x y"], T), ",") == "gone,x y" && !texts_without_a_test(string.[], T).count, "a text that finds none");
     check(plan("serial", "nonsense", "timeout(5)").problem == "this build doesn't know its note @nonsense", "and it's named: %", plan("serial", "nonsense", "timeout(5)").problem);
 }
@@ -135,6 +137,9 @@ ended_texts :: () {
     for string.["77 (x) Z 5 70 70", "77 (x) X 5 70 70", "77 (x) S 5", "", "77"] { group, running = group_in_stat(it); check(!running, "\"%\" isn't a running process", it); }
     two.timed_out = false;
     check(how_it_failed(two, 120) == "it was ended by signal 9", "one that was ended by a signal");
+    gone: Ended;
+    gone.how = .LOST;
+    check(how_it_failed(gone, 120) == "how it ended was lost", "one whose end is lost has failed: %", how_it_failed(gone, 120));
 
     results, told = .{}, .{};
     first := text_of_ended(1, two);

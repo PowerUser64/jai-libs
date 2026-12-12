@@ -6,6 +6,9 @@
 //     // test: skip_on(.WINDOWS, reason = "why")     not tried there. With `mode = .CHECK`, which no run here is, it means nothing
 //
 // Anything else there is a failure, so that nothing is ignored by mistake.
+//
+// A program that's expected to end with exit code 1, by its .exit file, passes if it crashes on the official compiler, where a crash ends with 1 too. So give such a program a .stdout or .stderr as well, or
+// another code.
 
 DEFAULT_TIMEOUT_S :: 120;
 
