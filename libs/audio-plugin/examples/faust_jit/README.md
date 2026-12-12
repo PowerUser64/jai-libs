@@ -65,7 +65,7 @@ The source here is under the [MIT License](https://github.com/PowerUser64/jai-li
 | The font Noto Sans | SIL Open Font License 1.1 | Keep its notice |
 | audio-plugin, with the headers of CLAP and VST3 | MIT, and BSD-3-Clause for VST3's | Keep their notices: see [audio-plugin](../../README.md#license) |
 
-**The build writes only the font's license into `FaustJit-licenses/`. You have to add the others yourself.**
+**The build writes license texts into `FaustJit-licenses/`. Give that folder along.** It has those of libfaust, LLVM, libstdc++, the font, audio-plugin and the headers of CLAP and VST3. Of Faust's library files, it has only what comes with [faust](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/faust), so compare it with the list above, and add what's missing. **It isn't enough for libfaust:** see below.
 
 **For libfaust, you have to give those who get the plugin:**
 

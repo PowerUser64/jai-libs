@@ -1,11 +1,12 @@
 The Denoise plugin's own code is MIT, as is the rest of this repository. A build of it also contains:
 
 - RNNoise 0.2, with its built-in model, linked statically from bindings/rnnoise. Its license, BSD-3-Clause, follows.
-  build.jai copies the same text into Denoise-licenses/rnnoise-COPYING beside the plugin; it must go with any
-  distributed build.
+  build.jai copies it into Denoise-licenses/ beside the plugin, with whatever other license texts bindings/rnnoise
+  has; they must go with any distributed build.
 - Noto Sans, in the audio-plugin editor, SIL OFL 1.1: libs/font/data/OFL.txt, which the build copies into
   Denoise-licenses/ too.
 - The audio-plugin library and its format adapters: see the License section of libs/audio-plugin/README.md.
+  This repository's license and those of the CLAP and VST3 headers are copied into Denoise-licenses/ as well.
 
 RNNoise's license:
 

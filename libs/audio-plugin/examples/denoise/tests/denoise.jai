@@ -19,6 +19,7 @@
 #import "vst3";
 #import "rnnoise";
 #load "../../../tests/helper/near.jai";
+#load "../../license_texts_check.jai";
 
 ID :: "org.jai-libs.audio-plugin.denoise";
 MIX :: 1;
@@ -26,7 +27,9 @@ FRAMES :: 48000;
 
 
 denoise_plugin :: (t: *Test) {
+    delete_license_texts(tprint("%/Denoise-licenses", here()));
     build();
+    expect_license_texts(tprint("%/Denoise-licenses", here()), "rnnoise", "clap", "vst3");
     clap_checks();
     vst3_checks();
     #if OS == .MACOS au_checks();

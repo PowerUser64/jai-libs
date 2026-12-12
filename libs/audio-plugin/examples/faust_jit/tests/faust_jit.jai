@@ -20,6 +20,7 @@
 #import "Extensions/Testing";
 #import "audio-plugin/host";
 #load "../../../tests/helper/near.jai";
+#load "../../license_texts_check.jai";
 
 ID :: "org.jai-libs.audio-plugin.faust-jit";
 SR :: 48000.0;
@@ -30,7 +31,9 @@ MIX_ID :: 0x61EFAEA9;
 
 faust_jit :: (t: *Test) {
     print_the_cpu();
+    delete_license_texts(tprint("%/FaustJit-licenses", here()));
     build_plugin_and_cases();
+    expect_license_texts(tprint("%/FaustJit-licenses", here()), "faust", "clap", "vst3");
     the_default_program_has_its_controls_as_parameters();
     the_default_program_filters_as_its_formula_says();
     a_program_beside_the_plugin_is_compiled_when_it_loads();

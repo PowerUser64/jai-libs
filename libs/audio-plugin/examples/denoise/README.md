@@ -37,4 +37,4 @@ On Linux the plugin is linked with `--exclude-libs,ALL`, so that RNNoise's names
 
 ## License
 
-This example is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE). A build also contains RNNoise and its model, under the BSD-3-Clause license, and the font Noto Sans, under the SIL Open Font License 1.1. **If you give a build to others, give them `Denoise-licenses/` too,** which the build writes beside the plugin. [NOTICE](NOTICE) has the details.
+This example is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE). A build also contains RNNoise and its model, under the BSD-3-Clause license, and the font Noto Sans, under the SIL Open Font License 1.1. The plugin formats' headers are under the MIT License (CLAP) and the BSD-3-Clause license (VST3). **If you give a build to others, give them `Denoise-licenses/` too,** which the build writes beside the plugin, with the texts of all of these. [NOTICE](NOTICE) has the details.
