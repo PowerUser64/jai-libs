@@ -1,0 +1,1 @@
+Anchor for release sherpa-onnx-2.0.3-6 of jai-libs. It holds no source: the release's assets are the point.
