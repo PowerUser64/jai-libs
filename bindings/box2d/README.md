@@ -174,7 +174,7 @@ Linked with every other binding in this repository in one program, on linux-x64:
 | macOS | Xcode Command Line Tools |
 | Windows | A Visual Studio prompt (`cl`, `lib`), for `/std:c17` |
 
-The published archives were built by the `publish-prebuilts` workflow: the Linux ones on Ubuntu 22.04, which sets their glibc floor. `tools/build_libs.jai` has a cross-build mode; see the top of that file.
+The published archives were built by the `publish-prebuilts` workflow: the Linux ones on Ubuntu 22.04, which sets their glibc floor. Linux packages after 3.2.0-1 also link without libgcc, as the official Jai compiler links: the archive has its own `__popcountdi2`. `tools/build_libs.jai` has a cross-build mode; see the top of that file.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive
