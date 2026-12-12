@@ -21,7 +21,7 @@ Fft_Norm :: enum u8 {
     FORWARD;
 }
 
-// A plan for complex transforms of `n` points of `Complex(T)`. Make it with [make_fft_plan] and release it with
+// A plan for complex transforms of `n` points of `Dsp_Complex(T)`. Make it with [make_fft_plan] and release it with
 // [close]. The zero value has `n == 0` and stops any transform with an assertion.
 //
 // ```jai
@@ -42,8 +42,8 @@ Fft_Plan :: struct(T: Type) #modify {
     // Private to the module.
     stages: [MAX_FFT_STAGES] Fft_Stage;
     stage_count: int;
-    twiddles: [] Complex(T); // each stage's twiddles, then each general radix's roots of unity
-    scratch: [] Complex(T); // n points, for the Stockham ping-pong
+    twiddles: [] Dsp_Complex(T); // each stage's twiddles, then each general radix's roots of unity
+    scratch: [] Dsp_Complex(T); // n points, for the Stockham ping-pong
     bluestein: *Fft_Bluestein(T); // set when n has a prime factor above MAX_GENERAL_RADIX
     allocator: Allocator;
 }
@@ -57,13 +57,13 @@ Real_Fft_Plan :: struct(T: Type) #modify {
 
     // Private to the module.
     half: Fft_Plan(T); // n/2 points for even n, n points for odd n
-    twiddles: [] Complex(T); // e^(-2πi k/n) for k in 0..n/4, even n only
-    scratch: [] Complex(T); // n points, odd n only
+    twiddles: [] Dsp_Complex(T); // e^(-2πi k/n) for k in 0..n/4, even n only
+    scratch: [] Dsp_Complex(T); // n points, odd n only
     allocator: Allocator;
 }
 
 // Makes a plan for complex transforms of `n` points, any `n` from 1. Allocates its twiddles and scratch (about 4n
-// values of `Complex(T)`, more for a Bluestein size) from `context.allocator`; release them with [close].
+// values of `Dsp_Complex(T)`, more for a Bluestein size) from `context.allocator`; release them with [close].
 //
 // ```jai
 // plan := make_fft_plan(float32, 1000);
@@ -131,8 +131,8 @@ make_fft_plan :: ($T: Type, n: int) -> Fft_Plan(T) #modify {
     }
     plan.stage_count = count;
 
-    plan.twiddles = NewArray(total, Complex(T), false);
-    plan.scratch = NewArray(n, Complex(T));
+    plan.twiddles = NewArray(total, Dsp_Complex(T), false);
+    plan.scratch = NewArray(n, Dsp_Complex(T));
 
     for i: 0..count - 1 {
         stage := plan.stages[i];
@@ -161,11 +161,11 @@ make_real_fft_plan :: ($T: Type, n: int) -> Real_Fft_Plan(T) #modify {
     plan.allocator = context.allocator;
     if n % 2 == 0 {
         plan.half = make_fft_plan(T, n / 2);
-        plan.twiddles = NewArray(n / 4 + 1, Complex(T), false);
+        plan.twiddles = NewArray(n / 4 + 1, Dsp_Complex(T), false);
         for k: 0..n / 4 plan.twiddles[k] = unit_root(T, k, n);
     } else {
         plan.half = make_fft_plan(T, n);
-        plan.scratch = NewArray(n, Complex(T));
+        plan.scratch = NewArray(n, Dsp_Complex(T));
     }
     return plan;
 } @Opens
@@ -199,7 +199,7 @@ close :: (plan: *Real_Fft_Plan) {
 
 // The forward transform of `input` into `output`, both `plan.n` points; they may be the same slice. Allocates
 // nothing.
-fft_forward :: (plan: *Fft_Plan($T), input: [] Complex(T), output: [] Complex(T), norm := Fft_Norm.BACKWARD) {
+fft_forward :: (plan: *Fft_Plan($T), input: [] Dsp_Complex(T), output: [] Dsp_Complex(T), norm := Fft_Norm.BACKWARD) {
     check_complex(plan, input.count, output.count, "fft_forward");
     run_complex(plan, input.data, output.data, false);
     scale_complex(output, norm_scale(T, norm, plan.n, false));
@@ -207,19 +207,19 @@ fft_forward :: (plan: *Fft_Plan($T), input: [] Complex(T), output: [] Complex(T)
 
 // The inverse transform of `input` into `output`, both `plan.n` points; they may be the same slice. With the default
 // norm, `fft_inverse` undoes [fft_forward] exactly (to rounding). Allocates nothing.
-fft_inverse :: (plan: *Fft_Plan($T), input: [] Complex(T), output: [] Complex(T), norm := Fft_Norm.BACKWARD) {
+fft_inverse :: (plan: *Fft_Plan($T), input: [] Dsp_Complex(T), output: [] Dsp_Complex(T), norm := Fft_Norm.BACKWARD) {
     check_complex(plan, input.count, output.count, "fft_inverse");
     run_complex(plan, input.data, output.data, true);
     scale_complex(output, norm_scale(T, norm, plan.n, true));
 }
 
 // The forward transform of `data` in place.
-fft_forward :: (plan: *Fft_Plan($T), data: [] Complex(T), norm := Fft_Norm.BACKWARD) {
+fft_forward :: (plan: *Fft_Plan($T), data: [] Dsp_Complex(T), norm := Fft_Norm.BACKWARD) {
     fft_forward(plan, data, data, norm);
 }
 
 // The inverse transform of `data` in place.
-fft_inverse :: (plan: *Fft_Plan($T), data: [] Complex(T), norm := Fft_Norm.BACKWARD) {
+fft_inverse :: (plan: *Fft_Plan($T), data: [] Dsp_Complex(T), norm := Fft_Norm.BACKWARD) {
     fft_inverse(plan, data, data, norm);
 }
 
@@ -233,7 +233,7 @@ fft_inverse :: (plan: *Fft_Plan($T), data: [] Complex(T), norm := Fft_Norm.BACKW
 // fft_forward(*plan, .[1.0, 2, 3, 4], bins);
 // assert(bins[0] == Complex64.{ 10, 0 } && bins[1] == Complex64.{ -2, 2 } && bins[2] == Complex64.{ -2, 0 });
 // ```
-fft_forward :: (plan: *Real_Fft_Plan($T), input: [] T, output: [] Complex(T), norm := Fft_Norm.BACKWARD) {
+fft_forward :: (plan: *Real_Fft_Plan($T), input: [] T, output: [] Dsp_Complex(T), norm := Fft_Norm.BACKWARD) {
     n := plan.n;
     assert(n > 0, "dsp.fft_forward: the plan isn't made; use make_real_fft_plan");
     assert(input.count == n, "dsp.fft_forward: the input has % samples; the plan is for %", input.count, n);
@@ -251,7 +251,7 @@ fft_forward :: (plan: *Real_Fft_Plan($T), input: [] T, output: [] Complex(T), no
     // Transform the samples as n/2 complex points (even samples real, odd imaginary), then separate the two halves.
     h := n / 2;
     z := output.data;
-    run_complex(*plan.half, cast(*Complex(T)) input.data, z, false);
+    run_complex(*plan.half, cast(*Dsp_Complex(T)) input.data, z, false);
     scale := norm_scale(T, norm, n, false);
     half_scale := scale * 0.5;
     tw := plan.twiddles.data;
@@ -266,8 +266,8 @@ fft_forward :: (plan: *Real_Fft_Plan($T), input: [] T, output: [] Complex(T), no
         b := z[h - k];
         w := tw[k]; // e^(-2πi k/n)
         // X[k] = (a + conj b)/2 + (a - conj b)/(2i) w, and X[h-k] from swapping a and b with w' = -conj w.
-        e := Complex(T).{ a.re + b.re, a.im - b.im }; // a + conj b
-        o := Complex(T).{ a.im + b.im, b.re - a.re }; // (a - conj b) / i
+        e := Dsp_Complex(T).{ a.re + b.re, a.im - b.im }; // a + conj b
+        o := Dsp_Complex(T).{ a.im + b.im, b.re - a.re }; // (a - conj b) / i
         ow := o * w;
         output[k] = .{ (e.re + ow.re) * half_scale, (e.im + ow.im) * half_scale };
         if k != h - k {
@@ -281,7 +281,7 @@ fft_forward :: (plan: *Real_Fft_Plan($T), input: [] T, output: [] Complex(T), no
 // The inverse of the real transform: `plan.n / 2 + 1` bins back to `plan.n` real samples. The imaginary parts of the
 // DC bin, and of the Nyquist bin for even n, are ignored, as NumPy's `irfft` does. Allocates nothing; `input` is
 // left as it was.
-fft_inverse :: (plan: *Real_Fft_Plan($T), input: [] Complex(T), output: [] T, norm := Fft_Norm.BACKWARD) {
+fft_inverse :: (plan: *Real_Fft_Plan($T), input: [] Dsp_Complex(T), output: [] T, norm := Fft_Norm.BACKWARD) {
     n := plan.n;
     assert(n > 0, "dsp.fft_inverse: the plan isn't made; use make_real_fft_plan");
     assert(input.count == n / 2 + 1, "dsp.fft_inverse: the input has % bins; a real plan for % takes %", input.count, n, n / 2 + 1);
@@ -301,7 +301,7 @@ fft_inverse :: (plan: *Real_Fft_Plan($T), input: [] Complex(T), output: [] T, no
     }
 
     h := n / 2;
-    z := cast(*Complex(T)) output.data;
+    z := cast(*Dsp_Complex(T)) output.data;
     tw := plan.twiddles.data;
     // Z[k] = E[k] + i O[k] with E[k] = (X[k] + conj X[h-k]), O[k] = (X[k] - conj X[h-k]) conj(w^k); the 1/2 and the
     // norm's scale are folded in.
@@ -314,8 +314,8 @@ fft_inverse :: (plan: *Real_Fft_Plan($T), input: [] Complex(T), output: [] T, no
         a := input[k];
         b := input[h - k];
         w := tw[k];
-        e := Complex(T).{ a.re + b.re, a.im - b.im }; // a + conj b
-        d := Complex(T).{ a.re - b.re, a.im + b.im }; // a - conj b
+        e := Dsp_Complex(T).{ a.re + b.re, a.im - b.im }; // a + conj b
+        d := Dsp_Complex(T).{ a.re - b.re, a.im + b.im }; // a - conj b
         o := d * conjugate(w);
         // Z[k] = e + i o
         z[k] = .{ (e.re - o.im) * half_scale, (e.im + o.re) * half_scale };
@@ -362,8 +362,8 @@ rfft_frequencies :: ($T: Type, n: int, rate: float64) -> [] T {
 
 // The forward transform of `input`, as `numpy.fft.fft`. Makes a plan for the call; allocates the result from
 // `context.allocator`. For repeated transforms, keep a plan instead.
-fft :: (input: [] Complex($T), norm := Fft_Norm.BACKWARD) -> [] Complex(T) {
-    output := NewArray(input.count, Complex(T), false);
+fft :: (input: [] Dsp_Complex($T), norm := Fft_Norm.BACKWARD) -> [] Dsp_Complex(T) {
+    output := NewArray(input.count, Dsp_Complex(T), false);
     plan := make_fft_plan(T, input.count);
     defer close(*plan);
     fft_forward(*plan, input, output, norm);
@@ -371,8 +371,8 @@ fft :: (input: [] Complex($T), norm := Fft_Norm.BACKWARD) -> [] Complex(T) {
 }
 
 // The inverse transform of `input`, as `numpy.fft.ifft`. Allocates the result from `context.allocator`.
-ifft :: (input: [] Complex($T), norm := Fft_Norm.BACKWARD) -> [] Complex(T) {
-    output := NewArray(input.count, Complex(T), false);
+ifft :: (input: [] Dsp_Complex($T), norm := Fft_Norm.BACKWARD) -> [] Dsp_Complex(T) {
+    output := NewArray(input.count, Dsp_Complex(T), false);
     plan := make_fft_plan(T, input.count);
     defer close(*plan);
     fft_inverse(*plan, input, output, norm);
@@ -381,10 +381,10 @@ ifft :: (input: [] Complex($T), norm := Fft_Norm.BACKWARD) -> [] Complex(T) {
 
 // The real transform of `input`: `input.count / 2 + 1` bins, as `numpy.fft.rfft`. Allocates the result from
 // `context.allocator`.
-rfft :: (input: [] $T, norm := Fft_Norm.BACKWARD) -> [] Complex(T) #modify {
+rfft :: (input: [] $T, norm := Fft_Norm.BACKWARD) -> [] Dsp_Complex(T) #modify {
     return T == float32 || T == float64, "dsp.rfft: the input must be float32 or float64";
 } {
-    output := NewArray(input.count / 2 + 1, Complex(T), false);
+    output := NewArray(input.count / 2 + 1, Dsp_Complex(T), false);
     plan := make_real_fft_plan(T, input.count);
     defer close(*plan);
     fft_forward(*plan, input, output, norm);
@@ -393,7 +393,7 @@ rfft :: (input: [] $T, norm := Fft_Norm.BACKWARD) -> [] Complex(T) #modify {
 
 // `n` real samples from `n / 2 + 1` bins, as `numpy.fft.irfft(input, n)`; `input` must have exactly that many.
 // Allocates the result from `context.allocator`.
-irfft :: (input: [] Complex($T), n: int, norm := Fft_Norm.BACKWARD) -> [] T {
+irfft :: (input: [] Dsp_Complex($T), n: int, norm := Fft_Norm.BACKWARD) -> [] T {
     output := NewArray(n, T, false);
     plan := make_real_fft_plan(T, n);
     defer close(*plan);
@@ -420,9 +420,9 @@ Fft_Stage :: struct {
 // convolution done with FFTs of a size m >= 2n - 1 that has only small factors.
 Fft_Bluestein :: struct(T: Type) {
     m: int;
-    chirp: [] Complex(T); // n points
-    filter: [] Complex(T); // m points: the transform of the conjugate chirp, divided by m
-    work: [] Complex(T); // m points
+    chirp: [] Dsp_Complex(T); // n points
+    filter: [] Dsp_Complex(T); // m points: the transform of the conjugate chirp, divided by m
+    work: [] Dsp_Complex(T); // m points
     sub: Fft_Plan(T);
 }
 
@@ -431,9 +431,9 @@ make_bluestein :: ($T: Type, n: int) -> *Fft_Bluestein(T) {
     m := fft_good_size(2 * n - 1);
     b.m = m;
     b.sub = make_fft_plan(T, m);
-    b.chirp = NewArray(n, Complex(T), false);
-    b.filter = NewArray(m, Complex(T));
-    b.work = NewArray(m, Complex(T), false);
+    b.chirp = NewArray(n, Dsp_Complex(T), false);
+    b.filter = NewArray(m, Dsp_Complex(T));
+    b.work = NewArray(m, Dsp_Complex(T), false);
 
     // k² mod 2n in integers keeps the angle exact for large k.
     for k: 0..n - 1 {
@@ -462,7 +462,7 @@ make_bluestein :: ($T: Type, n: int) -> *Fft_Bluestein(T) {
     return b;
 }
 
-run_bluestein :: (plan: *Fft_Plan($T), src: *Complex(T), dst: *Complex(T), $inverse: bool) {
+run_bluestein :: (plan: *Fft_Plan($T), src: *Dsp_Complex(T), dst: *Dsp_Complex(T), $inverse: bool) {
     b := plan.bluestein;
     n := plan.n;
     m := b.m;
@@ -486,7 +486,7 @@ run_bluestein :: (plan: *Fft_Plan($T), src: *Complex(T), dst: *Complex(T), $inve
 }
 
 // e^(-2πi k/n), computed in float64 from the angle reduced to the first octant for accuracy.
-unit_root :: ($T: Type, k: int, n: int) -> Complex(T) {
+unit_root :: ($T: Type, k: int, n: int) -> Dsp_Complex(T) {
     k = k % n;
     if k < 0 k += n;
     // Reduce by symmetry so the argument of sin and cos is at most π/4.
@@ -543,14 +543,14 @@ norm_scale :: ($T: Type, norm: Fft_Norm, n: int, inverse: bool) -> T {
     return 1;
 }
 
-scale_complex :: (data: [] Complex($T), scale: T) {
+scale_complex :: (data: [] Dsp_Complex($T), scale: T) {
     if scale == 1 return;
     p := cast(*T) data.data;
     for i: 0..2 * data.count - 1 p[i] *= scale;
 }
 
 // The transform of n points from `src` to `dst`, which may be the same. Uses the plan's scratch.
-run_complex :: (plan: *Fft_Plan($T), src: *Complex(T), dst: *Complex(T), inverse: bool) {
+run_complex :: (plan: *Fft_Plan($T), src: *Dsp_Complex(T), dst: *Dsp_Complex(T), inverse: bool) {
     if plan.bluestein {
         if inverse run_bluestein(plan, src, dst, true);
         else run_bluestein(plan, src, dst, false);
@@ -565,7 +565,7 @@ run_complex :: (plan: *Fft_Plan($T), src: *Complex(T), dst: *Complex(T), inverse
     scratch := plan.scratch.data;
     a := src;
     if (count - 1) % 2 == 0 && src == dst {
-        memcpy(scratch, src, plan.n * size_of(Complex(T)));
+        memcpy(scratch, src, plan.n * size_of(Dsp_Complex(T)));
         a = scratch;
     }
     for i: 0..count - 1 {
@@ -578,7 +578,7 @@ run_complex :: (plan: *Fft_Plan($T), src: *Complex(T), dst: *Complex(T), inverse
     }
 }
 
-run_stage :: (plan: *Fft_Plan($T), stage: *Fft_Stage, x: *Complex(T), y: *Complex(T), tw: *Complex(T), $inverse: bool) {
+run_stage :: (plan: *Fft_Plan($T), stage: *Fft_Stage, x: *Dsp_Complex(T), y: *Dsp_Complex(T), tw: *Dsp_Complex(T), $inverse: bool) {
     if stage.radix == {
         case 4; radix4(x, y, tw, stage.m, stage.s, inverse);
         case 2; radix2(x, y, tw, stage.m, stage.s, inverse);
@@ -589,20 +589,20 @@ run_stage :: (plan: *Fft_Plan($T), stage: *Fft_Stage, x: *Complex(T), y: *Comple
 }
 
 // The twiddle w for the forward transform, conj(w) for the inverse.
-twiddle :: inline (z: Complex($T), w: Complex(T), $inverse: bool) -> Complex(T) {
+twiddle :: inline (z: Dsp_Complex($T), w: Dsp_Complex(T), $inverse: bool) -> Dsp_Complex(T) {
     #if inverse return .{ z.re * w.re + z.im * w.im, z.im * w.re - z.re * w.im };
     else return .{ z.re * w.re - z.im * w.im, z.re * w.im + z.im * w.re };
 }
 
 // z times -i for the forward transform, +i for the inverse.
-rotate_quarter :: inline (z: Complex($T), $inverse: bool) -> Complex(T) {
+rotate_quarter :: inline (z: Dsp_Complex($T), $inverse: bool) -> Dsp_Complex(T) {
     #if inverse return .{ -z.im, z.re };
     else return .{ z.im, -z.re };
 }
 
 // One Stockham stage: for each group p and each q within the stride, a radix-r DFT of x[q + s(p + km)], k < r,
 // written to y[q + s(rp + j)] times the twiddle w^(pj), which is tw[(j - 1)m + p].
-radix2 :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), m: int, s: int, $inverse: bool) #no_abc {
+radix2 :: (x: *Dsp_Complex($T), y: *Dsp_Complex(T), tw: *Dsp_Complex(T), m: int, s: int, $inverse: bool) #no_abc {
     sm := s * m;
     for p: 0..m - 1 {
         w := tw[p];
@@ -626,7 +626,7 @@ radix2 :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), m: int, s: int, $in
     }
 }
 
-radix4 :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), m: int, s: int, $inverse: bool) #no_abc {
+radix4 :: (x: *Dsp_Complex($T), y: *Dsp_Complex(T), tw: *Dsp_Complex(T), m: int, s: int, $inverse: bool) #no_abc {
     sm := s * m;
     for p: 0..m - 1 {
         xp := x + s * p;
@@ -668,7 +668,7 @@ radix4 :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), m: int, s: int, $in
     }
 }
 
-radix3 :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), m: int, s: int, $inverse: bool) #no_abc {
+radix3 :: (x: *Dsp_Complex($T), y: *Dsp_Complex(T), tw: *Dsp_Complex(T), m: int, s: int, $inverse: bool) #no_abc {
     SIN_60 :: cast(T) 0.86602540378443864676372317075294;
     sm := s * m;
     for p: 0..m - 1 {
@@ -690,7 +690,7 @@ radix3 :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), m: int, s: int, $in
     }
 }
 
-radix5 :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), m: int, s: int, $inverse: bool) #no_abc {
+radix5 :: (x: *Dsp_Complex($T), y: *Dsp_Complex(T), tw: *Dsp_Complex(T), m: int, s: int, $inverse: bool) #no_abc {
     C1 :: cast(T) 0.30901699437494742410229341718282; // cos(2π/5)
     C2 :: cast(T) -0.80901699437494742410229341718282; // cos(4π/5)
     S1 :: cast(T) 0.95105651629515357211643933337938; // sin(2π/5)
@@ -727,8 +727,8 @@ radix5 :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), m: int, s: int, $in
 }
 
 // A radix-r stage for an odd prime r, as an O(r²) DFT. `roots` holds e^(-2πi k/r) for k < r.
-radix_general :: (x: *Complex($T), y: *Complex(T), tw: *Complex(T), roots: *Complex(T), r: int, m: int, s: int, $inverse: bool) #no_abc {
-    a: [MAX_GENERAL_RADIX] Complex(T) = ---;
+radix_general :: (x: *Dsp_Complex($T), y: *Dsp_Complex(T), tw: *Dsp_Complex(T), roots: *Dsp_Complex(T), r: int, m: int, s: int, $inverse: bool) #no_abc {
+    a: [MAX_GENERAL_RADIX] Dsp_Complex(T) = ---;
     sm := s * m;
     for p: 0..m - 1 {
         xp := x + s * p;

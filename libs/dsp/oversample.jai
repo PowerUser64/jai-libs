@@ -58,10 +58,10 @@ init :: (os: *Oversampler($T), factor: int, max_block: int, attenuation_db: floa
     if factor != 1 && factor != 2 && factor != 4 && factor != 8 && factor != 16
         return tprint("dsp.init: an Oversampler's factor is 1, 2, 4, 8 or 16, not %", factor);
     if max_block < 1 return tprint("dsp.init: an Oversampler needs a max_block of at least 1, not %", max_block);
-    if !(passband > 0 && passband < 1)
+    if !(passband == passband && passband > 0 && passband < 1)
         return tprint("dsp.init: an Oversampler's passband is a fraction of Nyquist, above 0 and below 1, not %", passband);
     most := ifx T == float32 then MAX_OVERSAMPLE_ATTENUATION_FLOAT32 else MAX_OVERSAMPLE_ATTENUATION_FLOAT64;
-    if !(attenuation_db >= 8 && attenuation_db <= most)
+    if !(attenuation_db == attenuation_db && attenuation_db >= 8 && attenuation_db <= most)
         return tprint("dsp.init: an Oversampler(%) can attenuate by 8 to % dB, not %", T, most, attenuation_db);
 
     os.allocator = context.allocator;

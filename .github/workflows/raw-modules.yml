@@ -1,0 +1,22 @@
+# tests/raw_modules: a program's own `#import "library/c"` gives the same types as the library's, by name and by folder. See "The raw module" in
+# docs/MAKING_BINDINGS.md.
+name: raw-modules
+on:
+  push:
+    branches: [trunk, "ci/official-round9"]
+    paths: ["tests/raw_modules/**", "bindings/*/raw.jai", "bindings/*/module.jai", "tools/package.jai", ".github/workflows/raw-modules.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["tests/raw_modules/**", "bindings/*/raw.jai", "bindings/*/module.jai", "tools/package.jai", ".github/workflows/raw-modules.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: jaic build.jai -interp -- libs blake3 zstd
+      - run: jaic tests/raw_modules/check.jai -interp

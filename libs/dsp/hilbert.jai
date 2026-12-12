@@ -6,7 +6,7 @@
 // number of cycles shows ripples near its ends; taper or pad it first.
 
 // The analytic signal of `x` into `out`, both `plan.n` points, using a complex plan of that size. Allocates nothing.
-analytic_signal :: (plan: *Fft_Plan($T), x: [] T, out: [] Complex(T)) {
+analytic_signal :: (plan: *Fft_Plan($T), x: [] T, out: [] Dsp_Complex(T)) {
     n := plan.n;
     assert(n > 0, "dsp.analytic_signal: the plan isn't made; use make_fft_plan");
     assert(x.count == n && out.count == n, "dsp.analytic_signal: the plan is for % points, but x has % and out %", n, x.count, out.count);
@@ -21,10 +21,10 @@ analytic_signal :: (plan: *Fft_Plan($T), x: [] T, out: [] Complex(T)) {
 }
 
 // The analytic signal of `x`, as `scipy.signal.hilbert(x)`. Allocates the result from `context.allocator`.
-analytic_signal :: (x: [] $T) -> [] Complex(T) #modify {
+analytic_signal :: (x: [] $T) -> [] Dsp_Complex(T) #modify {
     return T == float32 || T == float64, "dsp.analytic_signal: x must be float32 or float64";
 } {
-    out := NewArray(x.count, Complex(T), false);
+    out := NewArray(x.count, Dsp_Complex(T), false);
     if x.count == 0 return out;
     plan := make_fft_plan(T, x.count);
     defer close(*plan);
