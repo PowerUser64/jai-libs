@@ -42,10 +42,10 @@ Taglib_Error_Kind :: enum u8 {
     PERMISSION_DENIED; // The file is there, but this program may not read it
     UNSUPPORTED_FORMAT; // Not a format TagLib reads
     INVALID_FILE; // A format TagLib reads, but damaged or truncated
-    READ_ONLY; // Saving a file this program may read but not write
-    REJECTED; // The format can't hold that property or picture
+    READ_ONLY; // Saving a file this program may read but not write, or a Shorten file, which TagLib can't write
+    REJECTED; // The format can't hold that property or picture, or all of the pictures, or something is too large for it
     NOT_AVAILABLE; // No such data here, such as audio properties for a file opened with `.NONE`
-    IO; // Reading or writing failed otherwise, or the path is a folder
+    IO; // Reading or writing failed otherwise, as on a full disk, or the path is a folder
     INVALID_ARGUMENT; // An empty key, a negative number, a string holding a zero byte
     OUT_OF_MEMORY;
     OTHER; // A C++ exception of another kind, caught inside the archive
@@ -72,7 +72,7 @@ error_text :: (error: Taglib_Error) -> string {
     return tprint("%: %", error.kind, error.message);
 } @UseResult
 
-// The container or codec TagLib recognised, from its contents, or from the file name's extension where that decides.
+// The container or codec, from the file's contents. The name's extension counts only where they don't say.
 Taglib_Format :: enum u8 {
     UNKNOWN;
     MPEG; // MP3, MP2 and AAC in ADTS, with ID3v2, ID3v1 and APE tags
@@ -91,7 +91,7 @@ Taglib_Format :: enum u8 {
     AIFF; // ID3v2
     DSF;
     DSDIFF;
-    SHORTEN;
+    SHORTEN; // Read only
     MATROSKA; // MKA, MKV and WebM
 }
 
@@ -116,8 +116,8 @@ Taglib_File :: struct {
     in_memory: bool; // Opened with [open_tag_memory], so [save] changes the copy that [bytes] returns
 }
 
-// Opens a file by path, which is UTF-8 on every platform, Windows included. TagLib decides the format from the name's
-// extension and then from the contents. The file is opened for writing too where that's allowed, and otherwise for
+// Opens a file by path, which is UTF-8 on every platform, Windows included. The contents decide the format, so a file with
+// the wrong extension is opened as what it is, or not at all. The file is opened for writing too where that's allowed, and otherwise for
 // reading only, which `file.read_only` says. Pair it with [close], which is safe even when this fails.
 //
 // Fails with `.NOT_FOUND`, `.PERMISSION_DENIED`, `.UNSUPPORTED_FORMAT`, `.INVALID_FILE` for a damaged file, or `.IO`.
@@ -161,7 +161,19 @@ close :: (file: *Taglib_File) {
 // with [open_tag_memory]. Which tags get written depends on the format: an MP3 gets ID3v2.4, keeping any ID3v1 or APE
 // tag already there in step; a WAV gets both RIFF INFO and ID3v2.
 //
-// Fails with `.READ_ONLY` when the file could only be opened for reading, or `.IO`.
+// Either it succeeds, or it fails and the file is as it was:
+// - `.READ_ONLY`: the file could only be opened for reading.
+// - `.REJECTED`: something has no room in this format, such as a picture over 16 MB in a FLAC. `message` says what.
+// - `.INVALID_FILE`: a WAV or AIFF that tags can't be added to, as it doesn't say how long its audio is, or ends with
+//   something that isn't a chunk.
+// - `.IO`: there's no room on the disk, writing failed in another way, something else has changed or replaced the file
+//   since it was opened, or TagLib would have broken it.
+//
+// The changes are still in `file` after a failure, so `save` can be called again, once there's room or with a shorter text.
+// If the file has changed, it has to be opened again.
+//
+// Two things can still break a file: a crash or a power cut while it's being written, and a disk that fails and then won't
+// take back what was there. `message` says "THE FILE MAY BE DAMAGED" then.
 save :: (file: *Taglib_File) -> Taglib_Error {
     if !file.handle return not_open("save");
     return check("save", C.taglib_shim_save(file.handle));
@@ -186,7 +198,7 @@ bytes :: (file: Taglib_File) -> [] u8, Taglib_Error {
 // are 0 when unset. Release it with [free_tags].
 Taglib_Tags :: struct {
     title: string;
-    artist: string; // Several artists come joined, as "Ann / Bo"; [property] gives them apart
+    artist: string; // Several artists come joined, as "Ann / Bo", or in MP4 "Ann, Bo"; [property] gives them apart
     album: string;
     comment: string;
     genre: string;
@@ -494,8 +506,10 @@ pictures :: (file: Taglib_File) -> [] Taglib_Picture, Taglib_Error {
     return result, .{};
 } @UseResult
 
-// Replaces all of the file's pictures with `pictures`. An empty list removes them all. Fails with `.REJECTED` for a
-// format that has nowhere to keep pictures.
+// Replaces all of the file's pictures with `pictures`. An empty list removes them all. MP4 keeps only the images, without
+// their types and descriptions, and APE tags (Monkey's Audio, Musepack and WavPack) have no MIME types. Fails with
+// `.REJECTED` for a format that has nowhere to keep pictures, or can't keep all of these: an APE tag has room for one of
+// each type, and keeps that one.
 set_pictures :: (file: *Taglib_File, pictures: [] Taglib_Picture) -> Taglib_Error {
     if !file.handle return not_open("set_pictures");
     list := C.taglib_shim_pictures_new();
