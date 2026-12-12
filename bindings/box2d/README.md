@@ -130,7 +130,9 @@ Names drop the `b2` prefix: `b2Body_GetPosition` is `C.Body_GetPosition`, and `b
 - Code that passed `*my_callback_variable` has to pass `my_callback_variable`.
 - Code that passed `xx my_callback` still compiles. Drop the `xx`, so that the compiler checks the procedure's type: with it, an `enqueueTask` procedure of the old type isn't noticed.
 
-Code that uses only this module's own procedures doesn't change.
+Code that uses only this module's own procedures doesn't change for this.
+
+**Changed after 3.2.0-1: one name.** `use_context_logger` is `use_box2d_context_logger`, because sqlite's and onnxruntime's modules had a procedure of that name too.
 
 ### Compile time
 
