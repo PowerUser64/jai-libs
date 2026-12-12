@@ -16,6 +16,7 @@
 #import "String";
 #import "File";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 HEADER :: "vendor/include/vst3_c_api.h";
 
@@ -111,7 +112,7 @@ main :: () {
     append(*out, builder_to_string(*iids));
     append(*out, "\n");
     append(*out, builder_to_string(*strings));
-    write_entire_file("c/module.jai", drop_align_on_procedure_fields(builder_to_string(*out)));
+    write_entire_file("c/module.jai", Translate.translate_generated(builder_to_string(*out), "c/module.jai"));
     print("c/module.jai: % IIDs, % result codes, % string constants added\n", iid_count, result_count, string_count);
 }
 
@@ -220,17 +221,4 @@ patch :: (generated: string) -> string {
     }
     assert(replaced_tuid_params > 60, "expected TUID parameters in every queryInterface, found %", replaced_tuid_params);
     return builder_to_string(*out);
-}
-
-// The official Jai compiler rejects `#align` on a procedure-typed field ("Invalid directive in procedure header"), which
-// Bindings_Generator writes on a struct's first member when the C struct has an explicit alignment. A function pointer is
-// 8-byte aligned anyway on every platform this repository targets, so dropping it moves nothing.
-drop_align_on_procedure_fields :: (text: string) -> string {
-    lines := split(text, "\n");
-    for * line: lines {
-        at := find_index_from_left(line.*, " #c_call #align ");
-        if at < 0 || !ends_with(line.*, ";") continue;
-        line.* = tprint("% #c_call;", slice(line.*, 0, at));
-    }
-    return join(..lines, separator = "\n");
 }

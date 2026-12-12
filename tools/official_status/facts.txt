@@ -1,0 +1,17 @@
+# What tools/translate can't see, and who removes each problem. Fields are separated by tabs. Read by status.jai.
+#
+# fact <library> <known|unknown> <file in the library> <text that must be in it> <what stands in the way> <who or what removes it>
+#     When the text is gone, the check fails: then the problem is probably solved, and the line goes.
+# who <library> <text in the translator's message> <who or what removes it>
+#     For a problem that tools/translate reports. One that has no line here is shown as "nobody yet". The check fails for a line that matches nothing.
+fact	sqlite	known	orm/filter.jai	P%1 := (#insert,scope(call) %2);	ORM only: code it builds as text has `#insert,scope(call) "name"` with no semicolon in the text, which is an error there (round 6). With one it works (round 7)	nobody yet: three lines, orm/extras.jai and orm/filter.jai
+fact	ebur128	unknown	tests/ebu_3341.jai	!(it.short_term == it.short_term)	one test failed in round 8, because a NaN there isn't unequal to itself. The test is written differently now, and hasn't run there since	the next round
+who	sqlite	Extensions/Json	ci/orm-json
+who	sqlite	ifx between	a look at the place: by reading, orm/dynamic.jai wants an s64 there, so it's harmless
+who	git2	ifx between	a look at the place: by reading, module.jai wants an s64 there, so it's harmless
+who	zstd	ifx between	a round that type-checks zstd/c
+who	tree-sitter	Extensions/Regex	ci/uniform
+who	shell	Extensions/Regex	ci/uniform
+who	shell	Extensions/Io	ci/shell-cmd
+who	shell	delete_directory_tree	ci/shell-cmd
+who	audio-plugin	@Module_Asm	nobody yet: an exported variable works there, a constant doesn't (round 7, probes exported_struct_*), so `clap_entry` could be one for that compiler

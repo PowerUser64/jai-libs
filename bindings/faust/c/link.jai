@@ -29,7 +29,7 @@ else TARGET_ARCHIVE :: "";
     if host != TARGET_ARCHIVE return;
 
     if file_exists(tprint("%../lib/%", #filepath, TARGET_ARCHIVE)) return;
-    compiler_report(tprint("faust: the archive for this platform isn't here (%../lib/%). Get it with:\n    jaic \"%../tools/fetch.jai\" -exe \"%../tools/fetch.bin\" && \"%../tools/fetch.bin\"", #filepath, TARGET_ARCHIVE, #filepath, #filepath, #filepath));
+    compiler_report(tprint("faust: the archive for this platform isn't here (%../lib/%). A package holds one platform's archive, and the others are at https://github.com/PowerUser64/jai-libs/releases. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../tools/fetch.jai\" -exe \"%../tools/fetch.bin\" && \"%../tools/fetch.bin\"", #filepath, TARGET_ARCHIVE, #filepath, #filepath, #filepath));
 }
 #scope_export
 

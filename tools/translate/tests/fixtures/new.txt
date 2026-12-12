@@ -1,0 +1,63 @@
+// before: diff_new_array_jacket_form and kw_New_initialized; after: diff_new_array_official_form and new_positional_false
+#import "Basic";
+B :: #import "Basic";
+
+Pair :: struct { a := 3; b := 4; }
+main :: () {
+    a := NewArray(4, int, initialized = false);
+    b := NewArray(size_of(Pair) + max(1, 2), Pair, initialized=size_of(int) > 1,, temp);
+    c := New(Pair, initialized = true);
+    d := B.NewArray(4, int, initialized = false);
+    e := B.New(Pair, /* a comment */ initialized = /* another */ false);
+    f := NewArray(NewArray(4, int, initialized = false).count, int, initialized = false);
+    generic(5);
+    i := NewArray(4, int, initialize = false);              // problem: UNPROBED NEW_INITIALIZED
+    j := NewArray(4, int, alignment = 64);                  // problem: UNPROBED NEW_INITIALIZED
+    k := NewArray(4, int, true, 64, initialized = false);   // problem: UNPROBED NEW_INITIALIZED
+    l := NewArray(count = 4, int);                          // problem: UNPROBED NEW_INITIALIZED
+
+    // Nothing to do:
+    m := NewArray(4, int, false);
+    n := New(Pair);
+    o := NewArray(4, int, #run same(initialized = false),, allocator = temp);
+    text := "NewArray(4, int, initialized = false)";   // NewArray(4, int, initialized = false)
+}
+generic :: (x: $T) { g := New(T, initialized = false); }
+never_called :: (x: $T) { g := NewArray(1, T, initialized = false); }
+same :: (initialized: bool) -> bool { return initialized; }
+#if OS == .WINDOWS { on_windows :: () { h := New(Pair, initialized = false); } }
+
+// Code outside procedures isn't in the compiler's messages.
+#run { p := New(Pair, initialized = false); }   // problem: UNDECIDED NEW_INITIALIZED
+---- after ----
+// before: diff_new_array_jacket_form and kw_New_initialized; after: diff_new_array_official_form and new_positional_false
+#import "Basic";
+B :: #import "Basic";
+
+Pair :: struct { a := 3; b := 4; }
+main :: () {
+    a := NewArray(4, int, false);
+    b := NewArray(size_of(Pair) + max(1, 2), Pair, size_of(int) > 1,, temp);
+    c := New(Pair, true);
+    d := B.NewArray(4, int, false);
+    e := B.New(Pair, /* a comment */ /* another */ false);
+    f := NewArray(NewArray(4, int, false).count, int, false);
+    generic(5);
+    i := NewArray(4, int, initialize = false);              // problem: UNPROBED NEW_INITIALIZED
+    j := NewArray(4, int, alignment = 64);                  // problem: UNPROBED NEW_INITIALIZED
+    k := NewArray(4, int, true, 64, initialized = false);   // problem: UNPROBED NEW_INITIALIZED
+    l := NewArray(count = 4, int);                          // problem: UNPROBED NEW_INITIALIZED
+
+    // Nothing to do:
+    m := NewArray(4, int, false);
+    n := New(Pair);
+    o := NewArray(4, int, #run same(initialized = false),, allocator = temp);
+    text := "NewArray(4, int, initialized = false)";   // NewArray(4, int, initialized = false)
+}
+generic :: (x: $T) { g := New(T, false); }
+never_called :: (x: $T) { g := NewArray(1, T, false); }
+same :: (initialized: bool) -> bool { return initialized; }
+#if OS == .WINDOWS { on_windows :: () { h := New(Pair, false); } }
+
+// Code outside procedures isn't in the compiler's messages.
+#run { p := New(Pair, initialized = false); }   // problem: UNDECIDED NEW_INITIALIZED

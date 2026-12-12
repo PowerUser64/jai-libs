@@ -1,0 +1,101 @@
+#!/usr/bin/env jaic
+// What is only reported. Not compiled.
+#import "Extensions/Json";          // problem: MISSING JACKET_ONLY
+#import "Jai_Lexer";                // problem: MISSING JACKET_ONLY
+#import,dir "Extensions/Mine";
+#load,string "x :: 1;";             // problem: PROBABLY_MISSING JACKET_ONLY
+#assert(ok, tprint("not a literal"));   // problem: REJECTED ASSERT_MESSAGE
+#assert(ok, "more", "than one");        // problem: REJECTED ASSERT_MESSAGE
+
+// diff_module_params_if_jacket_form
+#if true {
+    #module_parameters(FLAG := false);             // problem: REJECTED MODULE_PARAMETERS_PLACE
+}
+#if OS == .LINUX #module_parameters(LEVEL := 1);   // problem: REJECTED MODULE_PARAMETERS_PLACE
+#module_parameters(TOP := 1);
+
+// diff_c_call_any_jacket_form
+log_c :: (format: *u8, args: ..Any) #c_call { }                   // problem: REJECTED C_CALL_VARARGS
+log_c2 :: (level: s32, args: .. *u8) -> s32 #c_call { return 0; } // problem: REJECTED C_CALL_VARARGS
+Logger :: #type (format: *u8, args: ..Any) #c_call;               // problem: REJECTED C_CALL_VARARGS
+takes :: (log: (format: *u8, args: ..Any) #c_call, n: int) { }    // problem: REJECTED C_CALL_VARARGS
+snprintf :: (buffer: *u8, size: u64, format: *u8, args: ..Any) -> s32 #foreign crt;
+printf_c :: (format: *u8, args: ..Any) -> s32 #c_call #foreign crt "printf";
+vlog :: (format: *u8, args: ..Any) { }
+array_of :: (log: (args: ..Any), n: int) #c_call { }
+
+main :: () {
+    delete_directory_tree("x");        // problem: MISSING JACKET_ONLY
+    a := BUILD_OS;                     // problem: PROBABLY_MISSING JACKET_ONLY
+    b: s128 = 1;                       // problem: PROBABLY_MISSING JACKET_ONLY
+    c <<<= 3;                          // problem: PROBABLY_MISSING JACKET_ONLY
+    d := #jaic_type long_double;       // problem: PROBABLY_MISSING JACKET_ONLY
+    #if a == { case 1; b(); }          // problem: PROBABLY_MISSING JACKET_ONLY
+    if a == { case 1; b(); }
+    black_box(a);                      // the program's own
+    New(Pair, initialized = false);    // problem: UNDECIDED NEW_INITIALIZED
+}
+black_box :: (x: int) { }
+atomic_load_order :: (p: *$T, order: s64) -> T #intrinsic;   // problem: PROBABLY_MISSING JACKET_ONLY
+ASM :: "text"; @Module_Asm
+// problem above: PROBABLY_MISSING JACKET_ONLY
+other :: "text"; @Module_Asmodeus @Param(name=a b,min=1)
+escapes :: "\e[0m \% \\"; // "
+CHAR :: #char "\"";
+TEXT :: "delete_directory_tree";   // delete_directory_tree BUILD_OS
+#if #exists(BUILD_OS) { ok_json :: #import "Extensions/Json"; y: s128; } else { z: s128; }   // problem: PROBABLY_MISSING JACKET_ONLY
+#if #exists(BUILD_OS) && LEVEL > 1 { ok_note :: "text"; @Module_Asm
+}
+#if #exists(BUILD_OS) || LEVEL > 1 { v: s128; }    // problem: PROBABLY_MISSING JACKET_ONLY
+#if !#exists(BUILD_OS) { w: s128; }                // problem: PROBABLY_MISSING JACKET_ONLY
+---- after ----
+#!/usr/bin/env jaic
+// What is only reported. Not compiled.
+#import "Extensions/Json";          // problem: MISSING JACKET_ONLY
+#import "Jai_Lexer";                // problem: MISSING JACKET_ONLY
+#import,dir "Extensions/Mine";
+#load,string "x :: 1;";             // problem: PROBABLY_MISSING JACKET_ONLY
+#assert(ok, tprint("not a literal"));   // problem: REJECTED ASSERT_MESSAGE
+#assert(ok, "more", "than one");        // problem: REJECTED ASSERT_MESSAGE
+
+// diff_module_params_if_jacket_form
+#if true {
+    #module_parameters(FLAG := false);             // problem: REJECTED MODULE_PARAMETERS_PLACE
+}
+#if OS == .LINUX #module_parameters(LEVEL := 1);   // problem: REJECTED MODULE_PARAMETERS_PLACE
+#module_parameters(TOP := 1);
+
+// diff_c_call_any_jacket_form
+log_c :: (format: *u8, args: ..Any) #c_call { }                   // problem: REJECTED C_CALL_VARARGS
+log_c2 :: (level: s32, args: .. *u8) -> s32 #c_call { return 0; } // problem: REJECTED C_CALL_VARARGS
+Logger :: #type (format: *u8, args: ..Any) #c_call;               // problem: REJECTED C_CALL_VARARGS
+takes :: (log: (format: *u8, args: ..Any) #c_call, n: int) { }    // problem: REJECTED C_CALL_VARARGS
+snprintf :: (buffer: *u8, size: u64, format: *u8, args: ..Any) -> s32 #foreign crt;
+printf_c :: (format: *u8, args: ..Any) -> s32 #c_call #foreign crt "printf";
+vlog :: (format: *u8, args: ..Any) { }
+array_of :: (log: (args: ..Any), n: int) #c_call { }
+
+main :: () {
+    delete_directory_tree("x");        // problem: MISSING JACKET_ONLY
+    a := BUILD_OS;                     // problem: PROBABLY_MISSING JACKET_ONLY
+    b: s128 = 1;                       // problem: PROBABLY_MISSING JACKET_ONLY
+    c <<<= 3;                          // problem: PROBABLY_MISSING JACKET_ONLY
+    d := #jaic_type long_double;       // problem: PROBABLY_MISSING JACKET_ONLY
+    #if a == { case 1; b(); }          // problem: PROBABLY_MISSING JACKET_ONLY
+    if a == { case 1; b(); }
+    black_box(a);                      // the program's own
+    New(Pair, initialized = false);    // problem: UNDECIDED NEW_INITIALIZED
+}
+black_box :: (x: int) { }
+atomic_load_order :: (p: *$T, order: s64) -> T #intrinsic;   // problem: PROBABLY_MISSING JACKET_ONLY
+ASM :: "text"; @Module_Asm
+// problem above: PROBABLY_MISSING JACKET_ONLY
+other :: "text"; @Module_Asmodeus @Param(name=a b,min=1)
+escapes :: "\e[0m \% \\"; // "
+CHAR :: #char "\"";
+TEXT :: "delete_directory_tree";   // delete_directory_tree BUILD_OS
+#if #exists(BUILD_OS) { ok_json :: #import "Extensions/Json"; y: s128; } else { z: s128; }   // problem: PROBABLY_MISSING JACKET_ONLY
+#if #exists(BUILD_OS) && LEVEL > 1 { ok_note :: "text"; @Module_Asm
+}
+#if #exists(BUILD_OS) || LEVEL > 1 { v: s128; }    // problem: PROBABLY_MISSING JACKET_ONLY
+#if !#exists(BUILD_OS) { w: s128; }                // problem: PROBABLY_MISSING JACKET_ONLY

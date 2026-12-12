@@ -123,12 +123,12 @@ open_llama_model :: (path: string, options: Llama_Model_Options, user: *$T, on_p
     params.check_tensors = options.check_tensors;
     params.load_mode = ifx options.memory_map then .MMAP else .NONE;
 
-    Thunk :: struct { caller: *#Context; user: *T; on_progress: type_of(on_progress); stopped: bool; }
+    Thunk :: struct { caller: *#Context; user: *T; call: type_of(on_progress); stopped: bool; }
     thunk := Thunk.{*context, user, on_progress, false};
     progress :: (fraction: float32, data: *void) -> bool #c_call {
         t := cast(*Thunk) data;
         go_on := true;
-        push_context t.caller.* { go_on = t.on_progress(t.user, fraction); }
+        push_context t.caller.* { go_on = t.call(t.user, fraction); }
         if !go_on t.stopped = true;
         return go_on;
     }
