@@ -321,9 +321,9 @@ default_fft_size :: (sample_rate: int, preserve_formants: bool) -> int {
 }
 
 check_ratios :: (fft_size: int, ratio: float64, pitch: float64) -> error: string {
-    if !(ratio > 0 && ratio < FLOAT64_INFINITY) return "ratio must be positive and finite";
+    if !(ratio == ratio && ratio > 0 && ratio < FLOAT64_INFINITY) return "ratio must be positive and finite";
     // Below this, one feed makes more than four hops, which wrap around upstream's output buffer.
-    if !(pitch >= 0.3 && pitch <= 4) return "pitch must be from 0.3 to 4";
+    if !(pitch == pitch && pitch >= 0.3 && pitch <= 4) return "pitch must be from 0.3 to 4";
     // Upstream's hops would reach zero, which divides by zero.
     combined := ratio * pitch;
     limit := (cast(float64) fft_size) / OVERLAP;

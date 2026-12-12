@@ -20,20 +20,20 @@ main :: () { }
 // compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
 check_layout_2 :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
     value := after_a_byte.members[1];
-    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout_2 is for structs and unions");
+    Layout_Basic_2.assert(value.type.type == .STRUCT, "check_layout_2 is for structs and unions");
     info := cast(*Type_Info_Struct) value.type;
-    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
-    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
-    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    if size >= 0      Layout_Basic_2.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic_2.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic_2.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
     for name, index: names {
         found := 0;
         for member: info.members {
             if member.name != name continue;
             found += 1;
-            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+            Layout_Basic_2.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
         }
-        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+        Layout_Basic_2.assert(found == 1, "% has % members named %, not one", info.name, found, name);
     }
 }
 Layout_Of_2 :: struct (T: Type) { byte: u8; value: T; }
-Layout_Basic :: #import "Basic";
+Layout_Basic_2 :: #import "Basic";

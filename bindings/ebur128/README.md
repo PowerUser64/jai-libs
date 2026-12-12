@@ -92,7 +92,7 @@ out: float64;
 Ebur128_C.ebur128_loudness_global(meter.handle, *out);
 ```
 
-`#import "ebur128/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and `meter.handle` doesn't pass to them, so use `Ebur128_C`.
+`#import "ebur128/c"` is the same module, if the import path has this binding. If you import the binding by its folder, use `Ebur128_C`, or `#import,dir "<folder>/c"`.
 
 C's `unsigned long`, used for sample rates and durations, is `Ebur128_C.C_Ulong`: 64 bits on Linux and macOS, 32 on Windows.
 

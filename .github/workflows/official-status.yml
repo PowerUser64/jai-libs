@@ -19,6 +19,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - name: The archives that the compiler needs to see
-        run: jaic build.jai -interp -- libs ffmpeg git2 sherpa-onnx sqlite zstd
+        run: jaic build.jai -interp -- libs $(grep -l '^archive' bindings/*/jai-libs.toml | cut -d/ -f2)
       - name: The page is what the libraries are
         run: jaic tools/official_status/status.jai -

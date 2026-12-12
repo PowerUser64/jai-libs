@@ -1,6 +1,8 @@
 // Probe ws_memory, and generator/compare.jai:137 of round 6. Reported only.
 #import "Basic";
 B :: #import "Basic";
+from_either :: (x: $T) -> Type { return cast(Type) x; }   // problem: REJECTED TYPE_CAST
+from_pointer_last :: (x: $T) -> Type { return cast(Type) x; }   // problem: REJECTED TYPE_CAST
 main :: () {
     a := tprint("100%");                          // problem: REJECTED FORMAT_ARGUMENTS
     b := B.tprint("% of %", 1);                   // problem: REJECTED FORMAT_ARGUMENTS
@@ -27,6 +29,8 @@ END, 1, 2);
 
     info := type_info(int);
     l := cast(Type) cast(*Type_Info) info;        // problem: REJECTED TYPE_CAST
+    from_either(type_info(int)); from_either(int);
+    from_pointer_last(int); from_pointer_last(type_info(int));
     m := cast(Type) l;
     n := cast(*Type_Info) info;
     o2 := (cast(*Type) *n).*;                     // what works on both
@@ -38,6 +42,8 @@ END, 1, 2);
 // Probe ws_memory, and generator/compare.jai:137 of round 6. Reported only.
 #import "Basic";
 B :: #import "Basic";
+from_either :: (x: $T) -> Type { return cast(Type) x; }   // problem: REJECTED TYPE_CAST
+from_pointer_last :: (x: $T) -> Type { return cast(Type) x; }   // problem: REJECTED TYPE_CAST
 main :: () {
     a := tprint("100%");                          // problem: REJECTED FORMAT_ARGUMENTS
     b := B.tprint("% of %", 1);                   // problem: REJECTED FORMAT_ARGUMENTS
@@ -64,6 +70,8 @@ END, 1, 2);
 
     info := type_info(int);
     l := cast(Type) cast(*Type_Info) info;        // problem: REJECTED TYPE_CAST
+    from_either(type_info(int)); from_either(int);
+    from_pointer_last(int); from_pointer_last(type_info(int));
     m := cast(Type) l;
     n := cast(*Type_Info) info;
     o2 := (cast(*Type) *n).*;                     // what works on both

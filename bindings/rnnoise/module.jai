@@ -25,9 +25,7 @@
 #import "File";
 #import "String";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The RNNoise release this wraps. Its model is the one that release ships, model version 0b50c45.
 RNNOISE_VERSION :: "0.2";

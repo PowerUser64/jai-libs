@@ -46,7 +46,7 @@ main :: () {
             process(*eq, block);
             apply(*output_gain, block);
             // Measure over the second half, after the filter has settled: a whole number of cycles of each tone.
-            if n > RATE / 2 for block {
+            if n > cast(int) RATE / 2 for block {
                 k := n - BLOCK + it_index;
                 re += it * sin(TAU64 * frequency * k / RATE);
                 im += it * cos(TAU64 * frequency * k / RATE);

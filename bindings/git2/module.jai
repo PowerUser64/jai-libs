@@ -51,7 +51,7 @@
 #import "Math";
 
 #scope_module
-C :: #import,file "c/module.jai";
+#load "raw.jai";
 #import "File";
 #import "File_Utilities";
 #import "Hash_Table";

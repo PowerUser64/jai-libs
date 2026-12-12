@@ -40,9 +40,7 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // FFmpeg's pixel formats, under its own short names: `.YUV420P`, `.RGB24`, `.NONE`.
 Ffmpeg_Pixel_Format :: C.AVPixelFormat;
@@ -773,7 +771,7 @@ frame_at :: (media: *Media_File, stream_index: int, seconds: float64) -> Media_F
     stream := media.streams[stream_index];
     if !has_frames(stream) return .{}, invalid(tprint("ffmpeg.frame_at: stream % is %, which has no frames", stream_index, stream.kind));
     // The comparison is false for not-a-number.
-    if !(seconds < 1.0e15) return .{}, invalid(tprint("ffmpeg.frame_at: % isn't a time", seconds));
+    if !(seconds == seconds && seconds < 1.0e15) return .{}, invalid(tprint("ffmpeg.frame_at: % isn't a time", seconds));
     target := seconds;
     needs_keyframe := stream.kind == .VIDEO;
 

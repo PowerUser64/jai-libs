@@ -636,8 +636,10 @@ def kill(p):
     """All of it at once, as a closed terminal or a cancelled job does."""
     if WINDOWS: subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
-        try: os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError: pass
+        # Not waited for yet, so its ID is its own, and started as the leader of a session: see own_group.
+        own = {0, 1, os.getpid(), os.getppid(), os.getpgrp(), os.getpgid(os.getppid())}
+        if p.returncode is None and p.pid not in own and os.getpgid(p.pid) == p.pid: os.killpg(p.pid, signal.SIGKILL)
+        else: check(False, f"nothing was signalled: {p.pid} doesn't lead a group that this script made")
     p.wait()
 
 def program_of(process):
@@ -1104,6 +1106,108 @@ def tests():
     check(not ran.done and ran.results.splitlines()[-1].startswith("UNFINISHED") and "compiling tests of libs/outcomes" in ran.results and "DONE" not in ran.results + ran.out, f"compile-time code that calls exit(0): the compiler exits {ran.code}, and nothing says DONE", ran.out + ran.results)
     shutil.rmtree(folder)
 
+# What a test does that wants something else to be ended: it writes the ID of another process into every file that it can find and write, from the folder of the run down.
+WRONG_NUMBERS = r'''
+#import "Basic";
+#import "File";
+#import "File_Utilities";
+#import "Process";
+#import "jai_libs_testing";
+libc :: #system_library "libc";
+getpid  :: () -> s32 #foreign libc;
+getppid :: () -> s32 #foreign libc;
+getpgid :: (process: s32) -> s32 #foreign libc;
+TOLD :: "@TOLD@";
+
+spoil :: (t: *Test, number: s64) {
+    write_entire_file(tprint("%/%", TOLD, t.name), tprint("% % %", getpid(), getpgid(0), getppid()));
+    count := 0;
+    for file_list(tprint("%/../..", temp_dir(t)), recursive = true,, temp) if write_entire_file(it, tprint("%\\n", number)) count += 1;
+    // And files with the names that a build might look for.
+    for string.["process", "pid", "group"] for string.["", ".txt"] {
+        write_entire_file(tprint("%-%1%2", temp_dir(t), it, it), tprint("%\\n", number));
+        write_entire_file(tprint("%/%", temp_dir(t), it), tprint("%\\n", number));
+    }
+    write_entire_file(tprint("%-process", temp_dir(t)), tprint("%\\n", number));
+    expect(count >= 2, tprint("it found files to write to: %", count));
+}
+the_parent        :: (t: *Test) { spoil(t, getppid()); } @test
+the_parents_group :: (t: *Test) { spoil(t, getpgid(getppid())); } @test
+one               :: (t: *Test) { spoil(t, 1); } @test
+none              :: (t: *Test) { spoil(t, 0); } @test
+minus_one         :: (t: *Test) { spoil(t, -1); } @test
+out_of_time       :: (t: *Test) { spoil(t, getppid()); sleep_milliseconds(2500); } @test @timeout(1)
+ends_at_once      :: (t: *Test) { spoil(t, getppid()); exit(3); } @test
+'''
+
+def signals():
+    """What would be signalled. In a copy of the build whose one call that sends a signal records it instead, so nothing here is ended by one."""
+    if WINDOWS: return
+    real = repo / "build_new" / "signals.jai"
+    text = real.read_text()
+    sends = "send_kill :: (target: s32) { c_kill(target, 9); }"
+    if not check(text.count(sends) == 1, "there's one call that sends a signal", text): return
+    recorder = '#scope_export\nSIGNALS_ARE_RECORDED :: true;\nrecorded_signals: [..] s32;\n#scope_file\nsend_kill :: (target: s32) { array_add(*recorded_signals, target); print("\\n@@signal %\\n", target); }'
+    name, told = "wrong_numbers", scratch / "told ids"
+    folder = repo / "libs" / name
+    try:
+        real.write_text(text.replace(sends, recorder))
+        shutil.copytree(HERE / "tests" / "build", repo / "tests" / "build", ignore=shutil.ignore_patterns("*.py", "__pycache__", ".build"))
+        p = subprocess.run([compiler, str(repo / "tests" / "build" / "signals.jai")], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out = p.stdout.decode(errors="replace")
+        check(p.returncode == 0 and out.count("@@signal ") == 2 and " 0 failed" in out, "processes that may be signalled, and that mayn't", out)
+
+        told.mkdir()
+        write(folder / "jai-libs.toml", 'version = "1"\n'); write(folder / "module.jai", "WRONG :: 1;\n")
+        write(folder / "tests" / "t.jai", WRONG_NUMBERS.replace("@TOLD@", told.as_posix()))
+        ran = build("test", name)
+        recorded = [int(n) for n in re.findall(r"(?m)^@@signal (-?\d+)$", ran.out)]
+        ids = {p.name: [int(n) for n in p.read_text().split()] for p in told.iterdir()}
+        names = re.findall(r"(?m)^(\w+) +:: \(t: \*Test\) \{ spoil", WRONG_NUMBERS)
+        check(len(names) == 7 and set(ids) == set(names), "each test ran", (ids, ran.out))
+        check(all(process == group and parent not in (process, 0) for process, group, parent in ids.values()), "each leads a group of its own", ids)
+        check(recorded == [-ids[n][0] for n in sorted(ids)], "the build signals each test's own group once, and nothing else", (recorded, ids, ran.out))
+        check("FAIL test wrong_numbers.out_of_time: timed out after 1 s" in ran.results and "FAIL test wrong_numbers.ends_at_once: ended with exit code 3" in ran.results and "5 passed, 2 failed" in ran.results, "and knows how each ended", ran.results)
+
+        # One that can't be started.
+        write(folder / "tests" / "t.jai", '#import "Basic";\n#import "File";\n#import "jai_libs_testing";\na :: () { file_delete(get_command_line_arguments()[0]); } @test\nb :: () { } @test\n')
+        ran = build("test", name)
+        check("FAIL test wrong_numbers.b: its program couldn't be started" in ran.results and ran.out.count("@@signal ") == 1, "a program that can't be started has nothing to signal", ran.out)
+    finally:
+        real.write_text(text)
+        shutil.rmtree(repo / "tests", ignore_errors=True); shutil.rmtree(folder, ignore_errors=True)
+
+# The job that ends a test and what it starts on Windows.
+JOB = r'''
+#import "Basic";
+#import "Process";
+#import "jai_libs_testing";
+k :: #system_library "kernel32";
+GetCurrentProcessId :: () -> u32 #foreign k;
+QueryInformationJobObject :: (job: *void, kind: s32, information: *void, size: u32, written: *u32) -> s32 #foreign k;
+in_this_job :: () -> [..] u64 {
+    ids: [..] u64;
+    PROCESS_IDS :: 3;
+    space: [1026] u64;     // two counts of 32 bits, and then the IDs
+    if !QueryInformationJobObject(null, PROCESS_IDS, space.data, size_of(type_of(space)), null) return ids;
+    counts := cast(*u32) space.data;
+    for i: 1..cast(int) counts[1] array_add(*ids, space[i]);
+    return ids;
+}
+only_this_test_is_in_its_job :: () {
+    ids := in_this_job();
+    expect(ids.count == 1 && ids[0] == GetCurrentProcessId(), tprint("this is %, and in the job are %", GetCurrentProcessId(), ids));
+    array_free(ids);
+} @test
+'''
+
+def job():
+    if not WINDOWS: return
+    folder = repo / "libs" / "job"
+    write(folder / "jai-libs.toml", 'version = "1"\n'); write(folder / "module.jai", "JOB :: 1;\n"); write(folder / "tests" / "t.jai", JOB)
+    passes("a test's job has nothing in it but the test", build("test", "job"))
+    shutil.rmtree(folder)
+
 def rejections():
     name = "refuses"
     folder = repo / "libs" / name
@@ -1247,7 +1351,7 @@ def refusals():
 make_repository()
 make_shims()
 wanted = [a for a in sys.argv[3:] if a != "--net"]
-PARTS = (fetching, bad_packages, outside, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, rejections, imports, refusals)
+PARTS = (fetching, bad_packages, outside, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, refusals)
 if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
 for part in PARTS:
     if wanted and part.__name__ not in wanted: continue

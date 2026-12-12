@@ -6,6 +6,8 @@ Table :: struct {
     get: () -> s32 #c_call #align 8;
     set: (v: s32) #c_call   #align 8 = null;   // a comment
     none: () #align 8; @a_note
+    many: [2] () -> s32 #align 8;
+    to: *(x: int) #c_call #align 8;
     ok: () -> s32 #c_call;
     wide: u64 #align 16;
     data: [4] u8 #align 4;
@@ -23,6 +25,7 @@ Wide :: struct {
     near: () #c_call #align 4;     // problem: REJECTED PROCEDURE_ALIGN
     sum: () #c_call #align (4 + 4);  // problem: REJECTED PROCEDURE_ALIGN
 }
+calls_in_array :: (calls: [2] (x: int) -> int, b: int) -> int { return calls[0] (b) * (b) + calls[1](b); }
 // get: () #align 8;
 TEXT :: "get: () #align 8;";
 
@@ -30,8 +33,10 @@ TEXT :: "get: () #align 8;";
 #assert start_of(Table, "get") == 8;
 #assert start_of(Table, "set") == 16;
 #assert start_of(Table, "none") == 24;
-#assert start_of(Table, "ok") == 32;
-#assert size_of(Table) == 80;
+#assert start_of(Table, "many") == 32;
+#assert start_of(Table, "to") == 48;
+#assert start_of(Table, "ok") == 56;
+#assert size_of(Table) == 96;
 #assert size_of(Holder) == 8;
 main :: () { local: () #c_call #align 8; }
 start_of :: (T: Type, name: string) -> s64 #compile_time {
@@ -47,6 +52,8 @@ Table :: struct {
     get: () -> s32 #c_call;
     set: (v: s32) #c_call = null;   // a comment
     none: (); @a_note
+    many: [2] () -> s32;
+    to: *(x: int) #c_call;
     ok: () -> s32 #c_call;
     wide: u64 #align 16;
     data: [4] u8 #align 4;
@@ -64,6 +71,7 @@ Wide :: struct {
     near: () #c_call #align 4;     // problem: REJECTED PROCEDURE_ALIGN
     sum: () #c_call #align (4 + 4);  // problem: REJECTED PROCEDURE_ALIGN
 }
+calls_in_array :: (calls: [2] (x: int) -> int, b: int) -> int { return calls[0] (b) * (b) + calls[1](b); }
 // get: () #align 8;
 TEXT :: "get: () #align 8;";
 
@@ -71,8 +79,10 @@ TEXT :: "get: () #align 8;";
 #assert start_of(Table, "get") == 8;
 #assert start_of(Table, "set") == 16;
 #assert start_of(Table, "none") == 24;
-#assert start_of(Table, "ok") == 32;
-#assert size_of(Table) == 80;
+#assert start_of(Table, "many") == 32;
+#assert start_of(Table, "to") == 48;
+#assert start_of(Table, "ok") == 56;
+#assert size_of(Table) == 96;
 #assert size_of(Holder) == 8;
 main :: () { local: () #c_call; }
 start_of :: (T: Type, name: string) -> s64 #compile_time {

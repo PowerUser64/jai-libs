@@ -1,0 +1,27 @@
+// translator-verify/repro/v2/wrong_defer_operator_macro: an operator isn't seen as a call, and a macro may have another name here
+#import "Basic";
+p :: (x: int) -> int, bool { return x, x > 0; }
+result := 7;
+seen: [..] int;
+M :: struct { n: int; }
+operator [] :: (m: M, i: int) -> int #expand { `defer array_add(*seen, `result); return i; }
+operator + :: (a: M, b: M) -> M #expand { `defer array_add(*seen, `result); return a; }
+index :: () -> int, bool { m := M.{1}; x := m[4]; return p(x); }
+sum :: () -> int, bool { m := M.{1}; m = m + m; return p(3); }
+check :: () -> bool { index(); sum(); return seen.count == 2 && seen[0] == 7 && seen[1] == 7; }
+#assert #run check();
+main :: () { }
+---- after ----
+// translator-verify/repro/v2/wrong_defer_operator_macro: an operator isn't seen as a call, and a macro may have another name here
+#import "Basic";
+p :: (x: int) -> int, bool { return x, x > 0; }
+result := 7;
+seen: [..] int;
+M :: struct { n: int; }
+operator [] :: (m: M, i: int) -> int #expand { `defer array_add(*seen, `result); return i; }
+operator + :: (a: M, b: M) -> M #expand { `defer array_add(*seen, `result); return a; }
+index :: () -> int, bool { m := M.{1}; x := m[4]; forwarded_result, forwarded_ok := p(x); return forwarded_result, forwarded_ok; }
+sum :: () -> int, bool { m := M.{1}; m = m + m; forwarded_result, forwarded_ok := p(3); return forwarded_result, forwarded_ok; }
+check :: () -> bool { index(); sum(); return seen.count == 2 && seen[0] == 7 && seen[1] == 7; }
+#assert #run check();
+main :: () { }

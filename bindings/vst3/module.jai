@@ -24,9 +24,7 @@
 
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // Every declaration in vst3_c_api.h: interfaces (`Vst3.IComponent`, whose `lpVtbl` points to a `Vst3.IComponentVtbl`),
 // structs, enums, constants and interface IDs (`Vst3.IComponent_iid`). Calling convention: every vtable entry is
@@ -84,7 +82,8 @@ tuid_to_text :: (id: Tuid) -> string {
 
 // Reads an ID written by [tuid_to_text]: 32 hex digits, either case. `ok` is false for anything else.
 tuid_from_text :: (text: string) -> Tuid, ok: bool {
-    if text.count != 32 return .{}, false;
+    none: Tuid;
+    if text.count != 32 return none, false;
     words: [4] u32;
     for i: 0..31 {
         c := text[i];
@@ -92,7 +91,7 @@ tuid_from_text :: (text: string) -> Tuid, ok: bool {
         if c >= #char "0" && c <= #char "9" digit = c - #char "0";
         else if c >= #char "a" && c <= #char "f" digit = c - #char "a" + 10;
         else if c >= #char "A" && c <= #char "F" digit = c - #char "A" + 10;
-        else return .{}, false;
+        else return none, false;
         words[i / 8] = (words[i / 8] << 4) | digit;
     }
     return make_tuid(words[0], words[1], words[2], words[3]), true;
@@ -295,16 +294,21 @@ vtable :: (methods: Vst3_Methods($V, $T)) -> V {
 // The `Outer` object whose field `field` is at `inner`: for an object with several interfaces, the object from an
 // interface's `this`. `owner_of(this, My_Plugin, "processor")` for a `processor: Vst3.IAudioProcessor` field.
 owner_of :: (inner: *$I, $Outer: Type, $field: string) -> *Outer #no_context {
-    return cast(*Outer) ((cast(*u8) inner) - #run start_of(type_info(Outer), field));
+    return cast(*Outer) ((cast(*u8) inner) - #run start_of(Outer, field, size_of(I)));
 } @UseResult
 
 #scope_file
 
-// Where a struct's member starts. The official compiler has no offset_of.
-start_of :: (info: *Type_Info_Struct, field: string) -> int {
-    for info.members if it.name == field return it.offset_in_bytes;
-    assert(false, "vst3.owner_of: % has no member %", info.name, field);
-    return 0;
+// Where a member starts, also one that comes from a `using`. The official compiler has no offset_of.
+start_of :: ($Outer: Type, $field: string, size: int) -> int {
+    outer: Outer = ---;
+    memset(*outer, 0, size_of(Outer));
+    at: *u8;
+    #insert -> string { return tprint("at = cast(*u8) *outer.%;", field); }
+    start := at - cast(*u8) *outer;
+    // A `using` of a pointer leads elsewhere.
+    assert(start >= 0 && start + size <= size_of(Outer), "vst3.owner_of: %.% isn't in the object", Outer, field);
+    return start;
 }
 
 hex8 :: (v: u32) -> string {
