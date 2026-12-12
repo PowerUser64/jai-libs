@@ -1355,6 +1355,393 @@ an_inaudible_loop_with_nothing_after_its_loop_point_ends :: (t: *Test) {
     }
 } @test @timeout(20) // upstream's mixer never returns
 
+// ---- Loop points ------------------------------------------------------------------------------------------------------
+
+// Samples with nothing regular in them, so that any other place in the sound is a different number.
+scattered :: (count: int, channels := 1) -> [] float32 {
+    samples := NewArray(count * channels, float32);
+    state: u32 = 12345;
+    for *samples {
+        state = state * 1664525 + 1013904223;
+        it.* = cast(float32) (cast(float64) (state >> 16) / 65536.0 - 0.5);
+    }
+    return samples;
+}
+
+// What a sound that loops to frame `loop` plays, written out: once through, then from `loop` to the end over and over.
+// Channel after channel, as [wav_from_samples] takes them.
+unrolled :: (samples: [] float32, channels: int, loop: int, frames: int) -> [] float32 {
+    length := samples.count / channels;
+    out := NewArray(frames * channels, float32);
+    for channel: 0..channels - 1 for i: 0..frames - 1 {
+        at := ifx i < length then i else loop + (i - length) % (length - loop);
+        out[channel * frames + i] = samples[channel * length + at];
+    }
+    return out;
+}
+
+// A looping sound is rendered, and the same sound written out that doesn't loop. They must agree in every bit, at any speed,
+// sample rate and resampler, with another voice beside them, and on a bus.
+a_loop_point_plays_just_the_loop :: (t: *Test) {
+    LENGTH :: 4410;
+    play_one :: (samples: [] float32, channels: int, rate: int, loop: int, speed: float32, resampler: Soloud_Resampler, on_bus: bool) -> [] float32 {
+        engine := exact_engine();
+        defer close(*engine);
+        set_main_resampler(engine, resampler);
+        beside_samples := sine(1000, 0.2, 1);
+        defer array_free(beside_samples);
+        beside := wav_from_samples(beside_samples);
+        defer close(*beside);
+        wav := wav_from_samples(samples, rate, channels);
+        defer close(*wav);
+        if loop >= 0 {
+            set_looping(wav);
+            set_loop_point(wav, cast(float64) loop / cast(float64) rate);
+        }
+        bus := make_soloud_bus();
+        defer close(*bus);
+        play(engine, beside);
+        voice: Voice;
+        if on_bus { play(engine, bus); play(bus, beside); voice = play(bus, wav, volume = 0.5, paused = true); }
+        else voice = play(engine, wav, volume = 0.5, paused = true);
+        expect(set_relative_play_speed(voice, speed).kind == .NONE);
+        set_pause(voice, false);
+        return render(engine, 0.6);
+    }
+    compare :: (channels: int, rate: int, loop: int, speed: float32, resampler: Soloud_Resampler, on_bus: bool) {
+        samples := scattered(LENGTH, channels);
+        defer array_free(samples);
+        long := unrolled(samples, channels, loop, 100000);
+        defer array_free(long);
+        looping := play_one(samples, channels, rate, loop, speed, resampler, on_bus);
+        defer array_free(looping);
+        reference := play_one(long, channels, rate, -1, speed, resampler, on_bus);
+        defer array_free(reference);
+        wrong := 0;
+        for looping if it != reference[it_index] wrong += 1;
+        if wrong || looping.count != reference.count {
+            print("  % channels at % Hz, loop from frame %, speed %, %, bus %: % of % samples are wrong\n", channels, rate, loop, speed, resampler, on_bus, wrong, looping.count);
+        }
+        expect(wrong == 0 && looping.count == reference.count);
+    }
+    // 4409 is the last frame, and the last few hundred are nearer to the end than a block.
+    for loop: int.[0, 1, 100, 2205, 3087, 4000, 4400, 4409] for speed: float32.[1, 0.5, 0.9, 1.5, 2.5]
+        compare(1, RATE, loop, speed, .LINEAR, false);
+    for rate: int.[8000, 11025, 22050, 48000, 96000] for speed: float32.[1, 0.7, 1.5] compare(1, rate, 3087, speed, .LINEAR, false);
+    for resampler: Soloud_Resampler.[.POINT, .LINEAR, .CATMULLROM] for channels: int.[1, 2] for on_bus: bool.[false, true]
+        compare(channels, RATE, 2205, 1.3, resampler, on_bus);
+    // Frames whose time in seconds, times the rate, comes out a little below the frame.
+    tried := 0;
+    for loop: 1..LENGTH - 1 {
+        if floor(cast(float64) loop / 48000.0 * 48000.0) == cast(float64) loop continue;
+        compare(1, 48000, loop, 1, .LINEAR, false);
+        tried += 1;
+        if tried == 10 break;
+    }
+    expect(tried == 10);
+} @test
+
+// A stream is read and sought by other code than a sound in memory.
+a_stream_loops_like_a_sound_in_memory :: (t: *Test) {
+    LENGTH :: 4410;
+    play_one :: (file: [] u8, loop: int, speed: float32) -> [] float32 {
+        engine := exact_engine();
+        defer close(*engine);
+        stream, error := load_wav_stream(file);
+        defer close(*stream);
+        expect(error.kind == .NONE);
+        if loop >= 0 {
+            set_looping(stream);
+            set_loop_point(stream, cast(float64) loop / cast(float64) RATE);
+        }
+        voice := play(engine, stream, paused = true);
+        expect(set_relative_play_speed(voice, speed).kind == .NONE);
+        set_pause(voice, false);
+        return render(engine, 0.5);
+    }
+    // 16-bit samples as a file has them, so one channel after the other within a frame.
+    file_of :: (samples: [] float32, channels: int) -> [] u8 {
+        frames := samples.count / channels;
+        values := NewArray(samples.count, s16);
+        defer array_free(values);
+        for i: 0..frames - 1 for channel: 0..channels - 1 {
+            values[i * channels + channel] = cast(s16) (samples[channel * frames + i] * 30000);
+        }
+        return wav_bytes(values, cast(u16) channels, RATE);
+    }
+    for channels: int.[1, 2] for loop: int.[0, 15, 2205, 4000, 4409] for speed: float32.[1, 1.5] {
+        samples := scattered(LENGTH, channels);
+        defer array_free(samples);
+        long := unrolled(samples, channels, loop, 60000);
+        defer array_free(long);
+        file := file_of(samples, channels);
+        defer array_free(file);
+        long_file := file_of(long, channels);
+        defer array_free(long_file);
+        looping := play_one(file, loop, speed);
+        defer array_free(looping);
+        reference := play_one(long_file, -1, speed);
+        defer array_free(reference);
+        expect(rms(reference, 2, 1, 0, 2900) > 0.05);
+        wrong := 0;
+        for looping if it != reference[it_index] wrong += 1;
+        if wrong print("  a stream of % channels, loop from frame %, speed %: % of % samples are wrong\n", channels, loop, speed, wrong, looping.count);
+        expect(wrong == 0);
+    }
+} @test @timeout(20)
+
+// Each format has a decoder of its own. The same file loaded whole is the reference: that its loops are right is tested above.
+// The files are noise, two channels of 0.25 s, made for this with ffmpeg 9.1 (all with -map_metadata -1 -fflags +bitexact
+// -flags:a +bitexact):
+//     ffmpeg -f lavfi -i "anoisesrc=d=0.25:a=0.3:r=44100:seed=7" -f lavfi -i "anoisesrc=d=0.25:a=0.3:r=44100:seed=8"
+//            -filter_complex "[0][1]amerge=inputs=2" -sample_fmt s16 noise.flac
+//     ffmpeg -i noise.flac -b:a 64k noise.mp3
+//     ffmpeg -i noise.flac -c:a libvorbis -q:a 0 noise.ogg
+compressed_streams_loop_and_seek_like_sounds_in_memory :: (t: *Test) {
+    play_one :: (source: Audio_Source, loop: int, speed: float32) -> [] float32 {
+        engine := exact_engine();
+        defer close(*engine);
+        set_looping(source);
+        set_loop_point(source, cast(float64) loop / cast(float64) RATE);
+        voice := play(engine, source, paused = true);
+        expect(set_relative_play_speed(voice, speed).kind == .NONE);
+        set_pause(voice, false);
+        return render(engine, 0.6);
+    }
+    seek_one :: (source: Audio_Source, to: int, speed: float32) -> [] float32 {
+        engine := exact_engine();
+        defer close(*engine);
+        voice := play(engine, source, paused = true);
+        expect(seek(voice, (cast(float64) to + 0.5) / cast(float64) RATE).kind == .NONE);  // the middle of the frame, as it rounds down
+        expect(set_relative_play_speed(voice, speed).kind == .NONE);
+        set_pause(voice, false);
+        return render(engine, 0.1);
+    }
+    for name: string.["noise.flac", "noise.mp3", "noise.ogg"] {
+        path := tprint("%data/%", #filepath, name);
+        wav, wav_error := load_wav(path);
+        defer close(*wav);
+        stream, stream_error := load_wav_stream(path);
+        defer close(*stream);
+        expect(wav_error.kind == .NONE && stream_error.kind == .NONE);
+        expect(near(length(stream), length(wav), 0.0001));
+        for loop: int.[0, 1, 1000, 5000, 5001, 10000] for speed: float32.[1, 1.5] {
+            reference := play_one(wav, loop, speed);
+            defer array_free(reference);
+            looping := play_one(stream, loop, speed);
+            defer array_free(looping);
+            expect(rms(reference, 2, 1, RATE / 2) > 0.01);
+            wrong := 0;
+            for looping if it != reference[it_index] wrong += 1;
+            if wrong print("  %, loop from frame %, speed %: % of % samples are wrong\n", name, loop, speed, wrong, looping.count);
+            expect(wrong == 0);
+        }
+        set_looping(wav, false);
+        set_looping(stream, false);
+        for to: int.[0, 1, 1000, 5000, 5001, 10000] {
+            reference := seek_one(wav, to, 1);
+            defer array_free(reference);
+            sought := seek_one(stream, to, 1);
+            defer array_free(sought);
+            same := true;
+            for sought if it != reference[it_index] same = false;
+            expect(same);
+        }
+    }
+} @test @timeout(20)
+
+// Where the sound is after it, at any play speed. A sound in memory goes wrong there: see the README.
+a_stream_seeks_to_the_right_place_at_any_speed :: (t: *Test) {
+    samples := scattered(RATE);
+    defer array_free(samples);
+    ints := NewArray(RATE, s16);
+    defer array_free(ints);
+    for samples ints[it_index] = cast(s16) (it * 30000);
+    file := wav_bytes(ints, 1, RATE);
+    defer array_free(file);
+    for speed: float32.[0.5, 1, 2] {
+        engine := exact_engine();
+        defer close(*engine);
+        stream, error := load_wav_stream(file);
+        defer close(*stream);
+        expect(error.kind == .NONE);
+        voice := play(engine, stream, paused = true);
+        expect(set_relative_play_speed(voice, speed).kind == .NONE);
+        expect(seek(voice, 0.25 + 0.5 / cast(float64) RATE).kind == .NONE);
+        expect(set_relative_play_speed(voice, 1).kind == .NONE);
+        set_pause(voice, false);
+        out := render(engine, 0.1);
+        defer array_free(out);
+        rest: [] float32;
+        rest.data = samples.data + RATE / 4;
+        rest.count = RATE / 10 - 10;
+        expect(near(worst_difference(out, rest, CENTER * 30000.0 / 32768.0), 0, 0.0001));
+    }
+} @test
+
+// At the normal speed, what comes out is the samples themselves, which needs nothing of SoLoud's to compare with.
+a_loop_point_plays_the_samples_after_it :: (t: *Test) {
+    for loop: int.[0, 1, 2205, 4000, 4409] {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := scattered(4410);
+        defer array_free(samples);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        set_looping(wav);
+        set_loop_point(wav, cast(float64) loop / cast(float64) RATE);
+        play(engine, wav);
+        out := render(engine, 0.5);
+        defer array_free(out);
+        long := unrolled(samples, 1, loop, RATE);
+        defer array_free(long);
+        expect(near(worst_difference(out, long, CENTER), 0, 0.0001));
+    }
+} @test
+
+// An inaudible voice that keeps its place is looped by other code. When it's heard again, it must be at the right place.
+an_inaudible_loop_keeps_its_place :: (t: *Test) {
+    play_one :: (samples: [] float32, loop: int, speed: float32) -> [] float32 {
+        engine := exact_engine();
+        defer close(*engine);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        if loop >= 0 {
+            set_looping(wav);
+            set_loop_point(wav, cast(float64) loop / cast(float64) RATE);
+        }
+        voice := play_3d(engine, wav, .{ 0, 0, -5 }, volume = 0);
+        set_inaudible_behavior(voice, must_tick = true, kill = false);
+        expect(set_relative_play_speed(voice, speed).kind == .NONE);
+        silent := render(engine, 0.3);
+        array_free(silent);
+        set_volume(voice, 1);
+        update_3d_audio(engine);
+        return render(engine, 0.3);
+    }
+    for loop: int.[0, 2205, 4000] for speed: float32.[1, 1.5, 2.5] {
+        samples := scattered(4410);
+        defer array_free(samples);
+        long := unrolled(samples, 1, loop, 100000);
+        defer array_free(long);
+        looping := play_one(samples, loop, speed);
+        defer array_free(looping);
+        reference := play_one(long, -1, speed);
+        defer array_free(reference);
+        expect(rms(looping, 2, 0) > 0.05);
+        same := looping.count == reference.count;
+        for looping if it != reference[it_index] same = false;
+        expect(same);
+    }
+} @test
+
+seeking_before_the_start_goes_to_the_start :: (t: *Test) {
+    samples := scattered(RATE);
+    defer array_free(samples);
+    ints := NewArray(RATE, s16);
+    defer array_free(ints);
+    for samples ints[it_index] = cast(s16) (it * 30000);
+    file := wav_bytes(ints, 1, RATE);
+    defer array_free(file);
+    for stream: bool.[false, true] for back: float64.[-1, -0.001, -1.0e300, cast(float64) not_a_number(), 0] {
+        engine := exact_engine();
+        defer close(*engine);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        streamed, error := load_wav_stream(file);
+        defer close(*streamed);
+        expect(error.kind == .NONE);
+        source: Audio_Source = wav;
+        if stream source = streamed;
+        voice := play(engine, source);
+        before := render(engine, 0.3);
+        array_free(before);
+        expect(seek(voice, back).kind == .NONE);
+        out := render(engine, 0.3);
+        defer array_free(out);
+        scale := ifx stream then 30000.0 / 32768.0 else 1.0;  // a 16-bit file has them that much quieter
+        // It may take a block until what was read ahead is played, then it must be the start: 512 samples, at most two blocks.
+        found := false;
+        for shift: 0..1100 {
+            same := true;
+            for i: 0..999 if abs(cast(float64) out[(shift + i) * 2] - CENTER * scale * cast(float64) samples[i]) > 0.0001 { same = false; break; }
+            if same { found = true; break; }
+        }
+        expect(found);
+    }
+} @test
+
+seeking_past_the_end_ends_the_sound :: (t: *Test) {
+    samples := scattered(RATE);
+    defer array_free(samples);
+    ints := NewArray(RATE, s16);
+    defer array_free(ints);
+    for samples ints[it_index] = cast(s16) (it * 30000);
+    file := wav_bytes(ints, 1, RATE);
+    defer array_free(file);
+    for far: float64.[1, 5, 48700, 1.0e6, 1.0e300, cast(float64) infinity()] for which: string.["memory", "wav", "noise.flac", "noise.mp3", "noise.ogg"] {
+        engine := exact_engine();
+        defer close(*engine);
+        wav: Soloud_Wav;
+        stream: Soloud_Wav_Stream;
+        defer { close(*wav); close(*stream); }
+        source: Audio_Source;
+        if which == {
+            case "memory"; wav = wav_from_samples(samples); source = wav;
+            case "wav";    stream = load_wav_stream(file);  source = stream;
+            case;          stream = load_wav_stream(tprint("%data/%", #filepath, which)); source = stream;
+        }
+        voice := play(engine, source);
+        expect(seek(voice, far).kind == .NONE);
+        out := render(engine, 0.3);
+        defer array_free(out);
+        expect(!is_valid(voice));
+        expect(rms(out, 2, 0) == 0);
+    }
+} @test @timeout(20) // a mistake here can take for ever
+
+a_loop_point_before_the_start_loops_the_whole :: (t: *Test) {
+    samples := scattered(4410);
+    defer array_free(samples);
+    long := unrolled(samples, 1, 0, RATE);
+    defer array_free(long);
+    for point: float64.[-1, -0.001, cast(float64) not_a_number()] {
+        engine := exact_engine();
+        defer close(*engine);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        set_looping(wav);
+        set_loop_point(wav, point);
+        play(engine, wav);
+        out := render(engine, 0.5);
+        defer array_free(out);
+        expect(near(worst_difference(out, long, CENTER), 0, 0.0001));
+    }
+} @test @timeout(20)
+
+// A loop point that no sound has ends the sound, and the others go on.
+a_loop_point_that_is_no_place_is_silent :: (t: *Test) {
+    for point: float64.[1.0e6, 1.0e300, cast(float64) infinity()] {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := scattered(4410);
+        defer array_free(samples);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        beside_samples := sine(1000, 0.5, 1);
+        defer array_free(beside_samples);
+        beside := wav_from_samples(beside_samples);
+        defer close(*beside);
+        play(engine, beside);
+        set_looping(wav);
+        set_loop_point(wav, point);
+        play(engine, wav);
+        out := render(engine, 0.5);
+        defer array_free(out);
+        expect(near(rms(out, 2, 0, RATE / 5), 0.5 / sqrt(2.0) * CENTER, 0.002));
+    }
+} @test @timeout(20) // a mistake here can leave the mixer in an endless loop
+
 // ---- Many voices ------------------------------------------------------------------------------------------------------
 
 more_voices_that_must_tick_than_can_be_active :: (t: *Test) {

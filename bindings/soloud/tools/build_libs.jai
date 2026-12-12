@@ -13,7 +13,8 @@
 // bundled dr_wav, stb_vorbis and miniaudio, and the small C++ runtime in tools/soloud_shim.cpp, are then invisible to
 // the rest of the program. COFF has no such step, so on Windows the archive is plain objects over the /MD CRT.
 //
-// Changes to upstream: `fixed_core_3d` and `fixed_core` write changed copies of two of its files, which are compiled instead.
+// Changes to upstream: `fixed_core_3d`, `fixed_core`, `fixed_audio_source` and `fixed_wav_stream` write changed copies of
+// four of its files, which are compiled instead.
 // Upstream's documentation says what its 3D audio should do: docsrc/concepts3d.mmd gives OpenAL's formulas.
 //   Distance gain. `update3dVoices_internal` put it into each channel's volume and into the voice's, and the mixer multiplies
 //     the two, so a source at a tenth of the volume played at a hundredth. The channels now hold only the panning.
@@ -28,6 +29,14 @@
 //     mixed what the buffer still held, so the voice before it was heard twice, and uninitialized memory if there was none.
 //     It's cleared now. A step of more than a block, 512 samples, never got on, so the mixer went on forever. Upstream's
 //     limit is 4096, and lets NaN through. Such a voice is silent now.
+//   Loop points. `AudioSourceInstance::seek` is what goes back to one, and for looping it did four things wrong: it read what's
+//     before the loop point into the buffer that the mixer was writing the output to, counted samples at the rate that the
+//     play speed gives, not the source's own, rounded down, so that frame 15 at 44100 Hz became 14, and took the position
+//     that is heard for the one that is read. `seek_to_loop_point` goes around all four. `seek` itself is as it was, for
+//     those who call it, and a loop of a whole sound does just what it did.
+//   Seeking. Any number is a time now: below 0 and NaN are the start, and past the end is the end.
+//   Streams. WAV, FLAC and MP3 streams can be looped and sought, each with its decoder's own way, and an Ogg stream goes to the
+//     frame, where it went to the packet after it.
 //   Looping. The loop for inaudible voices that keep their place went on forever if there was nothing to play after the loop
 //     point. It stops now, as the one for audible voices does.
 //   Many voices. With more voices that must tick than can be active, and buses are such voices, `calcActiveVoices_internal`
@@ -46,8 +55,8 @@ URL    :: "https://github.com/jarikomppa/soloud/archive/e82fd32c1f62183922f08c14
 SHA256 :: "863c5a2501ac935fb88bb357b1375e50d75876dd1f37806f4045143f46dbf3f1";
 
 CPP_SOURCES :: string.[
-    // And core/soloud.cpp and core/soloud_core_3d.cpp, changed: see fixed_core and fixed_core_3d.
-    "core/soloud_audiosource.cpp", "core/soloud_bus.cpp",
+    // And core/soloud.cpp, core/soloud_core_3d.cpp and core/soloud_audiosource.cpp, changed: see fixed_core and those after it.
+    "core/soloud_bus.cpp",
     "core/soloud_core_basicops.cpp", "core/soloud_core_faderops.cpp", "core/soloud_core_filterops.cpp",
     "core/soloud_core_getters.cpp", "core/soloud_core_setters.cpp", "core/soloud_core_voicegroup.cpp",
     "core/soloud_core_voiceops.cpp", "core/soloud_fader.cpp", "core/soloud_fft.cpp", "core/soloud_fft_lut.cpp",
@@ -69,7 +78,7 @@ CPP_SOURCES :: string.[
     "audiosource/tedsid/sid.cpp", "audiosource/tedsid/soloud_tedsid.cpp", "audiosource/tedsid/ted.cpp",
     "audiosource/vic/soloud_vic.cpp",
     "audiosource/vizsn/soloud_vizsn.cpp",
-    "audiosource/wav/dr_impl.cpp", "audiosource/wav/soloud_wav.cpp", "audiosource/wav/soloud_wavstream.cpp",
+    "audiosource/wav/dr_impl.cpp", "audiosource/wav/soloud_wav.cpp", // and soloud_wavstream.cpp, from fixed_wav_stream
 
     "backend/null/soloud_null.cpp",
 ];
@@ -104,6 +113,8 @@ main :: () {
     for CPP_SOURCES array_add(*cpp, tprint("%/src/%", source, it));
     array_add(*cpp, fixed_core(source));
     array_add(*cpp, fixed_core_3d(source));
+    array_add(*cpp, fixed_audio_source(source));
+    array_add(*cpp, fixed_wav_stream(source));
     array_add(*cpp, c_api_without_openmpt(source));
     array_add(*cpp, "tools/soloud_shim.cpp");
 
@@ -271,7 +282,7 @@ END;
         .{ EXPONENTIAL, EXPONENTIAL_FIXED },
         .{ DELAY, DELAY_FIXED },
     ];
-    return changed_copy(source, "soloud_core_3d", changes);
+    return changed_copy(source, "core/soloud_core_3d", changes);
 }
 
 // src/core/soloud.cpp, which holds the mixer, with NaN and infinity kept out of the output.
@@ -288,6 +299,30 @@ fixed_core :: (source: string) -> string {
 	{
 		for (unsigned int i = 0; i < aCount; i++)
 			aBuffer[i] = finite_or_zero(aBuffer[i]);
+	}
+
+	// jai-libs: back to where a looping voice starts again. See the top of build_libs.jai.
+	static result seek_to_loop_point(AudioSourceInstance *aVoice)
+	{
+		float scratch[SAMPLE_GRANULARITY * MAX_CHANNELS]; // not the mixer's, which holds output
+		const unsigned int size = SAMPLE_GRANULARITY * MAX_CHANNELS;
+		if (!(aVoice->mLoopPoint > 0)) // and NaN
+			return aVoice->seek(0, scratch, size);
+
+		const double frame = floor(aVoice->mLoopPoint * aVoice->mBaseSamplerate + 0.5);
+		if (!(frame < 0x7fffff00)) // no such place
+			return INVALID_PARAMETER;
+
+		// seek() rounds down, so half a frame more is exact. From its own place it goes to the start first, and counts from there.
+		const double seconds = (frame + 0.5) / aVoice->mBaseSamplerate;
+		const float samplerate = aVoice->mSamplerate;
+		const double position = aVoice->mStreamPosition;
+		aVoice->mSamplerate = aVoice->mBaseSamplerate;
+		aVoice->mStreamPosition = seconds;
+		const result res = aVoice->seek(seconds, scratch, size);
+		aVoice->mSamplerate = samplerate;
+		aVoice->mStreamPosition = res == SO_NO_ERROR ? aVoice->mLoopPoint : position;
+		return res;
 	}
 
 	void panAndExpand(AudioSourceInstance *aVoice,
@@ -327,6 +362,30 @@ END;
 				}
 
 				// Handle panning and channel expansion (and/or shrinking)
+END;
+    LOOP :: #string END
+									while (readcount < SAMPLE_GRANULARITY && voice->seek(voice->mLoopPoint, mScratch.mData, mScratchSize) == SO_NO_ERROR)
+									{
+										voice->mLoopCount++;
+										int inc =
+END;
+    LOOP_FIXED :: #string END
+									while (readcount < SAMPLE_GRANULARITY && seek_to_loop_point(voice) == SO_NO_ERROR) // jai-libs
+									{
+										voice->mLoopCount++;
+										int inc =
+END;
+    TICK_SEEK :: #string END
+									while (readcount < SAMPLE_GRANULARITY && voice->seek(voice->mLoopPoint, mScratch.mData, mScratchSize) == SO_NO_ERROR)
+									{
+										voice->mLoopCount++;
+										readcount +=
+END;
+    TICK_SEEK_FIXED :: #string END
+									while (readcount < SAMPLE_GRANULARITY && seek_to_loop_point(voice) == SO_NO_ERROR) // jai-libs
+									{
+										voice->mLoopCount++;
+										readcount +=
 END;
     TICK_LOOP :: "										readcount += voice->getAudio(voice->mResampleData[0] + readcount, SAMPLE_GRANULARITY - readcount, SAMPLE_GRANULARITY);\n";
     TICK_LOOP_FIXED :: #string END
@@ -386,6 +445,8 @@ END;
         .{ STEP, STEP_FIXED },
         .{ TICK_STEP, TICK_STEP_FIXED },
         .{ REST, REST_FIXED },
+        .{ trim_right(LOOP, "\n"), trim_right(LOOP_FIXED, "\n") },
+        .{ trim_right(TICK_SEEK, "\n"), trim_right(TICK_SEEK_FIXED, "\n") },
         .{ TICK_LOOP, TICK_LOOP_FIXED },
         .{ MUST_TICK, MUST_TICK_FIXED },
         .{ LIVE, LIVE_FIXED },
@@ -395,20 +456,124 @@ END;
         .{ FROM_GLOBAL_FILTER, FROM_GLOBAL_FILTER_FIXED },
         .{ OUTPUT, OUTPUT_FIXED },
     ];
-    return changed_copy(source, "soloud", changes);
+    return changed_copy(source, "core/soloud", changes);
 }
 
-// Writes src/core/<name>.cpp with the changes to a copy next to it. Stops the build if what a change replaces isn't there
+// src/core/soloud_audiosource.cpp, with seeking that stays within the buffer.
+fixed_audio_source :: (source: string) -> string {
+    BELOW_ZERO :: "		double offset = aSeconds - mStreamPosition;\n";
+    BELOW_ZERO_FIXED :: #string END
+		if (!(aSeconds > 0)) // jai-libs: NaN and times before the start
+			aSeconds = 0;
+		double offset = aSeconds - mStreamPosition;
+END;
+    DISCARD :: "		int samples_to_discard = (int)floor(mSamplerate * offset);\n";
+    DISCARD_FIXED :: #string END
+		const double discard = floor(mSamplerate * offset); // jai-libs: a number that an int holds
+		int samples_to_discard = !(discard > 0) ? 0 : discard < 0x7fffffff ? (int)discard : 0x7fffffff;
+END;
+    changes := Change.[
+        .{ BELOW_ZERO, BELOW_ZERO_FIXED },
+        .{ DISCARD, DISCARD_FIXED },
+    ];
+    return changed_copy(source, "core/soloud_audiosource", changes);
+}
+
+// src/audiosource/wav/soloud_wavstream.cpp, with streams that can be looped and sought.
+fixed_wav_stream :: (source: string) -> string {
+    SEEK :: #string END
+	result WavStreamInstance::seek(double aSeconds, float* mScratch, unsigned int mScratchSize)
+	{
+		if (mCodec.mOgg)
+		{
+			int pos = (int)floor(mBaseSamplerate * aSeconds);
+END;
+    SEEK_FIXED :: #string END
+	result WavStreamInstance::seek(double aSeconds, float* mScratch, unsigned int mScratchSize)
+	{
+		// jai-libs: NaN and times before the start are the start, and a place at or past the end is the end.
+		if (!(aSeconds > 0))
+			aSeconds = 0;
+		const double place = floor(mBaseSamplerate * aSeconds);
+		const bool at_end = !(place < mParent->mSampleCount);
+		const unsigned int frame = at_end ? mParent->mSampleCount - 1 : (unsigned int)place;
+		if (mFile == NULL || mParent->mSampleCount == 0)
+			return INVALID_PARAMETER;
+		if (mParent->mFiletype == WAVSTREAM_OGG && mCodec.mOgg) // jai-libs: the type, as mCodec is a union
+		{
+END;
+    // stb_vorbis_seek leaves the rest of a packet to stb_vorbis_get_samples_*, and SoLoud calls stb_vorbis_get_frame_float.
+    OGG :: #string END
+			stb_vorbis_seek(mCodec.mOgg, pos);
+			// Since the position that we just sought to might not be *exactly*
+			// the position we asked for, we're re-calculating the position just
+			// for the sake of correctness.
+			mOffset = stb_vorbis_get_sample_offset(mCodec.mOgg);
+END;
+    OGG_FIXED :: #string END
+			// jai-libs: to the packet that holds the frame, and then past what's before it there.
+			if (!stb_vorbis_seek_frame(mCodec.mOgg, frame))
+			{
+				mOggFrameSize = mOggFrameOffset = 0;
+				return UNKNOWN_ERROR;
+			}
+			const unsigned int start = stb_vorbis_get_sample_offset(mCodec.mOgg);
+			mOggFrameSize = stb_vorbis_get_frame_float(mCodec.mOgg, NULL, &mOggOutputs);
+			mOggFrameOffset = at_end ? mOggFrameSize : frame - start;
+			if (mOggFrameOffset > mOggFrameSize)
+				mOggFrameOffset = mOggFrameSize;
+			mOffset = at_end ? mParent->mSampleCount : frame;
+END;
+    OTHERS :: "			return AudioSourceInstance::seek(aSeconds, mScratch, mScratchSize);\n";
+    OTHERS_FIXED :: #string END
+			// jai-libs: each decoder's own way. The general one decodes everything before the place, at each loop. The decoders
+			// stop at the last frame, so that is read to get to the end.
+			bool ok = false;
+			switch (mParent->mFiletype)
+			{
+			case WAVSTREAM_FLAC: ok = drflac_seek_to_pcm_frame(mCodec.mFlac, frame) != 0; break;
+			case WAVSTREAM_MP3: ok = drmp3_seek_to_pcm_frame(mCodec.mMp3, frame) != 0; break;
+			case WAVSTREAM_WAV: ok = drwav_seek_to_pcm_frame(mCodec.mWav, frame) != 0; break;
+			}
+			if (!ok)
+				return UNKNOWN_ERROR;
+			mOffset = frame;
+			if (at_end)
+			{
+				float last[MAX_CHANNELS];
+				getAudio(last, 1, 1);
+			}
+			mStreamPosition = aSeconds;
+			return 0;
+END;
+    FLAC :: "							aBuffer[k * aSamplesToRead + i + j] = tmp[j * mCodec.mFlac->channels + k];\n";
+    FLAC_FIXED :: "							aBuffer[k * aBufferSize + i + j] = tmp[j * mCodec.mFlac->channels + k]; // jai-libs: aBufferSize\n";
+    MP3 :: "							aBuffer[k * aSamplesToRead + i + j] = tmp[j * mCodec.mMp3->channels + k];\n";
+    MP3_FIXED :: "							aBuffer[k * aBufferSize + i + j] = tmp[j * mCodec.mMp3->channels + k]; // jai-libs: aBufferSize\n";
+    WAV :: "							aBuffer[k * aSamplesToRead + i + j] = tmp[j * mCodec.mWav->channels + k];\n";
+    WAV_FIXED :: "							aBuffer[k * aBufferSize + i + j] = tmp[j * mCodec.mWav->channels + k]; // jai-libs: aBufferSize\n";
+    changes := Change.[
+        .{ SEEK, SEEK_FIXED },
+        .{ OGG, OGG_FIXED },
+        .{ OTHERS, OTHERS_FIXED },
+        .{ FLAC, FLAC_FIXED },
+        .{ MP3, MP3_FIXED },
+        .{ WAV, WAV_FIXED },
+    ];
+    return changed_copy(source, "audiosource/wav/soloud_wavstream", changes);
+}
+
+// Writes src/<name>.cpp with the changes to a copy next to it. Stops the build if what a change replaces isn't there
 // exactly once, so that an upgrade can't silently leave one out.
 changed_copy :: (source: string, name: string, changes: [] Change) -> string {
-    text, ok := read_entire_file(tprint("%/src/core/%.cpp", source, name));
+    text, ok := read_entire_file(tprint("%/src/%.cpp", source, name));
     if !ok die("cannot read %.cpp", name);
     for changes {
         found, left, right := split_from_left(text, it.before);
         if !found || contains(right, it.before) die("%.cpp changed upstream: expected this once:\n%", name, it.before);
         text = join(left, it.after, right);
     }
-    path := tprint("%/src/core/%_fixed.cpp", source, name);
+    path := tprint("%/src/%_fixed.cpp", source, name);
     MARK :: "// Changed by jai-libs: see its bindings/soloud/tools/build_libs.jai. This isn't the original file.\n";
     if !write_entire_file(path, join(MARK, text)) die("cannot write %", path);
     return path;

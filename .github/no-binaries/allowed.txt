@@ -8,5 +8,6 @@ libs/midi/tests/fixtures/*.mid
 libs/testkit/tests/golden/*.f32
 bindings/kbtextshape/tests/fonts/*.ttf
 bindings/ffmpeg/tests/data/*.ivf
+bindings/soloud/tests/data/noise.*
 bindings/onnxruntime/tests/data/onnx_node/**/*.onnx
 bindings/onnxruntime/tests/data/onnx_node/**/*.pb

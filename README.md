@@ -93,7 +93,7 @@ Bindings, in [bindings/](bindings/):
 | [rnnoise](bindings/rnnoise/) | 🟢 | - | RNNoise noise suppression for voice |
 | [sherpa-onnx](bindings/sherpa-onnx/) | 🟢 | Int8 models [can lose words on some computers](bindings/sherpa-onnx/README.md#int8-models). Packages up to 2.0.3-8 prefer them, and the code here doesn't. Only [some kinds of model](bindings/sherpa-onnx/README.md#configs) are tested. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
 | [sodium](bindings/sodium/) | 🟢 | - | libsodium encryption, signatures, key exchange and password hashing |
-| [soloud](bindings/soloud/) | 🟡 | A [loop point above 0](bindings/soloud/README.md#upstreams-behavior-kept-as-it-is) doesn't loop cleanly, which is SoLoud's own bug. Its tests mix to memory, so playing on real hardware is untested. | SoLoud sound playback, mixing and synthesis |
+| [soloud](bindings/soloud/) | 🟢 | Its tests mix to memory, so playing on real hardware is untested. | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | - | libsoxr sample-rate conversion |
 | [sqlite](bindings/sqlite/) | 🟡 | SQLite itself is solid. **Don't use the ORM yet for data you can't lose:** [known problems](bindings/sqlite/README.md#known-problems). | SQLite, with an ORM, full-text search and user functions |
 | [taglib](bindings/taglib/) | 🔴 | **Saving can destroy a file's audio**, so [work on copies](bindings/taglib/README.md#quick-start). Only MP3, WAV and FLAC are tested. | TagLib audio metadata reading and writing |
