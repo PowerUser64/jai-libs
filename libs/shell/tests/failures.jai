@@ -382,12 +382,262 @@ a_job_that_ended_in_time_did_not_time_out :: (t: *Test) {
     expect_equal(result.stages[1].exit_code, 3);
 } @test @timeout(60)
 
+a_timeout_is_exact_and_says_what_held_it_up :: (t: *Test) {
+    child := build_child(t);
+    // The program ends at once, and the Jai stage 150 ms after the time is up. A machine that's just then too busy to look in between
+    // can take that for a job that had ended, so it has a few tries.
+    slow :: (line: string) -> string { sleep_milliseconds(650); return line; }
+    result: Shell_Result;
+    error: string;
+    for 1..5 {
+        p := cmd(child, "args", "x") | map_lines(slow);
+        p.timeout_ms = 500;
+        free_result(*result);
+        result, error = capture(p);
+        if result.status == .TIMED_OUT break;
+    }
+    expect_equal(result.status, Shell_Status.TIMED_OUT);
+    expect(contains(error, "`map_lines` (stage 2 of 2) timed out after 500 ms: it hadn't finished"), error);
+    expect(!contains(error, "stage 1"), error);
+    expect_equal(result.stages[0].status, Shell_Status.EXITED);
+    expect_equal(result.stages[1].status, Shell_Status.TIMED_OUT);
+    free_result(*result);
+    // And when all stages have ended, the one that left something behind is named.
+    #if OS != .WINDOWS {
+        a := cmd("sh", "-c", "sleep 20 > /dev/null & exit 0");
+        a.stdin = NULL_DEVICE;
+        a.stderr = CAPTURE;
+        q := a | cmd(child, "count");
+        q.timeout_ms = 500;
+        result = fails_with(q, "timed out after 500 ms: `sh -c ");
+        expect_equal(result.stages[1].status, Shell_Status.EXITED);
+        free_result(*result);
+    }
+} @test @timeout(60)
+
+// Once the time is up, a thread that has only to read what's there isn't a reason to call it a timeout. Asked of the procedure that
+// decides it, since no test can choose such a moment.
+what_is_only_catching_up :: (t: *Test) {
+    child := build_child(t);
+    text, error := output(cmd(child, "catching-up"));
+    expect_equal(error, "");
+    expect(!contains(text, "WRONG") && wc(text).lines == 13, text);
+    free(text);
+} @test
+
+make_pipe :: (dir: string, name: string) -> string {
+    path := inside(tprint("%/%", dir, name));
+    _, error := run(cmd("mkfifo", path));
+    expect_equal(error, "");
+    return path;
+}
+
+// A program has the named pipe itself, so nothing is read on its behalf, and what it leaves is there for the next.
+readers_of_a_named_pipe_in_turn :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    pipe := make_pipe(dir, "pipe");
+    ready := inside(tprint("%/ready", dir));
+    writer, error := start(cmd("sh", "-c", "exec 3<>\"$0\"; printf AAAAABBBBBCCCCC >&3; : > \"$1\"; sleep 30", pipe, ready));
+    expect_equal(error, "");
+    defer close(*writer);
+    began := current_time_monotonic();
+    while !file_exists(ready) && to_milliseconds(current_time_monotonic() - began) < 10_000 sleep_milliseconds(5);
+    for string.["AAAAA", "BBBBB", "CCCCC"] {
+        c := cmd(child, "head", "5");
+        c.stdin = from_file(pipe);
+        c.timeout_ms = 10_000;
+        text, text_error := output(c);
+        expect_equal(text_error, "");
+        expect_equal(text, it);
+        free(text);
+    }
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+// The other end can come at any time, to a program or a Jai stage, and it gets a pipe that waits like any other.
+named_pipes_whose_other_end_comes_late :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    pipe := make_pipe(dir, "pipe");
+    stages := Shell_Pipeline.[to_pipeline(cmd(child, "cat")), to_pipeline(map_lines(same_line))];
+    for p: stages {
+        // As input: nobody for a while, then a writer that has nothing to say at first.
+        q := p;
+        q.stdin = from_file(pipe);
+        q.timeout_ms = 20_000;
+        job, error := start(q, capture_output = true);
+        expect_equal(error, "");
+        sleep_milliseconds(200);
+        expect(is_running(*job), "it didn't wait for a writer");
+        _, error = run(cmd("sh", "-c", "exec > \"$0\"; sleep 0.4; echo late", pipe));
+        expect_equal(error, "");
+        result, wait_error := wait(*job);
+        expect_equal(wait_error, "");
+        expect_equal(result.output, "late\n");
+        free_result(*result);
+        #if OS == .LINUX {
+            // One that has come and gone between two looks, with nothing to say, was there all the same. (macOS can't tell.)
+            job, error = start(q, capture_output = true);
+            expect_equal(error, "");
+            sleep_milliseconds(50);
+            _, error = run(cmd("sh", "-c", ": > \"$0\"", pipe));
+            expect_equal(error, "");
+            result, wait_error = wait(*job);
+            expect_equal(wait_error, "");
+            expect_equal(result.output, "");
+            free_result(*result);
+        }
+        // As output: nobody for a while, then a reader that takes nothing at first, so the pipe fills.
+        big := talloc_string(1_000_000);
+        memset(big.data, #char "x", big.count);
+        big[big.count - 1] = #char "\n";
+        q = p;
+        q.stdin = from_text(big);
+        q.stdout = to_file(pipe);
+        q.timeout_ms = 20_000;
+        job, error = start(q);
+        expect_equal(error, "");
+        sleep_milliseconds(200);
+        expect(is_running(*job), "it didn't wait for a reader");
+        text: string;
+        text, error = output(cmd("sh", "-c", "(sleep 0.4; wc -c) < \"$0\"", pipe));
+        expect_equal(error, "");
+        expect_equal(trim(text), "1000000");
+        free(text);
+        result, wait_error = wait(*job);
+        expect_equal(wait_error, "");
+    }
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+// One program both reads a named pipe and writes another, for someone who talks to it through them.
+a_coprocess_on_named_pipes :: (t: *Test) {
+    dir := scratch(t);
+    to, from := make_pipe(dir, "to"), make_pipe(dir, "from");
+    c := cmd("sh", "-c", "while read x; do echo \"<$x>\"; done");
+    c.stdin = from_file(to);
+    c.stdout = to_file(from);
+    c.timeout_ms = 20_000;
+    job, error := start(c);
+    expect_equal(error, "");
+    other := cmd("sh", "-c", "exec 3>\"$0\" 4<\"$1\"; for i in 1 2 3; do echo $i >&3; read y <&4; echo $y; done", to, from);
+    other.timeout_ms = 20_000;
+    text: string;
+    text, error = output(other);
+    expect_equal(error, "");
+    expect_equal(text, "<1>\n<2>\n<3>");
+    free(text);
+    _, error = wait(*job);
+    expect_equal(error, "");
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+// What's wrong with a command is told at once, not once someone has come to its named pipe.
+a_missing_program_does_not_wait_for_a_named_pipe :: (t: *Test) {
+    dir := scratch(t);
+    pipe := make_pipe(dir, "pipe");
+    for Shell_Redirect.[to_file(pipe), from_file(pipe)] {
+        c := cmd("jai-shell-surely-no-such-program");
+        if it.kind == .WRITE_FILE c.stdout = it; else c.stdin = it;
+        c.timeout_ms = 10_000;
+        result := fails_with(to_pipeline(c), "no `jai-shell-surely-no-such-program` on PATH");
+        expect_equal(result.status, Shell_Status.NOT_STARTED);
+        job, error := start(c);
+        expect(contains(error, "no `jai-shell-surely-no-such-program` on PATH"), error);
+        expect(!job.state, "there's a job with nothing in it");
+        close(*job);
+        // The folder it's to run in, too.
+        c = cmd("cat");
+        c.dir = tprint("%/missing", dir);
+        if it.kind == .WRITE_FILE c.stdout = it; else c.stdin = it;
+        c.timeout_ms = 10_000;
+        fails_with(to_pipeline(c), "doesn't exist");
+    }
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+waiting_for_a_named_pipe_can_be_ended :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    pipe := make_pipe(dir, "pipe");
+    started := inside(tprint("%/started", dir));
+    c := cmd("sh", "-c", ": > \"$0\"; cat", started);
+    for Shell_Redirect.[to_file(pipe), from_file(pipe)] {
+        why := ifx it.kind == .WRITE_FILE then tprint("it was waiting for someone to read the named pipe %", pipe) else tprint("it was waiting for someone to write to the named pipe %", pipe);
+        stages := Shell_Pipeline.[to_pipeline(c), to_pipeline(map_lines(same_line))];
+        for p: stages {
+            q := p;
+            q.stdin = NULL_DEVICE;
+            if it.kind == .WRITE_FILE q.stdout = it; else q.stdin = it;
+            // Nothing to wait for: closing one is at once, where a kill otherwise gives pipes a second. (The best of three, on a busy machine.)
+            best := 1_000_000;
+            for 1..3 {
+                job, error := start(q);
+                expect_equal(error, "");
+                began := current_time_monotonic();
+                close(*job);
+                best = min(best, to_milliseconds(current_time_monotonic() - began));
+            }
+            expect(best < 700, tprint("closing it took % ms", best));
+            // A kill is told from its having done well.
+            job, error := start(q);
+            expect_equal(error, "");
+            sleep_milliseconds(20);
+            kill(*job);
+            result, wait_error := wait(*job);
+            expect(contains(wait_error, why), wait_error);
+            expect(result.exit_code != 0);
+            // And so is a timeout.
+            q.timeout_ms = 200;
+            result = fails_with(q, why);
+            expect_equal(result.status, Shell_Status.TIMED_OUT);
+        }
+    }
+    // Nor does any of it start when someone comes after all.
+    job, error := start(cmd("sh", "-c", "exec 3<>\"$0\"; sleep 0.3", pipe));
+    expect_equal(error, "");
+    wait(*job);
+    expect(!file_exists(started), "a job that was ended started its program");
+    // With two, the one that nobody has come to is named.
+    other := make_pipe(dir, "other");
+    d := cmd("cat");
+    d.stdin = from_file(pipe);
+    d.stdout = to_file(other);
+    d.timeout_ms = 700;
+    writer: Shell_Job;
+    writer, error = start(cmd("sh", "-c", "exec 3<>\"$0\"; sleep 30", pipe));
+    expect_equal(error, "");
+    fails_with(to_pipeline(d), tprint("someone to read the named pipe %", other));
+    close(*writer);
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
+// If it's gone by the time someone could have come, that's an error, and no ordinary file takes its place.
+a_named_pipe_that_is_removed :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    pipe := make_pipe(dir, "pipe");
+    stages := Shell_Pipeline.[to_pipeline(cmd(child, "args", "x")), to_pipeline(map_lines(same_line))];
+    for p: stages {
+        q := p;
+        q.stdin = NULL_DEVICE;
+        q.stdout = to_file(pipe);
+        q.timeout_ms = 10_000;
+        job, error := start(q);
+        expect_equal(error, "");
+        moved := inside(tprint("%/moved", dir));
+        _, error = run(cmd("mv", pipe, moved));
+        expect_equal(error, "");
+        result, wait_error := wait(*job);
+        expect(contains(wait_error, "can't open") && contains(wait_error, "for writing"), wait_error);
+        expect(result.exit_code != 0 || result.status != .EXITED);
+        expect(!file_exists(pipe), "a file took the named pipe's place");
+        _, error = run(cmd("mv", moved, pipe));
+        expect_equal(error, "");
+    }
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
 named_pipes :: (t: *Test) {
     child := build_child(t);
     dir := scratch(t);
-    pipe := inside(tprint("%/pipe", dir));
-    _, error := run(cmd("mkfifo", pipe));
-    expect_equal(error, "");
+    pipe := make_pipe(dir, "pipe");
+    error: string;
     quick :: (p: Shell_Pipeline) -> Shell_Pipeline { q := p; q.timeout_ms = 20_000; return q; }
     check :: (p: Shell_Pipeline, want: string, loc := #caller_location) {
         text, error := output(quick(p));

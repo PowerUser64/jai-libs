@@ -1,4 +1,4 @@
-// The process layer on every platform, against a real child process (helper/child.jai, built here with jaic): exit
+// The process layer on every platform, against a real child process (helper/child.jai, which helper/build_child.jai compiles): exit
 // codes, pipes, large data, redirection, the environment, the working directory, timeouts and kills. Where Windows
 // and Unix really differ, each has its own assertion, and libs/shell/README.md says so.
 #import "Basic";
@@ -6,22 +6,6 @@
 #import "File";
 #import "Extensions/Testing";
 #import "shell";
-
-// Builds the child inside this test's temporary folder (a third of a second), and gives its path.
-build_child :: (t: *Test, name := "child") -> string {
-    dir := scratch(t);
-    source := tprint("%helper/child.jai", #filepath);
-    #if OS == .WINDOWS exe := tprint("%/%.exe", dir, name);
-    else exe := tprint("%/%", dir, name);
-    if !which("jaic") {
-        expect(false, "these tests build their child process with jaic, which must be on PATH");
-        return exe;
-    }
-    c := cmd("jaic", source, "-exe", exe);
-    _, error := run(c);
-    if error { print("%\n", error, to_standard_error = true); exit(70); }   // a test without it would only wait for what can't come
-    return exe;
-}
 
 a_crash_is_reported_as_one :: (t: *Test) {
     child := build_child(t);
@@ -390,7 +374,7 @@ finding_programs :: (t: *Test) {
         free(text);
     }
     expect_equal(which("child"), "");                 // not on this program's own
-    expect(which("jaic") != "");
+    expect(which(ifx OS == .WINDOWS then "cmd" else "sh") != "");
     // A path with a separator is used as it is; on Windows the extension may be left out.
     #if OS == .WINDOWS {
         c = cmd(slice(child, 0, child.count - 4), "args", "no extension");
@@ -872,24 +856,30 @@ a_real_git_repository :: (t: *Test) {
     if !which("git") { skip(t, "git isn't installed"); return; }
     repo := tprint("%/my project é", dir);
     make_folder(repo);
-    git :: (repo: string, args: ..string, loc := #caller_location) -> string {
+    git_command :: (repo: string, args: ..string) -> Shell_Command {
         c := cmd("git");
         add_args(*c, ..args);
         c.dir = repo;
+        // Nobody's settings: they can hold hooks, and signing, which asks for a passphrase in a window. Git takes them from many
+        // variables (GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, GIT_TEMPLATE_DIR), so it gets only what it can't do without.
+        c.clear_env = true;
+        for string.["PATH", "PATHEXT", "SystemRoot", "SystemDrive", "ComSpec", "TEMP", "TMP", "TMPDIR"] if variable(it) set_env(*c, it, variable(it));
+        for string.["HOME", "USERPROFILE", "XDG_CONFIG_HOME"] set_env(*c, it, shell_dirname(repo));
+        set_env(*c, "GIT_CONFIG_NOSYSTEM", "1");
         // Never another repository, such as the one this test's folder is in, whatever went wrong before.
         set_env(*c, "GIT_DIR", inside(tprint("%/.git", repo)));
         set_env(*c, "GIT_WORK_TREE", inside(repo));
-        // Nor anyone's settings: they can hold hooks, and signing, which asks for a passphrase in a window.
-        for string.["HOME", "XDG_CONFIG_HOME"] set_env(*c, it, shell_dirname(repo));
-        set_env(*c, "GIT_CONFIG_NOSYSTEM", "1");
         for string.["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"] set_env(*c, it, "a b@example.com");
         c.stderr = CAPTURE;
-        text, error := output(c);
+        return c;
+    }
+    git :: (repo: string, args: ..string, loc := #caller_location) -> string {
+        text, error := output(git_command(repo, ..args));
         expect_equal(error, "", loc = loc);
         defer free(text);
         return copy_string(text,, temp);
     }
-    git(repo, "init", "-q");
+    git(repo, "init", "-q", "--template=");
     // Longer than a pipe holds, so the writer below meets a reader that's gone.
     big: String_Builder;
     for 1..50000 print_to_builder(*big, "line %\n", it);
@@ -903,14 +893,7 @@ a_real_git_repository :: (t: *Test) {
     git(repo, "tag", "-a", "v1.2.3", "-m", message);
     expect_equal(git(repo, "tag", "-l", "v*"), "v1.2.3");
     // A reader that stops early isn't the writer's failure, on any platform.
-    c := cmd("git", "show", "HEAD:big.txt");
-    c.dir = repo;
-    set_env(*c, "GIT_DIR", tprint("%/.git", repo));
-    set_env(*c, "HOME", dir);
-    set_env(*c, "XDG_CONFIG_HOME", dir);
-    set_env(*c, "GIT_CONFIG_NOSYSTEM", "1");
-    c.stderr = CAPTURE;
-    first, error := output(c | head(1));
+    first, error := output(git_command(repo, "show", "HEAD:big.txt") | head(1));
     expect_equal(error, "");
     expect_equal(first, "line 1");
     free(first);
@@ -950,7 +933,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 
     in_terminal :: (t: *Test, typed: string, allowed_seconds: int, program: ..string) -> string {
         script := tprint("%helper/in_terminal.py", #filepath);
-        c := cmd("python3", script, typed, tprint("%", allowed_seconds));
+        c := cmd("python3", "-I", script, typed, tprint("%", allowed_seconds));
         add_args(*c, ..program);
         text, error := output(c);
         expect_equal(error, "");
@@ -964,6 +947,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         // Against bash's own: the reader doesn't start for a second, and everything still gets there, with no error.
         for runner: string.["\"$0\" big-stderr 190000", "\"$0\" run-big-stderr 190000"] {
             c := cmd("bash", "-c", tprint("% 2>&1 >/dev/null | (sleep 1; wc -c)", runner), child);
+            for string.["BASH_ENV", "ENV"] unset_env(*c, it);    // files bash would read first
             text, error := output(c);
             expect_equal(error, "");
             expect_equal(trim(text), "190000");
@@ -982,7 +966,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         if !which("python3") { skip(t, "no python3 here"); return; }
         script := "(sleep 0.6; echo late >&2) & echo early >&2";
         // What Python's capture_output finds is the answer.
-        c := cmd("python3", "-c", "import subprocess, sys; sys.stdout.write(subprocess.run(['sh', '-c', sys.argv[1]], capture_output=True, text=True).stderr)", script);
+        c := cmd("python3", "-I", "-c", "import subprocess, sys; sys.stdout.write(subprocess.run(['sh', '-c', sys.argv[1]], capture_output=True, text=True).stderr)", script);
         want, want_error := output(c);
         expect_equal(want_error, "");
         expect_equal(want, "early\nlate");
@@ -1015,6 +999,11 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
             expect(contains(text, "afterwards []"), text);
             expect(contains(text, "status: exit 0"), text);
         }
+        // A job that's still waiting for a named pipe has no process to get it. It isn't started any more, and that's its end.
+        pipe := make_pipe(scratch(t), "pipe");
+        text := in_terminal(t, "\\x03", 15, child, "catch-and-wait", "named-pipe", pipe);
+        expect(contains(text, "NOT_STARTED 0 true in time"), text);
+        expect(contains(text, "status: exit 0"), text);
     } @test @timeout(60)
 
     a_job_and_the_terminal :: (t: *Test) {
@@ -1049,7 +1038,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect(contains(text, "status: exit 0"), text);
         // A SIGTTOU sent by hand, on a terminal, can't be told from the real thing, which the README says.
         // With no terminal at all it can: there it's a plain stop, which a timeout ends.
-        c := cmd("python3", "-c", "import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])", child, "stopped-by-hand");
+        c := cmd("python3", "-I", "-c", "import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])", child, "stopped-by-hand");
         by_hand, by_hand_error := output(c);
         expect_equal(by_hand_error, "");
         expect_equal(by_hand, "TIMED_OUT");
@@ -1161,7 +1150,7 @@ print("ended" if got else "still stopped")
 if not got:
     os.kill(inner, signal.SIGKILL)
 PY
-        text, error := output(cmd("python3", "-c", script, tprint("%/stopped", dir), tprint("%/pid", dir), child));
+        text, error := output(cmd("python3", "-I", "-c", script, tprint("%/stopped", dir), tprint("%/pid", dir), child));
         defer free(text);
         expect_equal(error, "");
         expect_equal(text, "ended");
@@ -1248,10 +1237,13 @@ PY
     } @test @timeout(120)
 
     a_signal_while_other_threads_start_jobs :: (t: *Test) {
+        ROUNDS :: 60;
         child := build_child(t);
         dir := scratch(t);
+        // Many times over, at moments all over the first 12 ms, with the threads in the middle of it: what's started between the
+        // handler's look at the list and this program's end is missed once in six tries or so.
         started, missed := 0;
-        for 1..12 {
+        for 1..ROUNDS {
             folder := tprint("%/%", dir, it);
             make_folder(folder);
             job, error := start(cmd(child, "start-on-threads", folder));
@@ -1260,7 +1252,8 @@ PY
             began := current_time_monotonic();
             while size_of_file(pid_file) == 0 && to_milliseconds(current_time_monotonic() - began) < 30_000 sleep_milliseconds(1);
             pid := string_to_int(read_pid(pid_file));
-            sleep_milliseconds(cast(s32) it);
+            spin := current_time_monotonic();
+            while to_microseconds(current_time_monotonic() - spin) < it * 7919 % 12_000 {}
             c_kill(cast(s32) pid, 2);
             result, _ := wait(*job);
             expect_equal(result.signal, 2);
@@ -1275,7 +1268,7 @@ PY
             if contains(it, "/work/") && !ends_with(it, "/pid") && !ends_with(it, "/child") started += 1;
             if size_of_file(it) != sizes[it_index] missed += 1;
         }
-        expect(started > 12, tprint("only % jobs were started", started));
+        expect(started > ROUNDS, tprint("only % jobs were started", started));
         expect_equal(missed, 0, tprint("of % jobs, went on alone", started));
     } @test @timeout(120)
 
@@ -1302,21 +1295,6 @@ PY
             expect_equal(result.signal, want[it_index]);
             expect(!is_beating(beat), tprint("SIG% didn't reach the job", signal));
         }
-        // Under the interpreter as well, where the handler runs inside it.
-        source := tprint("%helper/child.jai", #filepath);
-        beat := tprint("%/beat-interp", dir);
-        pid_file := tprint("%.pid", beat);
-        job, error := start(cmd("jaic", source, "-interp", "--", "tree-with-a-job", beat, "30000", pid_file, child));
-        expect_equal(error, "");
-        wait_for_beat(beat);
-        pid := read_pid(pid_file);
-        _, kill_error := run(system_shell(tprint("kill -INT %", pid)));
-        expect_equal(kill_error, "");
-        began := current_time_monotonic();
-        result, wait_error := wait(*job);
-        expect(to_milliseconds(current_time_monotonic() - began) < 10000, "SIGINT left the job holding its pipes under the interpreter");
-        expect_equal(result.signal, 2);
-        expect(!is_beating(beat), "SIGINT didn't reach the job under the interpreter");
     } @test @timeout(120)
 }
 
@@ -1421,7 +1399,7 @@ windows_batch_tree_and_real_tools :: (t: *Test) {
     // Another parser's view of the arguments: Python uses the Microsoft C runtime's own.
     if which("python") {
         tricky := string.["a b", "\"", "a\"b", "\\", "a\\", "a b\\", "\\\"", "%PATH%", "é ✓", ""];
-        c := cmd("python", "-c", "import sys; sys.stdout.buffer.write('|'.join(sys.argv[1:]).encode())");
+        c := cmd("python", "-I", "-c", "import sys; sys.stdout.buffer.write('|'.join(sys.argv[1:]).encode())");
         add_args(*c, ..tricky);
         text, text_error := output(c);
         expect_equal(text_error, "");

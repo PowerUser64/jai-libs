@@ -81,7 +81,7 @@ os_write_all :: (fd: Fd, data: *u8, count: int) -> bool {
     return true;
 }
 
-// Opening a pipe never waits here, so these never ask for a relay.
+// Opening a pipe never waits here, so these never say that nobody's at its other end.
 os_open_read :: (path: string) -> Fd, error: string, named_pipe: bool {
     h := CreateFileW(wide(path), GENERIC_READ, FILE_SHARE_ALL, null, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, null);
     if h == INVALID_HANDLE return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text()), false;
@@ -95,7 +95,22 @@ os_open_write :: (path: string, append: bool) -> Fd, error: string, nobody_reads
     return h, "", false;
 }
 
-os_relay :: (input: *Fd, output: *Fd, path: string, stop: *bool) -> error: string { return ""; }
+os_open_for_reader :: (path: string) -> Fd, error: string, nobody_reads: bool {
+    fd, error, _ := os_open_write(path, true);
+    return fd, error, false;
+}
+os_has_writer :: (fd: Fd, probe: [2] Fd) -> bool { return true; }
+os_open_probe :: (probe: *[2] Fd) -> error: string { return ""; }
+os_give_away :: (fd: Fd) {}
+
+// Whether the other ends of a pipe that this program reads have all been closed, so that only what's in it is left to read. While
+// something is in it, that can't be told, so that's taken for it, for as long as reading what a pipe holds can take.
+os_nobody_writes :: (fd: Fd, late_ms: int) -> bool {
+    available: u32;
+    if !PeekNamedPipe(fd, null, 0, null, *available, null) return GetLastError() == ERROR_BROKEN_PIPE;
+    return available > 0 && late_ms < 200;
+}
+os_nobody_reads :: (fd: Fd) -> bool { return false; }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
     fd: Fd;
@@ -448,6 +463,7 @@ kernel32 :: #system_library "kernel32";
 GetStdHandle :: (which: u32) -> *void #foreign kernel32;
 CreatePipe :: (read: **void, write: **void, attributes: *void, size: u32) -> s32 #foreign kernel32;
 CloseHandle :: (h: *void) -> s32 #foreign kernel32;
+PeekNamedPipe :: (h: *void, buffer: *void, size: u32, read: *u32, available: *u32, left: *u32) -> s32 #foreign kernel32;
 ReadFile :: (h: *void, buffer: *void, count: u32, got: *u32, overlapped: *void) -> s32 #foreign kernel32;
 WriteFile :: (h: *void, buffer: *void, count: u32, wrote: *u32, overlapped: *void) -> s32 #foreign kernel32;
 CreateFileW :: (name: *u16, access: u32, share: u32, security: *void, disposition: u32, flags: u32, template: *void) -> *void #foreign kernel32;

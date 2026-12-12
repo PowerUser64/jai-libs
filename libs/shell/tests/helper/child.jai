@@ -1,6 +1,6 @@
-// A small program for tests/processes.jai to run as a real child process, built by the tests with jaic, so the same
-// checks run on every platform with no outside tools. Its standard handles are used directly, unbuffered, so a closed
-// pipe is seen at the very write that hits it. The first argument says what to do.
+// A small program for tests/processes.jai to run as a real child process. helper/build_child.jai compiles it along with the
+// tests, so the same checks run on every platform with no outside tools. Its standard handles are used directly, unbuffered, so a
+// closed pipe is seen at the very write that hits it. The first argument says what to do.
 #import "Basic";
 #import "String";
 #import "File";
@@ -113,6 +113,39 @@ main :: () {
             c.stderr = INHERIT;
             job, error := start(c);
             if error fail(error);
+        case "catching-up";
+            // What counts as only catching up once the time is up: see [only_catching_up]. Each answer with what it should be.
+            check :: (what: string, got: bool, want: bool) { out(tprint("% %\n", what, ifx got == want then "ok" else "WRONG")); }
+            p: Pump;
+            idle :: (thread: *Thread) -> s64 { sleep_milliseconds(60_000); return 0; }
+            thread_init(*p.thread, idle);
+            thread_start(*p.thread);
+            for Pump_Kind.[.COLLECT, .TEE_TAIL] {
+                p.kind = it;
+                write_end: Fd;
+                p.input, write_end = os_pipe();
+                check("empty, with a writer:", only_catching_up(*p, 0), false);
+                os_write_all(write_end, "x".data, 1);
+                // On Windows, what's in the pipe hides whether there's a writer.
+                check("holding data, with a writer:", only_catching_up(*p, 0), OS == .WINDOWS);
+                check("and late:", only_catching_up(*p, 1000), false);
+                os_close(*write_end);
+                check("holding data, no writer:", only_catching_up(*p, 0), true);
+                buffer: [4] u8;
+                os_read(p.input, buffer.data, 4);
+                check("empty, no writer:", only_catching_up(*p, 1000), true);
+                os_close(*p.input);
+            }
+            p.kind = .FEED;
+            read_end: Fd;
+            read_end, p.output = os_pipe();
+            check("feeding a reader:", only_catching_up(*p, 0), false);
+            os_close(*read_end);
+            check("feeding nobody:", only_catching_up(*p, 0), OS != .WINDOWS);
+            p.kind = .FILTER;
+            check("a Jai stage:", only_catching_up(*p, 0), false);
+            p.kind = .OPENER;
+            check("what starts a process:", only_catching_up(*p, 0), true);
         case "leave-behind-holding-stdout";
             // The same with stdout, which the test captures. The first thing written is this process's number.
             #if OS != .WINDOWS write_entire_file(rest[2], tprint("%", c_getpid()));
@@ -143,6 +176,7 @@ main :: () {
             c := cmd(args[0], "sleep", "20000");
             if rest[0] == "stopped" c = cmd("sh", "-c", "kill -STOP $$");
             if rest[0] == "draining" c = cmd("sh", "-c", "\"$0\" sleep-taking-interrupts 20000 & exit 0", args[0]);
+            if rest[0] == "named-pipe" c.stdin = from_file(rest[1]);     // which nobody ever writes to
             result: Shell_Result;
             error: string;
             began := current_time_monotonic();
@@ -441,7 +475,7 @@ copy_input :: (limit: int) {
 
     starter_program, starter_folder: string;
     starter :: (thread: *Thread) -> s64 {
-        for 1..30 {
+        for 1..40 {
             c := cmd(starter_program, "beat", tprint("%/%-%", starter_folder, thread.index, it), "20000");
             c.stdin = NULL_DEVICE;
             c.stdout = NULL_DEVICE;
@@ -454,10 +488,10 @@ copy_input :: (limit: int) {
     unix_command :: (args: [] string, rest: [] string) -> bool {
         if args[1] == {
             case "start-on-threads";
-                // Four threads start jobs as fast as they can, and whichever thread the signal comes to isn't all of them.
+                // Eight threads start jobs as fast as they can, and whichever thread the signal comes to isn't all of them.
                 for s32.[1, 2, 3, 15] c_signal(it, null);
                 starter_program, starter_folder = args[0], rest[0];
-                threads: [4] Thread;
+                threads: [8] Thread;
                 for *threads { thread_init(it, starter, temporary_storage_size = 1_000_000); thread_start(it); }
                 write_entire_file(tprint("%/pid", rest[0]), tprint("%", c_getpid()));
                 sleep_milliseconds(30000);

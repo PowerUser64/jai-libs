@@ -172,71 +172,61 @@ clear_nonblocking :: (fd: Fd) {
     if flags >= 0 c_fcntl(fd, F_SETFL, flags & ~O_NONBLOCK);
 }
 
-// Moves data from or to a named pipe, between it and the pipe of a stage, until either side has gone or `stop` is set. With
-// `path`, that's the named pipe to write to, opened here as soon as it has a reader.
-os_relay :: (input: *Fd, output: *Fd, path: string, stop: *bool) -> error: string {
-    if path {
-        while true {
-            if stop.* return "";
-            // Without O_CREAT: if it's been removed, an ordinary file isn't wanted in its place.
-            fd := c_open(temp_c_string(path), O_WRONLY | O_CLOEXEC | O_NONBLOCK);
-            if fd >= 0 {
-                error: string;
-                output.*, error = above_standard(fd);
-                if error return error;
-                break;
-            }
-            reason := os_error_text();
-            if !may_write_named_pipe(path) return tprint("can't open % for writing: %", path, reason);
-            sleep_milliseconds(FIFO_TICK_MS);
-            reset_temporary_storage();
-        }
-        os_prepare_stoppable_write(output.*);
-        os_no_sigpipe(output.*);
-    } else {
-        os_no_sigpipe(output.*);
-        os_prepare_stoppable_write(output.*);
-        #if OS == .MACOS {
-            // There, reading one that nobody has opened for writing yet gives the end of the data. Being able to wait, or
-            // data, shows that someone has. (One who opens and closes it at once, writing nothing, can go unseen.)
-            while true {
-                if stop.* || reader_has_gone(output.*) return "";
-                item := Poll_Fd.{fd = input.*, events = POLLIN};
-                if c_poll(*item, 1, 0) == 0 break;
-                first: u8;
-                n := c_read(input.*, *first, 1);
-                if n > 0 {
-                    written, error := os_write_all_stoppable(output.*, *first, 1, stop);
-                    if written != .ALL return error;
-                    break;
-                }
-                sleep_milliseconds(FIFO_TICK_MS);
-            }
-        }
+// As os_open_write, once more, for a named pipe that had no reader. Without O_CREAT: if it's been removed, an ordinary file
+// isn't wanted in its place.
+os_open_for_reader :: (path: string) -> Fd, error: string, nobody_reads: bool {
+    fd := c_open(temp_c_string(path), O_WRONLY | O_CLOEXEC | O_NONBLOCK);
+    if fd >= 0 {
+        high, error := above_standard(fd);
+        return high, error, false;
     }
-    buffer: [65536] u8;
-    while true {
-        // Both ends are watched: a program that stopped reading (`head`) has no use for a pipe that others keep open.
-        items := Poll_Fd.[.{fd = input.*, events = POLLIN}, .{fd = output.*}];
-        if stop.* return "";
-        if c_poll(items.data, 2, POLL_TICK_MS) <= 0 continue;
-        if items[1].revents & (POLLERR | POLLHUP | POLLNVAL) return "";
-        if !items[0].revents continue;
-        n, read_error := os_read_stoppable(input.*, buffer.data, buffer.count, stop);
-        if read_error return tprint("reading a named pipe failed: %", read_error);
-        if n <= 0 return "";
-        written, error := os_write_all_stoppable(output.*, buffer.data, n, stop);
-        if written == .FAILED return tprint("passing on what a named pipe gave or takes failed: %", error);
-        if written != .ALL return "";
-    }
-    return "";
+    reason := os_error_text();
+    if may_write_named_pipe(path) return INVALID_FD, "", true;
+    return INVALID_FD, tprint("can't open % for writing: %", path, reason), false;
 }
 
-#if OS == .MACOS {
-    reader_has_gone :: (fd: Fd) -> bool {
-        item := Poll_Fd.{fd = fd};
-        return c_poll(*item, 1, 0) > 0 && (item.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0;
+// For a program that gets what was opened without waiting.
+os_give_away :: (fd: Fd) { clear_nonblocking(fd); }
+
+// Whether anyone has opened the named pipe for writing, or had, since `fd` was opened for reading. Takes nothing out of it.
+#if OS == .LINUX {
+    // tee copies from one pipe to another and leaves the data. It gives 0 if there's nothing and no writer, and fails if there's nothing
+    // and a writer. And poll knows of one that has come and gone.
+    os_has_writer :: (fd: Fd, probe: [2] Fd) -> bool {
+        SPLICE_F_NONBLOCK :: 2;
+        if c_tee(fd, probe[1], 1, SPLICE_F_NONBLOCK) != 0 return true;
+        item := Poll_Fd.{fd = fd, events = POLLIN};
+        return c_poll(*item, 1, 0) > 0;
     }
+    os_open_probe :: (probe: *[2] Fd) -> error: string {
+        error: string;
+        probe.*[0], probe.*[1], error = os_pipe();
+        return error;
+    }
+    c_tee :: (from: s32, to: s32, count: u64, flags: u32) -> s64 #foreign libc "tee";
+} else {
+    // There, poll says at once that there's an end to read if nobody has it open, and waits if someone has. (Someone who
+    // opens it and closes it again between two looks, writing nothing, isn't seen.)
+    os_has_writer :: (fd: Fd, probe: [2] Fd) -> bool {
+        item := Poll_Fd.{fd = fd, events = POLLIN};
+        if c_poll(*item, 1, 0) == 0 return true;
+        FIONREAD :: 0x4004_667f;
+        count: s32;
+        return c_ioctl(fd, FIONREAD, *count) == 0 && count > 0;
+    }
+    os_open_probe :: (probe: *[2] Fd) -> error: string { return ""; }
+    c_ioctl :: (fd: s32, request: u64, arguments: ..Any) -> s32 #foreign libc "ioctl";
+}
+
+// Whether the other ends of a pipe that this program reads have all been closed, so that only what's in it is left to read.
+os_nobody_writes :: (fd: Fd, late_ms: int) -> bool {
+    item := Poll_Fd.{fd = fd, events = POLLIN};
+    return c_poll(*item, 1, 0) > 0 && (item.revents & POLLHUP) != 0;
+}
+
+os_nobody_reads :: (fd: Fd) -> bool {
+    item := Poll_Fd.{fd = fd};
+    return c_poll(*item, 1, 0) > 0 && (item.revents & (POLLERR | POLLHUP)) != 0;
 }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
@@ -628,7 +618,6 @@ X_OK :: 1;
 W_OK :: 2;
 S_IFMT :: 0xf000;
 S_IFIFO :: 0x1000;
-FIFO_TICK_MS :: 5;
 POLLIN :: 0x1;
 POLLOUT :: 0x4;
 POLLERR :: 0x8;

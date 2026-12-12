@@ -219,10 +219,18 @@ as with `$(...)`. A `Shell_Pipeline` has its own `stdin`, `stdout` and `timeout_
 for its ends. A command's own redirection wins over the pipe, as in a shell: `a > f | b` gives `b` an empty input.
 `from_text` is written by a thread, so any size works.
 
-A **named pipe** (`mkfifo`) works as a file here, with a difference from a shell: there, opening it waits for the other end, so
-the program doesn't start before that. Here it starts at once, and a thread moves the data as soon as someone is there. So one
-stage may write to the named pipe that another reads, and a timeout or a `close` ends the waiting. On macOS, a writer that opens
-it and closes it again at once, having written nothing, can go unnoticed, and then only the next one ends the input.
+A **named pipe** (`mkfifo`) works as in a shell: its program is started once someone has the other end, and gets the named pipe
+itself, so it reads what it wants and leaves the rest to the next reader. The rest of the pipeline doesn't wait for that, so one
+stage may write to the named pipe that another reads.
+
+- What's wrong with a command (no such program, no such folder) is an error at once, and not when someone comes.
+- `kill`, `close`, a timeout and Ctrl-C end the waiting, and the program is then never started. The error says which named pipe
+  it was waiting for.
+- A Jai stage reads ahead into its buffer (64 KiB), as `sed` and `head` do, so what it hasn't used by its end is gone.
+- This program looks every 5 ms. On Linux it sees that someone has come and gone in between. On macOS a writer that did so,
+  having written nothing, isn't seen, and the waiting goes on.
+- What deadlocks in a shell does here too: `cmd > p 2> q | sh -c "cat p; cat q"` waits for a reader of `q` before it starts, and
+  that reader for the end of `p`.
 
 ### Killing and timeouts
 
@@ -236,7 +244,7 @@ on Windows. A plain `run` has no need and stays in this program's group.
   this program for SIGINT, SIGQUIT, SIGHUP and SIGTERM, for each one still at its default action. It passes the signal on
   and SIGCONT, to those groups, then takes the default action. A signal that comes while a job is being started waits the
   moment that takes, so the job gets it too. **That's its cost:** a library holds a process-wide signal disposition
-  for the rest of the program, runs in a signal handler (only `kill`, `sigaction` and `raise`), and a handler the program
+  for the rest of the program, runs in a signal handler (only `poll`, `kill`, `sigaction` and `raise`), and a handler the program
   installs later replaces it, without warning, ending the forwarding. It remembers at most 1024 groups at once; jobs
   beyond that miss a forwarded signal. Handlers already set, and ignored signals, are never written to.
 - **Your own handler:** with `catch_interrupts` from `Extensions/Io`, `wait` and `run` send the job SIGINT when they see
@@ -261,6 +269,8 @@ on Windows. A plain `run` has no need and stays in this program's group.
   after it has passed. Nothing watches a job that's never asked about, and one that had ended by itself when someone first
   looks didn't time out, however late that is. If the timeout ended any of it, the status is `TIMED_OUT`; stages that had
   ended by then keep their own. If all had, and only something they left behind held a pipe, the error says that.
+- **How exact:** it's acted on within 10 ms or so. On Windows up to 200 ms more can pass if all processes have ended and something
+  they left behind holds a pipe that still has data in it: whether there's a writer can't be told there before the data is read.
 - A timeout also bounds Jai stages blocked on a pipe or on this program's stdin. A stage busy in its own procedure can't
   be stopped from outside and is waited for.
 
@@ -338,8 +348,9 @@ Each one runs with no arguments and cleans up after itself.
 
 `jacket test` and `jacket test --interp`. They cover:
 
-- **Every platform, against a real process** (`tests/processes.jai`). `tests/helper/child.jai` is built with `jaic`
-  (so `jaic` must be on PATH) and run as the child: exit codes, arguments with quotes, backslashes, shell syntax, line
+- **Every platform, against a real process** (`tests/processes.jai`). `tests/helper/child.jai` is compiled along
+  with the tests, in a workspace of its own, so no test starts a compiler (but for the two of `interp/`, which is about nothing
+  else), and run as the child: exit codes, arguments with quotes, backslashes, shell syntax, line
   breaks and non-ASCII text arriving byte for byte, 50 MiB through four processes and a Jai stage, 10 MB captures,
   stdin from text, files and NUL, `>`, `>>`, `2>&1`, `1>&2`, per-command, inherited and cleared environments, the working
   directory, PATH lookup, pipefail, a reader that stops early, timeouts, kills, concurrent jobs, and pipe ends not
