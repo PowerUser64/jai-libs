@@ -52,6 +52,9 @@
 
 #scope_module
 C :: #import,file "c/module.jai";
+#import "File";
+#import "File_Utilities";
+#import "Hash_Table";
 #scope_export
 
 // ---- Errors -------------------------------------------------------------------------------------------------------
@@ -483,6 +486,34 @@ signature_now :: (name: string, email: string) -> Git_Signature, Git_Error {
     return .{ name = name, email = email, time = sig.when.time, offset_minutes = sig.when.offset }, .{};
 }
 
+// Who `git commit` would say is committing, now: the author and committer from `GIT_AUTHOR_NAME`, `GIT_COMMITTER_EMAIL`
+// and their kin in the environment, else `user.name` and `user.email` in the repository's configuration. Strings in
+// temporary storage. Fails with `.NOT_FOUND` where no name is set.
+default_signature :: (repo: Git_Repository) -> author: Git_Signature, committer: Git_Signature, Git_Error {
+    if !repo.handle return .{}, .{}, not_open("default_signature", "Git_Repository");
+    author_c, committer_c: *C.git_signature;
+    code := C.git_signature_default_from_env(*author_c, *committer_c, repo.handle);
+    if code < 0 return .{}, .{}, make_error(code, "default_signature");
+    defer C.git_signature_free(author_c);
+    defer C.git_signature_free(committer_c);
+    a, c := from_c(author_c), from_c(committer_c);
+    a.name, a.email = copy_temporary_string(a.name), copy_temporary_string(a.email);
+    c.name, c.email = copy_temporary_string(c.name), copy_temporary_string(c.email);
+    return a, c, .{};
+}
+
+// Tidies a message as `git commit` does before storing it: strips trailing whitespace and extra blank lines, ends it
+// with a newline, and with `strip_comments` drops lines starting with `comment_char`. Pass [merge_message] through it
+// with `strip_comments`, or its "#Conflicts:" lines go into the commit. In temporary storage.
+clean_message :: (message: string, strip_comments := false, comment_char := #char "#") -> string, Git_Error {
+    ensure_initialized();
+    buf: C.git_buf;
+    code := C.git_message_prettify(*buf, temp_c_string(message), xx strip_comments, cast(u8) comment_char);
+    if code < 0 return "", make_error(code, "clean_message");
+    defer C.git_buf_dispose(*buf);
+    return copy_temporary_string(from_c(buf)), .{};
+}
+
 // A commit. Release it with [close].
 Git_Commit :: struct {
     handle: *C.git_commit;
@@ -513,6 +544,52 @@ object_id :: (commit: Git_Commit) -> Git_Oid {
 message :: (commit: Git_Commit) -> string {
     if !commit.handle return "";
     return to_string(C.git_commit_message(commit.handle));
+} @UseResult
+
+// The message after its subject and the blank lines below it, as `git log --format=%b` shows it, without whitespace at
+// the very end: "" for a one-line message. The subject runs to the first blank line, and a line of only spaces or a
+// CR counts as blank. The first line's indent is kept. Borrowed from the commit.
+//
+// libgit2's `git_commit_body` isn't used here: it wants exactly "\n\n" after the subject, and strips that indent.
+body :: (commit: Git_Commit) -> string {
+    if !commit.handle return "";
+    text := to_string(C.git_commit_message(commit.handle));
+    is_space :: (c: u8) -> bool {
+        return c == #char " " || c == #char "\t" || c == #char "\n" || c == #char "\r" || c == 11 || c == 12;
+    }
+    // The line at `at`: where the next one starts, and whether it's blank.
+    next_line :: (text: string, at: int) -> next: int, blank: bool {
+        i := at;
+        blank := true;
+        while i < text.count && text[i] != #char "\n" {
+            if !is_space(text[i]) blank = false;
+            i += 1;
+        }
+        return ifx i < text.count then i + 1 else i, blank;
+    }
+    at := 0;
+    // Blank lines before the subject, then the subject, then blank lines.
+    while at < text.count {
+        next, blank := next_line(text, at);
+        if !blank break;
+        at = next;
+    }
+    while at < text.count {
+        next, blank := next_line(text, at);
+        if blank break;
+        at = next;
+    }
+    while at < text.count {
+        next, blank := next_line(text, at);
+        if !blank break;
+        at = next;
+    }
+    end := text.count;
+    while end > at && is_space(text[end - 1]) end -= 1;
+    result: string;
+    result.data = text.data + at;
+    result.count = end - at;
+    return result;
 } @UseResult
 
 // The message's first paragraph, joined into one line. Borrowed from the commit.
@@ -929,6 +1006,25 @@ resolve_revision :: (repo: Git_Repository, spec: string) -> Git_Oid, Git_Error {
     return from_c(C.git_object_id(object)), .{};
 }
 
+// The commit `id` comes down to: itself for a commit, what it points to for an annotated tag, following tags of tags.
+// A reference's or a branch's `target` for a tag is the tag's own ID, so this is how to compare a tag with a commit.
+// Fails with `.NOT_FOUND` for a tree or blob, or a tag of one, and for no such object.
+peel_to_commit :: (repo: Git_Repository, id: Git_Oid) -> Git_Oid, Git_Error {
+    if !repo.handle return .{}, not_open("peel_to_commit", "Git_Repository");
+    object: *C.git_object;
+    code := C.git_object_lookup(*object, repo.handle, c_oid(*id), .ANY);
+    if code < 0 return .{}, make_error(code, "peel_to_commit");
+    defer C.git_object_free(object);
+    peeled: *C.git_object;
+    code = C.git_object_peel(*peeled, object, .COMMIT);
+    if code < 0 {
+        if code == cast(s32) Git_Error_Code.INVALID_SPEC || code == cast(s32) Git_Error_Code.PEEL code = cast(s32) Git_Error_Code.NOT_FOUND;
+        return .{}, make_error(code, "peel_to_commit");
+    }
+    defer C.git_object_free(peeled);
+    return from_c(C.git_object_id(peeled)), .{};
+}
+
 // Makes or moves the reference `name`, such as "refs/heads/topic", to point at `id`. Fails with `.EXISTS` if it
 // exists, unless `force`.
 create_reference :: (repo: Git_Repository, name: string, id: Git_Oid, force := false) -> Git_Error {
@@ -1073,12 +1169,19 @@ for_expansion :: (list: Git_Branches, body: Code, flags: For_Flags, iterators: S
     }
 }
 
-// Makes the local branch `name` (such as "topic", not "refs/heads/topic") at the commit `target`. Fails with
-// `.EXISTS` if there's one, unless `force`, which moves it, though never the branch HEAD is on.
+// Makes the local branch `name` (such as "topic") at the commit `target`, or the commit a tag `target` points to.
+// Fails with `.EXISTS` if there's one, unless `force`, which moves it, though never the branch HEAD is on. A name
+// starting "refs/" is refused with `.INVALID`: `git` and libgit2 would make "refs/heads/refs/heads/topic".
 create_branch :: (repo: Git_Repository, name: string, target: Git_Oid, force := false) -> Git_Error {
     if !repo.handle return not_open("create_branch", "Git_Repository");
+    if has_prefix(name, "refs/") return invalid("create_branch", tprint("'%' is a reference's full name: give the branch's name alone", name));
+    commit_id, peel_error := peel_to_commit(repo, target);
+    if peel_error.code != .OK {
+        peel_error.message = tprint("git2.create_branch: %", peel_error.message);
+        return peel_error;
+    }
     commit: *C.git_commit;
-    code := C.git_commit_lookup(*commit, repo.handle, c_oid(*target));
+    code := C.git_commit_lookup(*commit, repo.handle, c_oid(*commit_id));
     if code < 0 return make_error(code, "create_branch");
     defer C.git_commit_free(commit);
     ref: *C.git_reference;
@@ -1088,15 +1191,85 @@ create_branch :: (repo: Git_Repository, name: string, target: Git_Oid, force := 
     return .{};
 }
 
-// Deletes the local branch `name`. Fails for the branch HEAD is on.
+// Deletes the local branch `name`, given either way. Fails for the branch HEAD is on.
 delete_branch :: (repo: Git_Repository, name: string) -> Git_Error {
     if !repo.handle return not_open("delete_branch", "Git_Repository");
     ref: *C.git_reference;
-    code := C.git_branch_lookup(*ref, repo.handle, temp_c_string(name), .LOCAL);
+    code := C.git_branch_lookup(*ref, repo.handle, temp_c_string(local_branch_name(name)), .LOCAL);
     if code < 0 return make_error(code, "delete_branch");
     defer C.git_reference_free(ref);
     code = C.git_branch_delete(ref);
     if code < 0 return make_error(code, "delete_branch");
+    return .{};
+}
+
+// Renames the local branch `name`, given as "topic" or "refs/heads/topic", to `new_name`, moving its configuration
+// (upstream and such) with it, and HEAD if it's on it. Fails with `.EXISTS` if `new_name` exists, unless `force`, and
+// even with `force` if `new_name` is checked out here or in a linked worktree, as `git branch -M` refuses: libgit2 would
+// move that branch under its working tree. Names `git` wouldn't take, such as "HEAD" and "-x", fail with `.INVALID`.
+rename_branch :: (repo: Git_Repository, name: string, new_name: string, force := false) -> Git_Error {
+    if !repo.handle return not_open("rename_branch", "Git_Repository");
+    if has_prefix(new_name, "refs/") return invalid("rename_branch", tprint("'%' is a reference's full name: give the branch's name alone", new_name));
+    valid: s32;
+    if C.git_branch_name_is_valid(*valid, temp_c_string(new_name)) < 0 || !valid {
+        return invalid("rename_branch", tprint("'%' isn't a valid branch name", new_name));
+    }
+    existing: *C.git_reference;
+    if C.git_branch_lookup(*existing, repo.handle, temp_c_string(new_name), .LOCAL) == 0 {
+        defer C.git_reference_free(existing);
+        if local_branch_name(name) != new_name && C.git_branch_is_checked_out(existing) == 1 {
+            return .{ .EXISTS, .REFERENCE, tprint("git2.rename_branch: can't replace '%': it's checked out", new_name) };
+        }
+    }
+    ref: *C.git_reference;
+    code := C.git_branch_lookup(*ref, repo.handle, temp_c_string(local_branch_name(name)), .LOCAL);
+    if code < 0 return make_error(code, "rename_branch");
+    defer C.git_reference_free(ref);
+    moved: *C.git_reference;
+    code = C.git_branch_move(*moved, ref, temp_c_string(new_name), xx force);
+    if code < 0 return make_error(code, "rename_branch");
+    C.git_reference_free(moved);
+    return .{};
+}
+
+// The remote-tracking branch the local branch `name` follows (given as "main" or "refs/heads/main", so [head_branch]'s
+// answer works): its full name, such as "refs/remotes/origin/main", in temporary storage, and the commit it's on. Fails
+// with `.NOT_FOUND` if there's none set, or it's gone.
+//
+// ```jai,no_run
+// repo := open_repository(".", search_parents = true);
+// defer close(*repo);
+// upstream, target, error := branch_upstream(repo, head_branch(repo));
+// if error.code == .OK {
+//     ahead, behind := ahead_behind(repo, head_id(repo), target);
+//     print("% +% -%\n", upstream, ahead, behind);
+// }
+// ```
+branch_upstream :: (repo: Git_Repository, name: string) -> upstream: string, target: Git_Oid, Git_Error {
+    if !repo.handle return "", .{}, not_open("branch_upstream", "Git_Repository");
+    ref: *C.git_reference;
+    code := C.git_branch_lookup(*ref, repo.handle, temp_c_string(local_branch_name(name)), .LOCAL);
+    if code < 0 return "", .{}, make_error(code, "branch_upstream");
+    defer C.git_reference_free(ref);
+    upstream: *C.git_reference;
+    code = C.git_branch_upstream(*upstream, ref);
+    if code < 0 return "", .{}, make_error(code, "branch_upstream");
+    defer C.git_reference_free(upstream);
+    info := reference_info(upstream);
+    return copy_temporary_string(info.name), info.target, .{};
+}
+
+// Makes the local branch `name` follow `upstream`, a remote-tracking branch given as "origin/main", as
+// `git branch --set-upstream-to` does. An empty `upstream` stops it following anything. Fails with `.NOT_FOUND` if
+// either isn't there.
+set_branch_upstream :: (repo: Git_Repository, name: string, upstream: string) -> Git_Error {
+    if !repo.handle return not_open("set_branch_upstream", "Git_Repository");
+    ref: *C.git_reference;
+    code := C.git_branch_lookup(*ref, repo.handle, temp_c_string(local_branch_name(name)), .LOCAL);
+    if code < 0 return make_error(code, "set_branch_upstream");
+    defer C.git_reference_free(ref);
+    code = C.git_branch_set_upstream(ref, c_string_or_null(upstream));
+    if code < 0 return make_error(code, "set_branch_upstream");
     return .{};
 }
 
@@ -1116,6 +1289,21 @@ is_descendant :: (repo: Git_Repository, commit: Git_Oid, ancestor: Git_Oid) -> b
     code := C.git_graph_descendant_of(repo.handle, c_oid(*commit), c_oid(*ancestor));
     if code < 0 return false, make_error(code, "is_descendant");
     return code == 1, .{};
+}
+
+// How many commits `local` has that `upstream` doesn't, and the other way round: the ⇡2 ⇣1 of a prompt, as
+// `git rev-list --left-right --count local...upstream` counts them. Either may be a tag, which comes down to its commit.
+ahead_behind :: (repo: Git_Repository, local: Git_Oid, upstream: Git_Oid) -> ahead: int, behind: int, Git_Error {
+    if !repo.handle return 0, 0, not_open("ahead_behind", "Git_Repository");
+    // libgit2 counts a tag's ID as a commit it can't find, giving 0 and 0 with no error.
+    local_commit, local_error := peel_to_commit(repo, local);
+    if local_error.code != .OK return 0, 0, local_error;
+    upstream_commit, upstream_error := peel_to_commit(repo, upstream);
+    if upstream_error.code != .OK return 0, 0, upstream_error;
+    ahead, behind: u64;
+    code := C.git_graph_ahead_behind(*ahead, *behind, repo.handle, c_oid(*local_commit), c_oid(*upstream_commit));
+    if code < 0 return 0, 0, make_error(code, "ahead_behind");
+    return cast(int) ahead, cast(int) behind, .{};
 }
 
 // ---- History ------------------------------------------------------------------------------------------------------
@@ -1181,6 +1369,41 @@ hide :: (walk: *Git_Revwalk, id: Git_Oid) -> Git_Error {
     return .{};
 }
 
+// Adds every reference whose name matches `glob` and their histories to the walk, as `git log --glob` does: "refs/heads"
+// or "refs/heads/*" for all local branches, "refs/*" for `git log --all`. References that don't come down to a commit,
+// such as a tag of a blob, are left out, and annotated tags are followed.
+push_glob :: (walk: *Git_Revwalk, glob: string) -> Git_Error {
+    if !walk.handle return not_open("push_glob", "Git_Revwalk");
+    code := C.git_revwalk_push_glob(walk.handle, temp_c_string(glob));
+    if code < 0 return make_error(code, "push_glob");
+    return .{};
+}
+
+// Leaves the histories of every reference matching `glob` out of the walk, as `git log --not --glob` does.
+hide_glob :: (walk: *Git_Revwalk, glob: string) -> Git_Error {
+    if !walk.handle return not_open("hide_glob", "Git_Revwalk");
+    code := C.git_revwalk_hide_glob(walk.handle, temp_c_string(glob));
+    if code < 0 return make_error(code, "hide_glob");
+    return .{};
+}
+
+// Adds a two-dot range to the walk, as `git log main..topic` does: what `topic` has that `main` doesn't. A range of
+// three dots fails with `.INVALID_SPEC`.
+push_range :: (walk: *Git_Revwalk, range: string) -> Git_Error {
+    if !walk.handle return not_open("push_range", "Git_Revwalk");
+    code := C.git_revwalk_push_range(walk.handle, temp_c_string(range));
+    if code < 0 return make_error(code, "push_range");
+    return .{};
+}
+
+// Follows only each commit's first parent from here on, as `git log --first-parent` does. Call it before walking.
+first_parent_only :: (walk: *Git_Revwalk) -> Git_Error {
+    if !walk.handle return not_open("first_parent_only", "Git_Revwalk");
+    code := C.git_revwalk_simplify_first_parent(walk.handle);
+    if code < 0 return make_error(code, "first_parent_only");
+    return .{};
+}
+
 // A walk's commits, for `for`. See [commits].
 Git_Revwalk_Commits :: struct {
     walk: *Git_Revwalk;
@@ -1189,6 +1412,37 @@ Git_Revwalk_Commits :: struct {
 // Goes through the walk's commits: `for id: commits(*walk)`, each `it` a commit's [Git_Oid]. Walking empties the
 // walk: [push] again to go through once more. A failure ends the loop early and is stored in `walk.error`, which is
 // cleared when the loop starts.
+//
+// libgit2 can't limit a walk to a path. To come close to `git log -- <path>`, keep a commit where the path differs from
+// every parent, or from nothing at a root, as below. `git log` also follows only a merge's unchanged parent, so it leaves
+// out side branches that merge discarded: for `Makefile` in git/git this finds 3,549 commits where `git log` lists 3,301.
+//
+// ```jai,no_run
+// path_id :: (repo: Git_Repository, commit: Git_Commit, path: string) -> Git_Oid {
+//     tree := lookup_tree(repo, tree_id(commit));
+//     defer close(*tree);
+//     entry := entry_by_path(tree, path);  // A null ID where it's not there.
+//     return entry.id;
+// }
+// repo := open_repository(".");
+// defer close(*repo);
+// walk := open_revwalk(repo);
+// defer close(*walk);
+// push_head(*walk);
+// for id: commits(*walk) {
+//     commit := lookup_commit(repo, id);
+//     defer close(*commit);
+//     here := path_id(repo, commit, "Makefile");
+//     changed := !is_zero(here) || parent_count(commit) > 0;
+//     for i: 0..parent_count(commit) - 1 {
+//         parent := lookup_commit(repo, parent_id(commit, i));
+//         defer close(*parent);
+//         if path_id(repo, parent, "Makefile") == here changed = false;
+//     }
+//     if changed print("%\n", to_hex(id));
+//     reset_temporary_storage();
+// }
+// ```
 commits :: (walk: *Git_Revwalk) -> Git_Revwalk_Commits {
     return .{ walk };
 }
@@ -1235,8 +1489,9 @@ close :: (index: *Git_Index) {
     index.* = .{};
 }
 
-// Stages the working tree's file at `path`, relative to the top of the working tree with "/" between folders, as
-// `git add` does: its content becomes a blob. Fails in a bare repository.
+// Stages the working tree's file at `path`, relative to the top of the working tree with "/" between folders: its
+// content becomes a blob. Fails with `.NOT_FOUND` if the file is gone (stage a deletion with [remove_path]) and in a
+// bare repository. Unlike `git add`, it stages an ignored file too: ask [is_ignored] first to refuse those.
 add_path :: (index: *Git_Index, path: string) -> Git_Error {
     if !index.handle return not_open("add_path", "Git_Index");
     code := C.git_index_add_bypath(index.handle, temp_c_string(path));
@@ -1244,8 +1499,8 @@ add_path :: (index: *Git_Index, path: string) -> Git_Error {
     return .{};
 }
 
-// Stages every file in the working tree matching the patterns in `paths` (all of them, by default), as `git add`
-// does: new and changed files, leaving out ignored ones. Files that were deleted stay staged; see [remove_path].
+// Stages every file in the working tree matching the patterns in `paths` (all of them, by default), as `git add -A`
+// does: new and changed files, leaving out ignored ones, and removing files deleted from the working tree.
 add_all :: (index: *Git_Index, paths: [] string = .[]) -> Git_Error {
     if !index.handle return not_open("add_all", "Git_Index");
     strings := to_c(paths);
@@ -1266,7 +1521,8 @@ add_data :: (index: *Git_Index, path: string, data: string, mode := Git_File_Mod
     return .{};
 }
 
-// Unstages the file at `path`, as `git rm --cached` does. Fails if it isn't there.
+// Takes the file at `path` out of the index, as `git rm --cached` does, which stages its deletion. Nothing happens,
+// and it succeeds, if it isn't there. To unstage a change and keep the file tracked, see [unstage].
 remove_path :: (index: *Git_Index, path: string) -> Git_Error {
     if !index.handle return not_open("remove_path", "Git_Index");
     code := C.git_index_remove_bypath(index.handle, temp_c_string(path));
@@ -1280,6 +1536,17 @@ read_tree :: (index: *Git_Index, tree: Git_Tree) -> Git_Error {
     if !tree.handle return not_open("read_tree", "Git_Tree");
     code := C.git_index_read_tree(index.handle, tree.handle);
     if code < 0 return make_error(code, "read_tree");
+    return .{};
+}
+
+// Loads the index again from disk, for a program that keeps a repository open while something else (`git`, another
+// process) may change it. Every [Git_Index] of a repository is one object, which libgit2 doesn't reload by itself: a
+// stale one shows the wrong entries, and makes [start_rebase] see changes that aren't there. It loads only if the file
+// changed, unless `force`; either way, changes not yet [write]ten are lost when it loads.
+read :: (index: *Git_Index, force := false) -> Git_Error {
+    if !index.handle return not_open("read", "Git_Index");
+    code := C.git_index_read(index.handle, xx force);
+    if code < 0 return make_error(code, "read");
     return .{};
 }
 
@@ -1378,18 +1645,35 @@ file_status :: (repo: Git_Repository, path: string) -> Git_Status, Git_Error {
     return cast(Git_Status) flags, .{};
 }
 
+// Whether `.gitignore` and its kin ignore `path`, relative to the top of the working tree, which needn't exist, as
+// `git check-ignore --no-index` answers: a nested `.gitignore` beats its parents, then `.git/info/exclude`, then
+// `core.excludesFile`, the last matching line of a file wins, and nothing can be re-included under an ignored folder. A
+// folder's rules need its trailing "/" here ("build/") if it doesn't exist. A file already tracked can still match: this
+// looks at the rules alone. A bare repository has no rules of this kind.
+//
+// This reads the rules itself: libgit2's `git_ignore_path_is_ignored` lets the parent's rule win over a nested one, and
+// it has no way to ask about one level. A link isn't followed: a link to a folder isn't a folder, and rules beyond it aren't read.
+is_ignored :: (repo: Git_Repository, path: string) -> bool, Git_Error {
+    if !repo.handle return false, not_open("is_ignored", "Git_Repository");
+    if is_bare(repo) return false, .{};
+    ignored, error := rules_ignore(repo, path);
+    return ignored, error;
+}
+
 // What [status] includes.
 Git_Status_Options :: struct {
     include_untracked := true; // New files, not staged.
     recurse_untracked := true; // List the files inside a new folder, not only the folder.
     include_ignored := false;
     find_renames := false; // Pair deleted and new files with similar content as renames.
+    paths: [] string; // Only these paths or patterns, as `git status -- <paths>`; all, if empty.
 }
 
-// One changed file, as [status] gives it. `path` comes from `context.allocator`, freed by [free_status].
+// One changed file, as [status] gives it. Paths come from `context.allocator`, freed by [free_status].
 Git_Status_Entry :: struct {
     path: string;
     status: Git_Status;
+    old_path: string; // Where a renamed file (`.INDEX_RENAMED`, `.WT_RENAMED`) was; "" for any other.
 }
 
 // The files that differ between HEAD, the index and the working tree, as `git status` lists them, sorted by path.
@@ -1405,6 +1689,7 @@ status :: (repo: Git_Repository, options := Git_Status_Options.{}) -> [..] Git_S
     if options.include_ignored flags |= cast(u32) C.git_status_opt_t.INCLUDE_IGNORED;
     if options.find_renames flags |= cast(u32) C.git_status_opt_t.RENAMES_HEAD_TO_INDEX | cast(u32) C.git_status_opt_t.RENAMES_INDEX_TO_WORKDIR;
     opts.flags = flags;
+    opts.pathspec = to_c(options.paths);
     list: *C.git_status_list;
     code := C.git_status_list_new(*list, repo.handle, *opts);
     if code < 0 return result, make_error(code, "status");
@@ -1416,7 +1701,11 @@ status :: (repo: Git_Repository, options := Git_Status_Options.{}) -> [..] Git_S
         delta := ifx e.index_to_workdir then e.index_to_workdir else e.head_to_index;
         path := "";
         if delta path = to_string(ifx delta.new_file.path then delta.new_file.path else delta.old_file.path);
-        array_add(*result, .{ copy_string(path), cast(Git_Status) e.status });
+        status_flags := cast(Git_Status) e.status;
+        old_path := "";
+        if status_flags & .INDEX_RENAMED && e.head_to_index old_path = copy_string(to_string(e.head_to_index.old_file.path));
+        else if status_flags & .WT_RENAMED && e.index_to_workdir old_path = copy_string(to_string(e.index_to_workdir.old_file.path));
+        array_add(*result, .{ copy_string(path), status_flags, old_path });
     }
     return result, .{};
 }
@@ -1425,7 +1714,10 @@ status :: (repo: Git_Repository, options := Git_Status_Options.{}) -> [..] Git_S
 free_status :: (entries: *[..] Git_Status_Entry) {
     if entries.allocator.proc {
         push_allocator(entries.allocator);
-        for entries.* free(it.path);
+        for entries.* {
+            free(it.path);
+            if it.old_path free(it.old_path);
+        }
         array_free(entries.*);
     }
     empty: [..] Git_Status_Entry;
@@ -1517,8 +1809,18 @@ Git_Delta_Status :: enum u32 {
     CONFLICTED;
 }
 
+// Whether a file in a diff is binary. libgit2 finds out by reading the file, which a diff alone doesn't do, so it's
+// `.UNKNOWN` until something has read it: [open_patch] (which [is_binary] on the patch then answers), [patch_text],
+// [diff_stats] or `find_renames`, for the files those looked at.
+Git_Binary_State :: enum u8 {
+    UNKNOWN;
+    TEXT;
+    BINARY;
+}
+
 // One file's change in a diff. Paths are borrowed from the diff until it's closed. An ID is the null ID where that
-// side has no file, and also for a working-tree file whose ID wasn't worked out.
+// side has no file, and also for a working-tree file whose ID wasn't worked out. A mode is `.UNREADABLE`, libgit2's 0,
+// where that side has no file.
 Git_Diff_Delta :: struct {
     status: Git_Delta_Status;
     old_path: string;
@@ -1528,7 +1830,7 @@ Git_Diff_Delta :: struct {
     old_mode: Git_File_Mode;
     new_mode: Git_File_Mode;
     similarity: int; // 0 to 100, for renames and copies.
-    is_binary: bool;
+    binary: Git_Binary_State;
 }
 
 // How many files a diff changes.
@@ -1556,17 +1858,7 @@ for_expansion :: (list: Git_Diff_Deltas, body: Code, flags: For_Flags, iterators
         it_index += 1;
         d := C.git_diff_get_delta(list.diff.handle, cast(u64) it_index);
         if !d continue;
-        it = .{
-            status = cast(Git_Delta_Status) d.status,
-            old_path = to_string(d.old_file.path),
-            new_path = to_string(d.new_file.path),
-            old_id = from_c(*d.old_file.id),
-            new_id = from_c(*d.new_file.id),
-            old_mode = cast(Git_File_Mode) d.old_file.mode,
-            new_mode = cast(Git_File_Mode) d.new_file.mode,
-            similarity = d.similarity,
-            is_binary = (d.flags & cast(u32) C.git_diff_flag_t.BINARY) != 0,
-        };
+        it = from_c(d);
         #scope_bind(iterators)(it_index, it);
         #insert,scope(body_scope) body;
     }
@@ -1604,6 +1896,319 @@ diff_stats :: (diff: Git_Diff) -> Git_Diff_Stats, Git_Error {
         cast(int) C.git_diff_stats_deletions(stats) }, .{};
 }
 
+// ---- One file's changes, hunk by hunk ------------------------------------------------------------------------------
+
+// One file's changes in a diff, in hunks and lines: what a program showing or staging parts of a change needs, without
+// parsing [patch_text]. From [open_patch] or [diff_text]. Release it with [close].
+Git_Patch :: struct {
+    handle: *C.git_patch;
+}
+
+// Reads the file at `index` in the diff, 0 up to [delta_count], and works out its changes. The patch doesn't need the
+// diff kept open. A binary file gives a patch with no hunks (see [is_binary]), and so does an unchanged one.
+//
+// ```jai,no_run
+// repo := open_repository(".");
+// defer close(*repo);
+// diff := diff_index_to_workdir(repo);
+// defer close(*diff);
+// for 0..delta_count(diff) - 1 {
+//     patch := open_patch(diff, it);
+//     defer close(*patch);
+//     print("%\n", delta(patch).new_path);
+//     for hunk: hunks(patch) {
+//         print("%", hunk.header);
+//         for line: lines(patch, it_index) print("%1%2", cast(string) .[cast(u8) line.origin], line.content);
+//     }
+// }
+// ```
+open_patch :: (diff: Git_Diff, index: int) -> Git_Patch, Git_Error {
+    if !diff.handle return .{}, not_open("open_patch", "Git_Diff");
+    if index < 0 || index >= delta_count(diff) return .{}, invalid("open_patch", tprint("no file % in a diff of %", index, delta_count(diff)));
+    patch: Git_Patch;
+    code := C.git_patch_from_diff(*patch.handle, diff.handle, cast(u64) index);
+    if code < 0 return .{}, make_error(code, "open_patch");
+    return patch, .{};
+} @Opens
+
+// The changes from the text `old` to the text `new`, with no repository: what `git diff --no-index` shows. The paths
+// only name the two sides in [patch_text]. Both texts are borrowed until the patch is closed.
+//
+// ```jai
+// patch, error := diff_text("one\ntwo\n", "one\n2\n");
+// defer close(*patch);
+// assert(error.code == .OK);
+// for hunks(patch) assert(it.old_start == 1 && it.old_lines == 2 && it.new_lines == 2);
+// ```
+diff_text :: (old: string, new: string, old_path := "", new_path := "", options := Git_Diff_Options.{}) -> Git_Patch, Git_Error {
+    ensure_initialized();
+    opts := to_c(options);
+    patch: Git_Patch;
+    code := C.git_patch_from_buffers(*patch.handle, old.data, cast(u64) old.count, c_string_or_null(old_path),
+        new.data, cast(u64) new.count, c_string_or_null(new_path), *opts);
+    if code < 0 return .{}, make_error(code, "diff_text");
+    return patch, .{};
+} @Opens
+
+// Frees the patch and zeroes it. Safe twice, and on a zero or failed value.
+close :: (patch: *Git_Patch) {
+    if patch.handle C.git_patch_free(patch.handle);
+    patch.* = .{};
+}
+
+// Which file the patch is about. Its paths are borrowed from the patch.
+delta :: (patch: Git_Patch) -> Git_Diff_Delta {
+    if !patch.handle return .{};
+    d := C.git_patch_get_delta(patch.handle);
+    if !d return .{};
+    return from_c(d);
+} @UseResult
+
+// Whether the file is binary, as `git diff` decides: a zero byte near the start, or `.gitattributes`.
+is_binary :: (patch: Git_Patch) -> bool {
+    return delta(patch).binary == .BINARY;
+} @UseResult
+
+// How many lines the patch adds and deletes, as `git diff --numstat` counts them.
+line_stats :: (patch: Git_Patch) -> insertions: int, deletions: int {
+    if !patch.handle return 0, 0;
+    context_lines, added, deleted: u64;
+    C.git_patch_line_stats(*context_lines, *added, *deleted, patch.handle);
+    return cast(int) added, cast(int) deleted;
+}
+
+// The patch as text, as [patch_text] gives a whole diff, from `context.allocator`.
+patch_text :: (patch: Git_Patch) -> string, Git_Error {
+    if !patch.handle return "", not_open("patch_text", "Git_Patch");
+    buf: C.git_buf;
+    code := C.git_patch_to_buf(*buf, patch.handle);
+    if code < 0 return "", make_error(code, "patch_text");
+    defer C.git_buf_dispose(*buf);
+    return copy_string(from_c(buf)), .{};
+}
+
+// One hunk of a patch. `header` is the "@@ -1,2 +1,2 @@ ..." line with its line ending, borrowed from the patch.
+Git_Patch_Hunk :: struct {
+    old_start: int;
+    old_lines: int;
+    new_start: int;
+    new_lines: int;
+    header: string;
+    line_count: int; // How many lines [lines] gives for it.
+}
+
+// What a line of a hunk is: its first character in a patch, and the three markers for a missing newline at the end.
+Git_Line_Origin :: enum u8 {
+    CONTEXT :: #char " ";
+    ADDITION :: #char "+";
+    DELETION :: #char "-";
+    CONTEXT_EOFNL :: #char "="; // Neither side ends with a newline.
+    ADD_EOFNL :: #char ">"; // The old side has no newline at the end; the new side does.
+    DEL_EOFNL :: #char "<"; // The new side has no newline at the end; the old side does.
+}
+
+// One line of a hunk. `old_line` and `new_line` count from 1, and are -1 on the side the line isn't on. `content` is
+// the line with its line ending, without the origin character, borrowed from the patch.
+Git_Patch_Line :: struct {
+    origin: Git_Line_Origin;
+    old_line: int;
+    new_line: int;
+    content: string;
+}
+
+// The hunks of a patch, for `for`. See [hunks].
+Git_Patch_Hunks :: struct {
+    patch: Git_Patch;
+}
+
+// Goes through a patch's hunks: `for h: hunks(patch)`. Each `it` is a [Git_Patch_Hunk] and `it_index` is what [lines]
+// takes.
+hunks :: (patch: Git_Patch) -> Git_Patch_Hunks {
+    return .{ patch };
+}
+
+for_expansion :: (list: Git_Patch_Hunks, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    #assert flags == 0 "git2.hunks: this goes forward, by value";
+    it_index := -1;
+    it: Git_Patch_Hunk;
+    count := ifx list.patch.handle then cast(int) C.git_patch_num_hunks(list.patch.handle) else 0;
+    while it_index + 1 < count {
+        it_index += 1;
+        h: *C.git_diff_hunk;
+        line_count: u64;
+        if C.git_patch_get_hunk(*h, *line_count, list.patch.handle, cast(u64) it_index) < 0 break;
+        header: string;
+        header.data = h.header.data;
+        header.count = cast(int) h.header_len;
+        it = .{ h.old_start, h.old_lines, h.new_start, h.new_lines, header, cast(int) line_count };
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
+    }
+}
+
+// The lines of one hunk of a patch, for `for`. See [lines].
+Git_Patch_Lines :: struct {
+    patch: Git_Patch;
+    hunk: int;
+}
+
+// Goes through the lines of the patch's hunk number `hunk`: `for l: lines(patch, h_index)`. Each `it` is a
+// [Git_Patch_Line].
+lines :: (patch: Git_Patch, hunk: int) -> Git_Patch_Lines {
+    return .{ patch, hunk };
+}
+
+for_expansion :: (list: Git_Patch_Lines, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    #assert flags == 0 "git2.lines: this goes forward, by value";
+    it_index := -1;
+    it: Git_Patch_Line;
+    count := 0;
+    if list.patch.handle && list.hunk >= 0 && list.hunk < cast(int) C.git_patch_num_hunks(list.patch.handle) {
+        count = C.git_patch_num_lines_in_hunk(list.patch.handle, cast(u64) list.hunk);
+    }
+    while it_index + 1 < count {
+        it_index += 1;
+        l: *C.git_diff_line;
+        if C.git_patch_get_line_in_hunk(*l, list.patch.handle, cast(u64) list.hunk, cast(u64) it_index) < 0 break;
+        line_text: string;
+        line_text.data = l.content;
+        line_text.count = cast(int) l.content_len;
+        it = .{ cast(Git_Line_Origin) l.origin, l.old_lineno, l.new_lineno, line_text };
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
+    }
+}
+
+// ---- Applying patches ---------------------------------------------------------------------------------------------
+
+// Reads a patch in `git diff`'s format into a diff, for [apply]. `text` is borrowed until the diff is closed. [patch_text]
+// of a parsed patch with no "index" lines leaves out its "---" and "+++" lines: libgit2 prints those only when the two
+// IDs differ.
+parse_patch :: (text: string) -> Git_Diff, Git_Error {
+    ensure_initialized();
+    diff: Git_Diff;
+    code := C.git_diff_from_buffer(*diff.handle, text.data, cast(u64) text.count);
+    if code < 0 return .{}, make_error(code, "parse_patch");
+    return diff, .{};
+} @Opens
+
+// What [apply] changes.
+Git_Apply_Location :: enum u32 {
+    WORKDIR; // The working tree, as `git apply` does.
+    INDEX; // The index, as `git apply --cached` does, and writes it.
+    BOTH; // Both, as `git apply --index` does.
+}
+
+// What [apply] applies.
+Git_Apply_Options :: struct {
+    // These hunks alone; all, if empty. They're counted from 0 through the whole diff, in the order [open_patch] and
+    // [hunks] give them, so a deleted file's hunk has a number too. Only files with a chosen hunk change at all: another
+    // file's deletion, mode change or new file is left out, and so is any file with no hunks, such as a binary one or a
+    // change of mode alone, since those can't be chosen. Choosing a deleted or new file's hunk applies that whole file.
+    // A number with no such hunk fails with `.INVALID`.
+    only_hunks: [] int;
+}
+
+// Applies a diff, or some of its hunks, as `git apply` does: all of it or nothing. To stage one hunk of a file, make the
+// diff with [diff_index_to_workdir] and `paths`, and apply that hunk to `.INDEX`; to unstage one, make it with
+// [diff_tree_to_index], `paths` and `reverse`. Fails with `.APPLY_FAIL` if it doesn't fit.
+//
+// ```jai,no_run
+// repo, error := open_repository(".");
+// defer close(*repo);
+// diff: Git_Diff;
+// diff, error = diff_index_to_workdir(repo, .{ paths = .["src/main.c"] });
+// defer close(*diff);
+// error = apply(repo, diff, .INDEX, .{ only_hunks = .[1] });
+// ```
+apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, options := Git_Apply_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("apply", "Git_Repository");
+    if !diff.handle return not_open("apply", "Git_Diff");
+    if !options.only_hunks.count {
+        proof := guard_patch(repo, diff.handle, location);
+        if !proof.passed return proof.error;
+        opts: C.git_apply_options;
+        C.git_apply_options_init(*opts, C.GIT_APPLY_OPTIONS_VERSION);
+        code := raw_apply(proof, repo, diff.handle, location, *opts);
+        if code < 0 return make_error(code, "apply");
+        return .{};
+    }
+
+    // libgit2's callbacks can't do this. A hunk callback isn't called for a deleted file's hunks, nor for a file with no
+    // hunks, which is applied anyway. Skipping a file in the delta callback leaves a new file empty, and a deleted or
+    // renamed one is removed regardless, since git_apply goes through all of a diff's deltas again to update the index
+    // and working tree. So the files with a chosen hunk are made into a diff of their own, and that one is filtered.
+    count := delta_count(diff);
+    first_hunk := NewArray(count + 1, int,, temp);
+    patches := NewArray(count, *C.git_patch,, temp);
+    defer for patches if it C.git_patch_free(it);
+    total := 0;
+    for i: 0..count - 1 {
+        first_hunk[i] = total;
+        code := C.git_patch_from_diff(*patches[i], diff.handle, cast(u64) i);
+        if code < 0 return make_error(code, "apply");
+        if patches[i] total += cast(int) C.git_patch_num_hunks(patches[i]);
+    }
+    first_hunk[count] = total;
+    for options.only_hunks if it < 0 || it >= total return invalid("apply", tprint("no hunk % in a diff of %", it, total));
+
+    Hunk_Filter :: struct {
+        wanted: [..] bool; // By hunk of the new diff.
+        first_hunk: [..] int; // By delta of the new diff.
+        delta: int;
+        next: int;
+    }
+    filter: Hunk_Filter;
+    filter.wanted.allocator = temp;
+    filter.first_hunk.allocator = temp;
+    text: String_Builder;
+    text.allocator = temp;
+    for i: 0..count - 1 {
+        chosen := false;
+        for options.only_hunks if it >= first_hunk[i] && it < first_hunk[i + 1] chosen = true;
+        if !chosen continue;
+        buf: C.git_buf;
+        code := C.git_patch_to_buf(*buf, patches[i]);
+        if code < 0 return make_error(code, "apply");
+        append_patch_for_parsing(*text, from_c(buf), C.git_patch_get_delta(patches[i]));
+        C.git_buf_dispose(*buf);
+        array_add(*filter.first_hunk, filter.wanted.count);
+        for number: first_hunk[i]..first_hunk[i + 1] - 1 {
+            keep := false;
+            for options.only_hunks if it == number keep = true;
+            array_add(*filter.wanted, keep);
+        }
+    }
+    patch_bytes := builder_to_string(*text,, temp);
+    chosen_diff: *C.git_diff;
+    code := C.git_diff_from_buffer(*chosen_diff, patch_bytes.data, cast(u64) patch_bytes.count);
+    if code < 0 return make_error(code, "apply");
+    defer C.git_diff_free(chosen_diff);
+    proof := guard_patch(repo, chosen_diff, location);
+    if !proof.passed return proof.error;
+
+    keep_delta :: (delta: *C.git_diff_delta, payload: *void) -> s32 #c_call {
+        filter := cast(*Hunk_Filter) payload;
+        filter.next = filter.first_hunk[filter.delta];
+        filter.delta += 1;
+        return 0;
+    }
+    keep_hunk :: (hunk: *C.git_diff_hunk, payload: *void) -> s32 #c_call {
+        filter := cast(*Hunk_Filter) payload;
+        number := filter.next;
+        filter.next += 1;
+        return ifx filter.wanted[number] then cast(s32) 0 else cast(s32) 1;
+    }
+    opts: C.git_apply_options;
+    C.git_apply_options_init(*opts, C.GIT_APPLY_OPTIONS_VERSION);
+    opts.delta_cb = keep_delta;
+    opts.hunk_cb = keep_hunk;
+    opts.payload = *filter;
+    code = raw_apply(proof, repo, chosen_diff, location, *opts);
+    if code < 0 return make_error(code, "apply");
+    return .{};
+}
+
 // ---- Checkout -----------------------------------------------------------------------------------------------------
 
 // How checkout treats the working tree. With no flags, it's safe: it updates files that match the index and refuses
@@ -1624,17 +2229,31 @@ Git_Checkout_Strategy :: enum_flags u32 {
 }
 
 // What a checkout does.
+//
+// Nothing here writes through a symbolic link: libgit2 1.9.7 alone would, even outside the repository. Whatever these
+// options say, a link at a folder above any path that the target, HEAD or the index has fails with `.CONFLICT` before
+// anything's written, tracked or not. So does a link at a path where the target has a file, unless it can be replaced. That's a
+// tracked link with no changes or, with `.FORCE`, as with `git reset --hard`, any link standing in for what HEAD or the index
+// has, and only for the whole tree: not with `paths`, nor `.UPDATE_ONLY`. `.FORCE` also refuses where a file and a folder
+// changing places would delete or trip over an untracked file, and without `.FORCE` so does a folder becoming a file. A tree with a name `git` wouldn't check out, such as "..",
+// ".git" or one with a "/" in it, fails with `.INVALID`, and a locked index with `.LOCKED`, also before anything's written. See the README's security section.
 Git_Checkout_Options :: struct {
     strategy: Git_Checkout_Strategy;
     paths: [] string; // Only these paths or patterns; all, if empty.
 }
 
-// Makes the working tree and index match HEAD, as `git checkout -- .` does with `.FORCE`.
+// Makes the working tree and index match HEAD, as `git checkout -- .` does with `.FORCE`. See [Git_Checkout_Options] for
+// what `.FORCE` does about symbolic links and folders in the way.
 checkout_head :: (repo: Git_Repository, options := Git_Checkout_Options.{}) -> Git_Error {
     if !repo.handle return not_open("checkout_head", "Git_Repository");
+    head: Git_Oid;
+    head_code := C.git_reference_name_to_id(c_oid(*head), repo.handle, "HEAD");
+    if head_code < 0 return make_error(head_code, "checkout_head");
+    proof := guard_checkout(repo, head, options, "checkout_head");
+    if !proof.passed return proof.error;
     opts := to_c(options);
-    code := C.git_checkout_head(repo.handle, *opts);
-    if code < 0 return make_error(code, "checkout_head");
+    code := raw_checkout_head(*proof, repo, *opts);
+    if code < 0 return guarded_error(proof, code, "checkout_head");
     return .{};
 }
 
@@ -1644,15 +2263,79 @@ checkout_tree :: (repo: Git_Repository, id: Git_Oid, options := Git_Checkout_Opt
     return checkout_object(repo, id, options, "checkout_tree");
 }
 
-// Switches to the local branch `name`, as `git switch` does: checks out its commit, then points HEAD at it.
+// Switches to the local branch `name`, given as "topic" or "refs/heads/topic", as `git switch` does: checks out its
+// commit, then points HEAD at it.
 checkout_branch :: (repo: Git_Repository, name: string, options := Git_Checkout_Options.{}) -> Git_Error {
     if !repo.handle return not_open("checkout_branch", "Git_Repository");
-    reference := tprint("refs/heads/%", name);
+    reference := tprint("refs/heads/%", local_branch_name(name));
     id, error := reference_id(repo, reference);
     if error.code != .OK return error;
     error = checkout_tree(repo, id, options);
     if error.code != .OK return error;
     return set_head(repo, reference);
+}
+
+// How far [reset] goes.
+Git_Reset_Kind :: enum u32 {
+    SOFT :: 1; // Moves the branch HEAD is on, as `git reset --soft`. The index and working tree stay as they are.
+    MIXED :: 2; // Also makes the index match, as `git reset`. The working tree stays as it is.
+    HARD :: 3; // Also makes the working tree match, as `git reset --hard`, losing changes to tracked files.
+}
+
+// Moves the branch HEAD is on (or a detached HEAD) to the commit `id`, or the commit a tag `id` points to, and records
+// where it was in ORIG_HEAD, as `git reset` does. `.MIXED` and `.HARD` also end a merge, cherry-pick or revert in
+// progress. `reset(repo, head, .HARD)` isn't `git merge --abort`, though: that keeps changes to files the merge didn't
+// touch, and this loses every change to a tracked file. `.HARD` treats links and folders as [Git_Checkout_Options] says
+// `.FORCE` does. It takes no checkout options: libgit2 overrides them, a dry run among them.
+reset :: (repo: Git_Repository, id: Git_Oid, kind: Git_Reset_Kind) -> Git_Error {
+    if !repo.handle return not_open("reset", "Git_Repository");
+    object: *C.git_object;
+    code := C.git_object_lookup(*object, repo.handle, c_oid(*id), .ANY);
+    if code < 0 return make_error(code, "reset");
+    defer C.git_object_free(object);
+    proof := guard_result(.{});
+    if kind == .HARD {
+        proof = guard_checkout(repo, id, .{ strategy = .FORCE }, "reset");
+        if !proof.passed return proof.error;
+    }
+    before: Git_Oid;
+    had_head := C.git_reference_name_to_id(c_oid(*before), repo.handle, "HEAD") == 0;
+    code = raw_reset(*proof, repo, object, kind);
+    if code < 0 return guarded_error(proof, code, "reset");
+    if had_head {
+        ref: *C.git_reference;
+        code = C.git_reference_create(*ref, repo.handle, "ORIG_HEAD", c_oid(*before), 1, null);
+        if code < 0 return make_error(code, "reset");
+        C.git_reference_free(ref);
+    }
+    return .{};
+}
+
+// Takes staged changes to `paths` back out of the index, as `git reset -- <paths>` does: each file's entry goes back to
+// what HEAD has, or away if HEAD doesn't have it, which also works before the first commit. The working tree is left
+// alone, and the index is written. Paths are relative to the top of the working tree; "." means all of it, and a leading
+// "./" is dropped. Not to be confused with [remove_path], which stages a deletion.
+unstage :: (repo: Git_Repository, paths: [] string) -> Git_Error {
+    if !repo.handle return not_open("unstage", "Git_Repository");
+    if !paths.count return invalid("unstage", "no paths given");
+    head: *C.git_object;
+    code := C.git_revparse_single(*head, repo.handle, "HEAD");
+    if code < 0 && code != cast(s32) Git_Error_Code.NOT_FOUND && code != cast(s32) Git_Error_Code.UNBORN_BRANCH return make_error(code, "unstage");
+    defer if head C.git_object_free(head);
+    // libgit2 compares these with index paths as they are, so "." and "./a" match nothing and it reports success.
+    tidied := NewArray(paths.count, string,, temp);
+    for paths {
+        path := it;
+        while has_prefix(path, "./") {
+            path.data += 2;
+            path.count -= 2;
+        }
+        tidied[it_index] = ifx path == "." || path == "" then "*" else path;
+    }
+    strings := to_c(tidied);
+    code = C.git_reset_default(repo.handle, head, *strings);
+    if code < 0 return make_error(code, "unstage");
+    return .{};
 }
 
 // ---- Remotes, fetching, pushing and cloning -----------------------------------------------------------------------
@@ -1689,7 +2372,7 @@ Git_Credential_Request :: struct {
 
 // What kind of answer a [Git_Credential] is. There's none for SSH, whose logins are `ssh`'s own business.
 Git_Credential_Kind :: enum u8 {
-    NONE; // Give up: the call fails with `.AUTH` or libgit2's own reason.
+    NONE; // Give up: the call fails with `.AUTH`.
     USER_PASS; // A user name and password, or a token as the password (HTTPS).
     DEFAULT; // The current user's own login, for NTLM and Negotiate (Windows).
 }
@@ -1709,7 +2392,8 @@ user_pass_credential :: (username: string, password: string) -> Git_Credential {
 
 // Callbacks for fetching, pushing and cloning. Set them with [on_progress] and [on_credentials]; a zero value has
 // none. They run on the calling thread, during the call, in the caller's context. With no credentials callback, a
-// server asking for a login makes the call fail.
+// server asking for a login makes the call fail: with `.AUTH`, or on Windows `.ERROR` and "status code: 401". A callback
+// that gives up always makes it `.AUTH`.
 Git_Remote_Callbacks :: struct {
     progress_proc: *void;
     progress_user: *void;
@@ -1760,6 +2444,11 @@ on_credentials :: (callbacks: *Git_Remote_Callbacks, user: *$T, callback: (user:
 }
 
 // A remote: a named URL to fetch from and push to, such as "origin". Release it with [close].
+// A remote: a repository elsewhere, by name from the configuration, or by URL alone with [anonymous_remote].
+//
+// For a mirror, as `git clone --mirror` makes, which a bare [clone] doesn't: [init_repository] with `bare`, then
+// [anonymous_remote] and `fetch(*remote, .["+refs/*:refs/*"])`. (A named remote's configured refspec also updates
+// refs/remotes/<name>.)
 Git_Remote :: struct {
     handle: *C.git_remote;
 }
@@ -1801,6 +2490,111 @@ url :: (remote: Git_Remote) -> string {
     if !remote.handle return "";
     return to_string(C.git_remote_url(remote.handle));
 } @UseResult
+
+// A remote for `url` with no name and no configuration, as `git fetch <url>` uses: [fetch] takes the refspecs to say
+// where things go.
+anonymous_remote :: (repo: Git_Repository, url: string) -> Git_Remote, Git_Error {
+    if !repo.handle return .{}, not_open("anonymous_remote", "Git_Repository");
+    remote: Git_Remote;
+    code := C.git_remote_create_anonymous(*remote.handle, repo.handle, temp_c_string(url));
+    if code < 0 return .{}, make_error(code, "anonymous_remote");
+    return remote, .{};
+} @Opens
+
+// A remote for `url` with no repository at all, for [remote_references] alone: `git ls-remote <url>`.
+anonymous_remote :: (url: string) -> Git_Remote, Git_Error {
+    ensure_initialized();
+    remote: Git_Remote;
+    code := C.git_remote_create_detached(*remote.handle, temp_c_string(url));
+    if code < 0 return .{}, make_error(code, "anonymous_remote");
+    return remote, .{};
+} @Opens
+
+// The names of a repository's remotes, for `for`. See [remotes].
+Git_Remotes :: struct {
+    repo: Git_Repository;
+    error: *Git_Error;
+}
+
+// Goes through the names of the repository's remotes, sorted: `for name: remotes(repo)`, as `git remote` lists them.
+// Each `it` is a string lasting until the loop ends. A failure leaves no turns and, if `error` is given, is stored there;
+// it's cleared when the loop starts.
+remotes :: (repo: Git_Repository, error: *Git_Error = null) -> Git_Remotes {
+    return .{ repo, error };
+}
+
+for_expansion :: (list: Git_Remotes, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    #assert flags == 0 "git2.remotes: this goes forward, by value";
+    it_index := -1;
+    it: string;
+    if list.error list.error.* = .{};
+    names: C.git_strarray;
+    if !list.repo.handle {
+        if list.error list.error.* = not_open("remotes", "Git_Repository");
+    } else {
+        code := C.git_remote_list(*names, list.repo.handle);
+        if code < 0 && list.error list.error.* = make_error(code, "remotes");
+    }
+    defer C.git_strarray_dispose(*names);
+    while it_index + 1 < cast(int) names.count {
+        it_index += 1;
+        it = to_string(names.strings[it_index]);
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
+    }
+}
+
+// One reference on a remote, as [remote_references] lists it. Strings come from `context.allocator`, freed by
+// [free_remote_references].
+Git_Remote_Reference :: struct {
+    name: string; // The full name: "HEAD", "refs/heads/main", "refs/tags/v1", or for an annotated tag "refs/tags/v1^{}" too, with the commit.
+    id: Git_Oid;
+    symbolic_target: string; // For a symbolic reference the server names: HEAD's is the remote's default branch. Else "".
+}
+
+// What's on the remote, without downloading anything, as `git ls-remote` lists it, connecting and disconnecting again.
+// `callbacks` supplies a login, if the server wants one. Over SSH, a `core.sshCommand` in the repository's own configuration is
+// refused, as by [fetch]. The list and its strings come from `context.allocator`: release them with
+// [free_remote_references].
+remote_references :: (remote: *Git_Remote, callbacks := Git_Remote_Callbacks.{}) -> [..] Git_Remote_Reference, Git_Error {
+    result: [..] Git_Remote_Reference;
+    if !remote.handle return result, not_open("remote_references", "Git_Remote");
+    given := callbacks;
+    state := Callback_State.{ callbacks = *given, caller = *context };
+    opts: C.git_remote_connect_options;
+    C.git_remote_connect_options_init(*opts, C.GIT_REMOTE_CONNECT_OPTIONS_VERSION);
+    set_c_callbacks(*opts.callbacks, *state);
+    address := to_string(C.git_remote_url(remote.handle));
+    refused := refuse_repository_ssh_command(remote.handle, address, "remote_references");
+    if refused.code != .OK return result, refused;
+    code := C.git_remote_connect_ext(remote.handle, .FETCH, *opts);
+    if code < 0 return result, ssh_error(callback_error(code, *state, "remote_references"), address);
+    defer C.git_remote_disconnect(remote.handle);
+    heads: **C.git_remote_head;
+    count: u64;
+    code = C.git_remote_ls(*heads, *count, remote.handle);
+    if code < 0 return result, make_error(code, "remote_references");
+    array_reserve(*result, cast(int) count);
+    for 0..cast(int) count - 1 {
+        head := heads[it];
+        array_add(*result, .{ copy_string(to_string(head.name)), from_c(*head.oid), copy_string(to_string(head.symref_target)) });
+    }
+    return result, .{};
+}
+
+// Frees what [remote_references] returned, under the allocator the list was made with, and empties it. Safe twice.
+free_remote_references :: (references: *[..] Git_Remote_Reference) {
+    if references.allocator.proc {
+        push_allocator(references.allocator);
+        for references.* {
+            free(it.name);
+            free(it.symbolic_target);
+        }
+        array_free(references.*);
+    }
+    empty: [..] Git_Remote_Reference;
+    references.* = empty;
+}
 
 // How a fetch goes.
 Git_Fetch_Options :: struct {
@@ -1865,16 +2659,17 @@ push :: (remote: *Git_Remote, refspecs: [] string, options := Git_Push_Options.{
 // How a clone goes.
 Git_Clone_Options :: struct {
     callbacks: Git_Remote_Callbacks;
-    bare := false; // No working tree.
+    bare := false; // No working tree. Unlike `git clone --bare`, branches still go to refs/remotes/origin: for a mirror, see [Git_Remote].
     branch := ""; // The branch to check out; "" for the remote's default.
     checkout := true; // False to leave the working tree empty.
-    depth := 0; // Fetch only this many commits of history; 0 for all.
+    depth := 0; // Fetch only this many commits of history; 0 for all. Paths and `file://` URLs refuse this with `.NOT_SUPPORTED`.
 }
 
 // Copies the repository at `url` into a new folder `path`, with its branches as remote-tracking branches of "origin",
 // and checks out its default branch, as `git clone` does. `url` is an HTTPS URL, a `file://` URL, a local path or an SSH
 // address (`ssh://git@host/path` or `git@host:path`), which needs the `ssh` program: see the README's "SSH". Fails if
-// `path` exists and isn't empty.
+// `path` exists and isn't empty. If only checking out fails, the clone is left in `path`, as `git` leaves it: open it with
+// [open_repository].
 //
 // ```jai,no_run
 // repo, error := clone("https://github.com/libgit2/TestGitRepository", "TestGitRepository");
@@ -1891,10 +2686,19 @@ clone :: (url: string, path: string, options := Git_Clone_Options.{}) -> Git_Rep
     opts.fetch_opts.depth = cast(s32) clamp(options.depth, 0, S32_MAX);
     opts.bare = xx options.bare;
     opts.checkout_branch = c_string_or_null(options.branch);
-    opts.checkout_opts.checkout_strategy = ifx options.checkout then cast(u32) C.git_checkout_strategy_t.SAFE else cast(u32) C.git_checkout_strategy_t.NONE;
+    // Checking out is done here, by the guarded route: what's cloned can have a link where it also has a folder.
+    opts.checkout_opts.checkout_strategy = cast(u32) C.git_checkout_strategy_t.NONE;
     repo: Git_Repository;
     code := C.git_clone(*repo.handle, temp_c_string(url), temp_c_string(tidy_path(path)), *opts);
     if code < 0 return .{}, ssh_error(callback_error(code, *state, "clone"), url);
+    if options.checkout && !options.bare && !is_head_unborn(repo) {
+        head, error := head_id(repo);
+        if error.code == .OK error = checkout_object(repo, head, .{}, "clone");
+        if error.code != .OK {
+            close(*repo);
+            return .{}, error;
+        }
+    }
     return repo, .{};
 } @Opens
 
@@ -2088,6 +2892,8 @@ merge_commits :: (repo: Git_Repository, ours: Git_Oid, theirs: Git_Oid, options 
     code = C.git_commit_lookup(*their_commit, repo.handle, c_oid(*theirs));
     if code < 0 return .{}, make_error(code, "merge_commits");
     defer C.git_commit_free(their_commit);
+    broken := refuse_broken_commits(repo, our_commit, their_commit, "merge_commits");
+    if broken.code != .OK return .{}, broken;
     opts := to_c(options);
     index: Git_Index;
     code = C.git_merge_commits(*index.handle, repo.handle, our_commit, their_commit, *opts);
@@ -2219,7 +3025,8 @@ repository_state :: (repo: Git_Repository) -> Git_Repository_State {
 } @UseResult
 
 // The message [merge] (or a revert or cherry-pick) prepared for the commit, from MERGE_MSG, such as
-// "Merge branch 'topic'\n", in temporary storage. Fails with `.NOT_FOUND` when there's none.
+// "Merge branch 'topic'\n", in temporary storage. After a conflict it has "#Conflicts:" lines: see [clean_message]. Fails
+// with `.NOT_FOUND` when there's none.
 merge_message :: (repo: Git_Repository) -> string, Git_Error {
     if !repo.handle return "", not_open("merge_message", "Git_Repository");
     buf: C.git_buf;
@@ -2230,7 +3037,8 @@ merge_message :: (repo: Git_Repository) -> string, Git_Error {
 }
 
 // Ends a merge, revert or cherry-pick, deleting MERGE_HEAD, MERGE_MSG and the like so the state is `.NONE`: after
-// committing the result, or, with [checkout_head] and `.FORCE` first, to give it up as `git merge --abort` does. The
+// committing the result, or, with [checkout_head] and `.FORCE` first, to give it up. Unlike `git merge --abort`, that
+// also loses changes to files the merge didn't touch: commit or stash those first, or check out the merge's paths alone. The
 // index and working tree are left alone.
 cleanup_state :: (repo: Git_Repository) -> Git_Error {
     if !repo.handle return not_open("cleanup_state", "Git_Repository");
@@ -2238,6 +3046,363 @@ cleanup_state :: (repo: Git_Repository) -> Git_Error {
     if code < 0 return make_error(code, "cleanup_state");
     return .{};
 }
+
+// ---- Cherry-picking and reverting ---------------------------------------------------------------------------------
+
+// How [cherry_pick] and [revert] go.
+Git_Pick_Options :: struct {
+    mainline := 0; // For a merge commit, which parent is the main line, from 1, as `git cherry-pick -m`. Fails if it's a merge and this is 0.
+    merge: Git_Merge_Options; // How its changes meet HEAD's. Its `checkout` is safe by default.
+}
+
+// Applies the change the commit `id` made to the index and working tree, as `git cherry-pick --no-commit` does, and
+// leaves the repository in the `.CHERRYPICK` state, with its message in [merge_message] and any conflicts in the index
+// and files as a merge leaves them. Then commit (with [create_commit], usually with the original's [author] and
+// [message]), and [cleanup_state]. Local changes it would overwrite make it fail with `.CONFLICT`.
+cherry_pick :: (repo: Git_Repository, id: Git_Oid, options := Git_Pick_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("cherry_pick", "Git_Repository");
+    commit, error := lookup_commit(repo, id);
+    defer close(*commit);
+    if error.code != .OK return error;
+    merge_options := to_c(options.merge);
+    ours: *C.git_commit;
+    proof := guard_result(.{}); // Without a HEAD, git_cherrypick refuses before writing.
+    if head_commit_or_null(repo, *ours) {
+        defer C.git_commit_free(ours);
+        result: *C.git_index;
+        broken := refuse_broken_commits(repo, ours, commit.handle, "cherry_pick", parents = true);
+        if broken.code != .OK return broken;
+        code := C.git_cherrypick_commit(*result, repo.handle, commit.handle, ours, cast(u32) options.mainline, *merge_options);
+        if code < 0 return make_error(code, "cherry_pick");
+        proof = guard_merge_result(repo, result, "cherry_pick");
+        if !proof.passed return proof.error;
+    }
+    opts: C.git_cherrypick_options;
+    C.git_cherrypick_options_init(*opts, C.GIT_CHERRYPICK_OPTIONS_VERSION);
+    opts.mainline = cast(u32) options.mainline;
+    opts.merge_opts = to_c(options.merge);
+    opts.checkout_opts = to_c_checkout(options.merge);
+    code := raw_cherrypick(proof, repo, commit.handle, *opts);
+    if code < 0 return make_error(code, "cherry_pick");
+    return .{};
+}
+
+// Undoes the change the commit `id` made in the index and working tree, as `git revert --no-commit` does, and leaves the
+// repository in the `.REVERT` state, with `git`'s message for it in [merge_message]. Otherwise as [cherry_pick].
+revert :: (repo: Git_Repository, id: Git_Oid, options := Git_Pick_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("revert", "Git_Repository");
+    commit, error := lookup_commit(repo, id);
+    defer close(*commit);
+    if error.code != .OK return error;
+    merge_options := to_c(options.merge);
+    ours: *C.git_commit;
+    proof := guard_result(.{}); // Without a HEAD, git_revert refuses before writing.
+    if head_commit_or_null(repo, *ours) {
+        defer C.git_commit_free(ours);
+        result: *C.git_index;
+        broken := refuse_broken_commits(repo, ours, commit.handle, "revert", parents = true);
+        if broken.code != .OK return broken;
+        code := C.git_revert_commit(*result, repo.handle, commit.handle, ours, cast(u32) options.mainline, *merge_options);
+        if code < 0 return make_error(code, "revert");
+        proof = guard_merge_result(repo, result, "revert");
+        if !proof.passed return proof.error;
+    }
+    opts: C.git_revert_options;
+    C.git_revert_options_init(*opts, C.GIT_REVERT_OPTIONS_VERSION);
+    opts.mainline = cast(u32) options.mainline;
+    opts.merge_opts = to_c(options.merge);
+    opts.checkout_opts = to_c_checkout(options.merge);
+    code := raw_revert(proof, repo, commit.handle, *opts);
+    if code < 0 return make_error(code, "revert");
+    return .{};
+}
+
+// ---- Describing ---------------------------------------------------------------------------------------------------
+
+// Which references [describe] looks at.
+Git_Describe_Strategy :: enum u32 {
+    ANNOTATED_TAGS; // As `git describe`.
+    TAGS; // Lightweight tags too, as `git describe --tags`.
+    ALL; // Every reference, as `git describe --all`.
+}
+
+// How [describe] goes.
+Git_Describe_Options :: struct {
+    strategy := Git_Describe_Strategy.ANNOTATED_TAGS;
+    pattern := ""; // Only tags matching this, as `--match`.
+    first_parent := false; // Follow only first parents, as `--first-parent`.
+    fallback_to_id := false; // With no tag to name, give the abbreviated ID instead of failing, as `--always`.
+    abbrev := 7; // Digits of the ID in "v1.0-3-gabcdef0"; 0 gives the tag alone, as `--abbrev=0`.
+    long := false; // Always "v1.0-0-gabcdef0", even exactly on the tag, as `--long`.
+    dirty_suffix := ""; // Added when the working tree has changes, as `--dirty=<suffix>`. Only with a working tree.
+}
+
+// Names the commit HEAD is on and the state of the working tree after the nearest tag, as `git describe` does, in
+// temporary storage. Fails with `.NOT_FOUND` where no tag reaches it, without `fallback_to_id`.
+describe :: (repo: Git_Repository, options := Git_Describe_Options.{}) -> string, Git_Error {
+    if !repo.handle return "", not_open("describe", "Git_Repository");
+    opts := to_c(options);
+    result: *C.git_describe_result;
+    code := C.git_describe_workdir(*result, repo.handle, *opts);
+    if code < 0 return "", describe_error(code);
+    defer C.git_describe_result_free(result);
+    text, error := describe_format(result, options);
+    return text, error;
+}
+
+// Names the commit `id` after the nearest tag, as `git describe <commit>` does. `dirty_suffix` has no effect here.
+describe :: (repo: Git_Repository, id: Git_Oid, options := Git_Describe_Options.{}) -> string, Git_Error {
+    if !repo.handle return "", not_open("describe", "Git_Repository");
+    object: *C.git_object;
+    code := C.git_object_lookup(*object, repo.handle, c_oid(*id), .ANY);
+    if code < 0 return "", make_error(code, "describe");
+    defer C.git_object_free(object);
+    opts := to_c(options);
+    result: *C.git_describe_result;
+    code = C.git_describe_commit(*result, object, *opts);
+    if code < 0 return "", describe_error(code);
+    defer C.git_describe_result_free(result);
+    text, error := describe_format(result, options);
+    return text, error;
+}
+
+// ---- Submodules ---------------------------------------------------------------------------------------------------
+
+// Where a submodule stands: which of HEAD, the index, `.gitmodules` and the working tree have it, and how they differ.
+Git_Submodule_Status :: enum_flags u32 {
+    IN_HEAD :: 0x1;
+    IN_INDEX :: 0x2;
+    IN_CONFIG :: 0x4;
+    IN_WORKDIR :: 0x8;
+    INDEX_ADDED :: 0x10;
+    INDEX_DELETED :: 0x20;
+    INDEX_MODIFIED :: 0x40;
+    WORKDIR_UNINITIALIZED :: 0x80; // Not cloned yet: [update_submodule] with `init`.
+    WORKDIR_ADDED :: 0x100;
+    WORKDIR_DELETED :: 0x200;
+    WORKDIR_MODIFIED :: 0x400; // Its HEAD isn't the commit recorded here: what `git submodule status` marks with "+".
+    WORKDIR_INDEX_MODIFIED :: 0x800; // Staged changes inside it.
+    WORKDIR_WD_MODIFIED :: 0x1000; // Unstaged changes inside it.
+    WORKDIR_UNTRACKED :: 0x2000; // New files inside it.
+}
+
+// A submodule. Strings are borrowed for one turn of [submodules]' loop, and are in temporary storage from
+// [lookup_submodule]. An ID is the null ID where that side doesn't have it.
+Git_Submodule_Info :: struct {
+    name: string; // Its name in `.gitmodules`, usually its path.
+    path: string; // Its folder, relative to the top of the working tree, with "/".
+    url: string; // As `.gitmodules` or the configuration gives it, which may be relative.
+    branch: string; // The branch `.gitmodules` asks for, or "".
+    head_id: Git_Oid; // The commit HEAD records for it.
+    index_id: Git_Oid; // The commit the index records for it.
+    workdir_id: Git_Oid; // The commit its folder has checked out.
+    status: Git_Submodule_Status;
+}
+
+// The submodules of a repository, for `for`. See [submodules].
+Git_Submodules :: struct {
+    repo: Git_Repository;
+    error: *Git_Error;
+}
+
+// Goes through the repository's submodules, as `git submodule status` lists them: `for s: submodules(repo)`. Each `it`
+// is a [Git_Submodule_Info]. A failure ends the loop early and, if `error` is given, is stored there; it's cleared when
+// the loop starts.
+submodules :: (repo: Git_Repository, error: *Git_Error = null) -> Git_Submodules {
+    return .{ repo, error };
+}
+
+for_expansion :: (list: Git_Submodules, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    #assert flags == 0 "git2.submodules: this goes forward, by value";
+    it_index := -1;
+    it: Git_Submodule_Info;
+    if list.error list.error.* = .{};
+    names, list_error := submodule_names(list.repo);
+    defer free_submodule_names(*names);
+    if list_error.code != .OK {
+        if list.error list.error.* = list_error;
+    }
+    while it_index + 1 < names.count {
+        info, sm, info_error := submodule_info(list.repo, names[it_index + 1]);
+        if info_error.code != .OK {
+            if list.error list.error.* = info_error;
+            break;
+        }
+        defer C.git_submodule_free(sm);
+        it_index += 1;
+        it = info;
+        #scope_bind(iterators)(it_index, it);
+        #insert,scope(body_scope) body;
+    }
+}
+
+// The submodule called `name` or at the path `name`. Strings in temporary storage. Fails with `.NOT_FOUND` if there's
+// none.
+lookup_submodule :: (repo: Git_Repository, name: string) -> Git_Submodule_Info, Git_Error {
+    if !repo.handle return .{}, not_open("lookup_submodule", "Git_Repository");
+    info, sm, error := submodule_info(repo, name);
+    if error.code != .OK return .{}, error;
+    defer C.git_submodule_free(sm);
+    info.name = copy_temporary_string(info.name);
+    info.path = copy_temporary_string(info.path);
+    info.url = copy_temporary_string(info.url);
+    info.branch = copy_temporary_string(info.branch);
+    return info, .{};
+}
+
+// How [update_submodule] goes.
+Git_Submodule_Update_Options :: struct {
+    init := true; // Copy its URL into the configuration first if needed, as `git submodule update --init`.
+    allow_fetch := true; // Fetch if the recorded commit isn't there; false fails instead.
+    callbacks: Git_Remote_Callbacks; // Progress and credentials, for its clone or fetch.
+    checkout: Git_Checkout_Options; // How its working tree is updated. Safe by default.
+}
+
+// Clones the submodule if needed and checks out the commit this repository's index records, as
+// `git submodule update --init -- <name>` does. `update = none` in its configuration makes this do nothing and succeed,
+// as `git` skips it; `rebase`, `merge` and a command, which libgit2 can't do and would replace with a checkout, fail with
+// `.NOT_SUPPORTED`. A link at or above its folder, or at its ".git", fails with `.CONFLICT`, and inside it
+// [Git_Checkout_Options] applies as anywhere. If it has to fetch over SSH, a `core.sshCommand` in the submodule's own
+// configuration is refused: see the README's "SSH". A clone that fails leaves nothing behind. A repository still in
+// `.git/modules`, as `git submodule deinit` leaves it, is used again. Its folder must be there, as a checkout of the parent leaves it, empty:
+// a folder that's been removed fails with `.NOT_FOUND`, where `git` would make it again. Not recursive: [open_submodule]
+// it and go through its own [submodules].
+update_submodule :: (repo: Git_Repository, name: string, options := Git_Submodule_Update_Options.{}) -> Git_Error {
+    if !repo.handle return not_open("update_submodule", "Git_Repository");
+    sm: *C.git_submodule;
+    code := C.git_submodule_lookup(*sm, repo.handle, temp_c_string(name));
+    if code < 0 return make_error(code, "update_submodule");
+    defer C.git_submodule_free(sm);
+    // libgit2 reads this from .gitmodules alone, and git_submodule_update ignores it anyway. `git` lets .git/config win.
+    update_text := "";
+    config, config_error := open_config(repo);
+    defer close(*config);
+    if config_error.code == .OK {
+        value, value_error := get_string(config, tprint("submodule.%.update", to_string(C.git_submodule_name(sm))));
+        if value_error.code == .OK update_text = value;
+    }
+    if !update_text {
+        update_strategy := C.git_submodule_update_strategy(sm);
+        if update_strategy == .NONE update_text = "none";
+        if update_strategy == .REBASE update_text = "rebase";
+        if update_strategy == .MERGE update_text = "merge";
+    }
+    if update_text == "none" return .{};
+    if update_text && update_text != "checkout" {
+        return .{ .NOT_SUPPORTED, .SUBMODULE, tprint("git2.update_submodule: '%' is set to update by '%', which libgit2 can't do", name, update_text) };
+    }
+    path := to_string(C.git_submodule_path(sm));
+    proof := guard_submodule(repo, path);
+    if !proof.passed return proof.error;
+    status_bits: u32;
+    code = C.git_submodule_status(*status_bits, repo.handle, C.git_submodule_name(sm), .UNSPECIFIED);
+    if code < 0 return make_error(code, "update_submodule");
+    if status_bits == cast(u32) Git_Submodule_Status.IN_CONFIG return .{}; // In .gitmodules, and never added.
+    recorded := C.git_submodule_index_id(sm);
+    if !recorded return .{ .NOT_FOUND, .SUBMODULE, tprint("git2.update_submodule: the index records no commit for '%'", name) };
+    target := from_c(recorded);
+
+    // This is git_submodule_update's work, done here. That one decides what to check out after it has fetched, past any
+    // guard, and when a clone fails it empties the folder of the submodule's path in the *process's* working folder.
+    callbacks := options.callbacks;
+    state := Callback_State.{ callbacks = *callbacks, caller = *context };
+    inner: Git_Repository;
+    defer close(*inner);
+    checkout_options := options.checkout;
+    git_file := tprint("%1%2/.git", workdir(repo), path);
+    attached := false; // And not yet checked out: detached again on a failure, so that trying again does all of it.
+    defer if attached file_delete(git_file);
+    if status_bits & cast(u32) Git_Submodule_Status.WORKDIR_UNINITIALIZED {
+        config, config_error = open_config(repo);
+        if config_error.code != .OK return config_error;
+        key := tprint("submodule.%.url", to_string(C.git_submodule_name(sm)));
+        url, url_error := get_string(config, key);
+        if url_error.code == .NOT_FOUND {
+            if !options.init return .{ .ERROR, .SUBMODULE, tprint("git2.update_submodule: '%' is not initialized", name) };
+            code = C.git_submodule_init(sm, 0);
+            if code < 0 return make_error(code, "update_submodule");
+            close(*config);
+            config, config_error = open_config(repo);
+            if config_error.code != .OK return config_error;
+            url, url_error = get_string(config, key);
+        }
+        if url_error.code != .OK return url_error;
+        kept, kept_error := kept_submodule_repository(repo, sm);
+        if kept_error.code != .OK return kept_error;
+        if kept.folder {
+            attach_error := raw_attach_submodule(proof, repo, path, kept.folder);
+            if attach_error.code != .OK return attach_error;
+            attached = true;
+            code = C.git_submodule_open(*inner.handle, sm);
+            if code < 0 return make_error(code, "update_submodule");
+            // Nothing's in the folder, though its index may say otherwise.
+            checkout_options.strategy |= .RECREATE_MISSING;
+        } else {
+            opts: C.git_clone_options;
+            C.git_clone_options_init(*opts, C.GIT_CLONE_OPTIONS_VERSION);
+            opts.checkout_opts.checkout_strategy = cast(u32) C.git_checkout_strategy_t.NONE;
+            set_c_callbacks(*opts.fetch_opts.callbacks, *state);
+            // So that what's deleted after a failure is only ever what the clone made.
+            if link_state(git_file) != .ABSENT return .{ .EXISTS, .SUBMODULE, tprint("git2.update_submodule: '%' is in the way", git_file) };
+            cloning := Submodule_Clone.{ proof = proof, submodule = sm };
+            // libgit2 takes this as the folder it's cloning to, and deletes it if that fails. It's where the repository is made,
+            // and `kept_submodule_repository` has seen that there's nothing there.
+            code = raw_submodule_clone(*cloning, *inner.handle, url, kept.free, *opts);
+            if code < 0 {
+                error := ssh_error(callback_error(code, *state, "update_submodule"), url);
+                file_delete(git_file); // Made a moment ago, for a repository that's gone.
+                return error;
+            }
+        }
+    } else {
+        code = C.git_submodule_open(*inner.handle, sm);
+        if code < 0 return make_error(code, "update_submodule");
+    }
+
+    // The recorded commit may be newer than the clone, or on no branch of it.
+    found: *C.git_object;
+    code = C.git_object_lookup(*found, inner.handle, c_oid(*target), .COMMIT);
+    if code == cast(s32) Git_Error_Code.NOT_FOUND && options.allow_fetch {
+        remote: *C.git_remote;
+        remote_name := default_remote_name(inner);
+        code = C.git_remote_lookup(*remote, inner.handle, temp_c_string(remote_name));
+        if code < 0 return make_error(code, "update_submodule");
+        defer C.git_remote_free(remote);
+        address := to_string(C.git_remote_url(remote));
+        // The submodule's own configuration is what libgit2 reads here, not this repository's.
+        refused := refuse_repository_ssh_command(remote, address, "update_submodule");
+        if refused.code != .OK return refused;
+        opts: C.git_fetch_options;
+        C.git_fetch_options_init(*opts, C.GIT_FETCH_OPTIONS_VERSION);
+        set_c_callbacks(*opts.callbacks, *state);
+        code = C.git_remote_fetch(remote, null, *opts, null);
+        if code < 0 return ssh_error(callback_error(code, *state, "update_submodule"), address);
+        code = C.git_object_lookup(*found, inner.handle, c_oid(*target), .COMMIT);
+    }
+    if code < 0 return make_error(code, "update_submodule");
+    C.git_object_free(found);
+
+    // The same guarded checkout as anywhere else, then HEAD.
+    error := checkout_object(inner, target, checkout_options, "update_submodule");
+    if error.code != .OK return error;
+    code = C.git_repository_set_head_detached(inner.handle, c_oid(*target));
+    if code < 0 return make_error(code, "update_submodule");
+    attached = false;
+    return .{};
+}
+
+// Opens the repository inside the submodule's folder. Fails if it hasn't been cloned: see [update_submodule].
+open_submodule :: (repo: Git_Repository, name: string) -> Git_Repository, Git_Error {
+    if !repo.handle return .{}, not_open("open_submodule", "Git_Repository");
+    sm: *C.git_submodule;
+    code := C.git_submodule_lookup(*sm, repo.handle, temp_c_string(name));
+    if code < 0 return .{}, make_error(code, "open_submodule");
+    defer C.git_submodule_free(sm);
+    result: Git_Repository;
+    code = C.git_submodule_open(*result.handle, sm);
+    if code < 0 return .{}, make_error(code, "open_submodule");
+    return result, .{};
+} @Opens
 
 // ---- Rebasing -----------------------------------------------------------------------------------------------------
 
@@ -2247,6 +3412,8 @@ cleanup_state :: (repo: Git_Repository) -> Git_Error {
 Git_Rebase :: struct {
     handle: *C.git_rebase;
     error: Git_Error;
+    repo: Git_Repository; // Borrowed: for what checks the working tree first.
+    merge: Git_Merge_Options;
 }
 
 // How [start_rebase] goes.
@@ -2260,9 +3427,13 @@ Git_Rebase_Options :: struct {
 // as `git rebase --onto` does: checks out where they go, detaching HEAD, and plans one operation per commit, oldest
 // first. Nothing is replayed yet: see [operations]. The repository is in the `.REBASE_MERGE` state until [finish] or
 // [abort]. Fails, with class `.REBASE`, when the working tree or index has changes, and while a rebase is in progress
-// already.
+// already; and with `.CONFLICT` where a tracked link is a file there: [checkout_branch] or [checkout_tree] with
+// [set_head_detached] to it first, and give `branch`.
 start_rebase :: (repo: Git_Repository, upstream: Git_Oid, options := Git_Rebase_Options.{}) -> Git_Rebase, Git_Error {
     if !repo.handle return .{}, not_open("start_rebase", "Git_Repository");
+    guard_target := ifx is_zero(options.onto) then upstream else options.onto;
+    proof := guard_checkout(repo, guard_target, options.merge.checkout, "start_rebase", may_move_links = false);
+    if !proof.passed return .{}, proof.error;
     branch, upstream_commit, onto: *C.git_annotated_commit;
     defer {
         if branch C.git_annotated_commit_free(branch);
@@ -2286,8 +3457,10 @@ start_rebase :: (repo: Git_Repository, upstream: Git_Oid, options := Git_Rebase_
     }
     opts := to_c(options);
     rebase: Git_Rebase;
-    code = C.git_rebase_init(*rebase.handle, repo.handle, branch, upstream_commit, onto, *opts);
+    code = raw_rebase_init(proof, *rebase.handle, repo, branch, upstream_commit, onto, *opts);
     if code < 0 return .{}, make_error(code, "start_rebase");
+    rebase.repo = repo;
+    rebase.merge = options.merge;
     return rebase, .{};
 } @Opens
 
@@ -2299,6 +3472,8 @@ open_rebase :: (repo: Git_Repository, options := Git_Rebase_Options.{}) -> Git_R
     rebase: Git_Rebase;
     code := C.git_rebase_open(*rebase.handle, repo.handle, *opts);
     if code < 0 return .{}, make_error(code, "open_rebase");
+    rebase.repo = repo;
+    rebase.merge = options.merge;
     return rebase, .{};
 } @Opens
 
@@ -2355,8 +3530,10 @@ onto_id :: (rebase: Git_Rebase) -> Git_Oid {
 // resolve and stage before [commit_operation].
 next_operation :: (rebase: *Git_Rebase) -> Git_Rebase_Operation, more: bool, Git_Error {
     if !rebase.handle return .{}, false, not_open("next_operation", "Git_Rebase");
+    proof := guard_next_operation(rebase);
+    if !proof.passed return .{}, false, proof.error;
     op: *C.git_rebase_operation;
-    code := C.git_rebase_next(*op, rebase.handle);
+    code := raw_rebase_next(proof, *op, rebase.handle);
     if code == GIT_ITEROVER return .{}, false, .{};
     if code < 0 return .{}, false, make_error(code, "next_operation");
     return .{ cast(Git_Rebase_Operation_Type) op.type, from_c(*op.id) }, true, .{};
@@ -2425,8 +3602,11 @@ finish :: (rebase: *Git_Rebase) -> Git_Error {
 // were before [start_rebase]. Commits made so far stay in the object database, unreferenced.
 abort :: (rebase: *Git_Rebase) -> Git_Error {
     if !rebase.handle return not_open("abort", "Git_Rebase");
-    code := C.git_rebase_abort(rebase.handle);
-    if code < 0 return make_error(code, "abort");
+    // git_rebase_abort moves HEAD back, then does a hard reset to it, narrowed by the rebase's own `paths`.
+    proof := guard_checkout(rebase.repo, original_head_id(rebase), .{ strategy = .FORCE, paths = rebase.merge.checkout.paths }, "abort");
+    if !proof.passed return proof.error;
+    code := raw_rebase_abort(*proof, rebase);
+    if code < 0 return guarded_error(proof, code, "abort");
     return .{};
 }
 
@@ -2463,13 +3643,20 @@ stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stas
     opts.stasher = sig;
     opts.message = c_string_or_null(options.message);
     opts.paths = to_c(options.paths);
-    // After a stash limited to paths, libgit2 1.9.7 still resets every file to HEAD, losing changes to the others. So
-    // it's told to reset nothing, and those paths alone are reset here, as `git stash push -- <paths>` does.
-    if has_paths opts.flags |= cast(u32) C.git_stash_flags.KEEP_ALL;
+    // libgit2 1.9.7's own reset after a stash can't be guarded, and, given paths, resets every file to HEAD, losing changes
+    // to the others. So it's told to reset nothing, and the reset is done here, by the guarded route, as
+    // `git stash push -- <paths>` does. The guard looks first, so a refusal comes before there's a stash.
+    guard_target, guard_id_error := stash_reset_target(repo, options.keep_index);
+    proof := guard_result(.{}); // With no HEAD or no tree, libgit2 refuses before writing.
+    if guard_id_error.code == .OK {
+        proof = guard_checkout(repo, guard_target, .{ strategy = .FORCE, paths = options.paths }, "stash_save");
+        if !proof.passed return .{}, proof.error;
+    }
+    opts.flags |= cast(u32) C.git_stash_flags.KEEP_ALL;
     id: Git_Oid;
-    code := C.git_stash_save_with_opts(c_oid(*id), repo.handle, *opts);
+    code := raw_stash_save(proof, c_oid(*id), repo, *opts);
     if code < 0 return .{}, make_error(code, "stash_save");
-    if has_paths {
+    {
         reset_to: Git_Oid;
         if options.keep_index {
             // The stash's second parent is the index as it was.
@@ -2482,10 +3669,26 @@ stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stas
             reset_to, error = head_id(repo);
             if error.code != .OK return id, error;
         }
-        error = checkout_object(repo, reset_to, .{ strategy = .FORCE, paths = options.paths }, "stash_save");
+        strategy := Git_Checkout_Strategy.FORCE;
+        if options.include_untracked strategy |= .REMOVE_UNTRACKED;
+        if options.include_ignored strategy |= .REMOVE_IGNORED;
+        error = checkout_object(repo, reset_to, .{ strategy = strategy, paths = options.paths }, "stash_save");
         if error.code != .OK return id, error;
     }
     return id, .{};
+}
+
+// What a stash will leave the files as: HEAD, or with `keep_index` what's staged.
+stash_reset_target :: (repo: Git_Repository, keep_index: bool) -> Git_Oid, Git_Error {
+    if keep_index {
+        index, error := open_index(repo);
+        defer close(*index);
+        if error.code != .OK return .{}, error;
+        tree:, error = write_tree(*index);
+        return tree, error;
+    }
+    id, error := head_id(repo);
+    return id, error;
 }
 
 // How [stash_apply] and [stash_pop] restore a stash.
@@ -2497,26 +3700,61 @@ Git_Stash_Apply_Options :: struct {
 // Restores the stash `index` (0 is the newest) to the working tree, keeping it in the list, as `git stash apply`
 // does. Its changes are merged with the files as they are now: changes to the same lines are left as conflicts in
 // the index and the files, as a [merge] leaves them. Fails, changing nothing, with `.NOT_FOUND` if there's no such
-// stash, `.UNCOMMITTED` while the index has staged changes, and `.CONFLICT` when unstaged changes are in the way or,
-// with `reinstate_index`, what was staged can't be.
+// stash, `.UNCOMMITTED` while the index has staged changes, `.LOCKED` while another process has the index, and `.CONFLICT`
+// when unstaged changes are in the way or, with `reinstate_index`, what was staged can't be. It's tried as a dry run first,
+// since libgit2 alone would already have restored the stash's new files by then.
 stash_apply :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Options.{}) -> Git_Error {
     if !repo.handle return not_open("stash_apply", "Git_Repository");
     if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_apply: no stash at index %", index) };
+    proof := guard_stash(repo, index, "stash_apply");
+    if !proof.passed return proof.error;
+    rehearsed := raw_rehearse_stash(proof, repo, index, options, "stash_apply");
+    if rehearsed.code != .OK || (options.checkout.strategy & .DRY_RUN) return rehearsed;
     opts := to_c(options);
-    code := C.git_stash_apply(repo.handle, cast(u64) index, *opts);
+    code := raw_stash_apply(proof, repo, index, *opts);
     if code < 0 return make_error(code, "stash_apply");
     return .{};
 }
 
 // Restores the stash `index` (0 is the newest), as [stash_apply] does, and then drops it, as `git stash pop` does.
-// When applying fails, the stash is kept.
+// When applying fails, or is a `.DRY_RUN`, the stash is kept.
 stash_pop :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Options.{}) -> Git_Error {
     if !repo.handle return not_open("stash_pop", "Git_Repository");
     if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_pop: no stash at index %", index) };
+    proof := guard_stash(repo, index, "stash_pop");
+    if !proof.passed return proof.error;
+    rehearsed := raw_rehearse_stash(proof, repo, index, options, "stash_pop");
+    if rehearsed.code != .OK || (options.checkout.strategy & .DRY_RUN) return rehearsed;
     opts := to_c(options);
-    code := C.git_stash_pop(repo.handle, cast(u64) index, *opts);
+    code := raw_stash_pop(proof, repo, index, *opts);
     if code < 0 return make_error(code, "stash_pop");
     return .{};
+}
+
+// libgit2 restores a stash's new files first, and only then finds changes in the way of the rest, leaving the new files. So it's
+// all tried before, as a dry run. libgit2's own ends by writing the index, so this stops it just before that, and uses another
+// handle on the repository, whose index nobody else has.
+raw_rehearse_stash :: (proof: Guard_Passed, repo: Git_Repository, index: int, options: Git_Stash_Apply_Options, what: string) -> Git_Error {
+    other: Git_Repository;
+    defer close(*other);
+    code := C.git_repository_open(*other.handle, temp_c_string(git_dir(repo)));
+    if code < 0 return make_error(code, what);
+    if workdir(other) != workdir(repo) {
+        code = C.git_repository_set_workdir(other.handle, temp_c_string(workdir(repo)), 0); // For this handle alone.
+        if code < 0 return make_error(code, what);
+    }
+    opts := to_c(options);
+    opts.checkout_options.checkout_strategy |= cast(u32) (Git_Checkout_Strategy.DRY_RUN | .DONT_UPDATE_INDEX);
+    finished := false;
+    opts.progress_payload = *finished;
+    opts.progress_cb = (progress: C.git_stash_apply_progress_t, payload: *void) -> s32 #c_call {
+        if progress != .DONE return 0;
+        (cast(*bool) payload).* = true;
+        return cast(s32) Git_Error_Code.USER;
+    };
+    code = raw_stash_apply(proof, other, index, *opts);
+    if finished return .{};
+    return make_error(code, what);
 }
 
 // Deletes the stash `index` (0 is the newest) without applying it, as `git stash drop` does; newer ones keep their
@@ -3027,6 +4265,23 @@ from_c :: (id: *C.git_oid) -> Git_Oid {
     return result;
 }
 
+from_c :: (d: *C.git_diff_delta) -> Git_Diff_Delta {
+    binary := Git_Binary_State.UNKNOWN;
+    if d.flags & cast(u32) C.git_diff_flag_t.BINARY binary = .BINARY;
+    else if d.flags & cast(u32) C.git_diff_flag_t.NOT_BINARY binary = .TEXT;
+    return .{
+        status = cast(Git_Delta_Status) d.status,
+        old_path = to_string(d.old_file.path),
+        new_path = to_string(d.new_file.path),
+        old_id = from_c(*d.old_file.id),
+        new_id = from_c(*d.new_file.id),
+        old_mode = cast(Git_File_Mode) d.old_file.mode,
+        new_mode = cast(Git_File_Mode) d.new_file.mode,
+        similarity = d.similarity,
+        binary = binary,
+    };
+}
+
 from_c :: (sig: *C.git_signature) -> Git_Signature {
     if !sig return .{};
     return .{ to_string(sig.name), to_string(sig.email), sig.when.time, sig.when.offset };
@@ -3069,6 +4324,109 @@ tidy_path :: (path: string) -> string {
     }
     result.count = count;
     return result;
+}
+
+has_prefix :: (s: string, prefix: string) -> bool {
+    if s.count < prefix.count return false;
+    start := s;
+    start.count = prefix.count;
+    return start == prefix;
+}
+
+// The branch's short name, given a short name or "refs/heads/<name>", which is what [head_branch] returns.
+local_branch_name :: (name: string) -> string {
+    if !has_prefix(name, "refs/heads/") return name;
+    result := name;
+    result.data += "refs/heads/".count;
+    result.count -= "refs/heads/".count;
+    return result;
+}
+
+to_c :: (options: Git_Describe_Options) -> C.git_describe_options {
+    opts: C.git_describe_options;
+    C.git_describe_options_init(*opts, C.GIT_DESCRIBE_OPTIONS_VERSION);
+    opts.describe_strategy = cast(u32) options.strategy;
+    opts.pattern = c_string_or_null(options.pattern);
+    opts.only_follow_first_parent = xx options.first_parent;
+    opts.show_commit_oid_as_fallback = xx options.fallback_to_id;
+    return opts;
+}
+
+// libgit2 gives `.ERROR`, not `.NOT_FOUND`, when the repository has no references at all to name anything after.
+describe_error :: (code: s32) -> Git_Error {
+    error := make_error(code, "describe");
+    if error.code == .ERROR && error.error_class == .DESCRIBE error.code = .NOT_FOUND;
+    return error;
+}
+
+describe_format :: (result: *C.git_describe_result, options: Git_Describe_Options) -> string, Git_Error {
+    format: C.git_describe_format_options;
+    C.git_describe_format_options_init(*format, C.GIT_DESCRIBE_FORMAT_OPTIONS_VERSION);
+    format.abbreviated_size = cast(u32) options.abbrev;
+    format.always_use_long_format = xx options.long;
+    format.dirty_suffix = c_string_or_null(options.dirty_suffix);
+    buf: C.git_buf;
+    code := C.git_describe_format(*buf, result, *format);
+    if code < 0 return "", make_error(code, "describe");
+    defer C.git_buf_dispose(*buf);
+    return copy_temporary_string(from_c(buf)), .{};
+}
+
+// The names of the submodules, which libgit2 gives sorted. From `context.allocator`, not temporary storage,
+// since a loop's body may reset that: release them with free_submodule_names.
+submodule_names :: (repo: Git_Repository) -> [..] string, Git_Error {
+    Gathering :: struct {
+        names: [..] string;
+        caller: *#Context;
+    }
+    gather :: (sm: *C.git_submodule, name: *u8, payload: *void) -> s32 #c_call {
+        g := cast(*Gathering) payload;
+        push_context g.caller.* {
+            array_add(*g.names, copy_string(to_string(name)));
+        }
+        return 0;
+    }
+    gathering: Gathering;
+    gathering.caller = *context;
+    if !repo.handle return gathering.names, not_open("submodules", "Git_Repository");
+    code := C.git_submodule_foreach(repo.handle, gather, *gathering);
+    if code < 0 return gathering.names, make_error(code, "submodules");
+    names := gathering.names;
+    return names, .{};
+}
+
+free_submodule_names :: (names: *[..] string) {
+    for names.* free(it);
+    array_free(names.*);
+}
+
+// The caller frees the returned handle with git_submodule_free; the info's strings are borrowed from it.
+submodule_info :: (repo: Git_Repository, name: string) -> Git_Submodule_Info, *C.git_submodule, Git_Error {
+    sm: *C.git_submodule;
+    code := C.git_submodule_lookup(*sm, repo.handle, temp_c_string(name));
+    if code < 0 return .{}, null, make_error(code, "submodules");
+    status_bits: u32;
+    code = C.git_submodule_status(*status_bits, repo.handle, C.git_submodule_name(sm), .UNSPECIFIED);
+    if code < 0 {
+        error := make_error(code, "submodules");
+        C.git_submodule_free(sm);
+        return .{}, null, error;
+    }
+    oid_or_zero :: (id: *C.git_oid) -> Git_Oid {
+        if !id return .{};
+        return from_c(id);
+    }
+    info := Git_Submodule_Info.{
+        name = to_string(C.git_submodule_name(sm)),
+        path = to_string(C.git_submodule_path(sm)),
+        url = to_string(C.git_submodule_url(sm)),
+        branch = to_string(C.git_submodule_branch(sm)),
+        head_id = oid_or_zero(C.git_submodule_head_id(sm)),
+        index_id = oid_or_zero(C.git_submodule_index_id(sm)),
+        workdir_id = oid_or_zero(C.git_submodule_wd_id(sm)),
+        status = cast(Git_Submodule_Status) status_bits,
+    };
+    return info, sm, .{};
 }
 
 c_string_or_null :: (s: string) -> *u8 {
@@ -3125,6 +4483,8 @@ to_c :: (options: Git_Checkout_Options) -> C.git_checkout_options {
     opts: C.git_checkout_options;
     C.git_checkout_options_init(*opts, C.GIT_CHECKOUT_OPTIONS_VERSION);
     opts.checkout_strategy = cast(u32) options.strategy;
+    // libgit2 writes the index after a dry run too.
+    if options.strategy & .DRY_RUN opts.checkout_strategy |= cast(u32) Git_Checkout_Strategy.DONT_UPDATE_INDEX;
     opts.paths = to_c(options.paths);
     return opts;
 }
@@ -3135,6 +4495,7 @@ Callback_State :: struct {
     caller: *#Context;
     attempts: int;
     cancelled: bool;
+    gave_up: bool;
     rejected: bool;
     rejected_ref: string;
     rejected_reason: string;
@@ -3198,6 +4559,14 @@ ssh_error :: (error: Git_Error, url: string) -> Git_Error {
 
 callback_error :: (code: s32, state: *Callback_State, what: string) -> Git_Error {
     if state.cancelled return .{ .USER, .CALLBACK, tprint("git2.%: cancelled by the progress callback", what) };
+    if state.gave_up {
+        // libgit2 says "no callback set" here, or on Windows, as `.ERROR`, "request failed with status code: 401".
+        error := make_error(code, what);
+        attempts := state.attempts;
+        reason := ifx attempts > 1 then tprint("the server refused the login, and the credentials callback gave up on request %", attempts)
+                                   else "the server asked for a login, and the credentials callback gave none";
+        return .{ .AUTH, error.error_class, tprint("git2.%: %", what, reason) };
+    }
     return make_error(code, what);
 }
 
@@ -3230,6 +4599,8 @@ credentials_thunk :: (out: **C.git_credential, url: *u8, username_from_url: *u8,
             result = C.git_credential_userpass_plaintext_new(out, temp_c_string(answer.username), temp_c_string(answer.password));
         } else if answer.kind == .DEFAULT {
             result = C.git_credential_default_new(out);
+        } else {
+            state.gave_up = true;
         }
     }
     return result;
@@ -3264,9 +4635,27 @@ branch_commit :: (repo: Git_Repository, name: string, what: string) -> Git_Oid, 
 
 merge_annotated :: (repo: Git_Repository, head: *C.git_annotated_commit, options: Git_Merge_Options) -> Git_Error {
     opts := to_c(options);
+    theirs_id := C.git_annotated_commit_id(head);
+    ours: *C.git_commit;
+    theirs: *C.git_commit;
+    code := C.git_commit_lookup(*theirs, repo.handle, theirs_id);
+    if code < 0 return make_error(code, "merge");
+    defer C.git_commit_free(theirs);
+    // Without a HEAD, git_merge refuses before writing.
+    proof := guard_result(.{});
+    if head_commit_or_null(repo, *ours) {
+        defer C.git_commit_free(ours);
+        result: *C.git_index;
+        broken := refuse_broken_commits(repo, ours, theirs, "merge");
+        if broken.code != .OK return broken;
+        code = C.git_merge_commits(*result, repo.handle, ours, theirs, *opts);
+        if code < 0 return make_error(code, "merge");
+        proof = guard_merge_result(repo, result, "merge");
+        if !proof.passed return proof.error;
+    }
     checkout := to_c_checkout(options);
     heads := head;
-    code := C.git_merge(repo.handle, *heads, 1, *opts, *checkout);
+    code = raw_merge(proof, repo, *heads, *opts, *checkout);
     if code < 0 return make_error(code, "merge");
     return .{};
 }
@@ -3353,8 +4742,1496 @@ checkout_object :: (repo: Git_Repository, id: Git_Oid, options: Git_Checkout_Opt
     code := C.git_object_lookup(*object, repo.handle, c_oid(*id), .ANY);
     if code < 0 return make_error(code, what);
     defer C.git_object_free(object);
+    proof := guard_checkout(repo, id, options, what);
+    if !proof.passed return proof.error;
     opts := to_c(options);
-    code = C.git_checkout_tree(repo.handle, object, *opts);
-    if code < 0 return make_error(code, what);
+    code = raw_checkout_tree(*proof, repo, object, *opts);
+    if code < 0 return guarded_error(proof, code, what);
     return .{};
+}
+
+// Adds one file's patch text, to be parsed again. libgit2 prints no "---" and "+++" lines when both IDs are the same,
+// which they are, both zero, for a parsed patch with no "index" line, and can't then parse what it printed.
+append_patch_for_parsing :: (text: *String_Builder, patch: string, delta: *C.git_diff_delta) {
+    if from_c(*delta.old_file.id) != from_c(*delta.new_file.id) {
+        append(text, patch);
+        return;
+    }
+    hunks_at := -1;
+    for i: 0..patch.count - 4 {
+        if patch[i] == #char "\n" && patch[i + 1] == #char "@" && patch[i + 2] == #char "@" {
+            hunks_at = i + 1;
+            break;
+        }
+    }
+    if hunks_at < 0 {
+        append(text, patch);
+        return;
+    }
+    // The "diff --git" line is good, and rename lines. It writes a new or deleted file's modes as "old mode 0", which its
+    // own parser refuses, so those are written here.
+    head := patch;
+    head.count = hunks_at;
+    first := true;
+    while head.count {
+        end := 0;
+        while end < head.count && head[end] != #char "\n" end += 1;
+        line := head;
+        line.count = min(end + 1, head.count);
+        if first || has_prefix(line, "similarity index ") || has_prefix(line, "rename ") || has_prefix(line, "copy ") append(text, line);
+        first = false;
+        head.data += line.count;
+        head.count -= line.count;
+    }
+    octal :: (mode: u32) -> string {
+        return tprint("%", formatInt(mode, base = 8));
+    }
+    if delta.status == .ADDED {
+        print_to_builder(text, "new file mode %\n", octal(delta.new_file.mode));
+    } else if delta.status == .DELETED {
+        print_to_builder(text, "deleted file mode %\n", octal(delta.old_file.mode));
+    } else if delta.old_file.mode != delta.new_file.mode {
+        print_to_builder(text, "old mode %\nnew mode %\n", octal(delta.old_file.mode), octal(delta.new_file.mode));
+    }
+    side :: (text: *String_Builder, marker: string, prefix: string, path: string, absent: bool) {
+        append(text, marker);
+        if absent {
+            append(text, "/dev/null\n");
+            return;
+        }
+        needs_quotes := false;
+        for c: cast([] u8) path if c == #char "\"" || c == #char "\\" || c < 32 needs_quotes = true;
+        if !needs_quotes {
+            append(text, prefix);
+            append(text, path);
+        } else {
+            append(text, "\"");
+            append(text, prefix);
+            for c: cast([] u8) path {
+                if c == #char "\"" append(text, "\\\"");
+                else if c == #char "\\" append(text, "\\\\");
+                else if c == #char "\t" append(text, "\\t");
+                else if c == #char "\n" append(text, "\\n");
+                else append(text, cast(string) .[c]);
+            }
+            append(text, "\"");
+        }
+        append(text, "\n");
+    }
+    side(text, "--- ", "a/", to_string(delta.old_file.path), delta.status == .ADDED);
+    side(text, "+++ ", "b/", to_string(delta.new_file.path), delta.status == .DELETED);
+    rest := patch;
+    rest.data += hunks_at;
+    rest.count -= hunks_at;
+    append(text, rest);
+}
+
+// ---- The guard on everything that writes to the working tree --------------------------------------------------------
+
+// libgit2 1.9.7 opens the files it writes by path. A symbolic link at the path, or at a folder above it, is followed to
+// wherever it points, outside the repository too, and the call reports success. Deleting goes through a folder that is a
+// link the same way. `git` never does this.
+//
+// So the libgit2 calls that write are all at the end of this section, each taking a `Guard_Passed`, which only a guard
+// makes, and each refusing without one. tests/workflows.jai checks that no libgit2 call that writes is anywhere else.
+//
+// A guard goes by names and the disk, never by what libgit2 is expected to do about a link: that was got wrong three times,
+// since it depends on libgit2's idea of what was there before, which differs by operation. The rules:
+//
+// 1. No link at a folder above a path that anything involved names: what's written, HEAD, the index, a stash's commits.
+// 2. No link at a path that could be written, unless all that could be written there is a link. Making a link can't go
+//    through one: the system refuses to make it where anything is.
+// 3. Where there can be conflicts, libgit2 may also write "<path>~<label>", and "_0" and so on after that. So then, no link
+//    with "~" in its name, in any folder named, or below a folder with one.
+// 4. The same for links the operation makes itself: none above another path it writes, nor with "~" where 3 applies.
+// 5. No name that `git` wouldn't check out, in any tree, index or patch involved: see `refuse_bad_name`. Rule 1 is about
+//    folders, and a tree entry called "d/f" hides one.
+//
+// Past these there's one way: this module moves the link out of the working tree before libgit2 runs. See
+// `move_links_aside`. It's only for a checkout of the whole tree.
+//
+// This can't close the race with something changing the working tree during the call: see the README's security note.
+
+// What a guard found. Made only by `guard_result`.
+Guard_Passed :: struct {
+    passed: bool;
+    error: Git_Error;
+    links: [] string; // To be moved out of the way by the raw call, in temporary storage.
+}
+
+guard_result :: (error: Git_Error, links: [] string = .[]) -> Guard_Passed {
+    return .{ error.code == .OK, error, links };
+}
+
+// A raw call's failure: the guard's own, if moving links out of the way failed, or else libgit2's.
+guarded_error :: (proof: Guard_Passed, code: s32, what: string) -> Git_Error {
+    if proof.error.code != .OK return proof.error;
+    return make_error(code, what);
+}
+
+Link_State :: enum u8 {
+    ABSENT;
+    NOT_LINK;
+    LINK;
+    UNKNOWN; // Couldn't tell: treated as a link.
+}
+
+// What's at `path`, without following it. A junction on Windows counts as a link. With UNKNOWN, `failure` is the
+// system's error number (GetLastError or errno), or -1.
+link_state :: (path: string) -> Link_State, failure: s64 {
+    #if OS == .WINDOWS {
+        Windows_Api :: #import "Windows";
+        // The "\\?\" form has no MAX_PATH limit, so a long path gets an answer instead of an error.
+        wide_text := copy_string(path,, temp);
+        for c, c_index: cast([] u8) wide_text if c == #char "/" wide_text.data[c_index] = #char "\\";
+        if has_prefix(wide_text, "\\\\") {
+            wide_text.data += 2;
+            wide_text.count -= 2;
+            wide_text = tprint("\\\\?\\UNC\\%", wide_text);
+        } else {
+            wide_text = tprint("\\\\?\\%", wide_text);
+        }
+        CP_UTF8 :: 65001;
+        wide_count := Windows_Api.MultiByteToWideChar(CP_UTF8, 0, wide_text.data, cast(s32) wide_text.count, null, 0);
+        if wide_count <= 0 return .UNKNOWN, -1;
+        wide := NewArray(wide_count + 1, u16,, temp);
+        Windows_Api.MultiByteToWideChar(CP_UTF8, 0, wide_text.data, cast(s32) wide_text.count, wide.data, wide_count);
+        data: Windows_Api.WIN32_FIND_DATAW;
+        handle := Windows_Api.FindFirstFileW(wide.data, *data);
+        if handle == Windows_Api.INVALID_HANDLE_VALUE {
+            failure := Windows_Api.GetLastError();
+            // ERROR_DIRECTORY (267) is what a file where a folder belongs above `path` gives, as ENOTDIR does below. A
+            // link above it is found first: the guards look at each folder from the top down.
+            ERROR_DIRECTORY :: 267;
+            if failure == Windows_Api.ERROR_FILE_NOT_FOUND || failure == Windows_Api.ERROR_PATH_NOT_FOUND || failure == ERROR_DIRECTORY return .ABSENT, 0;
+            return .UNKNOWN, cast(s64) failure;
+        }
+        Windows_Api.FindClose(handle);
+        if data.dwFileAttributes & Windows_Api.FILE_ATTRIBUTE_REPARSE_POINT {
+            if data.dwReserved0 == 0xa000000c || data.dwReserved0 == 0xa0000003 return .LINK, 0;
+        }
+        return .NOT_LINK, 0;
+    } else {
+        POSIX :: #import "POSIX";
+        libc :: #system_library "libc";
+        readlink :: (path: *u8, buffer: *u8, size: u64) -> s64 #foreign libc;
+        // No struct to get right per platform, and it says exactly what's wanted.
+        byte: u8;
+        if readlink(temp_c_string(path), *byte, 1) >= 0 return .LINK, 0;
+        failure := cast(s32) POSIX.errno();
+        if failure == 2 || failure == 20 return .ABSENT, 0; // ENOENT, ENOTDIR.
+        if failure == 22 return .NOT_LINK, 0; // EINVAL.
+        return .UNKNOWN, failure;
+    }
+}
+
+Strings :: #import "String";
+
+// When a link at a path to be written may be moved out of the way instead of refused.
+Link_Replacement :: enum u8 {
+    NEVER;
+    IF_UNCHANGED; // A tracked link, as HEAD and the index have it: what a checkout without force may replace.
+    IF_TRACKED; // Any link where HEAD or the index has something: what a forced checkout replaces.
+}
+
+Scan_Role :: enum u8 {
+    NAMED; // Only the names are looked at, not the disk.
+    REMOVED; // These may be deleted. Deleting a link doesn't touch what it points to, so only the folders above matter.
+    WRITTEN; // These may be written.
+}
+
+Scanned_Folder :: struct {
+    state: Link_State;
+    written: bool; // Above a path that may be written.
+}
+
+Write_Guard :: struct {
+    repo: Git_Repository;
+    what: string;
+    top: string;
+    replacement: Link_Replacement;
+    links_are_links: bool; // Or files holding the target's path, with core.symlinks off.
+    head: *C.git_tree;
+    index: *C.git_index;
+    folders: Table(string, Scanned_Folder); // Each folder named, without its last "/". The keys are the guard's.
+    new_links: [..] string; // Links that may be written.
+    replaced: [..] string; // Links on disk to be moved out of the way.
+    refusal: Git_Error;
+}
+
+start_guard :: (repo: Git_Repository, what: string) -> Write_Guard {
+    g: Write_Guard;
+    g.repo = repo;
+    g.what = what;
+    g.top = workdir(repo);
+    g.head = head_tree_or_null(repo);
+    if C.git_repository_index(*g.index, repo.handle) < 0 g.index = null;
+    g.links_are_links = true;
+    config, error := open_config(repo);
+    defer close(*config);
+    if error.code == .OK {
+        symlinks, symlinks_error := get_bool(config, "core.symlinks");
+        if symlinks_error.code == .OK g.links_are_links = symlinks;
+        else if symlinks_error.code != .NOT_FOUND g.links_are_links = false;
+    }
+    return g;
+}
+
+// Ends a guard: says what was refused, or which links are to be moved out of the way.
+finish_guard :: (g: *Write_Guard) -> Guard_Passed {
+    if g.refusal.code == .OK refuse_new_links_above(g);
+    links := NewArray(g.replaced.count, string,, temp);
+    for g.replaced links[it_index] = copy_temporary_string(it);
+    if g.head C.git_tree_free(g.head);
+    if g.index C.git_index_free(g.index);
+    for * g.folders free(it_index);
+    deinit(*g.folders);
+    for g.new_links free(it);
+    array_free(g.new_links);
+    for g.replaced free(it);
+    array_free(g.replaced);
+    refusal := g.refusal;
+    g.* = .{};
+    if refusal.code != .OK return guard_result(refusal);
+    return guard_result(.{}, links);
+}
+
+refuse_link :: (g: *Write_Guard, path: string, link: string) {
+    if g.refusal.code != .OK return;
+    g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: '%' could be written through the symbolic link '%': nothing was changed", g.what, path, link) };
+}
+
+refuse_unknown :: (g: *Write_Guard, path: string, failure: s64) {
+    if g.refusal.code != .OK return;
+    g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: couldn't tell whether '%' is a symbolic link (system error %): nothing was changed", g.what, path, failure) };
+}
+
+// libgit2 writes the index last, after the files, and only then finds that another process has it locked. `git` looks first.
+refuse_locked_index :: (g: *Write_Guard) {
+    if g.refusal.code != .OK || !g.index return;
+    path := C.git_index_path(g.index);
+    if !path || link_state(tprint("%.lock", to_string(path))) == .ABSENT return;
+    g.refusal = .{ .LOCKED, .INDEX, tprint("git2.%: the index is locked: there's a '%.lock', from another process or one that crashed: nothing was changed", g.what, to_string(path)) };
+}
+
+refuse_new_link :: (g: *Write_Guard, link: string) {
+    if g.refusal.code != .OK return;
+    g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: this would make the symbolic link '%', and something else could then be written through it: nothing was changed", g.what, link) };
+}
+
+// Names that `git` refuses to check out (its verify_path) or reports in a tree (`git fsck`), on every system, since
+// what's harmless on one isn't on another:
+//
+// - Nothing at all, "." and "..", and a name with "/" in it, which no folder was looked at for.
+// - ".git" in any case, and what some file system takes for it: with invisible characters that macOS ignores, or on Windows
+//   with dots, spaces or ":stream" after it, its short name "git~1", or any of those after or before a "\".
+// - The same disguises of ".gitmodules", if it's a link.
+//
+// On Windows, also what Windows can't have or takes for something else: a "\", any of `:*?"<>|`, a control character, a dot or
+// space at the end, or a device's name such as "aux" or "con.txt".
+bad_name :: (name: string, is_link: bool, windows := OS == .WINDOWS) -> reason: string {
+    if !name return "it's empty";
+    if name == "." || name == ".." return "it's a folder's name for itself or the one above";
+    for cast([] u8) name if it == #char "/" return "it has a \"/\" in it";
+
+    // As macOS sees it, without the characters it ignores.
+    seen := NewArray(name.count, u8, false,, temp);
+    count := 0;
+    i := 0;
+    while i < name.count {
+        if i + 2 < name.count {
+            a, b, c := name[i], name[i + 1], name[i + 2];
+            ignored := a == 0xe2 && b == 0x80 && ((c >= 0x8c && c <= 0x8f) || (c >= 0xaa && c <= 0xae));
+            ignored ||= a == 0xe2 && b == 0x81 && c >= 0xaa && c <= 0xaf;
+            ignored ||= a == 0xef && b == 0xbb && c == 0xbf;
+            if ignored {
+                i += 3;
+                continue;
+            }
+        }
+        seen[count] = name[i];
+        count += 1;
+        i += 1;
+    }
+    on_macos := string.{ count, seen.data };
+    DOT_GIT :: "it's .git, or some system takes it for that";
+    DOT_GITMODULES :: "it's a link where .gitmodules belongs, or some system takes it for that";
+    if Strings.equal_nocase(on_macos, ".git") return DOT_GIT;
+    if is_link && Strings.equal_nocase(on_macos, ".gitmodules") return DOT_GITMODULES;
+
+    // As Windows sees it, each part between "\"s, without a stream's name, and without dots and spaces at the end.
+    start := 0;
+    for at: 0..name.count {
+        if at < name.count && name[at] != #char "\\" continue;
+        part := string.{ at - start, name.data + start };
+        start = at + 1;
+        for cast([] u8) part if it == #char ":" {
+            part.count = it_index;
+            break;
+        }
+        while part.count && (part[part.count - 1] == #char "." || part[part.count - 1] == #char " ") part.count -= 1;
+        if Strings.equal_nocase(part, ".git") || Strings.equal_nocase(part, "git~1") return DOT_GIT;
+        if is_link && (Strings.equal_nocase(part, ".gitmodules") || is_short_gitmodules(part)) return DOT_GITMODULES;
+    }
+
+    if !windows return "";
+    for cast([] u8) name {
+        if it < 32 return "Windows can't have a control character in a name";
+        if it == {
+            case #char "\\"; #through;
+            case #char ":"; #through;
+            case #char "*"; #through;
+            case #char "?"; #through;
+            case #char "\""; #through;
+            case #char "<"; #through;
+            case #char ">"; #through;
+            case #char "|"; return "Windows can't have that character in a name";
+        }
+    }
+    last := name[name.count - 1];
+    if last == #char "." || last == #char " " return "Windows drops a dot or space at the end";
+    device := name;
+    for cast([] u8) name if it == #char "." {
+        device.count = it_index;
+        break;
+    }
+    while device.count && device[device.count - 1] == #char " " device.count -= 1;
+    DEVICE :: "Windows has a device of that name";
+    for string.["con", "prn", "aux", "nul", "conin$", "conout$"] if Strings.equal_nocase(device, it) return DEVICE;
+    if device.count >= 4 {
+        port := string.{ 3, device.data };
+        number := string.{ device.count - 3, device.data + 3 };
+        if Strings.equal_nocase(port, "com") || Strings.equal_nocase(port, "lpt") {
+            if number.count == 1 && number[0] >= #char "1" && number[0] <= #char "9" return DEVICE;
+            if number == "¹" || number == "²" || number == "³" return DEVICE;
+        }
+    }
+    return "";
+}
+
+// The short names Windows could give ".gitmodules": "gitmod~1" to 4 and then, from a hash, "gi7eba~1" and the like.
+is_short_gitmodules :: (name: string) -> bool {
+    if name.count != 8 return false;
+    tilde := -1;
+    for cast([] u8) name if it == #char "~" {
+        tilde = it_index;
+        break;
+    }
+    if tilde < 1 || tilde > 6 return false;
+    stem := string.{ tilde, name.data };
+    if Strings.equal_nocase(stem, "gitmod") return name[7] >= #char "1" && name[7] <= #char "4";
+    if !Strings.equal_nocase(stem, .{ tilde, "gi7eba".data }) return false;
+    for tilde + 1..7 if name[it] < #char "0" || name[it] > #char "9" return false;
+    return name[tilde + 1] != #char "0";
+}
+
+refuse_bad_name :: (g: *Write_Guard, path: string, reason: string) {
+    if g.refusal.code != .OK return;
+    g.refusal = .{ .INVALID, .TREE, tprint("git2.%: the name '%' can't be checked out: %: nothing was changed", g.what, path, reason) };
+}
+
+// How a tree's entries are ordered: by their bytes, a folder as if its name ended in "/".
+entry_before :: (a: string, a_is_tree: bool, b: string, b_is_tree: bool) -> bool {
+    for 0..min(a.count, b.count) - 1 if a[it] != b[it] return a[it] < b[it];
+    next :: (s: string, is_tree: bool, i: int) -> int {
+        if i < s.count return s[i];
+        return ifx is_tree && i == s.count then #char "/" else 0;
+    }
+    i := min(a.count, b.count);
+    return next(a, a_is_tree, i) < next(b, b_is_tree, i);
+}
+
+// Looks at a folder, once, and refuses if it's a link.
+scan_folder :: (g: *Write_Guard, folder: string, below: string, role: Scan_Role, parent_absent: bool) -> Link_State {
+    known := table_find_pointer(*g.folders, folder);
+    if known {
+        if role == .WRITTEN known.written = true;
+        return known.state;
+    }
+    state := Link_State.ABSENT;
+    if !parent_absent {
+        failure: s64;
+        state, failure = link_state(tprint("%1%2", g.top, folder));
+        if state == .LINK refuse_link(g, below, folder);
+        if state == .UNKNOWN refuse_unknown(g, folder, failure);
+    }
+    table_add(*g.folders, copy_string(folder), .{ state, role == .WRITTEN });
+    return state;
+}
+
+// One path, that isn't a folder, whose folders have been looked at.
+scan_leaf :: (g: *Write_Guard, path: string, mode: u32, role: Scan_Role, parent_absent: bool) {
+    if role != .WRITTEN return;
+    is_link := mode == cast(u32) Git_File_Mode.LINK && g.links_are_links;
+    if is_link array_add(*g.new_links, copy_string(path));
+    if parent_absent return;
+    state, failure := link_state(tprint("%1%2", g.top, path));
+    if state == .UNKNOWN refuse_unknown(g, path, failure);
+    if state != .LINK || is_link return;
+    if can_replace(g, path, mode) array_add(*g.replaced, copy_string(path));
+    else refuse_link(g, path, path);
+}
+
+can_replace :: (g: *Write_Guard, path: string, mode: u32) -> bool {
+    if g.replacement == .NEVER return false;
+    head_mode: u32;
+    if g.head {
+        entry: *C.git_tree_entry;
+        if C.git_tree_entry_bypath(*entry, g.head, temp_c_string(path)) == 0 {
+            head_mode = cast(u32) C.git_tree_entry_filemode(entry);
+            C.git_tree_entry_free(entry);
+        }
+    }
+    if g.replacement == .IF_TRACKED {
+        return head_mode != 0 || (g.index && C.git_index_get_bypath(g.index, temp_c_string(path), 0) != null);
+    }
+    // With core.symlinks off, replacing a link with a link would turn every one into a file.
+    LINK :: cast(u32) Git_File_Mode.LINK;
+    if head_mode != LINK || mode == LINK return false;
+    status_now, error := file_status(g.repo, path);
+    return error.code == .OK && !status_now;
+}
+
+// Goes through a tree's paths. Each tree must be one that `git` would write: names in order, none twice. libgit2 searches
+// trees by halves, so an entry out of order can't be found by its name. 2048 folders deep is as far as `git` goes by default.
+MAX_TREE_DEPTH :: 2048;
+scan_tree :: (g: *Write_Guard, tree: *C.git_tree, role: Scan_Role, prefix := "", parent_absent := false, depth := 0) {
+    if g.refusal.code != .OK return;
+    if depth > MAX_TREE_DEPTH {
+        refuse_bad_name(g, "...", "its folders are more than 2048 deep");
+        return;
+    }
+    count := cast(int) C.git_tree_entrycount(tree);
+    for i: 0..count - 1 {
+        mark := get_temporary_storage_mark();
+        defer if g.refusal.code == .OK set_temporary_storage_mark(mark); // A refusal's message is in there.
+        entry := C.git_tree_entry_byindex(tree, cast(u64) i);
+        name := to_string(C.git_tree_entry_name(entry));
+        path := tprint("%1%2", prefix, name);
+        mode := cast(u32) C.git_tree_entry_filemode(entry);
+        is_tree := C.git_tree_entry_type(entry) == .TREE;
+        reason := bad_name(name, mode == cast(u32) Git_File_Mode.LINK, OS == .WINDOWS && role != .NAMED);
+        if reason {
+            refuse_bad_name(g, path, reason);
+            return;
+        }
+        // A file, a folder, a link or a submodule. libgit2's merges crash on an entry of none of these.
+        kind := cast(u32) C.git_tree_entry_filemode_raw(entry) & 0xf000;
+        if kind != 0x8000 && kind != 0x4000 && kind != 0xa000 && kind != 0xe000 {
+            refuse_bad_name(g, path, "it's neither a file, a folder, a link nor a submodule");
+            return;
+        }
+        if i {
+            before := C.git_tree_entry_byindex(tree, cast(u64) i - 1);
+            in_order := entry_before(to_string(C.git_tree_entry_name(before)), C.git_tree_entry_type(before) == .TREE, name, is_tree);
+            // A file and a folder of one name can have others between them, which all start with it.
+            twice := false;
+            j := i - 1;
+            while j >= 0 && !twice {
+                other := to_string(C.git_tree_entry_name(C.git_tree_entry_byindex(tree, cast(u64) j)));
+                if !has_prefix(other, name) break;
+                twice = other == name;
+                j -= 1;
+            }
+            if twice || !in_order {
+                refuse_bad_name(g, path, ifx twice then "its folder has it twice" else "its folder's names are out of order");
+                return;
+            }
+        }
+        if !is_tree {
+            scan_leaf(g, path, mode, role, parent_absent);
+            if g.refusal.code != .OK return;
+            continue;
+        }
+        state := Link_State.ABSENT;
+        if role != .NAMED state = scan_folder(g, path, tprint("%/...", path), role, parent_absent);
+        if g.refusal.code != .OK return;
+        object: *C.git_object;
+        if C.git_tree_entry_to_object(*object, g.repo.handle, entry) < 0 {
+            refuse_unknown(g, path, -1);
+            return;
+        }
+        defer C.git_object_free(object);
+        if C.git_object_type(object) != .TREE {
+            refuse_bad_name(g, path, "it's a folder in name only");
+            return;
+        }
+        scan_tree(g, cast(*C.git_tree) object, role, tprint("%/", path), state == .ABSENT, depth + 1);
+        if g.refusal.code != .OK return;
+    }
+}
+
+// The same for one path from a list, such as an index or a patch.
+scan_path :: (g: *Write_Guard, path: string, mode: u32, role := Scan_Role.WRITTEN, check_names := true) {
+    if g.refusal.code != .OK return;
+    mark := get_temporary_storage_mark();
+    defer if g.refusal.code == .OK set_temporary_storage_mark(mark);
+    absent := false;
+    start := 0;
+    for i: 0..path.count {
+        if i < path.count && path[i] != #char "/" continue;
+        if check_names {
+            last := i == path.count;
+            reason := bad_name(.{ i - start, path.data + start }, last && mode == cast(u32) Git_File_Mode.LINK);
+            if reason {
+                refuse_bad_name(g, path, reason);
+                return;
+            }
+        }
+        start = i + 1;
+        if i == path.count break;
+        folder := path;
+        folder.count = i;
+        if scan_folder(g, folder, path, role, absent) == .ABSENT absent = true;
+        if g.refusal.code != .OK return;
+    }
+    scan_leaf(g, path, mode, role, absent);
+}
+
+// An index's paths. What's conflicted counts as a file: see `checkout_create_conflicts` in checkout.c for all it may be.
+scan_index :: (g: *Write_Guard, index: *C.git_index, role: Scan_Role) -> conflicts: bool {
+    conflicts := false;
+    for i: 0..cast(int) C.git_index_entrycount(index) - 1 {
+        if g.refusal.code != .OK break;
+        entry := C.git_index_get_byindex(index, cast(u64) i);
+        conflicted := C.git_index_entry_stage(entry) != 0;
+        if conflicted conflicts = true;
+        scan_path(g, to_string(entry.path), ifx conflicted then cast(u32) 0 else entry.mode, role);
+    }
+    return conflicts;
+}
+
+// What's here now, as HEAD and the index have it: the index as this process holds it, and as it is on disk, which libgit2
+// may read again.
+scan_current :: (g: *Write_Guard, role: Scan_Role) {
+    if g.head scan_tree(g, g.head, role);
+    if !g.index return;
+    scan_index(g, g.index, role);
+    index_path := C.git_index_path(g.index);
+    if !index_path return;
+    on_disk: *C.git_index;
+    if C.git_index_open(*on_disk, index_path) < 0 return; // libgit2 will fail on it too.
+    defer C.git_index_free(on_disk);
+    scan_index(g, on_disk, role);
+}
+
+// Where libgit2 may write "<path>~<label>" for a conflict. It checks only that nothing it can reach is there, which a
+// dangling link passes. What it's called isn't worked out here: any link with "~" in its name will do, or one below a
+// folder with "~", since a label can have a "/".
+scan_side_files :: (g: *Write_Guard) {
+    for g.new_links {
+        for c: cast([] u8) it if c == #char "~" {
+            refuse_new_link(g, it);
+            return;
+        }
+    }
+    Looking :: struct {
+        g: *Write_Guard;
+        folder: string;
+        everything: bool;
+    }
+    look :: (g: *Write_Guard, folder: string, everything: bool) {
+        looking := Looking.{ g, folder, everything };
+        listed := visit_files(tprint("%1%2", g.top, folder), everything, *looking, (info: *File_Visit_Info, looking: *Looking) {
+            if looking.g.refusal.code != .OK return;
+            has_tilde := looking.everything;
+            for c: cast([] u8) info.short_name if c == #char "~" has_tilde = true;
+            if !has_tilde return;
+            name := tprint("%1%2%3", looking.folder, ifx looking.folder then "/" else "", info.short_name);
+            state, failure := link_state(info.full_name);
+            if state == .LINK refuse_link(looking.g, "a conflict's side file", name);
+            else if state == .UNKNOWN refuse_unknown(looking.g, name, failure);
+            else if info.is_directory && !looking.everything look(looking.g, name, true);
+        }, visit_directories = true, follow_directory_symlinks = false);
+        if !listed refuse_unknown(g, folder, -1);
+    }
+    look(g, "", false);
+    for * note, folder: g.folders {
+        if g.refusal.code != .OK return;
+        if !note.written || note.state != .NOT_LINK continue;
+        is_folder, exists := is_directory(tprint("%1%2", g.top, folder));
+        if exists && is_folder look(g, folder, false);
+    }
+}
+
+// A link this would make, where something else it writes has a folder. Submodules' folders and conflicts are written
+// after links.
+refuse_new_links_above :: (g: *Write_Guard) {
+    if !g.new_links.count return;
+    ignore_case := false;
+    config, error := open_config(g.repo);
+    defer close(*config);
+    if error.code == .OK ignore_case = get_bool(config, "core.ignorecase");
+    for link: g.new_links {
+        note := table_find_pointer(*g.folders, link);
+        if note && note.written {
+            refuse_new_link(g, link);
+            return;
+        }
+        if !ignore_case continue;
+        for * other, folder: g.folders if other.written && Strings.equal_nocase(folder, link) {
+            refuse_new_link(g, link);
+            return;
+        }
+    }
+}
+
+// Before two commits are merged, even in memory: libgit2 1.9.7 crashes on some trees that `git` wouldn't write. `parents` adds
+// `theirs`'s parents, for a cherry-pick or revert, and otherwise it's what both come from that counts.
+refuse_broken_commits :: (repo: Git_Repository, ours: *C.git_commit, theirs: *C.git_commit, what: string, parents := false) -> Git_Error {
+    g := start_guard(repo, what);
+    scan_commit :: (g: *Write_Guard, commit: *C.git_commit) {
+        tree: *C.git_tree;
+        if C.git_commit_tree(*tree, commit) < 0 {
+            if g.refusal.code == .OK g.refusal = make_error(-1, g.what);
+            return;
+        }
+        defer C.git_tree_free(tree);
+        scan_tree(g, tree, .NAMED);
+    }
+    scan_bases :: (g: *Write_Guard, one: *C.git_oid, two: *C.git_oid, depth: int) {
+        bases: C.git_oidarray;
+        if C.git_merge_bases(*bases, g.repo.handle, one, two) < 0 return; // None.
+        defer C.git_oidarray_dispose(*bases);
+        for 0..cast(int) bases.count - 1 {
+            commit: *C.git_commit;
+            if C.git_commit_lookup(*commit, g.repo.handle, bases.ids + it) < 0 continue;
+            scan_commit(g, commit);
+            C.git_commit_free(commit);
+            // Several are themselves merged first.
+            if it && depth < 8 scan_bases(g, bases.ids + it - 1, bases.ids + it, depth + 1);
+        }
+    }
+    scan_commit(*g, ours);
+    scan_commit(*g, theirs);
+    if parents {
+        for 0..cast(int) C.git_commit_parentcount(theirs) - 1 {
+            parent: *C.git_commit;
+            if C.git_commit_parent(*parent, theirs, cast(u32) it) < 0 continue; // Not here, as in a shallow clone.
+            scan_commit(*g, parent);
+            C.git_commit_free(parent);
+        }
+    } else {
+        scan_bases(*g, C.git_commit_id(ours), C.git_commit_id(theirs), 0);
+    }
+    return finish_guard(*g).error;
+}
+
+// True if HEAD has a commit, which goes in `out`, for the caller to free.
+head_commit_or_null :: (repo: Git_Repository, out: **C.git_commit) -> bool {
+    id: Git_Oid;
+    if C.git_reference_name_to_id(c_oid(*id), repo.handle, "HEAD") < 0 return false;
+    return C.git_commit_lookup(out, repo.handle, c_oid(*id)) == 0;
+}
+
+// The commit a rebase will replay next, worked out on HEAD as libgit2 will do it.
+guard_next_operation :: (rebase: *Git_Rebase) -> Guard_Passed {
+    count := C.git_rebase_operation_entrycount(rebase.handle);
+    current := C.git_rebase_operation_current(rebase.handle);
+    next := ifx current == 0xffff_ffff_ffff_ffff then cast(u64) 0 else current + 1;
+    if next >= count return guard_result(.{}); // libgit2 will end it, writing nothing.
+    operation := C.git_rebase_operation_byindex(rebase.handle, next);
+    if !operation return guard_result(invalid("next_operation", "no such operation"));
+    commit: *C.git_commit;
+    code := C.git_commit_lookup(*commit, rebase.repo.handle, *operation.id);
+    if code < 0 return guard_result(make_error(code, "next_operation"));
+    defer C.git_commit_free(commit);
+    ours: *C.git_commit;
+    if !head_commit_or_null(rebase.repo, *ours) return guard_result(invalid("next_operation", "no HEAD to replay onto"));
+    defer C.git_commit_free(ours);
+    merge_options := to_c(rebase.merge);
+    result: *C.git_index;
+    broken := refuse_broken_commits(rebase.repo, ours, commit, "next_operation", parents = true);
+    if broken.code != .OK return guard_result(broken);
+    code = C.git_cherrypick_commit(*result, rebase.repo.handle, commit, ours, 0, *merge_options);
+    if code < 0 return guard_result(make_error(code, "next_operation"));
+    return guard_merge_result(rebase.repo, result, "next_operation");
+}
+
+head_tree_or_null :: (repo: Git_Repository) -> *C.git_tree {
+    object: *C.git_object;
+    if C.git_revparse_single(*object, repo.handle, "HEAD^{tree}") < 0 return null;
+    return cast(*C.git_tree) object;
+}
+
+// Before a checkout of `target`, a commit, tag or tree. `paths`, `.DRY_RUN` and `.UPDATE_ONLY` don't narrow what's looked at,
+// but with `paths` or `.UPDATE_ONLY` nothing is moved out of the way: it might not be written again. Nor without
+// `may_move_links`.
+guard_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_Checkout_Options, what: string, may_move_links := true) -> Guard_Passed {
+    if is_bare(repo) return guard_result(.{}); // libgit2 refuses, with no working tree to write.
+    object: *C.git_object;
+    if C.git_object_lookup(*object, repo.handle, c_oid(*target), .ANY) < 0 return guard_result(.{}); // Nor anything to write.
+    defer C.git_object_free(object);
+    peeled: *C.git_object;
+    if C.git_object_peel(*peeled, object, .TREE) < 0 return guard_result(.{}); // Nor here.
+    defer C.git_object_free(peeled);
+    tree := cast(*C.git_tree) peeled;
+
+    forced := (options.strategy & .FORCE) != 0;
+    g := start_guard(repo, what);
+    if may_move_links && !options.paths.count && !(options.strategy & .UPDATE_ONLY) {
+        g.replacement = ifx forced then Link_Replacement.IF_TRACKED else .IF_UNCHANGED;
+    }
+    if !(options.strategy & (.DRY_RUN | .DONT_UPDATE_INDEX)) refuse_locked_index(*g);
+    scan_tree(*g, tree, .WRITTEN);
+    scan_current(*g, .REMOVED);
+    if g.refusal.code == .OK {
+        keeper, keep_error := file_kept_by_git(repo, tree, what, forced);
+        if keep_error.code != .OK g.refusal = keep_error;
+        else if keeper g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the untracked '%' is in the way of a file becoming a folder or a folder a file: move it first", what, keeper) };
+    }
+    return finish_guard(*g);
+}
+
+// Before a merge, cherry-pick or revert, whose result is worked out here the same way, in memory. Frees `result`.
+guard_merge_result :: (repo: Git_Repository, result: *C.git_index, what: string) -> Guard_Passed {
+    defer C.git_index_free(result);
+    g := start_guard(repo, what);
+    conflicts := scan_index(*g, result, .WRITTEN);
+    scan_current(*g, .REMOVED);
+    if conflicts && g.refusal.code == .OK scan_side_files(*g);
+    return finish_guard(*g);
+}
+
+// Before applying a stash. What that writes is a merge of merges this can't repeat, so it's anything HEAD, the index or any of
+// the stash's commits names: renamed files are in HEAD, and a name's link only if they all say so.
+guard_stash :: (repo: Git_Repository, stash_index: int, what: string) -> Guard_Passed {
+    id: Git_Oid;
+    found := false;
+    for stashes(repo) if it.index == stash_index {
+        id = it.id;
+        found = true;
+    }
+    if !found return guard_result(.{}); // libgit2 will say so, with nothing to write.
+
+    // The stash itself, then its parents: where HEAD was, what was staged and, if there, the new files.
+    UNTRACKED :: 3;
+    trees: [UNTRACKED + 1] *C.git_tree;
+    defer for trees if it C.git_tree_free(it);
+    commit: *C.git_commit;
+    code := C.git_commit_lookup(*commit, repo.handle, c_oid(*id));
+    if code < 0 return guard_result(make_error(code, what));
+    defer C.git_commit_free(commit);
+    code = C.git_commit_tree(*trees[0], commit);
+    if code < 0 return guard_result(make_error(code, what));
+    parents := cast(int) C.git_commit_parentcount(commit);
+    if parents > UNTRACKED return guard_result(.{ .INVALID, .STASH, tprint("git2.%: stash % isn't a stash: it has % parents", what, stash_index, parents) });
+    for i: 0..parents - 1 {
+        parent: *C.git_commit;
+        code = C.git_commit_parent(*parent, commit, cast(u32) i);
+        if code < 0 return guard_result(make_error(code, what));
+        defer C.git_commit_free(parent);
+        code = C.git_commit_tree(*trees[i + 1], parent);
+        if code < 0 return guard_result(make_error(code, what));
+    }
+
+    g := start_guard(repo, what);
+    refuse_locked_index(*g);
+    // The new files are written first, by a checkout of their own, so a link among them is there for the next.
+    if trees[UNTRACKED] scan_tree(*g, trees[UNTRACKED], .WRITTEN);
+    for link: g.new_links {
+        others := *C.git_tree.[trees[0], trees[1], trees[2], g.head];
+        for others if it {
+            entry: *C.git_tree_entry;
+            if C.git_tree_entry_bypath(*entry, it, temp_c_string(link)) != 0 continue;
+            C.git_tree_entry_free(entry);
+            refuse_new_link(*g, link);
+        }
+    }
+    for 0..UNTRACKED - 1 if trees[it] scan_tree(*g, trees[it], .WRITTEN);
+    scan_current(*g, .WRITTEN);
+    if g.refusal.code == .OK scan_side_files(*g);
+    return finish_guard(*g);
+}
+
+// Before applying a patch: both sides of each file, unless it only goes to the index. Whatever a patch does at a link,
+// it's refused.
+guard_patch :: (repo: Git_Repository, diff: *C.git_diff, location: Git_Apply_Location) -> Guard_Passed {
+    if location == .INDEX return guard_result(.{});
+    g := start_guard(repo, "apply");
+    for i: 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
+        delta := C.git_diff_get_delta(diff, cast(u64) i);
+        if delta.old_file.path scan_path(*g, to_string(delta.old_file.path), 0);
+        if delta.new_file.path {
+            path := to_string(delta.new_file.path);
+            scan_path(*g, path, 0);
+            if delta.new_file.mode == cast(u16) Git_File_Mode.LINK && g.links_are_links array_add(*g.new_links, copy_string(path));
+        }
+    }
+    return finish_guard(*g);
+}
+
+// Before updating a submodule: its folder, every folder above it, and its ".git", which a clone makes. What's inside is
+// looked at by `guard_checkout`, on the submodule.
+guard_submodule :: (repo: Git_Repository, path: string) -> Guard_Passed {
+    g := start_guard(repo, "update_submodule");
+    scan_path(*g, path, 0);
+    scan_path(*g, tprint("%/.git", path), 0, check_names = false);
+    return finish_guard(*g);
+}
+
+// The links a raw call has moved out of the way.
+Moved_Links :: struct {
+    ok := true;
+    proof: *Guard_Passed;
+    top: string;
+    paths: [] string;
+    kept_at: [..] string; // Where they are, in the repository's .git folder.
+    baseline: *C.git_index;
+}
+
+// Moves the links a guard said may be replaced out of the working tree, so that nothing's at those paths when libgit2
+// runs and it can only make a file. Renaming a link moves the link, whatever it points to. `opts` is told that nothing was
+// ever there: libgit2 without force would take a missing link for a deletion to keep, and even with it doesn't write a
+// file where a tracked link is missing.
+move_links_aside :: (proof: *Guard_Passed, repo: Git_Repository, opts: *C.git_checkout_options) -> Moved_Links {
+    moved := Moved_Links.{ proof = proof, top = workdir(repo) };
+    moved.kept_at.allocator = temp;
+    if !proof.passed || !proof.links.count return moved;
+    if opts && (opts.checkout_strategy & cast(u32) C.git_checkout_strategy_t.DRY_RUN) return moved;
+    give_up :: (moved: *Moved_Links, message: string) {
+        put_links_back(moved);
+        moved.ok = false;
+        moved.proof.passed = false;
+        moved.proof.error = .{ .ERROR, .OS, message };
+    }
+    if opts {
+        code := C.git_index_new(*moved.baseline);
+        head := head_tree_or_null(repo);
+        defer if head C.git_tree_free(head);
+        // Without an index file, libgit2's baseline is empty.
+        index: *C.git_index;
+        if code == 0 code = C.git_repository_index(*index, repo.handle);
+        defer if index C.git_index_free(index);
+        index_exists := index && C.git_index_path(index) && file_exists(to_string(C.git_index_path(index)));
+        if code == 0 && head && index_exists code = C.git_index_read_tree(moved.baseline, head);
+        if code < 0 {
+            give_up(*moved, make_error(code, "replacing a symbolic link").message);
+            return moved;
+        }
+    }
+    moved.paths = proof.links;
+    stamp := to_nanoseconds(current_time_monotonic());
+    for path: moved.paths {
+        from := tprint("%1%2", moved.top, path);
+        to := tprint("%1jai-git2-link-%2-%3", git_dir(repo), formatInt(stamp, base = 16), it_index);
+        if link_state(from) != .LINK || link_state(to) != .ABSENT || !file_move(from, to) {
+            give_up(*moved, tprint("git2: couldn't move the symbolic link '%' out of the way to replace it: nothing was changed", path));
+            return moved;
+        }
+        array_add(*moved.kept_at, to);
+        if moved.baseline C.git_index_remove(moved.baseline, temp_c_string(path), 0); // Not there is fine.
+    }
+    if opts opts.baseline_index = moved.baseline;
+    return moved;
+}
+
+// After the raw call, whatever it did: a link whose place is empty goes back, and one that's been replaced is deleted.
+put_links_back :: (moved: *Moved_Links) {
+    for kept_at: moved.kept_at {
+        from := tprint("%1%2", moved.top, moved.paths[it_index]);
+        if link_state(from) == .ABSENT {
+            if !file_move(kept_at, from) {
+                moved.proof.error = .{ .ERROR, .OS, tprint("git2: couldn't put the symbolic link '%' back: it's at '%'", moved.paths[it_index], kept_at) };
+            }
+        } else if !file_delete(kept_at) {
+            delete_directory(kept_at); // A link to a folder, on Windows. This takes only a link or an empty folder.
+        }
+    }
+    moved.kept_at.count = 0;
+    if moved.baseline C.git_index_free(moved.baseline);
+    moved.baseline = null;
+}
+
+// The libgit2 calls that write to a working tree. Nothing else in this module may call them: a test checks. Those that take
+// the proof by pointer move links out of the way first, and the proof has the error if that fails.
+GUARD_REFUSED :: -1;
+raw_checkout_head :: (proof: *Guard_Passed, repo: Git_Repository, opts: *C.git_checkout_options) -> s32 {
+    moved := move_links_aside(proof, repo, opts);
+    defer put_links_back(*moved);
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_checkout_head(repo.handle, opts);
+}
+raw_checkout_tree :: (proof: *Guard_Passed, repo: Git_Repository, object: *C.git_object, opts: *C.git_checkout_options) -> s32 {
+    moved := move_links_aside(proof, repo, opts);
+    defer put_links_back(*moved);
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_checkout_tree(repo.handle, object, opts);
+}
+raw_reset :: (proof: *Guard_Passed, repo: Git_Repository, object: *C.git_object, kind: Git_Reset_Kind) -> s32 {
+    opts: C.git_checkout_options; // git_reset keeps all of this but the strategy, which it makes FORCE.
+    C.git_checkout_options_init(*opts, C.GIT_CHECKOUT_OPTIONS_VERSION);
+    moved := move_links_aside(proof, repo, *opts);
+    defer put_links_back(*moved);
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_reset(repo.handle, object, cast(C.git_reset_t) kind, *opts);
+}
+raw_rebase_abort :: (proof: *Guard_Passed, rebase: *Git_Rebase) -> s32 {
+    // It moves HEAD to what it then resets to, so its baseline has the files that are missing, and it makes them again.
+    moved := move_links_aside(proof, rebase.repo, null);
+    defer put_links_back(*moved);
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_rebase_abort(rebase.handle);
+}
+raw_merge :: (proof: Guard_Passed, repo: Git_Repository, heads: **C.git_annotated_commit, opts: *C.git_merge_options, checkout: *C.git_checkout_options) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_merge(repo.handle, heads, 1, opts, checkout);
+}
+raw_cherrypick :: (proof: Guard_Passed, repo: Git_Repository, commit: *C.git_commit, opts: *C.git_cherrypick_options) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_cherrypick(repo.handle, commit, opts);
+}
+raw_revert :: (proof: Guard_Passed, repo: Git_Repository, commit: *C.git_commit, opts: *C.git_revert_options) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_revert(repo.handle, commit, opts);
+}
+raw_rebase_init :: (proof: Guard_Passed, out: **C.git_rebase, repo: Git_Repository, branch: *C.git_annotated_commit, upstream: *C.git_annotated_commit, onto: *C.git_annotated_commit, opts: *C.git_rebase_options) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_rebase_init(out, repo.handle, branch, upstream, onto, opts);
+}
+raw_rebase_next :: (proof: Guard_Passed, out: **C.git_rebase_operation, rebase: *C.git_rebase) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_rebase_next(out, rebase);
+}
+raw_stash_save :: (proof: Guard_Passed, out: *C.git_oid, repo: Git_Repository, opts: *C.git_stash_save_options) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_stash_save_with_opts(out, repo.handle, opts);
+}
+raw_stash_apply :: (proof: Guard_Passed, repo: Git_Repository, index: int, opts: *C.git_stash_apply_options) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_stash_apply(repo.handle, cast(u64) index, opts);
+}
+raw_stash_pop :: (proof: Guard_Passed, repo: Git_Repository, index: int, opts: *C.git_stash_apply_options) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_stash_pop(repo.handle, cast(u64) index, opts);
+}
+raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, location: Git_Apply_Location, opts: *C.git_apply_options) -> s32 {
+    if !proof.passed return GUARD_REFUSED;
+    return C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, opts);
+}
+
+Submodule_Clone :: struct {
+    proof: Guard_Passed;
+    submodule: *C.git_submodule;
+}
+// Clones a submodule's repository into `folder`, its place in the parent's .git/modules, which isn't there yet, and checks
+// nothing out. The one file this writes to the working tree is the submodule's ".git". The new repository has no configuration
+// of its own to name a `core.sshCommand`.
+raw_submodule_clone :: (cloning: *Submodule_Clone, out: **C.git_repository, url: string, folder: string, opts: *C.git_clone_options) -> s32 {
+    opts.repository_cb = (out: **C.git_repository, path: *u8, bare: s32, payload: *void) -> s32 #c_call {
+        proof := (cast(*Submodule_Clone) payload).proof;
+        if !proof.passed return GUARD_REFUSED;
+        return C.git_submodule_repo_init(out, (cast(*Submodule_Clone) payload).submodule, 1);
+    };
+    opts.repository_cb_payload = cloning;
+    opts.remote_cb = (out: **C.git_remote, repo: *C.git_repository, name: *u8, url: *u8, payload: *void) -> s32 #c_call {
+        return C.git_remote_lookup(out, repo, name); // Made with the repository.
+    };
+    return C.git_clone(out, temp_c_string(url), temp_c_string(folder), opts);
+}
+
+// Where a submodule's repository is in .git/modules, from before `git submodule deinit` or a checkout that took its folder
+// away, or else where a new one can go.
+Kept_Submodule :: struct {
+    folder: string; // "" if there's none. No "/" at the end.
+    free: string;
+}
+kept_submodule_repository :: (repo: Git_Repository, sm: *C.git_submodule) -> Kept_Submodule, Git_Error {
+    modules: C.git_buf;
+    code := C.git_repository_item_path(*modules, repo.handle, .MODULES);
+    if code < 0 return .{}, make_error(code, "update_submodule");
+    top := copy_temporary_string(from_c(modules));
+    C.git_buf_dispose(*modules);
+    if top && top[top.count - 1] != #char "/" top = tprint("%/", top);
+    path := to_string(C.git_submodule_path(sm));
+    name := to_string(C.git_submodule_name(sm));
+
+    // `git` names the folder by the submodule's name, which comes from .gitmodules, and libgit2 by its path.
+    usable := name != path;
+    start := 0;
+    for 0..name.count if it == name.count || name[it] == #char "/" {
+        if bad_name(.{ it - start, name.data + start }, false) usable = false;
+        start = it + 1;
+    }
+    for candidate: string.[name, path] {
+        is_path := it_index == 1;
+        if !is_path && !usable continue;
+        folder := tprint("%1%2", top, candidate);
+        state := link_state(folder);
+        if state == .ABSENT continue;
+        opened: Git_Repository;
+        defer close(*opened);
+        if state == .NOT_LINK && C.git_repository_open(*opened.handle, temp_c_string(folder)) == 0 {
+            // Another submodule's, if it says so.
+            config, config_error := open_config(opened, .LOCAL);
+            defer close(*config);
+            if config_error.code != .OK return .{}, config_error;
+            worktree, worktree_error := get_string(config, "core.worktree");
+            relative, absolute := submodule_worktree(repo, path, folder);
+            if worktree_error.code == .NOT_FOUND || worktree == relative || worktree == absolute return .{ folder = folder }, .{};
+        }
+        if !is_path continue;
+        if state == .NOT_LINK && folder_is_empty(folder) continue;
+        return .{}, .{ .EXISTS, .SUBMODULE, tprint("git2.update_submodule: '%' is in the way: it isn't a repository for this submodule. Move it first", folder) };
+    }
+    return .{ free = tprint("%1%2", top, path) }, .{};
+}
+
+folder_is_empty :: (folder: string) -> bool {
+    is_folder, exists := is_directory(folder);
+    if !exists || !is_folder return false;
+    found := false;
+    listed := visit_files(folder, false, *found, (info: *File_Visit_Info, found: *bool) {
+        found.* = true;
+    }, visit_directories = true, follow_directory_symlinks = false);
+    return listed && !found;
+}
+
+// What a submodule's repository has as its core.worktree: relative to its own folder, as `git` writes it, where the parent's
+// .git folder is in the parent's working tree, and as a full path.
+submodule_worktree :: (repo: Git_Repository, path: string, folder: string) -> relative: string, absolute: string {
+    top := workdir(repo);
+    absolute := tprint("%1%2", top, path);
+    if !has_prefix(folder, top) return absolute, absolute;
+    b: String_Builder;
+    b.allocator = temp;
+    append(*b, "../");
+    for top.count..folder.count - 1 if folder[it] == #char "/" append(*b, "../");
+    append(*b, path);
+    return builder_to_string(*b,, temp), absolute;
+}
+
+// Connects the submodule's folder, where there's no ".git", with its repository in `folder`, as `git submodule update` does.
+raw_attach_submodule :: (proof: Guard_Passed, repo: Git_Repository, path: string, folder: string) -> Git_Error {
+    if !proof.passed return proof.error;
+    git_file := tprint("%1%2/.git", workdir(repo), path);
+    if link_state(git_file) != .ABSENT return .{ .EXISTS, .SUBMODULE, tprint("git2.update_submodule: '%' is in the way", git_file) };
+    inner: Git_Repository;
+    defer close(*inner);
+    code := C.git_repository_open(*inner.handle, temp_c_string(folder));
+    if code < 0 return make_error(code, "update_submodule");
+    config, error := open_config(inner, .LOCAL);
+    defer close(*config);
+    if error.code != .OK return error;
+    worktree := submodule_worktree(repo, path, folder);
+    error = set_string(config, "core.worktree", worktree);
+    if error.code != .OK return error;
+    target := folder;
+    top := workdir(repo);
+    if has_prefix(folder, top) {
+        b: String_Builder;
+        b.allocator = temp;
+        append(*b, "../");
+        for cast([] u8) path if it == #char "/" append(*b, "../");
+        append(*b, string.{ folder.count - top.count, folder.data + top.count });
+        target = builder_to_string(*b,, temp);
+    }
+    if !write_entire_file(git_file, tprint("gitdir: %\n", target)) return .{ .ERROR, .OS, tprint("git2.update_submodule: couldn't write '%'", git_file) };
+    return .{};
+}
+
+// The remote a submodule fetches from: its branch's, or as usual, with HEAD detached, "origin".
+default_remote_name :: (repo: Git_Repository) -> string {
+    branch, branch_error := head_branch(repo);
+    if branch_error.code != .OK || !branch return "origin";
+    config, config_error := open_config(repo);
+    defer close(*config);
+    if config_error.code != .OK return "origin";
+    name, error := get_string(config, tprint("branch.%.remote", local_branch_name(branch)));
+    if error.code != .OK || !name return "origin";
+    return name;
+}
+
+// A file in the way of a checkout, which libgit2 mishandles. Where HEAD has a file and the target a folder, and
+// the folder on disk holds something the target doesn't, libgit2 deletes it and `git` keeps it. Where HEAD has a folder
+// and the target a file, and the folder on disk holds something HEAD doesn't, libgit2 fails partway through and `git`
+// deletes it. Refused either way, before anything changes. Without force, libgit2 sees the first itself, and the second only
+// partway, with other files changed. "" if none. In temporary storage.
+file_kept_by_git :: (repo: Git_Repository, target: *C.git_tree, what: string, forced: bool) -> string, Git_Error {
+    head := head_tree_or_null(repo);
+    if !head return "", .{};
+    defer C.git_tree_free(head);
+    opts: C.git_diff_options;
+    C.git_diff_options_init(*opts, C.GIT_DIFF_OPTIONS_VERSION);
+    diff: *C.git_diff;
+    code := C.git_diff_tree_to_tree(*diff, repo.handle, head, target, *opts);
+    if code < 0 return "", make_error(code, what);
+    defer C.git_diff_free(diff);
+    top := workdir(repo);
+    // A file in the folder `path` on disk that `tree` doesn't have.
+    untracked_below :: (top: string, path: string, tree: *C.git_tree) -> string {
+        folder := tprint("%1%2", top, path);
+        if link_state(folder) != .NOT_LINK return "";
+        folder_is_there, _ := is_directory(folder);
+        if !folder_is_there return "";
+        found := file_list(folder, recursive = true, follow_directory_symlinks = false,, temp);
+        for found {
+            relative := it;
+            relative.data += top.count;
+            relative.count -= top.count;
+            for c, c_index: cast([] u8) relative if c == #char "\\" relative.data[c_index] = #char "/";
+            inner: *C.git_tree_entry;
+            if C.git_tree_entry_bypath(*inner, tree, temp_c_string(relative)) < 0 return copy_temporary_string(relative);
+            C.git_tree_entry_free(inner);
+        }
+        return "";
+    }
+    for i: 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
+        d := C.git_diff_get_delta(diff, cast(u64) i);
+        if d.status == .DELETED {
+            if !forced continue;
+            // A file in HEAD, and perhaps a folder in the target: libgit2 deletes the folder on disk, untracked files too.
+            path := to_string(d.old_file.path);
+            entry: *C.git_tree_entry;
+            if C.git_tree_entry_bypath(*entry, target, temp_c_string(path)) < 0 continue;
+            is_folder := C.git_tree_entry_type(entry) == .TREE;
+            C.git_tree_entry_free(entry);
+            if !is_folder continue;
+            kept := untracked_below(top, path, target);
+            if kept return kept, .{};
+        } else if d.status == .ADDED {
+            // A file in the target where HEAD perhaps has a folder: libgit2 leaves untracked files, and then can't write it.
+            path := to_string(d.new_file.path);
+            if !forced {
+                was: *C.git_tree_entry;
+                if C.git_tree_entry_bypath(*was, head, temp_c_string(path)) < 0 continue;
+                was_folder := C.git_tree_entry_type(was) == .TREE;
+                C.git_tree_entry_free(was);
+                if !was_folder continue;
+            }
+            kept := untracked_below(top, path, head);
+            if kept return kept, .{};
+        }
+    }
+    return "", .{};
+}
+
+// ---- Ignore rules --------------------------------------------------------------------------------------------------
+
+Ignore_Rule :: struct {
+    pattern: string;
+    negative: bool;
+    folder_only: bool;
+    with_path: bool; // Matched against the path from `base`; else against the last name alone.
+}
+
+// One file's rules, and the folder they're relative to, with a trailing "/" ("" for the top).
+Ignore_File :: struct {
+    base: string;
+    rules: [..] Ignore_Rule;
+}
+
+parse_ignore_file :: (base: string, path: string) -> Ignore_File {
+    result: Ignore_File;
+    result.base = base;
+    result.rules.allocator = temp;
+    // `git` doesn't follow a link here either.
+    if link_state(path) != .NOT_LINK return result;
+    text, ok := read_entire_file(path, log_errors = false,, temp);
+    if !ok return result;
+    if has_prefix(text, "\xEF\xBB\xBF") {
+        text.data += 3;
+        text.count -= 3;
+    }
+    while text.count {
+        end := 0;
+        while end < text.count && text[end] != #char "\n" end += 1;
+        line := text;
+        line.count = end;
+        text.data += min(end + 1, text.count);
+        text.count -= min(end + 1, text.count);
+        // A line of only "\r" still counts as text, as with spaces: `git` drops the "\r" after deciding the line isn't empty.
+        had_text := line.count > 0;
+        if line.count && line[line.count - 1] == #char "\r" line.count -= 1;
+        // Trailing spaces go unless escaped.
+        while line.count && line[line.count - 1] == #char " " && !(line.count > 1 && line[line.count - 2] == #char "\\") line.count -= 1;
+        if !line.count {
+            // Only spaces: to `git`, an empty pattern, which an empty last name matches.
+            if had_text array_add(*result.rules, Ignore_Rule.{ pattern = "" });
+            continue;
+        }
+        if line[0] == #char "#" continue;
+        rule: Ignore_Rule;
+        if line[0] == #char "!" {
+            rule.negative = true;
+            line.data += 1;
+            line.count -= 1;
+        }
+        if line.count && line[line.count - 1] == #char "/" {
+            rule.folder_only = true;
+            line.count -= 1;
+            // Only "/": an empty pattern for folders, matched against the last name as a pattern without "/" is. A path
+            // asked about with a trailing "/" has an empty last name, so it matches any folder from this file's down.
+        }
+        for c: cast([] u8) line if c == #char "/" rule.with_path = true;
+        if line.count && line[0] == #char "/" {
+            line.data += 1;
+            line.count -= 1;
+        }
+        rule.pattern = line;
+        array_add(*result.rules, rule);
+    }
+    return result;
+}
+
+// wildmatch, as Git documents it for gitignore: `*`, `?`, `[...]`, backslash, and with `slashes`, `*` and `?` and classes
+// stop at "/", and `**` as a whole path part matches any number of folders.
+ignore_match :: (pattern: string, text: string, slashes: bool, fold: bool) -> bool {
+    lower :: (c: u8) -> u8 {
+        return ifx c >= #char "A" && c <= #char "Z" then c + 32 else c;
+    }
+    same :: (a: u8, b: u8, fold: bool) -> bool {
+        return a == b || (fold && lower(a) == lower(b));
+    }
+    match :: (p: string, pi: int, t: string, ti: int, slashes: bool, fold: bool) -> bool {
+        while pi < p.count {
+            c := p[pi];
+            if c == #char "*" {
+                stars := pi;
+                while stars < p.count && p[stars] == #char "*" stars += 1;
+                count := stars - pi;
+                starts_part := pi == 0 || p[pi - 1] == #char "/";
+                ends_part := stars == p.count || p[stars] == #char "/";
+                if slashes && count == 2 && starts_part && ends_part {
+                    if stars == p.count return true;
+                    // "**/": this position, or just after any "/" from here on.
+                    next := stars + 1;
+                    i := ti;
+                    while true {
+                        if match(p, next, t, i, slashes, fold) return true;
+                        while i < t.count && t[i] != #char "/" i += 1;
+                        if i >= t.count return false;
+                        i += 1;
+                    }
+                }
+                i := ti;
+                while true {
+                    if match(p, stars, t, i, slashes, fold) return true;
+                    if i >= t.count || (slashes && t[i] == #char "/") return false;
+                    i += 1;
+                }
+            }
+            if ti >= t.count return false;
+            ch := t[ti];
+            if c == #char "?" {
+                if slashes && ch == #char "/" return false;
+            } else if c == #char "[" {
+                j := pi + 1;
+                negate := j < p.count && (p[j] == #char "!" || p[j] == #char "^");
+                if negate j += 1;
+                matched := false;
+                first := true;
+                closed := false;
+                while j < p.count {
+                    item := p[j];
+                    if item == #char "]" && !first {
+                        closed = true;
+                        break;
+                    }
+                    first = false;
+                    if item == #char "[" && j + 1 < p.count && p[j + 1] == #char ":" {
+                        k := j + 2;
+                        while k + 1 < p.count && !(p[k] == #char ":" && p[k + 1] == #char "]") k += 1;
+                        if k + 1 < p.count {
+                            name := p;
+                            name.data += j + 2;
+                            name.count = k - (j + 2);
+                            if in_class(name, ch) matched = true;
+                            j = k + 2;
+                            continue;
+                        }
+                    }
+                    if item == #char "\\" && j + 1 < p.count {
+                        j += 1;
+                        item = p[j];
+                    }
+                    if j + 2 < p.count && p[j + 1] == #char "-" && p[j + 2] != #char "]" {
+                        high := p[j + 2];
+                        if high == #char "\\" && j + 3 < p.count {
+                            high = p[j + 3];
+                            j += 1;
+                        }
+                        if (ch >= item && ch <= high) || (fold && lower(ch) >= lower(item) && lower(ch) <= lower(high)) matched = true;
+                        j += 3;
+                        continue;
+                    }
+                    if same(item, ch, fold) matched = true;
+                    j += 1;
+                }
+                if !closed return false;
+                if slashes && ch == #char "/" return false;
+                if matched == negate return false;
+                pi = j;
+            } else {
+                if c == #char "\\" && pi + 1 < p.count {
+                    pi += 1;
+                    c = p[pi];
+                }
+                if !same(c, ch, fold) return false;
+            }
+            pi += 1;
+            ti += 1;
+        }
+        return ti == t.count;
+    }
+    return match(pattern, 0, text, 0, slashes, fold);
+}
+
+in_class :: (name: string, c: u8) -> bool {
+    upper := c >= #char "A" && c <= #char "Z";
+    lower := c >= #char "a" && c <= #char "z";
+    digit := c >= #char "0" && c <= #char "9";
+    if name == "alpha" return upper || lower;
+    if name == "digit" return digit;
+    if name == "alnum" return upper || lower || digit;
+    if name == "upper" return upper;
+    if name == "lower" return lower;
+    if name == "space" return c == #char " " || (c >= 9 && c <= 13);
+    if name == "blank" return c == #char " " || c == #char "\t";
+    if name == "punct" return c > 32 && c < 127 && !upper && !lower && !digit;
+    if name == "xdigit" return digit || (c >= #char "a" && c <= #char "f") || (c >= #char "A" && c <= #char "F");
+    if name == "cntrl" return c < 32 || c == 127;
+    if name == "print" return c >= 32 && c < 127;
+    if name == "graph" return c > 32 && c < 127;
+    return false;
+}
+
+// The last rule of `file` matching `path`: 1 ignored, 0 re-included, -1 no match.
+ignore_file_verdict :: (file: Ignore_File, path: string, is_folder: bool, fold: bool) -> int {
+    if !has_prefix(path, file.base) return -1;
+    relative := path;
+    relative.data += file.base.count;
+    relative.count -= file.base.count;
+    last_name := relative;
+    for < i: 0..relative.count - 1 {
+        if relative[i] == #char "/" {
+            last_name.data = relative.data + i + 1;
+            last_name.count = relative.count - i - 1;
+            break;
+        }
+    }
+    for < i: 0..file.rules.count - 1 {
+        rule := file.rules[i];
+        if rule.folder_only && !is_folder continue;
+        hit := ifx rule.with_path then ignore_match(rule.pattern, relative, true, fold) else ignore_match(rule.pattern, last_name, false, fold);
+        if hit return ifx rule.negative then 0 else 1;
+    }
+    return -1;
+}
+
+rules_ignore :: (repo: Git_Repository, given: string) -> bool, Git_Error {
+    top := workdir(repo);
+    path := given;
+    #if OS == .WINDOWS {
+        path = copy_temporary_string(given);
+        for c, c_index: cast([] u8) path if c == #char "\\" path.data[c_index] = #char "/";
+    }
+    if has_prefix(path, top) {
+        path.data += top.count;
+        path.count -= top.count;
+    }
+    while has_prefix(path, "./") {
+        path.data += 2;
+        path.count -= 2;
+    }
+    trailing_slash := path.count > 0 && path[path.count - 1] == #char "/";
+    if trailing_slash path.count -= 1;
+    if !path.count return false, .{};
+
+    // Everything the path's folders might read, top first.
+    files: [..] Ignore_File;
+    files.allocator = temp;
+    array_add(*files, parse_ignore_file("", tprint("%.gitignore", top)));
+    for i: 0..path.count - 1 {
+        if path[i] != #char "/" continue;
+        base := path;
+        base.count = i + 1;
+        // `git` doesn't read rules beyond a link.
+        folder := base;
+        folder.count = i;
+        if link_state(tprint("%1%2", top, folder)) != .NOT_LINK break;
+        array_add(*files, parse_ignore_file(base, tprint("%1%2.gitignore", top, base)));
+    }
+    // A trailing "/" makes the path a folder whose own rules count, as `git check-ignore` reads it.
+    if trailing_slash && link_state(tprint("%1%2", top, path)) == .NOT_LINK {
+        base := tprint("%/", path);
+        array_add(*files, parse_ignore_file(base, tprint("%1%2.gitignore", top, base)));
+    }
+    config, config_error := open_config(repo);
+    defer close(*config);
+    if config_error.code != .OK return false, config_error;
+    fold, fold_error := get_bool(config, "core.ignorecase");
+    exclude := parse_ignore_file("", tprint("%info/exclude", git_common_dir(repo)));
+    global_file, global_error := get_path(config, "core.excludesFile");
+    if global_error.code != .OK global_file = default_excludes_file();
+    global := parse_ignore_file("", global_file);
+
+    // Each part of the path in turn: an ignored folder settles it for all below.
+    for i: 0..path.count {
+        if i < path.count && path[i] != #char "/" continue;
+        part := path;
+        part.count = i;
+        is_last := i == path.count;
+        is_folder := !is_last || trailing_slash;
+        if is_last && !is_folder {
+            // A link to a folder isn't a folder to `git`.
+            folder_on_disk, _ := is_directory(tprint("%1%2", top, part));
+            is_folder = folder_on_disk && link_state(tprint("%1%2", top, part)) == .NOT_LINK;
+        }
+        name_start := i;
+        while name_start > 0 && path[name_start - 1] != #char "/" name_start -= 1;
+        name := part;
+        name.data += name_start;
+        name.count -= name_start;
+        if name == ".git" return true, .{};
+
+        verdict := -1;
+        for < depth: 0..files.count - 1 {
+            // Only files in folders above this part.
+            base := files[depth].base;
+            if base.count > part.count continue;
+            verdict = ignore_file_verdict(files[depth], part, is_folder, fold);
+            if verdict >= 0 break;
+        }
+        if verdict < 0 verdict = ignore_file_verdict(exclude, part, is_folder, fold);
+        if verdict < 0 verdict = ignore_file_verdict(global, part, is_folder, fold);
+        if is_last && !trailing_slash return verdict == 1, .{};
+        if verdict == 1 return true, .{};
+    }
+    if !trailing_slash return false, .{};
+    // With the "/": it can match as text, as "foo/**" does, and by its own folder's rules, with an empty last name.
+    // Here a rule for folders alone, such as a lone "/", needs a real folder on disk: `git` looks, as it doesn't for a
+    // named folder above.
+    text := tprint("%/", path);
+    folder_on_disk, _ := is_directory(tprint("%1%2", top, path));
+    real_folder := folder_on_disk && link_state(tprint("%1%2", top, path)) == .NOT_LINK;
+    verdict := -1;
+    for < depth: 0..files.count - 1 {
+        verdict = ignore_file_verdict(files[depth], text, real_folder, fold);
+        if verdict >= 0 break;
+    }
+    if verdict < 0 verdict = ignore_file_verdict(exclude, text, real_folder, fold);
+    if verdict < 0 verdict = ignore_file_verdict(global, text, real_folder, fold);
+    return verdict == 1, .{};
+}
+
+// The folder shared by a repository and its linked worktrees, with a trailing "/".
+git_common_dir :: (repo: Git_Repository) -> string {
+    return to_string(C.git_repository_commondir(repo.handle));
+}
+
+// `git`'s default for core.excludesFile: "ignore" in the folder holding the XDG configuration.
+default_excludes_file :: () -> string {
+    buf: C.git_buf;
+    if C.git2_jai_get_search_path(cast(s32) Git_Config_Level.XDG, *buf) < 0 return "";
+    defer C.git_buf_dispose(*buf);
+    folder := from_c(buf);
+    for i: 0..folder.count - 1 {
+        if folder[i] == #char ":" && OS != .WINDOWS {
+            folder.count = i;
+            break;
+        }
+    }
+    if !folder return "";
+    return tprint("%/ignore", folder);
 }

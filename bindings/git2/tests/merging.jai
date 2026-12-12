@@ -326,7 +326,7 @@ fast_forwards :: (t: *Test) {
 // for a conflict the three sides it lists, should be what libgit2 gives.
 merges_match_git_merge_tree :: (t: *Test) {
     isolate_config(t);
-    if !have_git() skip(t, "git isn't installed: nothing to compare with");
+    if !have_git() skip(t, no_git(t));
     version, _ := run_git(t, "", "version");
     if !git_at_least(version, 2, 38) skip(t, tprint("% has no `git merge-tree --write-tree`, which came in 2.38", trim(version)));
 
@@ -365,7 +365,7 @@ merges_match_git_merge_tree :: (t: *Test) {
 // `git merge` in an identical repository writes the same conflicted file and the same three index entries.
 conflicts_match_git_merge :: (t: *Test) {
     isolate_config(t);
-    if !have_git() skip(t, "git isn't installed: nothing to compare with");
+    if !have_git() skip(t, no_git(t));
     ours := diverged_history(t, "libgit2-side", conflict = true);
     defer close(*ours.repo);
     theirs := diverged_history(t, "git-side", conflict = true);
@@ -716,7 +716,7 @@ stash_paths_and_kept_index :: (t: *Test) {
 // `git stash list` and `git rev-parse` see the stashes made here as their own.
 stashes_match_git :: (t: *Test) {
     isolate_config(t);
-    if !have_git() skip(t, "git isn't installed: nothing to compare with");
+    if !have_git() skip(t, no_git(t));
     repo, path := new_repository(t, "stash-git");
     defer close(*repo);
     write_file(t, repo, "a.txt", "one\n");

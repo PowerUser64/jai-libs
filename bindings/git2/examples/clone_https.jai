@@ -1,12 +1,16 @@
-// Clones a small public repository over HTTPS and checks its known history, then checks that servers with a
-// self-signed and an expired certificate are refused. Needs the network, so it isn't one of the examples
-// `build.jai` runs; CI runs it on every platform.
+// Clones a small public repository over HTTPS and checks its known history. Given local servers with a self-signed
+// and an expired certificate, it checks both are refused; on Linux, given the authority that signed the expired one
+// and a server with a good certificate from it, that a trusted certificate gets past the check, so the refusals are
+// about the certificates. Needs the network, so it isn't one of the examples `build.jai` runs; CI runs it on every
+// platform, with the servers from tests/tls/serve.py:
 //   jaic examples/clone_https.jai -import_dir .. -exe clone_https && ./clone_https
+//   python tests/tls/serve.py ./clone_https       (adds <self-signed URL> <expired URL> <CA file> <good URL>)
 #import "Basic";
 #import "File";
 #import "File_Utilities";
 #import "Extensions/Environment";
 #import "Sort";
+#import "String";
 #import "git2";
 
 URL :: "https://github.com/libgit2/TestGitRepository";
@@ -15,9 +19,12 @@ URL :: "https://github.com/libgit2/TestGitRepository";
 MASTER :: "49322bb17d3acc9146f98c97d078513228bbf3c0";
 ANNOTATED_TAG_COMMIT :: "c070ad8c08840c8116da865b2d65593a6bb9cd2a";
 
-BAD_CERTIFICATES :: string.["https://self-signed.badssl.com/x.git", "https://expired.badssl.com/x.git"];
-
 main :: () {
+    args := get_command_line_arguments();
+    if args.count != 1 && args.count != 5 {
+        print("usage: % [<self-signed URL> <expired URL> <CA file> <good URL>]\n", args[0]);
+        exit(2);
+    }
     print("libgit2 %, HTTPS through %\n", git2_version(), git2_https_backend());
     #if OS == .LINUX {
         print("CA certificates from %\n", git2_certificate_location());
@@ -96,18 +103,42 @@ main :: () {
         print("ok: % files checked out\n", checked);
     }
 
-    for url: BAD_CERTIFICATES {
-        bad_path := tprint("%/jai-git2-bad-certificate-%", temporary_folder(), it_index);
-        remove_tree(bad_path);
-        bad, bad_error := clone(url, bad_path);
-        close(*bad);
-        if bad_error.code == .CERTIFICATE {
-            print("ok: % refused: %\n", url, bad_error.message);
-        } else {
-            print("FAIL: % gave %, not a CERTIFICATE error\n", url, error_text(bad_error));
-            failures += 1;
+    if args.count == 5 {
+        #if OS == .LINUX {
+            // Trust the test authority: the good certificate then passes, and the expired one fails only for its dates.
+            trust_error := git2_set_certificate_locations(args[3]);
+            if trust_error.code != .OK {
+                print("FAIL: couldn't trust %: %\n", args[3], error_text(trust_error));
+                failures += 1;
+            }
+            good_path := tprint("%/jai-git2-good-certificate", temporary_folder());
+            remove_tree(good_path);
+            good, good_error := clone(args[4], good_path);
+            close(*good);
+            remove_tree(good_path);
+            // It isn't a Git server, so the clone fails, but after the certificate check: on HTTP's 404.
+            if good_error.code != .CERTIFICATE && good_error.code != .OK && contains(good_error.message, "404") {
+                print("ok: % passed the certificate check, then: %\n", args[4], good_error.message);
+            } else {
+                print("FAIL: % gave %, not a 404 past the certificate check\n", args[4], error_text(good_error));
+                failures += 1;
+            }
         }
-        remove_tree(bad_path);
+        for url: string.[args[1], args[2]] {
+            bad_path := tprint("%/jai-git2-bad-certificate-%", temporary_folder(), it_index);
+            remove_tree(bad_path);
+            bad, bad_error := clone(url, bad_path);
+            close(*bad);
+            if bad_error.code == .CERTIFICATE {
+                print("ok: % refused: %\n", url, bad_error.message);
+            } else {
+                print("FAIL: % gave %, not a CERTIFICATE error\n", url, error_text(bad_error));
+                failures += 1;
+            }
+            remove_tree(bad_path);
+        }
+    } else {
+        print("skipped: the certificate refusals, with no local servers given\n");
     }
 
     close(*tree);
