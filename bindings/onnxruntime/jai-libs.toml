@@ -3,5 +3,5 @@ archive = "onnxruntime"
 run = ["hello"]
 compile = ["inspect"]
 version = "1.28.2-2"
-license = "MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 Eigen parts"
-license_files = ["vendor/LICENSE-onnxruntime", "vendor/ThirdPartyNotices.txt"]
+license = "MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 Eigen parts; libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception"
+license_files = ["vendor/LICENSE-onnxruntime", "vendor/ThirdPartyNotices.txt", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/onnxruntime-more-copyrights.txt", "vendor/licenses/libstdc++-more-notices.txt", "vendor/licenses/onnxruntime-dependencies-more-notices.txt", "vendor/licenses/onnx-NOTICE"]
