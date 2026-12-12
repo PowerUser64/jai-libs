@@ -1,19 +1,48 @@
 # jai-libs
 
-**Licenses:** this repository's own code is under the [MIT License](LICENSE). Some libraries, and the releases built from them, carry other licenses: FFmpeg, Faust, Chromaprint and soxr are LGPL, so their releases ship source, and the `staffpad-timestretch` port is GPL. See [the license table](#licenses) and [NOTICE](NOTICE). Nothing here is legal advice.
+37 libraries for [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)). Most are bindings to well-known C and C++ libraries, such as FFmpeg, SQLite, Box2D and llama.cpp. Others are written in Jai, such as signal processing, regular expressions and a framework for audio plugins.
 
-## About
+They're built with [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai. Most of them also ran on [the official compiler](#official-compiler).
 
-Libraries for [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)), built with [Jacket](https://github.com/matteopolak/jacket). Most are bindings to well-known C and C++ libraries. Others are written in Jai, among them a framework for audio plugins, and one is a port of C++ code to Jai.
+| What you get | |
+|---|---|
+| **An API for Jai** | Written by hand over each library, with strings, slices, readable errors and `defer`. The raw C API is there too |
+| **One program** | Each library is linked into it, and they all link together |
+| **Platforms** | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
+| **What you need** | Jacket and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. No C compiler, CMake or system packages |
+| **Compiled code** | None in git. It's downloaded from this repository's releases, and checked |
+| **License** | MIT for this repository's own code. **FFmpeg, Faust, Chromaprint and soxr are LGPL, and `staffpad-timestretch` is GPL:** see [the table](#licenses) and [NOTICE](NOTICE) |
 
-Goals:
+## Quick start
 
-- **Jai-native APIs:** a hand-written Jai API over each library, using strings, slices, readable errors and `defer`. The raw C API stays available as `C`.
-- **Static linking:** each library is linked into your executable, and they all link together in one program.
-- **Five platforms:** `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`.
-- **No system dependencies:** you need only Jacket and a linker (`cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows). You don't need a C compiler, CMake or system packages.
-- **No binaries in git:** compiled archives come from GitHub Releases, checked against checksums kept in the repository.
-- **Build tooling in Jai:** `build.jai` and each library's scripts are written in Jai.
+1. Get the repository, and the compiled library that you want:
+
+   ```sh
+   git clone https://github.com/PowerUser64/jai-libs.git
+   jaic jai-libs/build.jai -interp -- libs zstd
+   ```
+
+2. Save this as `main.jai`, beside `jai-libs/`:
+
+   ```jai
+   #import "Basic";
+   #import "zstd";
+
+   main :: () {
+       text := "Hello, zstd! Hello, zstd! Hello, zstd! Hello, zstd!";
+       packed, error := compress(text, level = 19);
+       if error.kind { print("%\n", error_text(error)); exit(1); }
+       print("% bytes -> % bytes\n", text.count, packed.count);   // 51 bytes -> 29 bytes
+   }
+   ```
+
+3. Compile and run it:
+
+   ```sh
+   jaic main.jai -import_dir jai-libs/bindings -exe main && ./main
+   ```
+
+For the libraries written in Jai, add `-import_dir jai-libs/libs`. Leave `ports/` out unless you mean to use the GPL port. Your program links only what it imports. [Usage](#usage) has the other ways to get a library.
 
 ## Libraries
 
@@ -131,7 +160,7 @@ How each library did when it was last tried on the official Jai compiler. That w
 
 ## Licenses
 
-What you ship when you use each library, from its `jai-libs.toml` and the license files in its folder (mostly `vendor/`). **LGPL** marks the libraries whose terms require relinking and source when you distribute a program; the releases with a `-source.tar.gz` hold upstream's exact source. Each library's README has the detail.
+What you ship when you use each library. **LGPL** marks those that ask for the source, and for a way to link again, when you distribute a program. Their exact source is on the same release as the package, as `-source.tar.gz`. Each library's README has the details. Nothing here is legal advice.
 
 | Library | License of what you ship | Source in release |
 |---|---|---|
@@ -170,75 +199,46 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 
 ## Usage
 
-### Get the libraries
+### Ways to get a library
 
-Clone the repository, or add it to your project as a git submodule:
+| From | How |
+|---|---|
+| A clone | As in the [quick start](#quick-start) |
+| A git submodule | `git submodule add https://github.com/PowerUser64/jai-libs.git jai-libs`. Its commit fixes each library's version. After a fresh checkout of your project, run `git submodule update --init` |
+| A package | See [below](#packages). It needs no clone |
+| Jacket's dependencies | See the library's own README |
 
-```sh
-git clone https://github.com/PowerUser64/jai-libs.git
-# or
-git submodule add https://github.com/PowerUser64/jai-libs.git jai-libs
-```
+In a clone or submodule, run `libs` again after you update it, to get new compiled libraries.
 
-After a fresh checkout of a project that uses it, run `git submodule update --init`. The submodule's commit fixes each library's version.
-
-Compiled archives aren't in git. Fetch the ones you need, which also fetches what they depend on:
-
-```sh
-jaic jai-libs/build.jai -interp -- libs zstd sqlite
-```
-
-Each archive is downloaded from GitHub Releases and checked against the library's `tools/prebuilts.sha256`. If none can be downloaded, `libs` builds it from source, which needs a C/C++ compiler and the tools in that library's README. Add `prebuilt-only` to fail instead, or `force` to build from source anyway. Plain `libs` with no names fetches every archive, about 770 MB. Run `libs` again after `git pull` to pick up any new archives.
-
-**Offline:** add `offline` to any command, or set `JAI_LIBS_OFFLINE` to any non-empty value, and nothing connects to the network. An archive already in place is used if it matches its checksums. A missing one is built from source only if everything that needs is already downloaded; otherwise the command fails and says what to do. Tests and examples never download.
+### build.jai
 
 ```sh
-jaic jai-libs/build.jai -interp -- libs zstd offline
-```
-
-### Import a library
-
-Point `-import_dir` at `bindings/`, `libs/` or `ports/`, then `#import` the library by name:
-
-```jai
-#import "Basic";
-#import "zstd";
-
-main :: () {
-    text := "Hello, zstd! Hello, zstd! Hello, zstd! Hello, zstd!";
-    packed, error := compress(text, level = 19);
-    if error.kind { print("%\n", error_text(error)); exit(1); }
-    print("% bytes -> % bytes\n", text.count, packed.count);
-}
-```
-
-```sh
-jaic main.jai -import_dir jai-libs/bindings -exe main && ./main
-```
-
-Add `-import_dir jai-libs/libs` for the Jai libraries. Your program links only the libraries it imports. Leave `ports/` off your import path unless you mean to use the GPL port.
-
-### build.jai commands
-
-From the repository's root (or with the path to `build.jai`):
-
-```sh
-jaic build.jai -interp -- <command> [library...] [offline] [prebuilt-only] [force]
+jaic jai-libs/build.jai -interp -- <command> [library...] [option...]
 ```
 
 | Command | What it does |
 |---|---|
-| `list` | Lists every library and whether this platform's archive is in place |
-| `libs` | Fetches archives, or builds them from source |
-| `test` | Runs each library's tests |
-| `examples` | Builds each library's examples, and runs those that need no downloads or input |
-| `all` | Everything, including combined tests of all the bindings in one program. This is the default |
+| `list` | Lists the libraries, and whether what's compiled for this platform is here |
+| `libs` | Downloads what's compiled, also of libraries that yours need. Without names, that's about 770 MB |
+| `test` | Runs the tests |
+| `examples` | Builds the examples, and runs those that need no downloads or input |
+| `all` | Everything, with combined tests of all the bindings. **This is what it does without a command** |
 
-Name libraries to limit `libs`, `test` and `examples`, such as `-- test sqlite zstd`.
+| Option | What it does |
+|---|---|
+| `prebuilt-only` | `libs` fails if nothing can be downloaded. Otherwise it then builds from source, which needs a C or C++ compiler and the tools that the library's MAINTAINING.md or README lists |
+| `force` | `libs` builds from source in any case |
+| `offline` | Nothing connects to the network. `JAI_LIBS_OFFLINE`, set to anything, does the same |
+
+**Offline,** what's compiled is used if it's here and matches its checksums. If it's missing, it's built from source only if all that needs is here too. Otherwise the command fails and says what to do. Tests and examples never download anything.
+
+Downloads are checked against `tools/prebuilts.sha256` in the library's folder.
 
 ### Packages
 
-You can also download a library without cloning. Each library version has a release tagged `<library>-<version>`, with one file per platform (`.tar.gz`, or `.zip` for `windows-x64`), or one `-any` file for libraries with nothing compiled. Each file holds a `<library>/` folder with the module, that platform's archives, the README and the licenses. [index.json](https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json) lists every library and version, with each file's URL, SHA-256, license and dependencies (`needs`). Unpack a package and its dependencies into one folder and pass that folder to `-import_dir`.
+Each version of a library has a [release](https://github.com/PowerUser64/jai-libs/releases), named `<library>-<version>`. It has one file for each platform (`.tar.gz`, and `.zip` for Windows), or one with `-any` if nothing is compiled. Each holds a folder with the module, what's compiled, the README and the licenses.
+
+Unpack a package, and those that it needs, into one folder, and give that folder to `-import_dir`. [index.json](https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json) lists every library and version, with addresses, SHA-256, licenses, and what each needs (`needs`).
 
 ### Contributing
 
@@ -246,4 +246,4 @@ To add a library, see [docs/MAKING_BINDINGS.md](docs/MAKING_BINDINGS.md).
 
 ## License
 
-This repository's own code is under the [MIT License](LICENSE). [NOTICE](NOTICE) lists what it doesn't cover: the wrapped libraries and their archives, generated bindings, fonts, test data, and the GPL port.
+This repository's own code is under the [MIT License](LICENSE). [NOTICE](NOTICE) lists what that doesn't cover: the wrapped libraries and what's compiled from them, generated bindings, fonts, test data, and the GPL port.
