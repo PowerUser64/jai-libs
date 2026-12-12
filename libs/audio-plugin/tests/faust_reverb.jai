@@ -21,7 +21,7 @@
 // T60 is -60 dB over its slope.
 
 faust_reverb_in_every_format :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     reverb_parameters_are_described();
     reverb_is_dry_at_mix_0();
     reverb_has_no_dry_signal_at_mix_100();
