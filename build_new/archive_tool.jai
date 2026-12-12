@@ -1,0 +1,319 @@
+// Downloads, checks, unpacks and installs a library's published archive, and checks one that's installed. build_new.jai compiles this and
+// runs it, as hashing hundreds of megabytes at compile time would take minutes. Nobody else should need to:
+//
+//     archive_tool verify <folder>                      are the files that its .prebuilt.sha256 lists here, and as they were?
+//     archive_tool fetch <library> <process> [base=<url>]  install this platform's archive for the process that holds the library's lock
+//
+// The system's curl downloads and its tar unpacks, with none of the user's settings for them. What either did is checked:
+//
+//   1. The package's SHA-256 must be the one in tools/prebuilts.sha256, before anything reads what's inside it.
+//   2. Every path that the package lists must be plain, and what's wanted must be files and folders.
+//   3. It's unpacked to one side, in a new folder whose name can't be guessed. There must then be exactly the files that it listed, none a link, and the package must still have
+//      that SHA-256, in case something put another in its place meanwhile. (Put back again in time, that wouldn't show. Nor would a file that was changed between unpacking it
+//      and recording its checksum. Both take a process that writes in that folder just then.)
+//   4. Only then do the files move in, all of them or none: install.jai.
+//
+// With JAI_LIBS_OFFLINE set to anything but empty, it refuses to fetch. Like the rest of the build, it changes the disk only through owned.jai, but for the two files that it has
+// curl write and the folder that it has tar fill.
+#import "Basic";
+#import "File";
+#import "File_Utilities";
+#import "Process";
+#import "String";   // for tools/sha256.jai
+#load "text.jai";
+#load "disk.jai";
+#load "libraries.jai";
+#load "packages.jai";
+#load "owned.jai";
+#if OS == .WINDOWS #load "owned_windows.jai";
+else               #load "owned_posix.jai";
+#load "install.jai";
+#load "lock.jai";
+#load "../tools/sha256.jai";
+
+main :: () {
+    words := get_command_line_arguments();
+    here := with_plain_slashes(#filepath);
+    while here.count && here[here.count-1] == #char "/" here.count -= 1;
+    problem := find_libraries(folder_of(here));
+    if problem.count die("%", problem);
+    set_working_directory(repository);
+    if words.count == 3 && words[1] == "verify" verify(words[2]);
+    else if (words.count == 4 || (words.count == 5 && begins(words[4], "base="))) && words[1] == "fetch"
+        fetch(words[2], whole_number(words[3]), ifx words.count == 5 then from(words[4], 5) else "");
+    else die("usage: archive_tool verify <folder> | fetch <library> <process> [base=<url>]");
+}
+
+die :: (format: string, args: ..Any) {
+    if give_up_on.library.count {
+        unpacking := give_up_on;
+        give_up_on = .{};
+        problem := clear_place(unpacking);
+        if problem.count print("note  %; the next fetch tries again\n", problem);
+    }
+    print(format, ..args);
+    print("\n");
+    exit(1);
+}
+
+// ---- Checking what's installed ----
+
+verify :: (folder: string) {
+    stamp, ok := stamp_text(folder);
+    if !ok die("% has no %", folder, STAMP);
+    bad := 0;
+    listed := 0;
+    for lines_of(stamp) {
+        if it_index == 0 || !it.count continue;
+        want, name, two := checksum_and_name(it);
+        if !two || !is_plain_path(name) { print("%/% has a bad line: %\n", folder, STAMP, it); bad += 1; continue; }
+        listed += 1;
+        path := tprint("%/%", folder, name);
+        got := ifx file_exists(path) then checksum_of(path) else "";
+        if !got.count       { print("% is missing\n", path); bad += 1; }
+        else if got != want { print("% doesn't match its checksum\n", path); bad += 1; }
+    }
+    if !listed die("%/% lists no files, from an older fetch", folder, STAMP);
+    if bad exit(1);
+}
+
+checksum_of :: (path: string) -> string {
+    bytes, ok := read_entire_file(path);
+    if !ok return "";
+    result := sha256_hex(cast([] u8) bytes);
+    free(bytes);
+    return result;
+}
+
+// ---- Fetching ----
+
+fetch :: (name: string, holder: int, base_given: string) {
+    l := find_library(name);
+    if !l die("no library is named %", name);
+    p, exists := package_of(l);
+    if !exists die("% has nothing to fetch", name);
+    want, has_list := published_checksum(l, p);
+    if !want.count die("%/tools/prebuilts.sha256 has no line for %", l.folder, p.asset);
+    if !l.version.count die("%/% has no version", l.folder, MANIFEST);
+    if environment("JAI_LIBS_OFFLINE").count die("offline, so not downloading %, since JAI_LIBS_OFFLINE is set", p.asset);
+
+    destination := owned(l.folder, p.place);
+    _, stamped := stamped_package(path_of(destination));
+    if kind_of(destination, p.marker) != .NOTHING && !stamped die("% was built here, not fetched, so it can't be got back, and nothing replaces it. Delete % to fetch one", path_of(destination, p.marker), path_of(destination));
+    must_hold_lock(l, holder);
+    if p.place == .LIB {
+        problem, _ := make_place(destination, new = false);
+        if problem.count die("%", problem);
+    }
+
+    token, random := new_token();
+    if !random die("can't make a name that nobody can guess");
+    unpacking := owned(l.folder, .UNPACKING, token);
+    made := make_place(unpacking, new = true);
+    if made.count die("%", made);
+    aside := path_of(unpacking);
+
+    PACKED :: "package";
+    base := ifx base_given.count then base_given else PREBUILT_BASE;
+    give_up_on = unpacking;
+    download(tprint("%/%-%/%", base, l.name, l.version, p.asset), unpacking, PACKED, only_https = !base_given.count);
+    got := checksum_of(path_of(unpacking, PACKED));
+    if got != want die("% isn't the package it should be, so nothing was unpacked: its SHA-256 is %, and %/tools/prebuilts.sha256 says %", p.asset, got, l.folder, want);
+
+    names := wanted_files(aside, PACKED, p);
+    if !has(names, p.marker) die("% holds no %", p.asset, p.marker);
+    problem := make_folders(unpacking, FILES);
+    if problem.count die("%", problem);
+    new_files := unpack(aside, PACKED, p, names);
+
+    b: String_Builder;
+    print_to_builder(*b, "%\n", want);
+    for names {
+        checksum := checksum_of(path_of(unpacking, tprint("%/%", new_files, it)));
+        if !checksum.count die("can't read %", path_of(unpacking, tprint("%/%", new_files, it)));
+        print_to_builder(*b, "%  %\n", checksum, it);
+    }
+    if checksum_of(path_of(unpacking, PACKED)) != want die("% changed while it was unpacked, so it isn't used", p.asset);
+    problem = write_file(unpacking, STAMP, builder_to_string(*b));
+    if problem.count die("%", problem);
+
+    must_hold_lock(l, holder);
+    problem = install_files(unpacking, new_files, names, p.marker, destination);
+    if problem.count {
+        // With old files in it that couldn't be put back, it's the user's to sort out.
+        if kind_of(unpacking, tprint("%/%", OLD_FILES, p.marker)) != .NOTHING give_up_on = .{};
+        die("%", problem);
+    }
+    give_up_on = .{};
+    problem = clear_place(unpacking);
+    if problem.count print("note  %; the next fetch tries again\n", problem);
+    print("installed %\n", path_of(destination, p.marker));
+}
+
+FILES :: "files";        // what tar fills, in the folder of an unpacking
+
+give_up_on: Owned;       // what die clears first, when it's set
+
+// The build that started this may be gone, and another may have taken its lock over. Then nothing here is this program's to change.
+must_hold_lock :: (l: Library, holder: int) {
+    owner, _, known := lock_owner(path_of(owned(l.folder, .LIB_LOCK)));
+    if !known || owner != holder die("process % no longer holds %'s lock, so this stops", holder, l.name);
+}
+
+// ---- The system's programs ----
+
+// Starts a command with the system's curl or tar, with nothing of the user's that changes what they do: TAR_OPTIONS alone can have tar unpack anywhere. curl
+// keeps what says how to reach the network and whom to trust there.
+//
+// On Windows by their full paths, as Git for Windows has a tar of its own on PATH, which can't read a .zip.
+start_with :: (name: string) -> [..] string {
+    command: [..] string;
+    #if OS == .WINDOWS {
+        for string.["TAR_OPTIONS", "TAR_READER_OPTIONS", "TAR_WRITER_OPTIONS", "TAPE", "CURL_HOME"] set_environment(it, "");
+        path := tprint("%/System32/%.exe", with_plain_slashes(environment("SystemRoot")), name);
+        if !file_exists(path) die("% isn't here. Windows 10 and later have it", path);
+        array_add(*command, copy_string(path));
+    } else {
+        array_add(*command, "/usr/bin/env", "-i", "LC_ALL=C");
+        keep(*command, "PATH");
+        if name == "curl" for NETWORK_VARIABLES keep(*command, it);
+        array_add(*command, name);
+    }
+    return command;
+}
+
+NETWORK_VARIABLES :: string.["https_proxy", "HTTPS_PROXY", "http_proxy", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "CURL_CA_BUNDLE"];
+
+keep :: (command: *[..] string, name: string) {
+    value := environment(name);
+    if value.count array_add(command, copy_string(tprint("%1=%2", name, value)));
+}
+
+// `env` says that it couldn't find a program with this exit code.
+NOT_FOUND :: 127;
+
+// Waits between tries when a connection fails, so three tries in all.
+RETRY_WAITS_S :: int.[2, 8];
+
+// Downloads to one side, so that being stopped can't leave part of a file under the name that's used. A failed connection is tried
+// again, since one can be lost on the way; an answer from the server isn't, whatever it says, and neither is a certificate that doesn't check out.
+download :: (url: string, unpacking: Owned, name: string, only_https: bool) {
+    print("GET %\n", url);
+    part := copy_string(tprint("%.part", name));
+    command := start_with("curl");
+    array_add(*command, ..curl_arguments(url, path_of(unpacking, part), only_https));
+    for attempt: 0..RETRY_WAITS_S.count {
+        result, output, error := run_command(..command, capture_and_return_output = true);
+        if result.type == .FAILED_TO_LAUNCH || (result.type == .EXITED && result.exit_code == NOT_FOUND) die("can't start curl, which downloads the archives. Is it installed, and on PATH?");
+        if result.type == .EXITED && result.exit_code == 0 {
+            if kind_of(unpacking, part) != .FILE die("GET %: nothing was written", url);
+            problem := move_file(unpacking, part, unpacking, name);
+            if problem.count die("%", problem);
+            return;
+        }
+        why := one_line(error);
+        if result.type != .EXITED die("GET %: curl was stopped: %", url, why);
+        if attempt == RETRY_WAITS_S.count || !is_lost_connection(result.exit_code) die("GET %: %", url, why);
+        print("GET %: %, trying again in % s\n", url, why, RETRY_WAITS_S[attempt]);
+        sleep_milliseconds(cast(s32) (RETRY_WAITS_S[attempt] * 1000));
+    }
+}
+
+// -q must come first: it ignores the user's own settings, which could turn checks off. A redirect may only lead to https, and not for ever.
+curl_arguments :: (url: string, to: string, only_https: bool) -> [..] string {
+    a: [..] string;
+    array_add(*a, "-q", "--fail", "--location", "--max-redirs", "10", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "300");
+    if only_https array_add(*a, "--proto", "=https");
+    array_add(*a, "--proto-redir", "=https", "--output", to, url);
+    return a;
+}
+
+// Whether curl's exit code says that a connection failed or broke off, rather than that the server answered with an error (22), its
+// certificate is wrong (60), or the disk is full (23).
+is_lost_connection :: (code: s32) -> bool {
+    for s32.[
+        5,   // the proxy's name can't be found
+        6,   // the host's name can't be found
+        7,   // can't connect
+        16,  // HTTP/2 broke
+        18,  // only part of the file came
+        28,  // too slow
+        35,  // the TLS handshake broke off
+        52,  // no answer
+        55,  // sending failed
+        56,  // receiving failed
+        92,  // an HTTP/2 stream broke
+    ] if code == it return true;
+    return false;
+}
+
+run_tar :: (folder: string, args: ..string) -> string {
+    command := start_with("tar");
+    array_add(*command, ..args);
+    result, output, error := run_command(..command, working_directory = folder, capture_and_return_output = true);
+    if result.type == .FAILED_TO_LAUNCH || (result.type == .EXITED && result.exit_code == NOT_FOUND) die("can't start tar, which unpacks the archives. Is it installed, and on PATH?");
+    if result.type != .EXITED || result.exit_code != 0 die("tar % failed in %: %", args[0], folder, one_line(error));
+    return output;
+}
+
+// The files wanted from the package, relative to `inside`. Ends the program if any path in the package could lead outside, or if
+// anything wanted is a link or something stranger.
+wanted_files :: (folder: string, packed: string, p: Package) -> [..] string {
+    names := lines_of(run_tar(folder, "-tf", packed));
+    // The same entries in the same order, as `ls -l` would print them: the first letter says what each is.
+    details := lines_of(run_tar(folder, "-tvf", packed));
+    if names.count != details.count die("% lists % entries one way and % another, so it isn't used", p.asset, names.count, details.count);
+    wanted: [..] string;
+    for names {
+        name := ifx begins(it, "./") then from(it, 2) else it;
+        if !name.count continue;
+        bare := ifx ends(name, "/") then cut(name, 0, name.count - 1) else name;   // a folder
+        if !is_plain_path(bare) die("unsafe path in %: %", p.asset, it);
+        if !begins(name, p.inside) continue;
+        detail := details[it_index];
+        kind := ifx detail.count then detail[0] else #char "?";
+        is_link := kind == #char "l" || kind == #char "h" || holds(detail, " -> ") || holds(detail, " link to ");
+        if is_link die("% holds a link, %, so it isn't used", p.asset, name);
+        if kind != #char "-" && kind != #char "d" die("% holds something that isn't a file or a folder, %, so it isn't used", p.asset, name);
+        relative := from(name, p.inside.count);
+        if kind == #char "d" || !relative.count || relative[relative.count-1] == #char "/" continue;
+        if p.only.count && !holds(relative, p.only) continue;
+        if relative == STAMP die("% holds a %, so it isn't used", p.asset, STAMP);
+        // Twice on a disk that takes A and a for one, too.
+        for wanted if same_but_for_case(it, relative) die("% holds % twice, so it isn't used", p.asset, relative);
+        array_add(*wanted, copy_string(relative));
+    }
+    return wanted;
+}
+
+// Unpacks, and checks that what's there is what was listed. Returns the folder that holds the wanted files, in the folder of the unpacking.
+unpack :: (aside: string, packed: string, p: Package, wanted: [] string) -> string {
+    inside := cut(p.inside, 0, p.inside.count - 1);
+    run_tar(aside, "-x", "-m", "--no-same-owner", "--no-same-permissions", "-f", packed, "-C", FILES, inside);
+    // From the folder that tar was given down, as a link could be on the way too.
+    found: [..] string;
+    collect_files(tprint("%/%", aside, FILES), "", *found);
+    for wanted if !has(found, tprint("%1%2", p.inside, it)) die("% listed %, but unpacking it didn't write it", p.asset, it);
+    for found {
+        if !begins(it, p.inside) die("unpacking % wrote %, outside what was asked for", p.asset, it);
+        relative := from(it, p.inside.count);
+        if !has(wanted, relative) && (!p.only.count || holds(relative, p.only)) die("unpacking % wrote %, which it didn't list", p.asset, it);
+    }
+    return copy_string(tprint("%/%", FILES, inside));
+}
+
+same_but_for_case :: (a: string, b: string) -> bool {
+    if a.count != b.count return false;
+    for i: 0..a.count-1 if lower(a[i]) != lower(b[i]) return false;
+    return true;
+}
+lower :: (c: u8) -> u8 { return ifx c >= #char "A" && c <= #char "Z" then c + 32 else c; }
+
+collect_files :: (folder: string, prefix: string, found: *[..] string) {
+    for entries_in(folder) {
+        path := tprint("%/%", folder, it.name);
+        if link_at(path) != .NOT_A_LINK die("unpacking wrote a link, or something there's no telling about: %", path);
+        if it.is_folder collect_files(copy_string(path), copy_string(tprint("%1%2/", prefix, it.name)), found);
+        else            array_add(found, copy_string(tprint("%1%2", prefix, it.name)));
+    }
+}
