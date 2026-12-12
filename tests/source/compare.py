@@ -115,9 +115,18 @@ def moved(name, folder):
     shutil.rmtree(top.parent)
     return found
 
+def plain_place(body): return re.sub(rb"A0x[0-9a-f]{8}", b"A0x", re.sub(rb"r-[0-9a-f]{16}", b"r-", body))
+
 def placeless(data):
     """As describe, without what differs between two folders with paths of the same length."""
-    return [(re.sub(r"r-[0-9a-f]{16}", "r-", n), hashlib.sha256(re.sub(rb"A0x[0-9a-f]{8}", b"A0x", re.sub(rb"r-[0-9a-f]{16}", b"r-", timeless(n, b)))).hexdigest()) for n, b in members(data)]
+    return [(plain_place(n.encode()).decode(), hashlib.sha256(plain_place(timeless(n, b))).hexdigest()) for n, b in members(data)]
+
+def show_first_difference(a, b, name):
+    """For someone who has only the log."""
+    x, y = ([plain_place(timeless(n, d)) for n, d in members(data) if plain_place(n.encode()).decode() == name][0] for data in (a, b))
+    places = [i for i in range(min(len(x), len(y))) if x[i] != y[i]]
+    print(f"{name}: {len(x)} and {len(y)} bytes, {len(places)} of them different. The first, at {places[:8]}:")
+    for i in places[:1]: print("  new", x[max(0, i - 100):i + 100], "\n  old", y[max(0, i - 100):i + 100])
 
 def symbols(path):
     tool = ["dumpbin", "/nologo", "/symbols", str(path)] if WINDOWS else ["nm", "-A", str(path)]
@@ -163,6 +172,7 @@ def compare(name, folder):
             x, y = placeless(new[f]), placeless(there[f])
             if x == y: print(f"SAME BUT FOR THE FOLDER {name}: {f}, {len(x)} members. {len(ours)} hold the folder they were made in, such as {ours[:3]}"); continue
             if [n for n, _ in x] != [n for n, _ in y]: return f"{f}: other members, or in another order, than the old build's in a folder with a path as long"
+            show_first_difference(new[f], there[f], [n for (n, p), (_, q) in zip(x, y) if p != q][0])
             return f"{f}: members that differ from the old build's in a folder with a path as long: {[n for (n, p), (_, q) in zip(x, y) if p != q][:20]}"
         if set(ours) - set(theirs): return f"{f}: members that two old builds have the same, and the new one doesn't: {sorted(set(ours) - set(theirs))[:20]}"
         if symbols(out / f"{name}-old" / f) != symbols(out / f"{name}-new" / f): return f"{f}: other symbols"
