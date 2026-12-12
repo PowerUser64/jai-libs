@@ -101,3 +101,44 @@ the_shared_table_data_is_what_these_tests_expect :: (t: *Test) {
     expect_equal(raw_int(db, "select count(*) from people"), 4);
     expect_equal(raw_int(db, "select count(*) from orgs"), 2);
 } @test
+
+// ---- A COMMIT that fails: realworld.jai and vector_realworld.jai ----
+
+Busy_Parent :: struct @table(busy_parents) { id: s64; @primary_key name: string; }
+
+// A second connection, partway through a SELECT, holds the shared lock that stops a rollback-journal COMMIT.
+Commit_Blocker :: struct { db: Sqlite_Db; stmt: Sqlite_Stmt; }
+
+block_commits :: (path: string) -> Commit_Blocker {
+    out: Commit_Blocker;
+    out.db = open_sqlite(path);
+    out.stmt = prepare(out.db, "select * from busy_parents");
+    has_row, err := step(out.stmt);
+    assert(has_row && err.kind == .NONE, "the blocker needs a row to stay on");
+    return out;
+}
+
+unblock_commits :: (b: *Commit_Blocker) {
+    close(*b.stmt);
+    close(*b.db);
+}
+
+blocked_writer :: (t: *Test, name: string) -> Orm_Database, string {
+    path := test_file(t, name);
+    db := open_database(path, busy_milliseconds = 0);
+    err := create_table(db, Busy_Parent);
+    assert(err.kind == .NONE, err.message);
+    exec(db, "insert into busy_parents(id, name) values (1, 'there')");
+    return db, path;
+}
+
+// What the failure must not have left behind: an open transaction, in which a later write reports success and is lost.
+expect_nothing_left_open :: (t: *Test, db: Orm_Database, path: string, line := #caller_location) {
+    expect(!in_transaction(db), tprint("line %: the transaction stayed open", line.line_number));
+    _, err := insert_id(db, Busy_Parent.{id = 77, name = "later"});
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    again := open_sqlite(path);
+    defer close(*again);
+    expect_equal(raw_int(again, "select count(*) from busy_parents where id = 77"), 1);
+    expect_equal(raw_int(again, "select count(*) from busy_parents where id <> 77 and id <> 1"), 0);
+}

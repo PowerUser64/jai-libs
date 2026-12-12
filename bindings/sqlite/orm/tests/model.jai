@@ -293,7 +293,6 @@ Initial :: struct @table(initial) {
     maybe:  Orm_Nullable(string) = .{"a b", true}; @default
     bytes:  [3] u8 = .[0, 10, 255];   @default
     view:   [] u8;                    @default
-    mail:   Email = "a b";         @default
     org:    Orm_Id(Org, s64) = .{7};  @references(orgs.id) @default
     bits:   u64 = 0xffff_ffff_ffff_fffe; @u64_bits @default
     top:    Initial_Top = .TOP;       @default
@@ -301,6 +300,20 @@ Initial :: struct @table(initial) {
     bits2:  u64 = 0xffff_ffff_ffff_fffe; @u64_bits @default(-2)
 }
 Initial_Top :: enum u64 { ONE; TOP :: 0x8000_0000_0000_0000; }
+
+// The official compiler takes no text as the initializer of a distinct string (official compiler trial report, round 13, 2026-12-12, linux-x64).
+#if #exists(BUILD_OS) {
+    Initial_Mail :: struct @table(initial_mail) { id: s64; @primary_key mail: Email = "a b"; @default }
+
+    a_default_of_a_distinct_string_is_its_initializer :: (t: *Test) {
+        db := memory_db(); defer close(*db);
+        create_table(db, Initial_Mail);
+        { _, e := insert_id(db, Initial_Mail.{}); expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message); }
+        exec(db, "insert into initial_mail(id) values (2)");
+        expect_equal(raw_int(db, "select count(*) from initial_mail where mail = 'a b'"), 2);
+        expect_equal(check_schema(db, Type.[Initial_Mail]).kind, Sqlite_Error_Kind.NONE);
+    } @test
+}
 
 // `@default` alone is the initializer, as `insert` stores it, spaces and all.
 a_default_without_a_value_is_the_initializer :: (t: *Test) {

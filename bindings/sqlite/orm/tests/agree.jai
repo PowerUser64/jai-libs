@@ -92,53 +92,73 @@ inside_code :: (code: Code) -> Code {
     return compiler_get_code(node);
 }
 
-// The call, for the test's own scope, where the filter's names are.
-count_code :: (filter: Code) -> string {
+code_text :: (code: Code) -> string {
     b: String_Builder;
-    Print.print_expression(*b, compiler_get_nodes(inside_code(filter)));
-    return tprint("count(db, Agree, #code %);", builder_to_string(*b));
+    Print.print_expression(*b, compiler_get_nodes(inside_code(code)));
+    return builder_to_string(*b);
+}
+
+place_text :: (call: Code) -> string {
+    place := make_location(compiler_get_nodes(call));
+    return tprint("%", place.line_number);
+}
+
+// The tests' `it` is the row in SQL and in Jai. On the official compiler an inserted `#code` doesn't see the `it` of a loop around the #insert
+// (official compiler trial report, round 13, 2026-12-12, linux-x64), so all of it is text, for the test's own scope. A test calls what it needs t, db and rows.
+agree_text :: (filter: Code, jai: Code, call: Code) -> string {
+    return tprint(#string END
+{
+    agree_expected := 0;
+    for rows { agree_holds: bool = %2; if agree_holds agree_expected += 1; }
+    agree_found, agree_err := count(db, Agree, #code %1);
+    agreed(t, agree_found, agree_expected, agree_err, filter_sql(Agree, #code %1), %3);
+}
+END, code_text(filter), code_text(jai), place_text(call));
+}
+
+order_text :: (value: Code, call: Code) -> string {
+    return tprint(#string END
+{
+    agree_rows_sorted, agree_err := select(db, Agree, order_by = #code %1);
+    defer free_rows(agree_rows_sorted);
+    agreed(t, agree_rows_sorted.count, rows.count, agree_err, "", %2);
+    for agree_i: 1..agree_rows_sorted.count - 1 {
+        it := agree_rows_sorted[agree_i - 1];
+        agree_before := %1;
+        it = agree_rows_sorted[agree_i];
+        agree_after := %1;
+        if !in_order(t, agree_before <= agree_after, tprint(%3, agree_before, agree_after), %2) break;
+    }
+}
+END, code_text(value), place_text(call), "\"% before %\"");
+}
+
+agreed :: (t: *Test, found: int, expected: int, err: Sqlite_Error, sql: string, line: int) {
+    place := #location();
+    place.line_number = line;
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = place);
+    expect_equal(found, expected, sql, loc = place);
+}
+
+in_order :: (t: *Test, ok: bool, message: string, line: int) -> bool {
+    place := #location();
+    place.line_number = line;
+    return expect(ok, message, loc = place);
 }
 
 // How many rows `filter` finds, and for how many of them it's true in Jai.
-agree :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $filter: Code, loc := #caller_location, call := #caller_code) #expand {
-    CONDITION :: #run inside_code(filter);
-    expected := 0;
-    for rows {
-        holds: bool = #insert CONDITION;
-        if holds expected += 1;
-    }
-    found, err := #insert,scope(call) #run count_code(filter);
-    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
-    expect_equal(found, expected, filter_sql(Agree, filter), loc = loc);
+agree :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $filter: Code, $call := #caller_code) #expand {
+    #insert,scope(call) #run agree_text(filter, filter, call);
 }
 
 // With the Jai for it, where that is written differently.
-agree_as :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $filter: Code, $jai: Code, loc := #caller_location, call := #caller_code) #expand {
-    CONDITION :: #run inside_code(jai);
-    expected := 0;
-    for rows {
-        holds: bool = #insert CONDITION;
-        if holds expected += 1;
-    }
-    found, err := #insert,scope(call) #run count_code(filter);
-    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
-    expect_equal(found, expected, filter_sql(Agree, filter), loc = loc);
+agree_as :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $filter: Code, $jai: Code, $call := #caller_code) #expand {
+    #insert,scope(call) #run agree_text(filter, jai, call);
 }
 
 // The first row of an order, and the last, by what is in them.
-agree_order :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $value: Code, loc := #caller_location, call := #caller_code) #expand {
-    VALUE :: #run inside_code(value);
-    sorted_rows, err := select(db, Agree, order_by = value);
-    defer free_rows(sorted_rows);
-    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message, loc = loc);
-    expect_equal(sorted_rows.count, rows.count, loc = loc);
-    for i: 1..sorted_rows.count - 1 {
-        it := sorted_rows[i - 1];
-        before := #insert VALUE;
-        it = sorted_rows[i];
-        after := #insert VALUE;
-        if !expect(before <= after, tprint("% before %", before, after), loc = loc) break;
-    }
+agree_order :: (t: *Test, db: Sqlite_Db, rows: [] Agree, $value: Code, $call := #caller_code) #expand {
+    #insert,scope(call) #run order_text(value, call);
 }
 
 values_in_json_compare_as_in_jai :: (t: *Test) {
@@ -523,7 +543,8 @@ complements_are_signed :: (t: *Test) {
     expect_equal(value.text, "-6", problem);
     value, problem = make_json(cast(u64) 0xffff_ffff_ffff_ffff,, temp);
     expect_equal(value.text, "18446744073709551615", problem);
-    FIVE_BELOW :: -5;
+    // A named constant below zero can't be told from one of 2^63 or more on the official compiler, so the ORM refuses it there. A variable is right on both.
+    #if #exists(BUILD_OS) FIVE_BELOW :: -5; else FIVE_BELOW := -5;
     value, problem = make_json(FIVE_BELOW,, temp);
     expect_equal(value.text, "-5", problem);
     value, problem = make_json(-5,, temp);
@@ -538,7 +559,7 @@ complements_are_signed :: (t: *Test) {
 keys_that_are_constants :: (t: *Test) {
     Keyed  :: struct @table(keyed)  { id: s64; @primary_key n: int; }
     Hashed :: struct @table(hashed) { id: u64; @primary_key @u64_bits n: int; }
-    LAST :: -1;
+    #if #exists(BUILD_OS) LAST :: -1; else LAST := -1;    // See FIVE_BELOW.
     TOP  :: 0x8000_0000_0000_0000;
     ALL  :: 0xffff_ffff_ffff_ffff;
     db := memory_db(); defer close(*db);
@@ -593,7 +614,7 @@ numbers_below_zero_are_no_u64 :: (t: *Test) {
     { c, e := count(db, Wide, #code it.u == tiny);                   expect_equal(c, 0, e.message); }
     { c, e := count(db, Wide, #code it.u == distinct_one);           expect_equal(c, 0, e.message); }
     { c, e := count(db, Wide, #code it.u == five);                   expect_equal(c, 1, e.message); }
-    { c, e := count(db, Wide, #code it.u == ALL);                    expect_equal(c, 1, e.message); }
+    #if #exists(BUILD_OS) { c, e := count(db, Wide, #code it.u == ALL);  expect_equal(c, 1, e.message); }
     { c, e := count(db, Wide, #code it.u == cast(u64) ALL);          expect_equal(c, 1, e.message); }
     { c, e := count(db, Wide, #code it.u == ~0);                     expect_equal(c, 1, e.message); }
     { c, e := count(db, Wide, #code is_same(it.maybe, some(n)));     expect_equal(c, 0, e.message); }
@@ -785,7 +806,7 @@ bits_beside_what_is_never_below_zero :: (t: *Test) {
 // A constant that goes through a dynamic filter. One of 2^63 or more doesn't compile.
 constants_in_dynamic_filters :: (t: *Test) {
     Plain :: struct @table(plain) { id: s64; @primary_key n: s64; u: u64; @u64_bits }
-    LAST :: -1;
+    #if #exists(BUILD_OS) LAST :: -1; else LAST := -1;    // See FIVE_BELOW.
     ALL  :: 0xffff_ffff_ffff_ffff;
     db := memory_db(); defer close(*db);
     create_table(db, Plain);

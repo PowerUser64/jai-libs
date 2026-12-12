@@ -511,7 +511,7 @@ new_parameter :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
 
 // The names a parameter expression needs. `a.b.c` is one name, since #exists takes the path.
 collect_names :: (names: *[..] string, node: *Code_Node) {
-    if !node return;
+    if !node || dot_name(node) return;    // `.NAME` isn't a name by itself.
     if node.kind == {
         case .IDENT;
             array_add(names, (cast(*Code_Ident) node).name);
@@ -520,6 +520,9 @@ collect_names :: (names: *[..] string, node: *Code_Node) {
             if b.operator_type == #char "." {
                 if b.left {
                     path := dotted_path(node);
+                    // The official compiler refuses `#exists(Status.BANNED)` of an enum (official compiler trial report, round 13, 2026-12-12, linux-x64).
+                    // Of the first name it's asked there. What is wrong after it is the compiler's own error.
+                    #if !#exists(BUILD_OS) { if path path = first_name(path); }
                     if path array_add(names, path);
                     else    collect_names(names, b.left);
                 }
@@ -534,6 +537,11 @@ collect_names :: (names: *[..] string, node: *Code_Node) {
             collect_names(names, c.procedure_expression);
             for c.arguments_unsorted collect_names(names, it.expression);
     }
+}
+
+first_name :: (path: string) -> string {
+    dot := find_index_from_left(path, #char ".");
+    return ifx dot < 0 then path else slice(path, 0, dot);
 }
 
 dotted_path :: (node: *Code_Node) -> string {

@@ -1,6 +1,6 @@
 // @vector members inside `using` and @flatten structs, update_where setting a vector, Orm_Partial with one, and
 // @vector_filter columns. What's stored is read back with raw SQL; nearest neighbours are compared with a brute-force
-// search in float64 here. Uses the helpers in vectors.jai.
+// search in float64 here. Uses vector_helpers.jai.
 
 Vec_Stamp :: struct {
     year:  int;            @vector_filter
