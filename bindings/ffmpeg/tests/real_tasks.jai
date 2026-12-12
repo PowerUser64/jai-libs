@@ -134,8 +134,8 @@ subtitle_times_are_exact_after_ten_hours :: (t: *Test) {
     defer close(*media);
     count := 0;
     for cue: subtitles(*media, 0) {
-        expect(abs(cue.start_seconds - 36000.123) < 0.00001, tprint("start %", cue.start_seconds));
-        expect(abs(cue.end_seconds - 36001.457) < 0.00001, tprint("end %", cue.end_seconds));
+        if !assert_that(abs(cue.start_seconds - 36000.123), less_than(0.00001)) print("start of % is %\n", count, cue.start_seconds);
+        if !assert_that(abs(cue.end_seconds - 36001.457), less_than(0.00001)) print("end of % is %\n", count, cue.end_seconds);
         count += 1;
     }
     expect_equal(count, 1);

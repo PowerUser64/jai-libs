@@ -373,7 +373,7 @@ refuses_impossible_slopes_and_an_infinite_q :: (t: *Test) {
             c, error := design_rbj(kind, 500, 48000, q, it.gain_db);
             expect_equal(error, ifx it.possible then "" else "dsp.design_rbj: q must be positive", name);
             // Its poles are inside the unit circle, so it dies away.
-            if it.possible expect(abs(c.a2) < 1, name);
+            if it.possible && !assert_that(abs(c.a2), less_than(1.0)) print("%\n", name);
         }
     }
     _, error := design_rbj(.PEAKING, 500, 48000, FLOAT64_INFINITY, 6);
