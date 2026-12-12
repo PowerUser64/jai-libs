@@ -1502,7 +1502,7 @@ def generating():
             passes(f"generate {words} with nothing to do", build("generate", "made", *words), "the same as what's in this folder", "Whether git has that isn't known")
             check((raw.stat().st_mtime_ns, raw.stat().st_ino) == before and cleared(), "the file wasn't written")
     else:
-        passes("on another platform it's tried, and not compared", ran, "they come out and compile", "linux-x64")
+        passes("on another platform it's tried, and not compared", ran, "UNCOMPARED generated files of made", "they come out and compile", "linux-x64", "1 tried and not compared")
         passes("nor replaced", build("generate", "made"), "not replaced")
         untouched("either of them", was)
         good = "OLD :: 1;\n"

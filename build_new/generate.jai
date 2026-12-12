@@ -60,7 +60,7 @@ generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
         return;
     }
     if !text_is_comparable() {
-        pass(tprint("%: they come out and compile. Not compared any further and not replaced, as the ones in git are made with Jacket on linux-x64", what));
+        not_compared(tprint("%: they come out and compile. Not compared any further and not replaced, as the ones in git are made with Jacket on linux-x64", what));
         return;
     }
     if only_check {
