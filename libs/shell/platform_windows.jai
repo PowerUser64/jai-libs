@@ -103,13 +103,6 @@ os_has_writer :: (fd: Fd, probe: [2] Fd) -> bool { return true; }
 os_open_probe :: (probe: *[2] Fd) -> error: string { return ""; }
 os_give_away :: (fd: Fd) {}
 
-// Whether the other ends of a pipe that this program reads have all been closed, so that only what's in it is left to read. While
-// something is in it, that can't be told, so that's taken for it, for as long as reading what a pipe holds can take.
-os_nobody_writes :: (fd: Fd, late_ms: int) -> bool {
-    available: u32;
-    if !PeekNamedPipe(fd, null, 0, null, *available, null) return GetLastError() == ERROR_BROKEN_PIPE;
-    return available > 0 && late_ms < 200;
-}
 os_nobody_reads :: (fd: Fd) -> bool { return false; }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
@@ -463,7 +456,6 @@ kernel32 :: #system_library "kernel32";
 GetStdHandle :: (which: u32) -> *void #foreign kernel32;
 CreatePipe :: (read: **void, write: **void, attributes: *void, size: u32) -> s32 #foreign kernel32;
 CloseHandle :: (h: *void) -> s32 #foreign kernel32;
-PeekNamedPipe :: (h: *void, buffer: *void, size: u32, read: *u32, available: *u32, left: *u32) -> s32 #foreign kernel32;
 ReadFile :: (h: *void, buffer: *void, count: u32, got: *u32, overlapped: *void) -> s32 #foreign kernel32;
 WriteFile :: (h: *void, buffer: *void, count: u32, wrote: *u32, overlapped: *void) -> s32 #foreign kernel32;
 CreateFileW :: (name: *u16, access: u32, share: u32, security: *void, disposition: u32, flags: u32, template: *void) -> *void #foreign kernel32;

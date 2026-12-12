@@ -421,7 +421,7 @@ what_is_only_catching_up :: (t: *Test) {
     child := build_child(t);
     text, error := output(cmd(child, "catching-up"));
     expect_equal(error, "");
-    expect(!contains(text, "WRONG") && wc(text).lines == 13, text);
+    expect(!contains(text, "WRONG") && ends_with(text, "all asked"), text);
     free(text);
 } @test
 

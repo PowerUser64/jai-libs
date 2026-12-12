@@ -566,6 +566,8 @@ Pump :: struct {
     allocator: Allocator;
     called_off: bool;     // the launch failed after the thread was made, and a thread has to run to be released
     has_thread: bool;
+    reads: int;           // how many reads gave something, and what [reads_the_rest] last saw of that
+    reads_seen, reads_seen_at: int;
     stop: bool;           // set by [join_pumps]: give up on the pipes
     held_up: bool;        // what the timeout ended the job for: see [check_deadline]
     stopped_early: bool;  // a filter that returned before the end of its input
@@ -666,11 +668,21 @@ check_deadline :: (s: *Job_State) {
 only_catching_up :: (p: *Pump, late_ms: int) -> bool {
     if p.kind == {
         case .COLLECT; #through;
-        case .TEE_TAIL; return os_nobody_writes(p.input, late_ms) || thread_is_done(*p.thread, 0);
+        case .TEE_TAIL; return reads_the_rest(p, late_ms) || thread_is_done(*p.thread, 0);
         case .FEED;     return os_nobody_reads(p.output) || thread_is_done(*p.thread, 0);
         case .OPENER;   return true;    // the process it starts is what counts, and has been looked at
     }
     return false;
+}
+
+// Whether nobody writes to the pipe that this thread reads, so that it only has what's left there to read.
+reads_the_rest :: (p: *Pump, late_ms: int) -> bool {
+    #if OS == .WINDOWS {
+        // Asking the pipe would wait for a read that's under way on it, which is for as long as there's a writer with nothing to say. But
+        // what's left is read without a pause, and soon: a pipe holds little.
+        if p.reads != p.reads_seen { p.reads_seen = p.reads; p.reads_seen_at = late_ms; }
+        return late_ms < 200 && late_ms - p.reads_seen_at < 50;
+    } else return os_nobody_writes(p.input);
 }
 
 stop_processes :: (s: *Job_State, force: bool) {
@@ -809,6 +821,7 @@ pump_proc :: (thread: *Thread) -> s64 {
                 n, error := os_read_stoppable(p.input, buffer.data, buffer.count, *p.stop);
                 if error p.error = sprint("reading its % failed: %", ifx p.kind == .COLLECT then "output" else "stderr", error);
                 if n <= 0 break;
+                p.reads += 1;
                 append(*p.builder, buffer.data, n);
                 if p.kind == .COLLECT continue;
                 for 0..n-1 p.tail[(p.tail_total + it) % TAIL_BYTES] = buffer[it];
