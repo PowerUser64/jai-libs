@@ -13,7 +13,10 @@
 // wrapper around `zig cc -target x86_64-linux-gnu.2.28`; CI builds on its oldest runners for the same reason. To
 // cross-build for Linux, put a `cc` and `ar` for the target first on PATH and name the target:
 //   jaic tools/build_libs.jai -interp -- force target=linux-arm64
+//
+// It's a changed copy of miniaudio.h that is compiled: header_changes.jai has the changes and why.
 #load "../../../tools/build_common.jai";
+#load "header_changes.jai";
 
 VERSION :: "0.11.26";
 URL     :: "https://github.com/mackron/miniaudio/archive/refs/tags/0.11.26.tar.gz";
@@ -48,12 +51,18 @@ main :: () {
     copy_file(tprint("%/LICENSE", source), "vendor/LICENSE-miniaudio");
     copy_file("tools/shim/jai_miniaudio.h", "vendor/include/jai_miniaudio.h");
 
+    changed := tprint("%/changed", work);
+    make_directory_if_it_does_not_exist(changed, recursive = true);
+    header, header_ok := read_entire_file(tprint("%/miniaudio.h", source));
+    if !header_ok die("cannot read miniaudio.h");
+    if !write_entire_file(tprint("%/miniaudio.h", changed), change_header(header)) die("cannot write the changed miniaudio.h");
+
     flags: [..] string;
     if windows {
-        array_add(*flags, tprint("/I%", source), "/Itools/shim", "/DNDEBUG", "/D_CRT_SECURE_NO_WARNINGS");
+        array_add(*flags, tprint("/I%", changed), "/Itools/shim", "/DNDEBUG", "/D_CRT_SECURE_NO_WARNINGS");
         for FEATURES array_add(*flags, tprint("/D%", it));
     } else {
-        array_add(*flags, tprint("-I%", source), "-Itools/shim", "-DNDEBUG", "-g0");
+        array_add(*flags, tprint("-I%", changed), "-Itools/shim", "-DNDEBUG", "-g0");
         for FEATURES array_add(*flags, tprint("-D%", it));
         if macos array_add(*flags, "-DMA_NO_RUNTIME_LINKING");
     }

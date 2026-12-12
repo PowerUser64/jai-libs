@@ -23,6 +23,7 @@ Run them from this folder.
 - **`.NULL_LOOPBACK`** is ours: miniaudio's null device with its read and write wrapped, so that what's played comes back after a fixed number of frames.
 - **Linux:** for an older glibc, compile with `zig cc -target <cpu>-linux-gnu.2.28` as `cc`.
 
+- **Changes to miniaudio.h:** `tools/header_changes.jai` has them, all in the JACK backend. They're in archives built from now on, and not in the package 0.11.26-1.
 - **Closing a running device on PulseAudio** stops it first, in `module.jai`. miniaudio 0.11.26 waits for its thread without waking it, and if the device was unplugged, nothing else does: `close` never returned.
 
 ## Why this binding exists
@@ -43,10 +44,12 @@ Jacket's standard library had nothing that records or calls back on the audio th
 | `loopback.jai` | A ramp of exact values comes back sample for sample, on every channel and in three formats, after exactly two periods. Clipping, and a second device refused |
 | `virtual_devices.jai`, PulseAudio | See below. Only with `run.sh` |
 | `virtual_devices.jai`, ALSA | Every sample is right in a file that it plays into, and from one that it records from. Only with `run.sh` |
+| `jack.jai` | See below. Only with `run.sh`, where there's a JACK library and its server |
 | `virtual_devices.jai`, a cable | See below. Only with `run.sh`, or with a virtual cable in CI |
 | `decode.jai` | WAVs written in the test, decoded exactly, in other channels and rates. What converting a rate costs in level. Junk, empty and missing files refused |
 
 - **PulseAudio:** two tones on two channels come back from a virtual sink with the right pitch. The level is within 1%, and nothing else is above 0.5% of it. That's with floats at 48 kHz, and with 16 bits from 44.1 to 32 kHz. Other tests list the devices, start again, look at the thread, ask for a device that isn't there, and take one away while it plays.
+- **JACK:** a JACK client in the test is the sound card, so every sample of a ramp can be compared, with no tolerance, at 44.1 and 48 kHz. Where miniaudio converts the rate, tones are compared as above. Also both at once, 1, 2 and 6 channels, blocks of 64 to 4096 frames that change while it runs, starting again, names and formats, no server, and a server that's killed while a device runs. Each test starts a server of its own without hardware. It passed on Linux x64 with PipeWire 1.6.12. CI has jobs for jackd2 and for PipeWire.
 - **A cable:** the same two tones, on every system, through a device whose sound comes back from a recording device. Also the pace of playing, starting again and a missing device. CI does this with Core Audio on ARM and Intel Macs, with WASAPI, DirectSound and WinMM, and with PulseAudio. The tones are lower where rates are converted, as miniaudio's converter takes a little of their level.
 - **The rate** is judged on every call: never more than three periods ahead of the clock, and back within three periods of the right place at the end. A busy machine only makes calls late, so it can't fail the test. A clock that was 3% fast or 4% slow failed in every run, and one that was 2% fast passes.
 - **A mistake on purpose,** one sample off in the output, fails 5 tests. 13 others, such as a wrong device, rate, channel, level or pitch, or a recording of NaN, each fail a test with virtual devices.
@@ -72,7 +75,7 @@ gh workflow run miniaudio.yml --ref <branch> -f cable=windows   # or macos
 
 `check_hardware` ran on real speakers and a real microphone on Linux x64: the tone was heard, and it printed `OK`. It can print `NOT HEARD` because of the microphone, as it did there at first.
 
-JACK has never opened a device, and Core Audio, WASAPI, DirectSound and WinMM only virtual ones.
+JACK, Core Audio, WASAPI, DirectSound and WinMM have only opened virtual devices.
 
 | Try | Look for |
 |---|---|

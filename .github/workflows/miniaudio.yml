@@ -45,6 +45,38 @@ jobs:
             grep -qE "PASS .* $name\$" out.txt || { echo "::error::$name didn't pass"; exit 1; }
           done
 
+  # The JACK backend, with JACK's own server and its dummy driver, and with PipeWire's. The archive is built here, as tests/jack.jai also
+  # looks for faults that tools/header_changes.jai corrects.
+  jack:
+    if: inputs.cable != 'windows' && inputs.cable != 'macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, server: jackd2, packages: jackd2}
+          - {os: ubuntu-22.04-arm, server: jackd2, packages: jackd2}
+          - {os: ubuntu-24.04, server: PipeWire, packages: pipewire pipewire-jack, library: /usr/lib/x86_64-linux-gnu/pipewire-0.3/jack}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y pulseaudio pulseaudio-utils ${{ matrix.packages }}
+      - name: Build the archive
+        working-directory: bindings/miniaudio
+        run: jaic tools/build_libs.jai -interp -- force
+      - name: Play and record with ${{ matrix.server }}
+        working-directory: bindings/miniaudio
+        shell: bash
+        env: {JACK_LIBRARY: "${{ matrix.library }}"}
+        run: |
+          if [ -n "$JACK_LIBRARY" ]; then export LD_LIBRARY_PATH="$JACK_LIBRARY"; fi
+          tests/virtual/run.sh jacket test --no-capture -E "file(tests/jack.jai)" 2>&1 | tee out.txt
+          if grep -qi skipped out.txt; then echo "::error::tests were skipped"; exit 1; fi
+          for name in $(sed -n 's/^\([a-z_]*\) :: (t: \*Test) {$/\1/p' tests/jack.jai); do
+            grep -qE "PASS .* $name\$" out.txt || { echo "::error::$name didn't pass"; exit 1; }
+          done
+
   # WASAPI, DirectSound and WinMM through VB-CABLE by VB-Audio Software, which is donationware: https://vb-audio.com/Cable/. Nothing of it is kept.
   cable-windows:
     if: github.event_name == 'workflow_dispatch' && inputs.cable == 'windows'
