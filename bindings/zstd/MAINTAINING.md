@@ -1,6 +1,6 @@
 # Maintaining zstd
 
-For people who change this binding or want to know how it was built and checked. To use it, see [README.md](README.md). The paths here are those of [bindings/zstd in jai-libs](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/zstd). Packages leave out `tools/` and `tests/`.
+For people who change this library or want to know how it was made and checked. To use it, see [README.md](README.md). The paths here are those of [bindings/zstd in jai-libs](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/zstd). Packages leave out `tools/` and `tests/`.
 
 ## Commands
 

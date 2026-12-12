@@ -5,7 +5,7 @@ Nobody has done this yet. If you do, please report what happens, with the host a
 | Try | What should happen |
 |---|---|
 | Load it on an audio track: CLAP or VST3 in Bitwig Studio or REAPER, the Audio Unit in Logic Pro, GarageBand or REAPER | It shows four controls: Semitones, Cents, Preserve Formants and Reduce Imaging |
-| With everything at 0, play a drum hit on one track with the plugin and one without, and invert one of them | They cancel completely, if the host evens out delays. If that's off, the plugin's track is 6649 samples late at 44.1 or 48 kHz |
+| With everything at 0, play a drum hit on one track with the plugin and one without, and invert one of them | They cancel completely, if the host's delay compensation is on. If it's off, the plugin's track is 6649 samples late at 44.1 or 48 kHz |
 | Look at the latency that the host shows: in REAPER in the FX window's title ("PDC"), in Bitwig in the device's latency readout, in Logic in the Plug-in Manager or the mixer's tooltip | 6649 samples at 44.1 or 48 kHz |
 | Play a sine, and set Semitones to 12, then to 7. Put a tuner after it | An octave up, then a fifth |
 | Set Semitones to -12, with Reduce Imaging off, then on | Less metallic at the top with it on |

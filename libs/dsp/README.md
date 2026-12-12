@@ -1,12 +1,12 @@
 # dsp
 
-Signal processing for audio, written in Jai: filters and their design, FFTs, convolution, spectral analysis, mel features, oscillators, delay lines, dynamics and sample formats. Use it in audio plugins and players, or to prepare audio for a speech model. What streams never allocates while it's processing, so it can run on an audio thread.
+Signal processing for audio, written in Jai: filters and their design, FFTs, convolution, spectral analysis, mel features, oscillators, delay lines, dynamics and sample formats. Use it in audio plugins and players, or to prepare audio for a speech model. Everything that works on a stream allocates only when it's set up, so it can run on an audio thread.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | MIT: [details](#license) |
 | **At run time** | Nothing but the C library. There's no C code to link |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -37,19 +37,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/libs -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/libs` |
 | A [package](https://github.com/PowerUser64/jai-libs/releases?q=dsp&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `dsp/`, or put `dsp/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name dsp --module libs/dsp --min-release-age 0` |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name dsp --module libs/dsp --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/dsp/libs` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -126,13 +128,13 @@ defer free_frames(*features);
 
 Names and results follow NumPy, SciPy and librosa. Plans, windows and mel filterbanks can be made in `#run`.
 
-| What streams late | By |
+| Type | Its output is late by |
 |---|---|
 | `Partitioned_Convolver` | Its block size, or nothing with `zero_latency = true`, which costs 2 more FFTs a call |
 | `Stft_Stream` | `stream_latency`, which is `n_fft - 1` |
 | `Oversampler` | `oversampler_latency`: 65 samples at 2x and 75.375 at 16x, with the defaults |
 
-**On the official Jai compiler,** its own `Math` has a type called `Complex`. Code for both compilers should write `Dsp_Complex(T)`, `Complex32` or `Complex64`. `Complex(T)` works only on Jacket.
+**On the official Jai compiler,** its own `Math` has a type called `Complex`. Code for both compilers should write `Dsp_Complex(T)`, `Complex32` or `Complex64`. `Complex(T)` works only on Jacket. The package 0.2.0 has no `Dsp_Complex` yet: there, write `Complex32` or `Complex64`.
 
 ## Synthesis and utilities
 
@@ -161,24 +163,22 @@ y := read_cubic(*line, 1234.5);   // or read, read_linear, read_allpass
 ## Good to know
 
 - **Memory:** `init`, `make_...` and the calls that take a whole signal allocate from `context.allocator`. `process`, `tick` and transforms on a plan don't allocate, lock or print.
-- **On the audio thread** you can also redesign a filter: `design_rbj` and the IIR `design_...` procedures don't allocate. Don't call an `Oversampler`'s `init` there: it takes about 1 ms with the defaults, and up to 160 ms.
+- **On the audio thread** you can also redesign a filter: `design_rbj` and the IIR `design_...` procedures don't allocate. Don't call an `Oversampler`'s `init` there: it takes about 1 ms with the defaults, and 160 ms with a passband of 0.999.
 - **Threads:** a plan or a convolver has scratch space, so use one per thread.
 - **Denormals:** a filter that fades to silence makes numbers that are slow on x64. Wrap the audio callback in `with_denormals_flushed`. It needs compiled code: it doesn't work in `#run` or with `-interp`.
-- **Impossible requests fail:** an `Oversampler` or `Stft_Stream` whose settings can't be met gives an error from `init`.
+- **Impossible requests fail:** an `Oversampler` or `Stft_Stream` whose settings can't be met gives an error from `init`. An `Stft_Stream` that's only for `analyze` can have any window and hop, with `init(*s, options, analysis_only = true)`.
 
 ## Accuracy and speed
 
-The tests compare with SciPy, NumPy and librosa, and with exact formulas. [ACCURACY.md](ACCURACY.md) has all the figures. In short:
+[ACCURACY.md](ACCURACY.md) has all the figures. In short:
 
 | What | Result |
 |---|---|
 | Filter designs | Within 6e-14 of SciPy's coefficients |
 | FFT | Within 1e-12 of NumPy in `float64`, and 1e-5 in `float32` |
-| FFT speed | 2.7 to 3.6 times the time of PFFFT in `float32`, and 1.0 to 1.4 times that of pocketfft in `float64`. The code isn't vectorized |
+| FFT speed | 2.7 to 3.8 times the time of PFFFT in `float32`, and 1.0 to 1.6 times that of pocketfft in `float64`. The code isn't vectorized |
 | A `Sos_Filter` | About 1.1 ns per sample and section |
 | A 5-second reverb at 48 kHz, in blocks of 64 | About 12% of one core |
-
-The tests and examples pass in CI on all five platforms.
 
 ## Examples
 
@@ -199,7 +199,9 @@ Run them from this folder, such as `jaic examples/eq.jai -import_dir .. -exe .bu
 | [analytic_envelope](examples/analytic_envelope.jai) | An envelope, and the delay between two copies of a signal |
 | [log_mel](examples/log_mel.jai) | Whisper's log-mel spectrogram, and MFCCs |
 
-To change the library, see [MAINTAINING.md](MAINTAINING.md). [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
+## Testing
+
+The tests compare with SciPy, NumPy and librosa, and with exact formulas. They and the examples pass in CI on all five platforms. [MAINTAINING.md](MAINTAINING.md) says how to change the library and make the expected values again. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
 
 ## License
 

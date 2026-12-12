@@ -6,7 +6,7 @@ Jai declarations for the C headers of [LV2](https://lv2plug.in) 1.18.10, the ope
 |---|---|
 | **License** | ISC, with MIT for the binding: [details](#license) |
 | **At run time** | Nothing. LV2 is only types and constants, so there's nothing to link |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -30,19 +30,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/bindings` |
 | A [package](https://github.com/PowerUser64/jai-libs/releases?q=lv2&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `lv2/`, or put `lv2/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name lv2 --module bindings/lv2 --min-release-age 0` |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name lv2 --module bindings/lv2 --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/lv2/bindings` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -80,7 +82,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jai
 
 ## Examples
 
-[hello](examples/hello.jai) writes a small amplifier plugin and runs it as a host does: `jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin`.
+[hello](examples/hello.jai) writes a small amplifier plugin and runs it as a host does: `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello`.
 
 ## Testing
 

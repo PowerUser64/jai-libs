@@ -1,12 +1,12 @@
 # uniform
 
-Regular expressions whose search time grows only in step with the text, whatever the pattern, so they're safe with patterns from others. The engine is Raphael Luba's [uniform](https://github.com/rluba/uniform), a port to Jai of Google's [RE2](https://github.com/google/re2), with [21 fixes](MAINTAINING.md#what-we-changed). There's no look-around and no backreference, since no known way does those in such time.
+Regular expressions whose search time grows in step with the length of the text, never faster, whatever the pattern. With [limits](#patterns-from-someone-else), they're safe for patterns from people you don't trust. The engine is Raphael Luba's [uniform](https://github.com/rluba/uniform), a port to Jai of Google's [RE2](https://github.com/google/re2), with [21 fixes](MAINTAINING.md#what-we-changed). There's no look-around and no backreference, since no known way does those in such time.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | MIT and BSD-3-Clause, with two more notices: [details](#license) |
 | **At run time** | Nothing but the C library. There's no C code to link |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -28,19 +28,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/libs -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/libs` |
 | A [package](https://github.com/PowerUser64/jai-libs/releases?q=uniform&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `uniform/`, or put `uniform/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name uniform --module libs/uniform --min-release-age 0` |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name uniform --module libs/uniform --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/uniform/libs` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -73,7 +75,7 @@ It's [RE2's](https://github.com/google/re2/wiki/Syntax):
 
 | Part | What there is |
 |---|---|
-| Characters | `.`, `[a-z]`, `[^a-z]`, `\d \w \s \D \W \S`, `[[:alpha:]]` and the other POSIX names, `\pL`, `\p{Greek}`, `\P{Lu}`, `\p{^Lu}`, and `\C` for any byte |
+| Characters | `.`, which is any but a line break unless `dot_all` is set, `[a-z]`, `[^a-z]`, `\d \w \s \D \W \S`, `[[:alpha:]]` and the other POSIX names, `\pL`, `\p{Greek}`, `\P{Lu}`, `\p{^Lu}`, and `\C` for any byte |
 | Escapes | `\n \t \r \a \f \v`, `\x41`, `\x{1F600}`, `\101`, `\Q...\E`, and a backslash before punctuation |
 | Repetition | `* + ? {3} {3,} {3,5}`, and lazy with a `?` after. Up to 1000, counting those inside it |
 | Groups | `(...)`, `(?:...)`, `(?P<name>...)`, `(?<name>...)`, `(?i) (?m) (?s) (?U)`, `(?i:...)`, `(?-i)` |
@@ -144,4 +146,4 @@ Most of the code is translated from RE2, and a translation keeps the license of 
 | RE2, (c) 2009 The RE2 Authors | BSD-3-Clause | [RE2-LICENSE](licenses/RE2-LICENSE) |
 | `upstream/rune.jai`, from Rob Pike's and Ken Thompson's UTF-8 library, (c) 2002 Lucent Technologies | Its own notice | [Lucent-NOTICE](licenses/Lucent-NOTICE) |
 | The tables in `upstream/unicode_group.jai` and `upstream/unicode_casefold.jai`, from the Unicode Character Database | Unicode License | [Unicode-LICENSE.txt](licenses/Unicode-LICENSE.txt) |
-| `module.jai`, `upstream/search.jai`, the tests and the tools | MIT | The [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE) of this repository |
+| `module.jai`, `upstream/search.jai`, `upstream/budget.jai`, the tests and the tools, except RE2's patterns in `tests/data/cases.txt` (BSD-3-Clause) | MIT | The [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE) of this repository |

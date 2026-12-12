@@ -6,7 +6,7 @@ Jai bindings for [Zstandard](https://github.com/facebook/zstd) 1.6.0, the lossle
 |---|---|
 | **License** | BSD-3-Clause, with an MIT part: [details](#license) |
 | **At run time** | Nothing but the C library (on Linux, glibc 2.28 or later). zstd is linked into your program |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -30,19 +30,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs zstd` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
-| A [package](https://github.com/PowerUser64/jai-libs/releases?q=zstd&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `zstd/`, or put `zstd/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name zstd --module bindings/zstd --min-release-age 0`, then `jaic modules/zstd/build.jai -interp -- libs zstd` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=zstd&expanded=true) | Unpack the one for your platform. Compile with `-import_dir` and the folder that holds `zstd/`, or put `zstd/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name zstd --module bindings/zstd --min-release-age 0`, then `jaic modules/zstd/build.jai -interp -- libs zstd`. Then `jacket run`, or compile with `-import_dir modules/zstd/bindings` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -93,7 +95,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jai
 
 ## Examples
 
-Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin`.
+Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello`.
 
 | Example | What it shows |
 |---|---|

@@ -6,7 +6,7 @@ Jai bindings for [libsoxr](https://sourceforge.net/projects/soxr/) 0.1.3, the So
 |---|---|
 | **License** | **LGPL-2.1-or-later**, which asks something of programs that you distribute: [details](#license) |
 | **At run time** | Nothing but the C library (on Linux, glibc 2.28 or later). soxr is linked into your program |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -26,30 +26,32 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs soxr` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
-| A [package](https://github.com/PowerUser64/jai-libs/releases?q=soxr&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `soxr/`, or put `soxr/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name soxr --module bindings/soxr --min-release-age 0`, then `jaic modules/soxr/build.jai -interp -- libs soxr` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=soxr&expanded=true) | Unpack the one for your platform. Compile with `-import_dir` and the folder that holds `soxr/`, or put `soxr/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name soxr --module bindings/soxr --min-release-age 0`, then `jaic modules/soxr/build.jai -interp -- libs soxr`. Then `jacket run`, or compile with `-import_dir modules/soxr/bindings` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## API
 
-[module.jai](module.jai) documents each of these. Samples are `float32`, `float64`, `s32` or `s16`, either interleaved in one slice or planar, with a slice for each channel.
+[module.jai](module.jai) documents each of these. Samples are `float32`, `float64`, `s32` or `s16`, either interleaved in one slice or planar, with a slice for each channel. Floats run from -1 to 1, and integers over their full range.
 
 | Call | What it does |
 |---|---|
 | `resample(input, input_rate, output_rate, channels = 1, quality = .HIGH, phase = .LINEAR)` | Converts interleaved audio in one call |
-| `resample(channels, input_rate, output_rate, quality, phase)` | The same for planar audio, a `[] [] T`. The result is one allocation |
+| `resample(channels, input_rate, output_rate, quality, phase)` | The same for planar audio, a `[] [] T`. For two arrays, write `([] float32).[left, right]`. The result is one allocation |
 | `open_resampler(input_rate, output_rate, channels = 1, options)`, `close(*r)` | A stream |
 | `process(*r, input, output)` | Converts the next piece. Into a `[] T`, it fills what fits and says how much it used. Onto a `*[..] T`, it appends everything |
 | `flush(*r, output)` | Gets the rest at the end. With a `[] T`, call it until nothing comes |
@@ -89,7 +91,7 @@ For planar streams, set `planar` in the options. `process` and `flush` then take
 
 ## Examples
 
-Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin`.
+Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello`.
 
 | Example | What it shows |
 |---|---|

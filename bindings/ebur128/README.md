@@ -6,7 +6,7 @@ Jai bindings for [libebur128](https://github.com/jiixyj/libebur128) 1.2.6, which
 |---|---|
 | **License** | MIT, with a BSD-3-Clause part: [details](#license) |
 | **At run time** | Nothing but the C library. libebur128 is linked into your program |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -32,19 +32,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs ebur128` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
-| A [package](https://github.com/PowerUser64/jai-libs/releases?q=ebur128&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `ebur128/`, or put `ebur128/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name ebur128 --module bindings/ebur128 --min-release-age 0`, then `jaic modules/ebur128/build.jai -interp -- libs ebur128` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=ebur128&expanded=true) | Unpack the one for your platform. Compile with `-import_dir` and the folder that holds `ebur128/`, or put `ebur128/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name ebur128 --module bindings/ebur128 --min-release-age 0`, then `jaic modules/ebur128/build.jai -interp -- libs ebur128`. Then `jacket run`, or compile with `-import_dir modules/ebur128/bindings` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -100,7 +102,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jai
 
 ## Examples
 
-Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin`.
+Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello`.
 
 | Example | What it shows |
 |---|---|
@@ -116,7 +118,7 @@ out: float64;
 Ebur128_C.ebur128_loudness_global(meter.handle, *out);
 ```
 
-`#import "ebur128/c"` is the same module, if you import the binding by its name. If you import it by its folder, use `Ebur128_C`. C's `unsigned long` is `Ebur128_C.C_Ulong`: 32 bits on Windows, 64 elsewhere.
+`#import "ebur128/c"` is the same module, if you import the binding by its name. If you import it by its folder, use `Ebur128_C`. The package 1.2.6-1 has only `#import "ebur128/c"`, and not the name `Ebur128_C`. C's `unsigned long` is `Ebur128_C.C_Ulong`: 32 bits on Windows, 64 elsewhere.
 
 ## Using it at compile time
 

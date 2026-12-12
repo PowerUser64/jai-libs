@@ -6,7 +6,7 @@ Queues and buffers without locks, for code that mustn't wait, such as an audio c
 |---|---|
 | **License** | MIT: [details](#license) |
 | **At run time** | Nothing but the C library. There's no C code to link |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -30,19 +30,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/libs -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/libs` |
 | A [package](https://github.com/PowerUser64/jai-libs/releases?q=realtime&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `realtime/`, or put `realtime/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name realtime --module libs/realtime --min-release-age 0` |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name realtime --module libs/realtime --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/realtime/libs` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -79,7 +81,7 @@ The comments in [module.jai](module.jai) and the files beside it have the detail
 ## Limits
 
 - **On the official Jai compiler,** whose atomic operations take no memory ordering, this library uses the plain ones. We don't know what ordering they guarantee. **If it's weaker than [what's needed](MEMORY_ORDERINGS.md), the library is wrong there.** Its tests passed there on Linux x64, but x64 processors hide most mistakes of that kind. On Jacket the orderings are exact.
-- **Smoothing parameters** is in [dsp](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/dsp).
+- **It doesn't smooth parameters:** [dsp](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/dsp) does.
 
 ## Examples
 

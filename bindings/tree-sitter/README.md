@@ -6,7 +6,7 @@ Jai bindings for [tree-sitter](https://github.com/tree-sitter/tree-sitter) 0.27.
 |---|---|
 | **License** | MIT, with parts under BSD-3-Clause, ICU's and other permissive licenses: [details](#license) |
 | **At run time** | Nothing but the C library. tree-sitter is linked into your program |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -31,19 +31,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs tree-sitter` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
-| A [package](https://github.com/PowerUser64/jai-libs/releases?q=tree-sitter&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `tree-sitter/`, or put `tree-sitter/` into `modules/` beside your program. It needs [uniform](https://github.com/PowerUser64/jai-libs/releases?q=uniform&expanded=true) beside it |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name tree-sitter --module bindings/tree-sitter --min-release-age 0`, then `jaic modules/tree-sitter/build.jai -interp -- libs tree-sitter` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=tree-sitter&expanded=true) | Unpack the one for your platform. Compile with `-import_dir` and the folder that holds `tree-sitter/`, or put `tree-sitter/` into `modules/` beside your program. It needs [uniform](https://github.com/PowerUser64/jai-libs/releases?q=uniform&expanded=true) beside it |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name tree-sitter --module bindings/tree-sitter --min-release-age 0`, then `jaic modules/tree-sitter/build.jai -interp -- libs tree-sitter`. Then `jacket run`, or compile with `-import_dir modules/tree-sitter/bindings` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -104,6 +106,7 @@ tree := parse(toml, "a = 1");
 - **Nodes borrow from their tree.** A node is good until its tree is closed or replaced, or the variable that holds the tree moves. After that, using it fails an assertion and then answers as a null node. It never reads freed memory. So take nodes from the variable that you'll keep the tree in, and take new ones after parsing again.
 - **Syntax errors in the source** aren't errors of `parse`. They're `ERROR` and `MISSING` nodes, and `has_error` on the root finds them.
 - **Errors** come last, as a `Ts_Error`. Branch on its `kind` and print `error_text(error)`. Those of queries say where in the query they are. A value that's zero or closed gives `.NOT_OPEN`, and closing twice is safe.
+- **Repeated captures:** without anchors, `(argument_list (identifier)+ @a)` gives a match for each run of nodes as well as the longest, as tree-sitter does everywhere.
 - **Points** count from 0, and columns count bytes, not characters.
 - **After `edit`,** and until you parse again, `text(node)` reads the old text. `text(node, new_source)` reads from yours.
 - **Loops** need a plain `#import "tree-sitter"`. A match's `captures` last until the loop goes on. A loop that can't run, as for a closed query, sets `query.error`.
@@ -143,7 +146,7 @@ The largest of 352 expressions from real queries takes 5,553 instructions, and a
 
 ## Examples
 
-Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin`.
+Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello`.
 
 | Example | What it shows |
 |---|---|

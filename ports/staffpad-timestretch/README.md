@@ -8,7 +8,7 @@ Audacity's high-quality time stretching and pitch shifting, ported to Jai: make 
 |---|---|
 | **License** | **GPL-2.0-or-later, for the whole program that uses it**: [details](#license) |
 | **At run time** | Nothing but the C library. There's no C or C++ code to link |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [the table of libraries](https://github.com/PowerUser64/jai-libs#libraries): how far it is, and whether it works with the official Jai compiler |
 
 ## Quick start
 
@@ -29,25 +29,29 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/ports -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/ports` |
 | A [package](https://github.com/PowerUser64/jai-libs/releases?q=staffpad-timestretch&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `staffpad-timestretch/`, or put `staffpad-timestretch/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name staffpad-timestretch --module ports/staffpad-timestretch --min-release-age 0` |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name staffpad-timestretch --module ports/staffpad-timestretch --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/staffpad-timestretch/ports` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## API
 
 [module.jai](module.jai) documents each of these.
+
+The output lines up with the input, as the latency is taken out.
 
 **Whole recordings:**
 

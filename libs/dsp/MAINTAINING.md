@@ -1,6 +1,6 @@
 # Maintaining dsp
 
-For people who change this library. To use it, see [README.md](README.md). The paths here are those of [libs/dsp in jai-libs](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/dsp). Packages leave out `tools/`, `tests/` and `benches/`.
+For people who change this library or want to know how it was made and checked. To use it, see [README.md](README.md). The paths here are those of [libs/dsp in jai-libs](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/dsp). Packages leave out `tools/`, `tests/` and `benches/`.
 
 ## Commands
 
@@ -24,7 +24,7 @@ Run them from this folder.
 
 ## Golden data
 
-Scripts in `tools/oracle/` write it, and prints what goes into the other tests.
+Scripts in `tools/oracle/` write it, and print what goes into the other tests.
 
 | Script | Writes | Needs |
 |---|---|---|

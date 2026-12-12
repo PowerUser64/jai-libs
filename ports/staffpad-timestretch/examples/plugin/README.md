@@ -11,7 +11,7 @@ A real-time pitch shifter for stereo audio, as a CLAP, VST3 and, on macOS, Audio
 | Semitones | -12 to 12 | Shifts in whole semitones |
 | Cents | -100 to 100 | Is added to the semitones |
 | Preserve Formants | Off, on | Keeps voices natural |
-| Reduce Imaging | Off, on | Hides mirror images near the top of the spectrum when shifting down |
+| Reduce Imaging | Off, on | Hides mirror images near the top of the spectrum when shifting down. On at first |
 
 All of them can be automated, and take effect at their own sample.
 
@@ -27,7 +27,7 @@ That makes `PitchShift.clap`, `PitchShift.vst3`, and `PitchShift.component` on m
 
 ## Latency
 
-The plugin is too late for playing live. A DAW that evens out delays puts it right for mixing.
+The plugin is too late for playing live. A DAW with delay compensation puts it right for mixing.
 
 | Sample rate | Window | Latency |
 |---|---:|---|
