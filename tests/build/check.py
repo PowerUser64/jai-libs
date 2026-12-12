@@ -10,7 +10,7 @@ JAI_LIBS_OFFLINE is tried too. A server on this machine, on loopback, gives some
 Nothing outside the scratch folder is written, and what must survive is a file of its own there. On PATH, `jaic` and `jacket` are programs that leave a note, so a build that starts them is found out. On
 Windows, where a script can't stand in for a program, the folders that hold them aren't on PATH.
 """
-import hashlib, http.server, io, json, os, random, re, shutil, signal, subprocess, sys, tarfile, threading, time, zipfile
+import hashlib, http.server, io, json, os, random, re, shutil, signal, ssl, subprocess, sys, tarfile, threading, time, zipfile
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -433,6 +433,75 @@ def programs_in_the_way(**scripts):
         (folder / name).chmod(0o755)
     return {"PATH": os.pathsep.join([str(folder), environment()["PATH"]])}
 
+def server_answers():
+    """Which of a server's answers are tried again: 502, 503 and 504, three times in all, and no other."""
+    release(USUAL)
+    data = (releases / "tiny-1.0" / ASSET).read_bytes()
+    asked, answers = [], []
+    class Answer(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_GET(self):
+            answer = answers[min(len(asked), len(answers) - 1)]   # the last one, from then on
+            asked.append(self.path)
+            body = answer if isinstance(answer, bytes) else b"an error page"
+            self.send_response(200 if isinstance(answer, bytes) else answer); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    def get(*those, **more):
+        clear()
+        asked.clear(); answers[:] = those
+        return libs(f"base=http://127.0.0.1:{server.server_address[1]}", **more)
+    def times(want, ran): check(len(asked) == want, f"it asked {len(asked)} times, want {want}", ran.out)
+    for status in (502, 503, 504):
+        ran = get(status, status, data)
+        passes(f"a {status} twice, then the package", ran, "fetched, and matches its checksums")
+        times(3, ran)
+        check(installed() and nothing_left(), "it's all in place, and nothing else is", list((tiny / "lib").rglob("*")))
+        ran = get(status)
+        refuses(f"a {status} each time", ran, "GET http", f"error: {status}", "trying again in 2 s", "trying again in 8 s")
+        times(3, ran)
+        check([p.name for p in (tiny / "lib").iterdir()] == [HOST] and not list(lib.iterdir()), "that installed nothing, and left nothing beside it", list((tiny / "lib").rglob("*")))
+    for status in (400, 403, 404, 429, 500, 501, 505):
+        ran = get(status)
+        refuses(f"a {status}", ran, "GET http", f"error: {status}", never=["trying again"])
+        times(1, ran)
+    ran = get(504, data[:len(data) // 2])
+    refuses("a 504, then another package", ran, "isn't the package")
+    times(2, ran)
+    # Some curls end with 56 for an error over HTTP/2, which is a lost connection's. The answer decides, whatever the exit code.
+    if not WINDOWS:   # the system's curl is started by its full path there
+        for code in (56, 0):
+            other = programs_in_the_way(curl=f'{shutil.which("curl")} "$@"\nr=$?\n[ $r = 22 ] && exit {code}\nexit $r\n')
+            for status, want in ((404, 1), (500, 1), (503, 3)):
+                ran = get(status, env=other)
+                refuses(f"a {status} from a curl that ends with {code} then", ran, "GET http", f"{status}")
+                times(want, ran)
+    server.shutdown()
+
+    # A certificate that nobody signed.
+    files = HERE / "tests" / "submodule" / "self_signed"
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(files / "certificate.pem", files / "key.pem")
+    class Secure(http.server.ThreadingHTTPServer):
+        def get_request(self):
+            connection, address = super().get_request()
+            connections.append(address)
+            connection.settimeout(10)
+            try: return context.wrap_socket(connection, server_side=True), address
+            except OSError: connection.close(); raise
+    connections = []
+    server = Secure(("127.0.0.1", 0), Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"base=https://127.0.0.1:{server.server_address[1]}"
+    clear(); asked.clear(); answers[:] = [data]
+    ran = libs(base)
+    refuses("a certificate that nobody signed", ran, "GET https", never=["trying again"])
+    check(len(connections) == 1 and not asked, f"it connected {len(connections)} times, want 1, and asked for nothing", ran.out)
+    if not WINDOWS:   # curl uses the system's certificates there
+        passes("the same server, once its certificate is trusted", libs(base, env={"CURL_CA_BUNDLE": str(files / "certificate.pem")}), "fetched")
+    server.shutdown()
+    clear()
+
 def changes_under_way():
     """Another process changes things while the archive is fetched. Programs in the way of the real ones do it at the worst moment."""
     if WINDOWS: return   # the system's programs are started by their full paths there
@@ -493,7 +562,7 @@ def changes_under_way():
     told = scratch / "told"
     clear()
     ran = build("libs", "tiny", env=programs_in_the_way(curl=f'printf "%s\\n" "$@" > "{told}"\nenv > "{told}.env"\nexit 22\n') | {"CURL_HOME": str(scratch), "https_proxy": "http://127.0.0.1:1", "SOMETHING": "else"})
-    refuses("the usual release host, with a downloader that gives up", ran, "GET https://github.com/PowerUser64/jai-libs/releases/download/tiny-1.0/")
+    refuses("the usual release host, with a downloader that gives up", ran, "GET https://github.com/PowerUser64/jai-libs/releases/download/tiny-1.0/", never=["trying again"])
     words = told.read_text().splitlines()
     after = {w: words[i + 1] for i, w in enumerate(words[:-1])}
     check(words[0] == "-q", "the user's own settings are turned off, first of all", words)
@@ -918,6 +987,36 @@ hangs_though_it_should_fail :: () { while true sleep_milliseconds(50); } @test @
 far :: () { expect_near(1.0, 1.2, 0.1); } @test
 near_nothing :: () { expect_near(cast(float64) FLOAT32_NAN, 1.0, 1.0); } @test
 near :: () { expect_near(1.0, 1.05, 0.1); } @test
+zero: float64;
+not_a_number :: () -> float64 { return zero / zero; }   // made while the test runs
+nan_near_a_nan :: () { expect_near(not_a_number(), not_a_number(), 1000); } @test
+near_a_nan :: () { expect_near(1, not_a_number(), 1000); } @test
+within_a_nan :: () { expect_near(1, 2, not_a_number()); } @test
+negative_nan_near :: () { expect_near(-not_a_number(), 1, 1000); } @test
+nan_equal_to_a_nan :: () { expect_equal(not_a_number(), not_a_number()); } @test
+nan_equal_to_a_number :: () { expect_equal(not_a_number(), 1.0); } @test
+number_equal_to_a_small_nan :: () { expect_equal(1.0, cast(float32) not_a_number()); } @test
+infinity_near_itself :: () { infinity := 1 / zero; expect_near(infinity, infinity, 1000); } @test
+infinities :: () { infinity := 1 / zero; expect_equal(infinity, infinity); expect_equal(-infinity, -infinity); } @test
+another_float :: () { expect_equal(1.5, 1.25); } @test
+another_float32 :: () { x: float32 = 1.5; expect_equal(x, cast(float32) 1.25); } @test
+nan_in_an_array :: () { expect_equal(float64.[1, not_a_number()], float64.[1, 2]); } @test
+infinity_near_a_number :: () { infinity := 1 / zero; expect_near(infinity, 1, 1000); } @test
+infinity_near_its_negative :: () { infinity := 1 / zero; expect_near(infinity, -infinity, 1000); } @test
+nan_less_than :: () { assert_that(not_a_number(), less_than(1)); } @test
+nan_at_most :: () { assert_that(not_a_number(), at_most(1)); } @test
+nan_greater_than :: () { assert_that(not_a_number(), greater_than(1)); } @test
+nan_at_least :: () { assert_that(not_a_number(), at_least(1)); } @test
+at_most_a_nan :: () { assert_that(1, at_most(not_a_number())); } @test
+small_nan_less_than :: () { assert_that(cast(float32) not_a_number(), less_than(1)); } @test
+equal_less_than :: () { assert_that(1.0, less_than(1)); } @test
+above_at_most :: () { assert_that(1.5, at_most(1)); } @test
+equal_greater_than :: () { assert_that(1.0, greater_than(1)); } @test
+below_at_least :: () { assert_that(0.5, at_least(1)); } @test
+numbers_as_wanted :: () {
+    assert_that(0.5, less_than(1)); assert_that(1.0, at_most(1)); assert_that(2, greater_than(1.5)); assert_that(cast(u8) 200, at_least(200)); assert_that(-3, less_than(-2));
+    expect(assert_that(1, at_least(1)), "it says so");
+} @test
 isnt_null :: () { a: int; expect_null(*a); } @test
 is_null :: () { p: *int; expect_not_null(p); } @test
 requires_a_pointer :: () { p: *int; require_not_null(p); } @test
@@ -950,7 +1049,7 @@ leaves_something_running :: (t: *Test) {
 
 PASSED = ("passes takes_a_test is_quick_enough should_and_does should_and_crashes subtests cleans_up_in_order has_its_own_new_folder has_its_own_new_folder_too "
           "told_by_the_compiler not_by_the_compiler keeps_nothing leaves_anothers_alone has_one_of_its_own frees_in_a_cleanup subtests_keep_nothing threads_share_it keeps_track_of_thousands "
-          "near the_same leaves_something_running").split()
+          "near the_same infinities numbers_as_wanted leaves_something_running").split()
 SKIPPED = {"skips": "on purpose", "told_by_the_compiler_to_skip": "there", "frees_in_a_defer_after_a_skip": "with memory"}
 FAILED = {
     "fails": "one: got 1, expected 2 (the first of 2 failed checks)", "fails_by_name": "said so", "requires": "stops here", "fails_then_skips": "first",
@@ -962,7 +1061,9 @@ FAILED = {
     "frees_twice": "freed memory that isn't the test's", "frees_anothers": "freed memory that isn't the test's", "resizes_anothers": "resized memory that isn't the test's",
     "leaks_and_skips": "leaked 10 bytes", "leaks_in_a_subtest": "leaked 77 bytes", "checks_that_fail_keep_nothing": "number 1 (the first of 3 failed checks)",
     "hangs_with_children": "timed out after 2 s", "a_cleanup_fails_after_a_skip": "in the cleanup",
-    "cleanup_runs_after_require": "stops", "a_cleanup_fails": "in the cleanup", "hangs_though_it_should_fail": "timed out after 1 s", "far": "within 0.1", "near_nothing": "within 1", "isnt_null": "expected null", "is_null": "expected a pointer",
+    "cleanup_runs_after_require": "stops", "a_cleanup_fails": "in the cleanup", "hangs_though_it_should_fail": "timed out after 1 s", "far": "within 0.1", 
+    "nan_near_a_nan": "within 1000", "near_a_nan": "within 1000", "within_a_nan": "expected 2 within", "negative_nan_near": "within 1000", "nan_equal_to_a_nan": "got", "nan_equal_to_a_number": "expected 1", "number_equal_to_a_small_nan": "got 1", "infinity_near_its_negative": "within 1000", "infinity_near_itself": "within 1000", "infinity_near_a_number": "expected 1 within", "another_float": "expected 1.25", "another_float32": "expected 1.25", "nan_in_an_array": "got", "nan_less_than": "expected less than 1", "nan_at_most": "expected at most 1", "nan_greater_than": "expected greater than 1", "nan_at_least": "expected at least 1", "at_most_a_nan": "got 1, expected at most", "small_nan_less_than": "expected less than 1", "equal_less_than": "got 1, expected less than 1", "above_at_most": "got 1.5, expected at most 1", "equal_greater_than": "got 1, expected greater than 1", "below_at_least": "got 0.5, expected at least 1",
+    "near_nothing": "within 1", "isnt_null": "expected null", "is_null": "expected a pointer",
     "requires_a_pointer": "expected a pointer", "another_text": "got abc, expected abd", "a_longer_text": "expected abcd", "a_longer_array": "got", "a_shorter_array": "got", "another_element": "got",
     "another_member": "got", "another_sign": "got", "almost_the_same_number": "got", "almost_the_same_number_the_other_way": "got", "a_fraction": "got 1, expected 1.5", "a_whole_number_and_a_float": "got 3, expected 3", "a_cleanup_fails_after_a_skip": "in the cleanup",
 }
@@ -1335,6 +1436,29 @@ def imports():
     limit.write_text(text)
     for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
 
+def modules_inside():
+    """Tests of modules inside a library, at any depth: sqlite has orm, and orm has json."""
+    folder, base = repo / "libs" / "deep", repo / "libs" / "base"
+    write(base / "jai-libs.toml", 'version = "1"\n'); write(base / "module.jai", "BASE :: 1;\n")
+    write(folder / "jai-libs.toml", 'version = "1"\n')
+    TEST = '#import "Extensions/Testing";\n{0} :: (t: *Test) {{ expect({1}); }} @test\n'
+    places = {"": "at_the_top", "one/two": "two_down", "one/two/three": "three_down", "plain/four": "below_a_folder_that_is_no_module"}
+    for place in (*places, "one", "c", "tests/helper"): write(folder / place / "module.jai", "HERE :: 1;\n")
+    for place, name in (*places.items(), ("c", "in_the_raw_module"), ("tests/helper", "in_a_module_for_tests")): write(folder / place / "tests" / "t.jai", TEST.format(name, "true"))
+    def tests_of(ran): return {line for line in ran.results.splitlines() if " test " in line and not line.startswith(("DONE", "LATER"))}
+    ran = build("test", "deep")
+    check(ran.code == 0 and tests_of(ran) == {f"PASS test {('deep/' + place).rstrip('/')}.{name}" for place, name in places.items()}, "the tests of modules inside are found at any depth, by their own names, and no others", ran.results)
+    write(folder / "one/two/three/tests/t.jai", TEST.format("three_down", "false"))
+    ran = build("test", "deep")
+    check(ran.code != 0 and any(line.startswith("FAIL test deep/one/two/three.three_down") for line in ran.results.splitlines()), "one that fails there fails the build", ran.results)
+    passes("their imports are checked", build("imports", "deep"), "imports of the tests of libs/deep/one/two/three")
+    write(folder / "one/two/three/tests/t.jai", '#import "base";\n' + TEST.format("three_down", "BASE == 1"))
+    refuses("a library that only a test three levels down imports", build("imports", "deep"), "brings in base, which libs/deep/jai-libs.toml doesn't list")
+    write(folder / "one/two/three/tests/compile_fail/bad.jai", '// test: compile_fail("unknown identifier `nonsense`")\nmain :: () { nonsense; }\n')
+    ran = build("rejections", "deep")
+    check("1 rejected for reasons still to be checked" in ran.results, "programs that must not compile are found there too", ran.out)
+    for name in (folder, base): shutil.rmtree(name)
+
 def refusals():
     for name in ("shell", "one", "two"):
         write(repo / "libs" / name / "jai-libs.toml", 'version = "1"\nrun = ["hello"]\n')
@@ -1351,7 +1475,7 @@ def refusals():
 make_repository()
 make_shims()
 wanted = [a for a in sys.argv[3:] if a != "--net"]
-PARTS = (fetching, bad_packages, outside, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, refusals)
+PARTS = (fetching, bad_packages, outside, server_answers, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, modules_inside, refusals)
 if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
 for part in PARTS:
     if wanted and part.__name__ not in wanted: continue

@@ -1,0 +1,12 @@
+== clap
+CLAP_VERSION_TEXT
+Clap_Version
+clap_embedded_hardware_pixels_colors
+clap_embedded_hardware_pixels_size
+clap_header_version
+clap_id_is
+clap_string
+clap_string_copy
+clap_version_is_compatible
+clap_version_older_than
+clap_write_string

@@ -21,4 +21,4 @@ jobs:
       - name: The archives that the compiler needs to see
         run: jaic build.jai -interp -- libs $(grep -l '^archive' bindings/*/jai-libs.toml | cut -d/ -f2)
       - name: The page is what the libraries are
-        run: jaic tools/official_status/status.jai -
+        run: tools/official_status/status.sh

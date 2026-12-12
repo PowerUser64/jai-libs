@@ -108,7 +108,7 @@ rfc8251_test_vectors :: (t: *Test) {
                 if !second.failure && second.quality > result.quality result = second;
             }
             expect(!result.failure, tprint("%: %", name, result.failure));
-            expect(result.quality >= 0, tprint("% with % channels FAILS: weighted error %", name, channels, result.error));
+            if !assert_that(result.quality, at_least(0)) print("% with % channels FAILS: weighted error %\n", name, channels, result.error);
             log(t, "% % channels: % packets, quality %", name, channels, packets.count, result.quality);
             if channels == 1 mono_total += result.quality; else stereo_total += result.quality;
         }
@@ -137,10 +137,10 @@ opus_compare_scores_known_differences :: (t: *Test) {
             it.* = cast(s16) (reference[it_index] + cast(s32) ((state >> 16) % cast(u32) (2 * level + 1)) - level);
         }
         q := opus_compare(reference, noisy, 2).quality;
-        expect(q < last, tprint("noise at % scored %, not below %", level, q, last));
+        if !assert_that(q, less_than(last)) print("noise at % scored %, not below %\n", level, q, last);
         last = q;
     }
-    expect(last < 0, tprint("loud noise still passes, at %", last));
+    if !assert_that(last, less_than(0)) print("loud noise still passes, at %\n", last);
     short := opus_compare(reference, array_view(reference, 0, 1000), 2);
     expect(short.failure != "");
 } @test

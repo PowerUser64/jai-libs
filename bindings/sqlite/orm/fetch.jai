@@ -37,7 +37,7 @@
 // }
 // ```
 fetch :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> [] T, Sqlite_Error
-#modify { return fetch_modify(T, D); } {
+#modify { ok, message := fetch_modify(T, D); return ok, message; } {
     out: [..] T;
     s, err := orm_prepare(orm_conn(db), sql);
     if err.kind return out, err;
@@ -70,7 +70,7 @@ fetch :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> [
 
 // The first row of any SQL into `T`, by the rules of [fetch]. Not found is not an error.
 fetch_one :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> T, found: bool, Sqlite_Error
-#modify { return fetch_modify(T, D); } {
+#modify { ok, message := fetch_modify(T, D); return ok, message; } {
     s, err := orm_prepare(orm_conn(db), sql);
     if err.kind return no_row(T), false, err;
     defer orm_release(*s);
@@ -92,7 +92,7 @@ fetch_one :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) 
 // The first column of the first row. A string or blob is in `context.allocator`. A query with no rows gives `.DONE`, as
 // with `query_value`.
 fetch_value :: (db: $D, $V: Type, sql: string, args: ..Any) -> V, Sqlite_Error
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     out: V;
     s, err := orm_prepare(orm_conn(db), sql);
     if err.kind return out, err;
@@ -126,7 +126,7 @@ fetch_value :: (db: $D, $V: Type, sql: string, args: ..Any) -> V, Sqlite_Error
 // }
 // ```
 fetch_values :: (db: $D, $V: Type, sql: string, args: ..Any) -> [] V, Sqlite_Error
-#modify { return orm_db_modify(D); } {
+#modify { ok, message := orm_db_modify(D); return ok, message; } {
     empty: [] V;
     s, err := orm_prepare(orm_conn(db), sql);
     if err.kind {
@@ -149,6 +149,8 @@ fetch_modify :: (T: Type, D: Type) -> bool, string {
     if (cast(*Type_Info) T).type != .STRUCT return false, tprint("% is not a struct. For one value, use fetch_value, and for one from each row, fetch_values", T);
     for columns_for_checks(cast(*Type_Info_Struct) T) {
         if !it.sql_type return false, tprint("%.%: % has no SQL form. Use a supported type, or add @ignore", T, it.member, type_text(it.type));
+        bad_json := json_column_problem(cast(*Type_Info_Struct) T, it);
+        if bad_json return false, bad_json;
     }
     return true, "";
 }

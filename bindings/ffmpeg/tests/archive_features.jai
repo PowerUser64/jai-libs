@@ -174,21 +174,22 @@ wrong_png_values :: (pixels: *u8, stride: int, channels: int) -> int {
 
 // With no codec, the path picks PNG: this used to fail for want of the encoder.
 png_written_here_holds_the_exact_pixels :: (t: *Test) {
-    for case: struct { format: Ffmpeg_Pixel_Format; channels: int; color_type: int; name: string; }.[
+    Expected :: struct { format: Ffmpeg_Pixel_Format; channels: int; color_type: int; name: string; }
+    for expected: Expected.[
         .{ .RGB24, 3, 2, "thumb_rgb.png" },
         .{ .RGBA, 4, 6, "thumb_rgba.png" },
     ] {
-        path, ok := write_png_with_ffmpeg(case.name, case.format, case.channels);
+        path, ok := write_png_with_ffmpeg(expected.name, expected.format, expected.channels);
         if !ok continue;
         defer file_delete(path);
         bytes := read_entire_file(path,, temp);
-        png, read_ok := read_png_by_hand(bytes, case.channels);
+        png, read_ok := read_png_by_hand(bytes, expected.channels);
         if !read_ok continue;
         expect_equal(png.width, PNG_WIDTH);
         expect_equal(png.height, PNG_HEIGHT);
         expect_equal(png.depth, 8);
-        expect_equal(png.color_type, case.color_type);
-        expect_equal(wrong_png_values(png.pixels.data, PNG_WIDTH * case.channels, case.channels), 0);
+        expect_equal(png.color_type, expected.color_type);
+        expect_equal(wrong_png_values(png.pixels.data, PNG_WIDTH * expected.channels, expected.channels), 0);
         // Square pixels, as the ffmpeg CLI writes from a square-pixel source: 1:1 with no unit. Left unset, FFmpeg's PNG
         // encoder writes 0:1, a width of zero, which readers such as PIL take as aspect (0, 1).
         if expect(png.has_phys, "no pHYs chunk") {
@@ -240,7 +241,7 @@ make_png_by_hand :: () -> string {
         append(b, cast(string) checked);
         put_be32(b, cast(int) Deflate.crc32(checked));
     }
-    header := u8.[0, 0, 0, PNG_WIDTH, 0, 0, 0, PNG_HEIGHT, 8, 2, 0, 0, 0];
+    header := u8.[0, 0, 0, cast(u8) PNG_WIDTH, 0, 0, 0, cast(u8) PNG_HEIGHT, 8, 2, 0, 0, 0];
     put_chunk(*b, "IHDR", header);
     put_chunk(*b, "IDAT", Deflate.deflate(raw, .ZLIB,, temp));
     put_chunk(*b, "IEND", .[]);
@@ -394,7 +395,7 @@ read_playlist :: (path: string) -> Hls_Playlist, bool {
         } else if begins_with(line, "#") {
             expect(false, tprint("unknown line: %", line));
         } else {
-            if !expect(pending >= 0, tprint("no EXTINF before %", line)) return playlist, false;
+            if !assert_that(pending, at_least(0)) { print("no EXTINF before %\n", line); return playlist, false; }
             array_add(*playlist.segments, .{ pending, line });
             pending = -1;
         }
@@ -441,7 +442,7 @@ check_with_ffprobe :: (path: string) {
     }
     expect(probe.accepted, tprint("ffprobe: %", probe.errors));
     expect_equal(probe.frames, HLS_FRAMES);
-    expect(abs(probe.seconds - 6.0) < 0.05, tprint("ffprobe's duration: %", probe.seconds));
+    if !assert_that(abs(probe.seconds - 6.0), less_than(0.05)) print("ffprobe's duration: %\n", probe.seconds);
 }
 
 hls_writes_a_playlist_with_the_right_segments_and_timing :: (t: *Test) {
@@ -463,7 +464,7 @@ hls_writes_a_playlist_with_the_right_segments_and_timing :: (t: *Test) {
     frames_seen := 0;
     first_seconds: float64 = 0;
     for segment, i: playlist.segments {
-        expect(abs(segment.seconds - 2.0) < 0.001, tprint("segment % is % s", i, segment.seconds));
+        if !assert_that(abs(segment.seconds - 2.0), less_than(0.001)) print("segment % is % s\n", i, segment.seconds);
         expect_equal(segment.name, tprint("live%.ts", i));
         media, open_error := open_media(tprint("%/%", folder, segment.name));
         if !expect(open_error.code == 0, open_error.message) continue;
@@ -478,7 +479,7 @@ hls_writes_a_playlist_with_the_right_segments_and_timing :: (t: *Test) {
                 expect(is_keyframe(frame), tprint("segment % doesn't start on a keyframe", i));
                 // Timestamps run on across segments, as RFC 8216 asks, and each picks up where the playlist says.
                 if i == 0 first_seconds = frame_seconds(frame);
-                expect(abs(frame_seconds(frame) - first_seconds - 2.0 * i) < 0.001, tprint("segment % starts at %", i, frame_seconds(frame) - first_seconds));
+                if !assert_that(abs(frame_seconds(frame) - first_seconds - 2.0 * i), less_than(0.001)) print("segment % starts at %\n", i, frame_seconds(frame) - first_seconds);
                 // The frame number that time should be, in the picture. Lossy, so near enough, and well apart from the next segment's.
                 luma := cast(int) plane_row(video_plane(frame, 0), HEIGHT / 2)[WIDTH / 2];
                 expect(abs(luma - hls_luma(frames_seen)) <= 3, tprint("segment % starts with luma %, expected about %", i, luma, hls_luma(frames_seen)));
@@ -536,7 +537,7 @@ hls_can_write_fragmented_mp4_segments :: (t: *Test) {
     expect(file_exists(tprint("%/init.mp4", folder)), "no init segment");
     require(playlist.segments.count == 3, tprint("% segments", playlist.segments.count));
     for playlist.segments {
-        expect(abs(it.seconds - 2.0) < 0.001, tprint("% s", it.seconds));
+        if !assert_that(abs(it.seconds - 2.0), less_than(0.001)) print("% s\n", it.seconds);
         expect(ends_with(it.name, ".m4s"), it.name);
         expect(file_exists(tprint("%/%", folder, it.name)), it.name);
     }
@@ -607,25 +608,26 @@ frame_md5 :: (frame: Media_Frame) -> string {
 }
 
 av1_frames_match_two_other_decoders :: (t: *Test) {
-    for case: struct { name: string; format: Ffmpeg_Pixel_Format; hashes: [] string; }.[
+    Expected :: struct { name: string; format: Ffmpeg_Pixel_Format; hashes: [] string; }
+    for expected: Expected.[
         .{ "av1_8bit.ivf", .YUV420P, AV1_8BIT_MD5 },
         .{ "av1_10bit.ivf", .YUV420P10LE, AV1_10BIT_MD5 },
     ] {
-        media, err := open_media(av1_clip(case.name));
+        media, err := open_media(av1_clip(expected.name));
         if !expect(err.code == 0, err.message) continue;
         defer close(*media);
         expect_equal(media.streams[0].codec_name, "av1");
         count := 0;
         for frame: video_frames(*media) {
-            if !expect(count < case.hashes.count, "too many frames") break;
+            if !expect(count < expected.hashes.count, "too many frames") break;
             expect_equal(frame.width, 96);
             expect_equal(frame.height, 64);
-            expect(frame.pixel_format == case.format, tprint("%", frame.pixel_format));
-            expect_equal(frame_md5(frame), case.hashes[count]);
-            expect(abs(frame_seconds(frame) - count * 0.1) < 0.0001, tprint("frame % at %", count, frame_seconds(frame)));
+            expect(frame.pixel_format == expected.format, tprint("%", frame.pixel_format));
+            expect_equal(frame_md5(frame), expected.hashes[count]);
+            if !assert_that(abs(frame_seconds(frame) - count * 0.1), less_than(0.0001)) print("frame % at %\n", count, frame_seconds(frame));
             count += 1;
         }
-        expect_equal(count, case.hashes.count);
+        expect_equal(count, expected.hashes.count);
         expect(media.last_error.kind == .NONE, error_text(media.last_error));
     }
 } @test

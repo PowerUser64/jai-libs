@@ -67,7 +67,8 @@ load_many :: (db: $D, parents: [] $P, $Child: Type, $foreign_key: Code = NO_CODE
 #modify {
     ok, message := orm_model_modify(Child, D);
     if !ok return false, message;
-    return orm_model_modify(P);
+    ok, message = orm_model_modify(P);
+    return ok, message;
 }
 #expand {
     conn := orm_conn(db);
@@ -117,7 +118,8 @@ load_one :: (db: $D, children: [] $C, $Parent: Type, $foreign_key: Code = NO_COD
 #modify {
     ok, message := orm_model_modify(Parent, D);
     if !ok return false, message;
-    return orm_model_modify(C);
+    ok, message = orm_model_modify(C);
+    return ok, message;
 }
 #expand {
     conn := orm_conn(db);
@@ -161,7 +163,8 @@ load_through :: (db: $D, parents: [] $P, $Link: Type, $Child: Type, $parent_key:
     if !ok return false, message;
     ok, message = orm_model_modify(Link);
     if !ok return false, message;
-    return orm_model_modify(P);
+    ok, message = orm_model_modify(P);
+    return ok, message;
 } {
     out: Loaded_Through(Child);
     out.allocator = context.allocator;
@@ -252,7 +255,7 @@ free_loaded :: (loaded: *Loaded_One($T)) {
 // }
 // ```
 count_statements :: (db: $D, code: Code) -> int
-#modify { return orm_db_modify(D); }
+#modify { ok, message := orm_db_modify(D); return ok, message; }
 #expand {
     orm_counter: int;
     orm_handle := orm_db(db).handle;
@@ -352,7 +355,8 @@ bind_parent_ids :: (s: Sqlite_Stmt, parents: [] $P, $key: string) -> Sqlite_Erro
     append(*b, "[");
     for * parents {
         if it_index append(*b, ",");
-        append_json_value(*b, #insert #run tprint("it.%;", key));
+        id := #insert #run tprint("it.%;", key);
+        append_json_value(*b, id);
     }
     append(*b, "]");
     return bind(s, 1, builder_to_string(*b,, temp));
@@ -365,7 +369,8 @@ bind_child_ids :: (s: Sqlite_Stmt, children: [] $C, $member: string, $nullable: 
     written := 0;
     for * children {
         #if nullable {
-            if !(#insert #run tprint("it.%.has_value;", member)) continue;
+            has_id := #insert #run tprint("it.%.has_value;", member);
+            if !has_id continue;
             id := #insert #run tprint("it.%.value.value;", member);
         } else {
             id := #insert #run tprint("it.%.value;", member);
@@ -511,7 +516,8 @@ finish_load_one :: (s: *Orm_Stmt, children: [] $C, $Parent: Type, first_error: S
     }
     for * children {
         #if #run ends_with(path, ".value.value") {
-            if !(#insert #run tprint("it.%.has_value;", slice(path, 0, path.count - ".value.value".count))) continue;
+            has_id := #insert #run tprint("it.%.has_value;", slice(path, 0, path.count - ".value.value".count));
+            if !has_id continue;
         }
         id: Key = #insert #run tprint("it.%;", path);
         slot := slot_for(slots, id);

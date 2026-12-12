@@ -63,7 +63,7 @@ It's a subset: what the adapter and test host use, and no more. AUv3 (the Object
 
 | Platform | Status |
 |---|---|
-| macos-arm64, macos-x64 | Ran in CI (`audio-unit` workflow, run 48213262419): tests, the example, and the layout check against the SDK, which then had 102 constants. The 103rd, `kAudioUnitParameterFlag_DisplayLogarithmic`, was added after that run and hasn't been checked against the SDK on a Mac yet |
+| macos-arm64, macos-x64 | Ran in CI (`audio-unit` workflow, run 48213262419): tests, the example, and the layout check against the SDK. With the 103rd constant, `kAudioUnitParameterFlag_DisplayLogarithmic`, the same in run 48215039909 |
 | linux-x64, linux-arm64, windows-x64 | Ran in CI (`audio-unit` workflow, run 48500954411): tests and the example, with types and constants only |
 
 The tests and example also ran on all five in integration run 48505388574, on Jacket 0.45.0; that run doesn't include the layout check.

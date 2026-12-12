@@ -19,4 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: jaic build.jai -interp -- libs blake3 zstd
-      - run: jaic tests/raw_modules/check.jai -interp
+      - run: jaic tests/raw_modules/check.jai -
+      # A library's compile-time code can end the compiler early, with exit code 0.
+      - name: It got to its end
+        run: grep '^OK, ' .build/raw_modules/DONE
