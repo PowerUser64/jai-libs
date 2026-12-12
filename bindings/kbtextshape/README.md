@@ -153,7 +153,9 @@ On 2026-12-12, up to 800 words in each of 30 languages were compared, with up to
 
 | Languages | Words that differ from HarfBuzz |
 |---|---|
-| Hebrew, Hindi, Marathi, Nepali, Bengali, Assamese, Gujarati, Tamil, Malayalam, Sinhala, Khmer, Amharic, Armenian, Georgian, Greek, Russian, Vietnamese | None. Of words with a zero-width joiner or non-joiner, 8 of 44 in Bengali, 28 of 80 in Assamese, 8 of 1,600 in Malayalam, 18 of 3,300 in Sinhala and 4 of 1,600 in Persian |
+| Hebrew without points, Hindi, Marathi, Nepali, Gujarati, Tamil, Malayalam, Sinhala, Khmer, Amharic, Armenian, Georgian, Greek, Russian, Vietnamese | None. Of words with a zero-width joiner or non-joiner, 8 of 1,600 in Malayalam, 18 of 3,300 in Sinhala and 4 of 1,600 in Persian |
+| Bengali, Assamese | None with ten of the fonts. With Noto Sans Bengali, a few such as সম্প্রতি have one glyph that's too narrow. Of words with a joiner, 8 of 44 and 28 of 80 |
+| Hebrew with points | A few, such as הָאָרֶץ: a letter and its point stay one glyph, where HarfBuzz has two |
 | Arabic, Persian, Urdu, Uyghur | None or 2 in 800 with Naskh and sans fonts. 9 to 24% with Noto Nastaliq Urdu |
 | Burmese | 8 to 10%, with other glyphs |
 | Telugu | 5 to 11%, half of them or more with other glyphs. 22% of those with a joiner |

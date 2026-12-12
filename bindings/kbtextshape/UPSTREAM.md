@@ -10,7 +10,7 @@ The archive is built from a changed copy of the header, and `vendor/include/` ha
 |---|---|---|
 | **Graphemes in emoji** | A boundary after the second joiner, as in 👨‍👩‍👧 | None, as UAX #29's GB11 says. This is upstream's open pull request [#114](https://github.com/JimmyLefevre/kb/pull/114), by Kelimion |
 | **Anchors and class tables that a font leaves out** | A crash, with ordinary Khmer words and Noto's Khmer fonts | The mark isn't attached there, and a glyph without a class table is in class 0, as in HarfBuzz. This change is ours |
-| **Joiners in Sinhala and other scripts of the Universal Shaping Engine** | A zero-width joiner ended the syllable, so ශ්‍රී fell apart | The syllable goes on, as in HarfBuzz. This change is ours |
+| **Joiners in Sinhala and other scripts of the Universal Shaping Engine** | A zero-width joiner ended the syllable, so ශ්‍රී fell apart | The syllable goes on, as in HarfBuzz. In malformed text, a vowel sign without a letter that a joiner follows gets no dotted circle any more. This change is ours |
 | **Marks after glyphs that a font splits** | The hamza in الإ could go to the alef before the lam | As in HarfBuzz. This change is ours |
 | **Lines in emoji** | A line could break inside, with two joiners or with one and U+FE0F | None, as UAX #14's LB8a says. This change is ours |
 
