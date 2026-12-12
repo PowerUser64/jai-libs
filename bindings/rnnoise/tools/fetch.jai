@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs rnnoise` runs this. VERSION is the release tag's version: release rnnoise-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "0.2-1";
+VERSION :: "0.2-2";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
