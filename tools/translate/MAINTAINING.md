@@ -8,7 +8,7 @@ For people who add rules or change the translator. To use it, see [README.md](RE
 
 1. **Files** (`command.jai`): the `.jai` files of the folders named, without links, folders starting with `.`, `target`, and the `jacket` submodule.
 2. **Programs** (`programs_of`): what to compile. First each file is translated from its text alone (`wanted_facts`). Only if the compiler could change the answer is a
-   program that contains the file compiled. That's every file with code in it, since only the types show how numbers meet. Modules of declarations aren't compiled. A file that others `#load` goes with them, all test files of a `tests/` folder are one program, as `jacket test` has it,
+   program that contains the file compiled. That's every file with code in it, since only the types show how numbers meet. A module of declarations is compiled only if its text leaves a question that the compiler can answer, or to learn which systems load a library. Files in `compile_fail` folders and programs that build others never are. A file that others `#load` goes with them, all test files of a `tests/` folder are one program, as `jacket test` has it,
    and a module with `#module_parameters` is compiled by importing it.
 3. **Facts** (`facts.jai`): each program is compiled as a workspace for Linux x64, Windows x64 and macOS arm64. The typechecked messages are walked, and what the
    rules need is stored in tables by file and place.
@@ -22,8 +22,8 @@ For people who add rules or change the translator. To use it, see [README.md](RE
 | `module.jai` | the API, `Problem_Kind`, applying edits |
 | `syntax.jai` | the tokens, and small questions about a text (what it loads and imports) |
 | `rules.jai` | the walk and most rules. The comment on each member of the enum `Rule` has its evidence, also for the rules in the next two files |
-| `forms.jai` | the rules of rounds 10 and 11 that the text settles |
-| `values.jai` | the rules of rounds 10 and 11 about the types and values of numbers: what is noted as a program is compiled, and what the rule says |
+| `forms.jai` | the rules of rounds 10 to 12 that the text settles |
+| `values.jai` | the rules of rounds 10 to 12 about the types and values of numbers: what is noted as a program is compiled, and what the rule says |
 | `facts.jai` | asking the compiler |
 | `command.jai`, `report.jai`, `translate.jai` | the command, its report, and the program that starts it |
 | `tests/` | `translation.jai` runs the files in `fixtures/`; `identity.jai` and `lexing.jai` run over the repository; `command.jai` runs the command; `compile_fail/` checks the layout helper |
@@ -56,6 +56,7 @@ types in a concrete body.
 | A library (`m :: #system_library "m";`) is a declaration of a PLACEHOLDER | enough to say for which systems it was compiled, under a condition such as `#if WIN` |
 | A program that fails to compile gives what was checked before the error, perhaps nothing | listed as `failed`; the rules fall back on the text |
 | What holds for one system may not for another: `Word` can be a `u32` on one of them | facts count only where a program with the file compiled for every system that the code is for (`facts_are_complete`). Otherwise, and with `-host_only`, it's `UNDECIDED` |
+| A node's `type` can point to memory that can't be read, and reading it ends the run | never read a type without `look` in `facts.jai`, which copies it through a pipe. On Windows it can't do that |
 | A failed workspace makes the whole compile exit with 1, and can't be reset | accepted: the command finishes its work first |
 
 ### The names of new variables
@@ -84,7 +85,7 @@ The `ifx` rule (`IFX_LITERALS`) as the example. `return ifx yes then 2 else 0;` 
    lv2, font and opus give a constant without a type for other integers in dozens of places, and ebur128 has a `for_expansion` by value, and all of them pass.
 8. **Fixtures.** Add `fixtures/<name>.txt`: the text before, a line `---- after ----`, the text after. Mark what is reported with `// problem: <kind> <rule>` on its line. Put in what must stay
    untouched, with the same form in a string and a comment. Add an `#assert #run check()` that gives the same answer before and after. Then add the name to `FIXTURES` in `translation.jai`. Each fixture
-   is compiled for three systems before and after, translated twice, and tried with CRLF. Names with `_by_text` aren't compiled.
+   is compiled before and after, translated twice, and tried with CRLF. One whose text contains `OS ` is compiled for three systems, and the others for this one. Names with `_by_text` aren't compiled.
 9. **Mutations.** Break the rule in each way that matters (off, each condition gone, the fact ignored) and see a test fail. First check that the tests pass without a mutation where you run them.
 10. **Run it over the repository** and read every change. The test in `identity.jai` then keeps the repository free of what the text alone can translate.
 11. If tokens settle it, add it to `.github/official-forms/check.jai` too. That is a separate reader on purpose: the two check each other.

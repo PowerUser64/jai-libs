@@ -43,6 +43,8 @@ jaic tools/translate/translate.jai - -output ../out .          # write a transla
 | In a report | Means |
 |---|---|
 | `nothing_found` | No rule found a reason why the library wouldn't work. **It isn't proof that it works** |
+| `nothing_found_in_text` | The same with `-text_only`, so less was looked at |
+| `known_not_to_work` | Something is left that's known to be refused or missing there |
 | `not_translated_yet` | All findings could be changed, and weren't, because the command only showed them |
 | `unknown` | Something couldn't be compiled, read or understood, or a library that it imports wasn't in the same run |
 | `failed` | A program that wasn't compiled, or failed to compile |
@@ -66,16 +68,17 @@ In compiled code on Linux x64, with `x` a NaN. In `#run`, all of these are right
 | `x > 0` and the other ordered comparisons, alone as the condition of `if`, `while` or `ifx` | Right |
 | The same as a value, beside `&&` or `\|\|`, or after `!` | **True.** `if x > 0 && yes` is taken, and `if !(x > 0)` isn't |
 | `x == y`, alone as a condition | **True** |
-| `x != y`, as a value, and beside `&&` or `\|\|` | **False** |
+| `x != y`, as a value | **False** |
 | `x != x`, as a value | **False,** though `if x != x` is taken |
 | `x == x`, alone as a condition | **True** |
-| `x == x` as a value, beside `&&` or `\|\|`, or after `!` | Right, which is false. So **`!(x == x)` is a safe test for a NaN** |
+| `x == x` as a value, after `!`, and in `x == x && x > 0` | Right, which is false. So **`!(x == x)` is a safe test for a NaN,** as a whole condition and as a value |
+| `x == y` and `x != y` beside `&&` or `\|\|` otherwise | Not known |
 
 The command writes `!(x == x)` for `x != x` where the compiler says that `x` is a float, and reports it elsewhere. It doesn't change the others. **A check that refuses a NaN, such as `if !(ratio > 0) return error;`, you have to find and rewrite by hand.** `x == x && x > 0` is right.
 
 ## Known misses
 
-These are wrong on the official compiler, and no rule finds them. Each `left_out` line of a report names one. **There are more:** the rules know what was seen up to round 12 of trials on that compiler, and of round 12 only five forms. Most entries of [the list of differences](../../docs/OFFICIAL_JAI_COMPATIBILITY.md) from number 89 on have no rule, so read those too.
+These are wrong on the official compiler, and no rule finds them. A report's `left_out` lines name some of them. **There are more:** the rules know what was seen up to round 12 of trials on that compiler, and of round 12 only five forms. Most entries of [the list of differences](../../docs/OFFICIAL_JAI_COMPATIBILITY.md) from number 89 on have no rule, so read those too.
 
 | What | Seen in |
 |---|---|
@@ -126,7 +129,7 @@ Translate.write_generated_from("c/module.jai", raw);
 
 ## Testing
 
-The test files are compiled before and after translating, for three systems, and must give the same answers on Jacket. To add a rule, see [MAINTAINING.md](MAINTAINING.md), which also says how it works.
+Most test files are compiled before and after translating, and must give the same answers on Jacket. Those with code for other systems are compiled for three. To add a rule, see [MAINTAINING.md](MAINTAINING.md), which also says how it works.
 
 ## License
 
