@@ -320,8 +320,8 @@ Where the answers come from:
 - **What stands in the way** is what those reports show, what `tools/translate` finds in the code that users import, and what people have found besides.
 - It's about the code in this repository, not about released packages, which can be older. The exception is sherpa-onnx's package from 2.0.3-6 on.
 - **Comparisons with a NaN can come out wrong there.** Alone as a condition, `x == y` is true with one. As a value, `<`, `>` and the like are true, and `x != y` is false. Beside `&&` and `||`, `<`, `>` and the like are true too.
-  `!(x == x)` and `!(x == x && x > 0)` are right alone as a condition and as a value. Most forms beside `&&` and `||` haven't been asked. Entry 49 of [OFFICIAL_JAI_COMPATIBILITY.md](OFFICIAL_JAI_COMPATIBILITY.md) has the table. It's the compiler's, so it's true of any code.
-- **Some passed tests couldn't have seen a NaN.** In round 11 the trial's checks look at a number's bits, and its check of itself passed. What's left is tests that fail only for `if error > limit`, which is false for a NaN on any
+  Beside them, `x != y` is false, and `x == y` is right. `!(x == x)` and `!(x == x && x > 0)` are right alone as a condition and as a value, and `!(x == x)` after `||` too. Entry 49 of [OFFICIAL_JAI_COMPATIBILITY.md](OFFICIAL_JAI_COMPATIBILITY.md) has the table. It's the compiler's, so it's true of any code.
+- **Some passed tests couldn't have seen a NaN.** Since round 11 the trial's checks look at a number's bits, and its check of itself passes. What's left is tests that fail only for `if error > limit`, which is false for a NaN on any
   compiler: at least 9, counted on the libraries' lines. Others keep the largest error with `max` or `min`, and nobody has asked how that compiler's take a NaN.
   A library is only said to work if its main job is checked in a way that a NaN can't pass. Its line says how. In rounds 8 to 10, whose lines are older, the checks within a tolerance took a NaN too.
 - Not looked at: code that a library builds as text, unless a line says so.
