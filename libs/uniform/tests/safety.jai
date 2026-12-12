@@ -96,7 +96,7 @@ quick_to_compile :: (t: *Test) {
         re, error := compile_regex(repeated(it, 100_000 / it.count));
         close(*re);
         seconds := seconds_since_init() - start;
-        expect(seconds < 10, tprint("% repeated took % s", it, seconds)); // under 1 s, not optimized
+        if !assert_that(seconds, less_than(10)) print("% repeated took % s\n", it, seconds); // under 1 s, not optimized
     }
 } @test
 
@@ -180,7 +180,7 @@ classes_of_many_ranges :: (t: *Test) {
     expect_equal(error_text(error), "no error");
     expect(re.compile_steps > 15 * few, tprint("% steps, and % for a tenth", re.compile_steps, few)); // more than linear
     close(*re);
-    expect(seconds_since_init() - start < 10);
+    assert_that(seconds_since_init() - start, less_than(10));
     re, error = compile_regex(scattered(20_000), .{ max_compile_steps = 10_000_000 });
     expect_equal(error.message, "the pattern takes too much work to compile");
     close(*re);
@@ -216,7 +216,7 @@ linear_time :: (t: *Test) {
         expect(!matches(*re, text), it);
         close(*re);
         seconds := seconds_since_init() - start;
-        expect(seconds < 20, tprint("% took % s", it, seconds)); // about 0.1 to 1 s
+        if !assert_that(seconds, less_than(20)) print("% took % s\n", it, seconds); // about 0.1 to 1 s
     }
 } @test
 
