@@ -555,14 +555,15 @@ a_cable_gives_back_what_is_played :: (t: *Test) {
         defer close_devices(*c.devices);
         if !ok continue;
         run(t, tprint("%_playing_keeps_time", backend), (t: *Test, c: *Cable) { check_playing_keeps_time(t, c); }, *c);
+        run(t, tprint("%_starts_again", backend), (t: *Test, c: *Cable) { check_restarts(t, *c.devices, c.sink); }, *c);
+        run(t, tprint("%_refuses_what_isnt_there", backend), (t: *Test, c: *Cable) { check_missing_device(t, *c.devices, c.sink); }, *c);
+        // Last, as a system that doesn't let a program record may also keep it waiting.
         run(t, tprint("%_round_trip", backend), (t: *Test, c: *Cable) {
             check_round_trip(t, *c.devices, c.sink.name, c.source.name, VIRTUAL_RATE, false, VIRTUAL_RATE, false);
         }, *c);
         run(t, tprint("%_converts_formats_and_rates", backend), (t: *Test, c: *Cable) {
             check_round_trip(t, *c.devices, c.sink.name, c.source.name, 44100, true, 32000, true);
         }, *c);
-        run(t, tprint("%_starts_again", backend), (t: *Test, c: *Cable) { check_restarts(t, *c.devices, c.sink); }, *c);
-        run(t, tprint("%_refuses_what_isnt_there", backend), (t: *Test, c: *Cable) { check_missing_device(t, *c.devices, c.sink); }, *c);
     }
 } @test
 
