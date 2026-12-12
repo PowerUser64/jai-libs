@@ -2821,9 +2821,9 @@ every_raw_writer_is_guarded :: (t: *Test) {
             takes_proof := contains(lines[procedure], "(proof: Guard_Passed,") || contains(lines[procedure], "(proof: *Guard_Passed,") || contains(lines[procedure], "(cloning: *Submodule_Clone,");
             expect(begins_with(lines[procedure], "raw_") && takes_proof,
                 tprint("module.jai:%: % isn't in a raw_ procedure taking a proof", line_index + 1, writer));
-            // Right before it, but for what some have to do first about recent files.
+            // Right before it, but for looking at recent files first.
             check := line_index - 1;
-            if contains(lines[check], "if code < 0 return code;") && contains(lines[check - 1], "code := ") && contains(lines[check - 1], "forget_recent_times(") check -= 2;
+            if contains(lines[check], "look_before_stash(repo);") check -= 1;
             expect(contains(lines[check], "if !proof.passed return GUARD_REFUSED;"), tprint("module.jai:%: % doesn't check its proof", line_index + 1, writer));
         }
     }

@@ -44,15 +44,17 @@ recent_case :: (t: *Test, name: string) -> Recent_Case {
     return c;
 }
 
-// Makes f.txt, as it is, and the index file have one time, long ago, as just after a checkout that took no time.
+// Makes every file, as it is, and the index file have one time, long ago, as just after a checkout that took no time.
 start_tick :: (t: *Test, c: *Recent_Case) {
     // In whole, even seconds, which every file system can store.
     now := to_nanoseconds(current_time_consensus() - APOLLO_TIME_FOR_JAN_1_1970) / 1_000_000_000;
     c.time = APOLLO_TIME_FOR_JAN_1_1970 + seconds_to_apollo((now / 2) * 2 - 1000);
-    set_file_time(t, c.f, c.time);
     index := open_index(c.repo);
     expect_equal(read(*index).code, Git_Error_Code.OK);
-    expect_equal(add_path(*index, "f.txt").code, Git_Error_Code.OK);
+    for string.["f.txt", "g.txt", "main.txt", "side.txt"] if file_exists(tprint("%/%", c.path, it)) {
+        set_file_time(t, tprint("%/%", c.path, it), c.time);
+        expect_equal(add_path(*index, it).code, Git_Error_Code.OK);
+    }
     expect_equal(write(*index).code, Git_Error_Code.OK);
     close(*index);
     set_file_time(t, index_path(c.*), c.time);
@@ -103,9 +105,85 @@ apply_text :: (repo: Git_Repository, text: string, location: Git_Apply_Location)
     return error;
 }
 
+// What every operation here is run on, in the tests below.
 After :: enum {
     NOTHING; CHERRY_PICK; REVERT; MERGE; MERGE_NOT_INDEXED; APPLY; APPLY_INDEX; APPLY_BOTH; RESET_MIXED; UNSTAGE; READ_TREE; WRITE; CHECKOUT;
     STASH_APPLY; STASH_POP; STASH_POP_INDEX; REBASE_STEP; ABORT_OF_PATHS;
+}
+
+// What has to be there first.
+prepare_after :: (t: *Test, c: *Recent_Case, after: After) {
+    if after == {
+        case .STASH_APPLY; #through;
+        case .STASH_POP; #through;
+        case .STASH_POP_INDEX;
+            // A stash of other files, one of them staged and one new.
+            write_file(t, c.repo, "g.txt", "longer\n");
+            index := open_index(c.repo);
+            if after == .STASH_POP_INDEX add_path(*index, "g.txt");
+            write(*index);
+            close(*index);
+            write_file(t, c.repo, "new.txt", "new\n");
+            _, stash_error := stash_save(c.repo, ADA, .{ include_untracked = true });
+            expect(stash_error.code == .OK, error_text(stash_error));
+            start_tick(t, c);
+        case .REBASE_STEP; #through;
+        case .ABORT_OF_PATHS;
+            main := resolve_revision(c.repo, "main");
+            switch_to(t, c.repo, "side");
+            started, start_error := start_rebase(c.repo, main);
+            expect(start_error.code == .OK, error_text(start_error));
+            close(*started);
+            start_tick(t, c);
+    }
+}
+
+do_after :: (t: *Test, c: Recent_Case, after: After, edited := true, compare := true) -> Git_Error {
+    side := resolve_revision(c.repo, "side");
+    error: Git_Error;
+    if after == {
+        case .NOTHING;
+        case .CHERRY_PICK; error = cherry_pick(c.repo, side);
+        case .REVERT; error = revert(c.repo, head_id(c.repo));
+        case .MERGE; error = merge(c.repo, "side");
+        case .MERGE_NOT_INDEXED; error = merge(c.repo, "side", .{ checkout = .{ strategy = .DONT_UPDATE_INDEX } });
+        case .APPLY; error = apply_text(c.repo, G_PATCH, .WORKDIR);
+        case .APPLY_INDEX; error = apply_text(c.repo, G_PATCH, .INDEX);
+        case .APPLY_BOTH; error = apply_text(c.repo, G_PATCH, .BOTH);
+        case .RESET_MIXED; error = reset(c.repo, head_id(c.repo), .MIXED);
+        case .UNSTAGE; error = unstage(c.repo, .["."]);
+        case .READ_TREE;
+            tree := lookup_tree(c.repo, resolve_revision(c.repo, "HEAD^{tree}"));
+            defer close(*tree);
+            index := open_index(c.repo);
+            defer close(*index);
+            error = read_tree(*index, tree);
+            if compare {
+                // Before it's written, too.
+                diff := diff_index_to_workdir(c.repo);
+                defer close(*diff);
+                expect(delta_count(diff) == cast(int) edited, tprint("after read_tree, a diff has % files", delta_count(diff)));
+            }
+            if error.code == .OK error = write(*index);
+        case .WRITE;
+            index := open_index(c.repo);
+            defer close(*index);
+            add_data(*index, "data.txt", "data\n");
+            error = write(*index);
+        case .CHECKOUT; error = checkout_tree(c.repo, side);
+        case .STASH_APPLY; error = stash_apply(c.repo);
+        case .STASH_POP; error = stash_pop(c.repo);
+        case .STASH_POP_INDEX; error = stash_pop(c.repo, 0, .{ reinstate_index = true });
+        case .REBASE_STEP;
+            rebase := open_rebase(c.repo);
+            defer close(*rebase);
+            _, _, error = next_operation(*rebase);
+        case .ABORT_OF_PATHS;
+            rebase := open_rebase(c.repo, .{ merge = .{ checkout = .{ paths = .["g.txt", "main.txt"] } } });
+            defer close(*rebase);
+            error = abort(*rebase);
+    }
+    return error;
 }
 
 an_edit_in_a_checkouts_tick_is_seen_after_everything :: (t: *Test) {
@@ -114,75 +192,10 @@ an_edit_in_a_checkouts_tick_is_seen_after_everything :: (t: *Test) {
         after := cast(After) value;
         c := recent_case(t, tprint("recent-%", after));
         defer close(*c.repo);
-        side := resolve_revision(c.repo, "side");
-        if after == {
-            case .STASH_APPLY; #through;
-            case .STASH_POP; #through;
-            case .STASH_POP_INDEX;
-                // A stash of other files, one of them staged and one new.
-                write_file(t, c.repo, "g.txt", "longer\n");
-                index := open_index(c.repo);
-                if after == .STASH_POP_INDEX add_path(*index, "g.txt");
-                write(*index);
-                close(*index);
-                write_file(t, c.repo, "new.txt", "new\n");
-                _, stash_error := stash_save(c.repo, ADA, .{ include_untracked = true });
-                expect(stash_error.code == .OK, error_text(stash_error));
-                start_tick(t, *c);
-            case .REBASE_STEP; #through;
-            case .ABORT_OF_PATHS;
-                main := resolve_revision(c.repo, "main");
-                switch_to(t, c.repo, "side");
-                started, start_error := start_rebase(c.repo, main);
-                expect(start_error.code == .OK, error_text(start_error));
-                close(*started);
-                start_tick(t, *c);
-        }
+        prepare_after(t, *c, after);
         edit_f(t, c);
 
-        error: Git_Error;
-        if after == {
-            case .NOTHING;
-            case .CHERRY_PICK; error = cherry_pick(c.repo, side);
-            case .REVERT; error = revert(c.repo, head_id(c.repo));
-            case .MERGE; error = merge(c.repo, "side");
-            case .MERGE_NOT_INDEXED; error = merge(c.repo, "side", .{ checkout = .{ strategy = .DONT_UPDATE_INDEX } });
-            case .APPLY; error = apply_text(c.repo, G_PATCH, .WORKDIR);
-            case .APPLY_INDEX; error = apply_text(c.repo, G_PATCH, .INDEX);
-            case .APPLY_BOTH; error = apply_text(c.repo, G_PATCH, .BOTH);
-            case .RESET_MIXED; error = reset(c.repo, head_id(c.repo), .MIXED);
-            case .UNSTAGE; error = unstage(c.repo, .["."]);
-            case .READ_TREE;
-                tree := lookup_tree(c.repo, resolve_revision(c.repo, "HEAD^{tree}"));
-                defer close(*tree);
-                index := open_index(c.repo);
-                defer close(*index);
-                error = read_tree(*index, tree);
-                {
-                    // Before it's written, too.
-                    diff := diff_index_to_workdir(c.repo);
-                    defer close(*diff);
-                    expect(delta_count(diff) == 1, tprint("after read_tree, a diff has % files", delta_count(diff)));
-                }
-                if error.code == .OK error = write(*index);
-            case .WRITE;
-                index := open_index(c.repo);
-                defer close(*index);
-                add_data(*index, "data.txt", "data\n");
-                error = write(*index);
-            case .CHECKOUT; error = checkout_tree(c.repo, side);
-            case .STASH_APPLY; error = stash_apply(c.repo);
-            case .STASH_POP; error = stash_pop(c.repo);
-            case .STASH_POP_INDEX; error = stash_pop(c.repo, 0, .{ reinstate_index = true });
-            case .REBASE_STEP;
-                rebase := open_rebase(c.repo);
-                defer close(*rebase);
-                _, _, error = next_operation(*rebase);
-            case .ABORT_OF_PATHS;
-                rebase := open_rebase(c.repo, .{ merge = .{ checkout = .{ paths = .["g.txt", "main.txt"] } } });
-                defer close(*rebase);
-                error = abort(*rebase);
-        }
+        error := do_after(t, c, after);
         expect(error.code == .OK, tprint("%: %", after, error_text(error)));
         expect_edit_seen(t, *c, tprint("%", after));
         reset_temporary_storage();
@@ -401,4 +414,370 @@ looking_again_keeps_what_isnt_written :: (t: *Test) {
     for entries(index) if it.path == "unsaved.txt" found = true;
     expect(found, "what was staged and not written is gone");
     for entries(index) if it.path == "f.txt" expect_equal(it.file_size, 4);
+} @test
+
+// ---- Files nobody changed stay clean, to `git`'s plumbing too, which doesn't look again by itself
+
+files_nobody_changed_stay_clean_to_git :: (t: *Test) {
+    pin_temp_dir(t);
+    if !have_git() skip(t, no_git(t));
+    for value: enum_values_as_s64(After) for with_carriage_returns: bool.[false, true] {
+        after := cast(After) value;
+        c := recent_case(t, tprint("clean-%-%", after, with_carriage_returns));
+        defer close(*c.repo);
+        if with_carriage_returns {
+            // As a checkout gives f.txt where line endings are Windows': four bytes staged, five in the file.
+            write_entire_file(tprint("%/.git/info/attributes", c.path), "*.txt text eol=crlf\n");
+            write_entire_file(c.f, "one\r\n");
+            reopen(t, *c);
+            start_tick(t, *c);
+        }
+        prepare_after(t, *c, after);
+        expect_equal(run_git(t, c.path, "diff-files", "--name-only"), "");
+        error := do_after(t, c, after, edited = false);
+        expect(error.code == .OK, tprint("%: %", after, error_text(error)));
+        // An abort of some paths leaves side.txt missing, which is a change.
+        dirty := run_git(t, c.path, "diff-files", "--name-only", "--", "f.txt", "main.txt", ifx after == .ABORT_OF_PATHS then "f.txt" else "side.txt");
+        expect(dirty == "", tprint("after %, git has as changed: %", after, dirty));
+        cleanup_state(c.repo);
+        reset_temporary_storage();
+        pin_temp_dir(t);
+    }
+} @test
+
+an_edit_behind_line_endings_is_seen :: (t: *Test) {
+    pin_temp_dir(t);
+    c := recent_case(t, "recent-crlf");
+    defer close(*c.repo);
+    write_entire_file(tprint("%/.git/info/attributes", c.path), "*.txt text eol=crlf\n");
+    write_entire_file(c.f, "one\r\n");
+    reopen(t, *c);
+    start_tick(t, *c);
+    write_entire_file(c.f, "two\r\n");
+    set_file_time(t, c.f, c.time);
+    expect_equal(merge(c.repo, "side").code, Git_Error_Code.OK);
+    reopen(t, *c);
+    expect(is_modified(c.repo, "f.txt"));
+} @test
+
+// ---- Another process's changes to the index, and the caller's own that aren't written
+
+staged :: (t: *Test, path: string, name: string) -> bool {
+    fresh, error := open_repository(path);
+    defer close(*fresh);
+    expect(error.code == .OK, error_text(error));
+    index := open_index(fresh);
+    defer close(*index);
+    for entries(index) if it.path == name return true;
+    return false;
+}
+
+// The other process stages theirs.txt, in the checkout's tick, after the caller staged unsaved.txt and wrote nothing.
+//
+// A merge and its like refuse over anything staged, so for those it's g.txt with a new time, as `git status` would write it.
+stage_both :: (t: *Test, c: Recent_Case, index: *Git_Index, refresh := false, unsaved := true) {
+    if unsaved expect_equal(add_data(index, "unsaved.txt", "unsaved\n").code, Git_Error_Code.OK);
+    other := open_repository(c.path);
+    defer close(*other);
+    theirs := open_index(other);
+    defer close(*theirs);
+    if refresh {
+        set_file_time(t, tprint("%/g.txt", c.path), c.time - seconds_to_apollo(50));
+        expect_equal(add_path(*theirs, "g.txt").code, Git_Error_Code.OK);
+    } else expect_equal(add_data(*theirs, "theirs.txt", "theirs\n").code, Git_Error_Code.OK);
+    expect_equal(write(*theirs).code, Git_Error_Code.OK);
+    set_file_time(t, index_path(c), c.time);
+}
+
+what_another_process_staged_is_kept :: (t: *Test) {
+    pin_temp_dir(t);
+    for After.[.CHERRY_PICK, .REVERT, .MERGE, .APPLY, .APPLY_BOTH, .REBASE_STEP] {
+        after := it;
+        c := recent_case(t, tprint("theirs-%", after));
+        defer close(*c.repo);
+        prepare_after(t, *c, after);
+        index := open_index(c.repo);
+        merging := after != .APPLY && after != .APPLY_BOTH;
+        // These refuse over what the caller staged, written or not: a merge has loaded the file again by then.
+        refuses := after == .CHERRY_PICK || after == .REVERT || after == .REBASE_STEP;
+        stage_both(t, c, *index, refresh = merging, unsaved = !refuses);
+        edit_f(t, c);
+        error := do_after(t, c, after);
+        expect(error.code == .OK, tprint("%: %", after, error_text(error)));
+        close(*index);
+        if !merging expect(staged(t, c.path, "theirs.txt"), tprint("after %, what another process staged is gone", after));
+        else if have_git() expect_equal(run_git(t, c.path, "diff-files", "--name-only", "--", "g.txt"), "");
+        expect(!staged(t, c.path, "unsaved.txt"), tprint("after %, what the caller hadn't written is written", after));
+        expect_edit_seen(t, *c, tprint("%", after));
+        reset_temporary_storage();
+        pin_temp_dir(t);
+    }
+    // A stash takes it.
+    c := recent_case(t, "theirs-stash");
+    defer close(*c.repo);
+    index := open_index(c.repo);
+    defer close(*index);
+    stage_both(t, c, *index);
+    edit_f(t, c);
+    id, error := stash_save(c.repo, ADA);
+    expect(error.code == .OK, error_text(error));
+    expect(resolve_revision(c.repo, tprint("%^2:theirs.txt", to_hex(id))) == blob_id("theirs\n"));
+    expect(resolve_revision(c.repo, tprint("%:f.txt", to_hex(id))) == blob_id("two\n"));
+    _, missing := resolve_revision(c.repo, tprint("%^2:unsaved.txt", to_hex(id)));
+    expect(missing.code == .NOT_FOUND, "the stash has what the caller hadn't written");
+} @test
+
+a_failure_after_another_process_wrote_changes_nothing :: (t: *Test) {
+    pin_temp_dir(t);
+    for reason_value: enum_values_as_s64(Reason) for Failing.[.CHERRY_PICK, .MERGE, .APPLY, .APPLY_BOTH, .STASH_SAVE, .RESET_MIXED] {
+        failing, reason := it, cast(Reason) reason_value;
+        if (failing == .RESET_MIXED || failing == .STASH_SAVE) && reason == .IN_THE_WAY continue;
+        c := recent_case(t, tprint("theirs-%-%", failing, reason));
+        defer close(*c.repo);
+        index := open_index(c.repo);
+        defer close(*index);
+        stage_both(t, c, *index, refresh = failing == .MERGE || failing == .CHERRY_PICK);
+        edit_f(t, c);
+        lock := tprint("%/.git/index.lock", c.path);
+        if reason == .LOCKED write_entire_file(lock, "");
+        before := repository_text(t, c, failing == .MERGE);
+        error: Git_Error;
+        if failing == {
+            case .CHERRY_PICK; error = cherry_pick(c.repo, resolve_revision(c.repo, "other-f"));
+            case .MERGE; error = merge(c.repo, "other-f");
+            case .APPLY; error = apply_text(c.repo, F_PATCH, .WORKDIR);
+            case .APPLY_BOTH; error = apply_text(c.repo, F_PATCH, .BOTH);
+            case .STASH_SAVE; _, error = stash_save(c.repo, ADA);
+            case .RESET_MIXED; error = reset(c.repo, head_id(c.repo), .MIXED);
+        }
+        expect(error.code != .OK, tprint("% with %: it succeeded", failing, reason));
+        after := repository_text(t, c, failing == .MERGE);
+        expect(after == before, tprint("% with % changed something:\n%\nwas\n%", failing, reason, after, before));
+        if failing == .APPLY || failing == .APPLY_BOTH {
+            // The patch doesn't fit, which is known before the index is loaded again.
+            kept := false;
+            for entries(index) if it.path == "unsaved.txt" kept = true;
+            expect(kept, tprint("% with %: what wasn't written is gone", failing, reason));
+        }
+        if reason == .LOCKED file_delete(lock);
+        reset_temporary_storage();
+        pin_temp_dir(t);
+    }
+} @test
+
+// The other process saw the edit and wrote that down, later. These write the index from memory, where it isn't.
+an_index_held_for_longer_is_looked_at_too :: (t: *Test) {
+    pin_temp_dir(t);
+    for After.[.APPLY_INDEX, .READ_TREE, .RESET_MIXED, .WRITE] {
+        after := it;
+        c := recent_case(t, tprint("held-%", after));
+        defer close(*c.repo);
+        held := open_index(c.repo);
+        edit_f(t, c);
+        {
+            other := open_repository(c.path);
+            defer close(*other);
+            index := open_index(other);
+            defer close(*index);
+            expect_equal(add_data(*index, "theirs.txt", "theirs\n").code, Git_Error_Code.OK);
+            expect_equal(write(*index).code, Git_Error_Code.OK);
+        }
+        error := do_after(t, c, after, compare = false); // That would load the other's.
+        expect(error.code == .OK, tprint("%: %", after, error_text(error)));
+        close(*held);
+        expect_edit_seen(t, *c, tprint("%", after));
+        reset_temporary_storage();
+        pin_temp_dir(t);
+    }
+} @test
+
+// Staging a patch stages it with what the caller has staged and not written, as it always did.
+staging_a_patch_keeps_what_isnt_written :: (t: *Test) {
+    pin_temp_dir(t);
+    c := recent_case(t, "recent-stage-unsaved");
+    defer close(*c.repo);
+    index := open_index(c.repo);
+    defer close(*index);
+    stage_both(t, c, *index);
+    edit_f(t, c);
+    error := apply_text(c.repo, G_PATCH, .INDEX);
+    expect(error.code == .OK, error_text(error));
+    expect(staged(t, c.path, "unsaved.txt"), "what the caller staged is gone");
+} @test
+
+// Tried first, then applied: the hunks are counted from the start again.
+chosen_hunks_are_right_when_another_process_wrote_the_index :: (t: *Test) {
+    pin_temp_dir(t);
+    c := recent_case(t, "recent-hunks");
+    defer close(*c.repo);
+    index := open_index(c.repo);
+    defer close(*index);
+    stage_both(t, c, *index);
+    diff := parse_patch(tprint("%1%2", F_PATCH, G_PATCH));
+    defer close(*diff);
+    error := apply(c.repo, diff, .WORKDIR, .{ only_hunks = .[0, 1] });
+    expect(error.code == .OK, error_text(error));
+    expect_equal(read_file(t, c.f), "two\n");
+    expect_equal(read_file(t, tprint("%/g.txt", c.path)), "3\n");
+    expect(staged(t, c.path, "theirs.txt"), "what another process staged is gone");
+} @test
+
+// Only [write] may write the index file: anything else would do it from a copy read before it had the lock, over what another
+// process has written since.
+only_write_writes_the_index_file :: (t: *Test) {
+    source, ok := read_entire_file(tprint("%../module.jai", #filepath),, temp);
+    expect(ok, "couldn't read module.jai");
+    procedure := "";
+    found := 0;
+    for line: split(source, "\n",, temp) {
+        if contains(line, " :: (") && line.count && line[0] != #char " " && line[0] != #char "/" procedure = line;
+        if !contains(line, "git_index_write(") || begins_with(trim_left(line), "//") continue;
+        found += 1;
+        expect(begins_with(procedure, "write :: (index: *Git_Index) -> Git_Error"), tprint("the index file is written in: %", procedure));
+    }
+    expect_equal(found, 1);
+} @test
+
+// ---- Kinds of entries
+
+entries_keep_their_flags :: (t: *Test) {
+    pin_temp_dir(t);
+    if !have_git() skip(t, no_git(t));
+    for flag: string.["--assume-unchanged", "--skip-worktree"] for After.[.MERGE, .CHERRY_PICK, .APPLY, .APPLY_INDEX, .READ_TREE, .WRITE, .RESET_MIXED] {
+        after := it;
+        c := recent_case(t, tprint("flag%-%", flag, after));
+        defer close(*c.repo);
+        // Intended to be added, which a merge takes as staged.
+        later := after != .MERGE && after != .CHERRY_PICK;
+        if later {
+            write_file(t, c.repo, "later.txt", "later\n");
+            run_git(t, c.path, "add", "-N", "later.txt");
+        }
+        run_git(t, c.path, "update-index", flag, "f.txt");
+        set_file_time(t, index_path(c), c.time);
+        reopen(t, *c);
+        edit_f(t, c);
+        before := run_git(t, c.path, "ls-files", "-v", "--debug", "f.txt");
+        // read_tree makes new entries, so the flags go there, as they do in libgit2 alone.
+        keeps := after != .READ_TREE && after != .RESET_MIXED;
+        error: Git_Error;
+        if keeps error = do_after(t, c, after);
+        else if after == .RESET_MIXED error = reset(c.repo, head_id(c.repo), .MIXED);
+        expect(error.code == .OK, tprint("%, %: %", flag, after, error_text(error)));
+        if keeps {
+            expect_equal(run_git(t, c.path, "ls-files", "-v", "--debug", "f.txt"), before);
+            if later expect_equal(run_git(t, c.path, "diff", "--name-only", "--diff-filter=A"), "later.txt\n");
+        }
+        reset_temporary_storage();
+        pin_temp_dir(t);
+    }
+} @test
+
+#if OS != .WINDOWS {
+
+// Links have a time and a size, too.
+a_link_changed_in_a_checkouts_tick_is_seen :: (t: *Test) {
+    pin_temp_dir(t);
+    if !have_git() skip(t, no_git(t));
+    for retargeted: bool.[true, false] {
+        c := recent_case(t, tprint("recent-link-%", retargeted));
+        defer close(*c.repo);
+        link := tprint("%/link", c.path);
+        if !make_symlink("f.txt", link) skip(t, no_links(t));
+        commit_all(t, c.repo, "A link\n");
+        set_file_time(t, link, c.time, of_link = true);
+        index := open_index(c.repo);
+        expect_equal(add_path(*index, "link").code, Git_Error_Code.OK);
+        expect_equal(write(*index).code, Git_Error_Code.OK);
+        close(*index);
+        set_file_time(t, index_path(c), c.time);
+        reopen(t, *c);
+        if retargeted {
+            file_delete(link);
+            make_symlink("g.txt", link);
+            set_file_time(t, link, c.time, of_link = true);
+        }
+        error := merge(c.repo, "side");
+        expect(error.code == .OK, error_text(error));
+        // `git` goes by the same entry. It also has the link's inode, unless told to leave that out.
+        expect_equal(run_git(t, c.path, "-c", "core.checkStat=minimal", "diff-files", "--name-only"), ifx retargeted then "link\n" else "");
+    }
+} @test
+
+}
+
+// A file whose own time is the one an entry has when there's none to go by.
+a_file_from_1970_is_still_looked_at :: (t: *Test) {
+    pin_temp_dir(t);
+    c := recent_case(t, "recent-1970");
+    defer close(*c.repo);
+    edit_f(t, c);
+    expect_equal(merge(c.repo, "side").code, Git_Error_Code.OK);
+    cleanup_state(c.repo);
+    set_file_time(t, c.f, APOLLO_TIME_FOR_JAN_1_1970);
+    reopen(t, *c);
+    expect(is_modified(c.repo, "f.txt"), "status doesn't see the edit");
+    expect_equal(checkout_head(c.repo, .{ strategy = .FORCE }).code, Git_Error_Code.OK);
+    expect_equal(read_file(t, c.f), "one\n");
+} @test
+
+// As on FAT, whose clock has 2 s ticks: staged near the end of the one it was written in.
+two_seconds_are_one_tick_somewhere :: (t: *Test) {
+    pin_temp_dir(t);
+    c := recent_case(t, "recent-fat");
+    defer close(*c.repo);
+    write_file(t, c.repo, "f.txt", "six\n");
+    tick := current_time_consensus() - seconds_to_apollo(2);
+    set_file_time(t, c.f, tick);
+    tick = file_time(t, c.f);
+    index := open_index(c.repo);
+    expect_equal(add_path(*index, "f.txt").code, Git_Error_Code.OK);
+    write_file(t, c.repo, "f.txt", "two\n");
+    set_file_time(t, c.f, tick);
+    expect_equal(write(*index).code, Git_Error_Code.OK);
+    close(*index);
+    reopen(t, *c);
+    expect(is_modified(c.repo, "f.txt"), "status doesn't see the edit");
+} @test
+
+// ---- Nothing more than was asked
+
+a_dry_run_leaves_the_index_file_alone :: (t: *Test) {
+    pin_temp_dir(t);
+    dry := Git_Merge_Options.{ checkout = .{ strategy = .DRY_RUN } };
+    for After.[.MERGE, .CHERRY_PICK, .REVERT, .CHECKOUT] {
+        c := recent_case(t, tprint("recent-dry-%", it));
+        defer close(*c.repo);
+        edit_f(t, c);
+        before := read_file(t, index_path(c));
+        time := file_time(t, index_path(c));
+        error: Git_Error;
+        if it == {
+            case .MERGE; error = merge(c.repo, "side", dry);
+            case .CHERRY_PICK; error = cherry_pick(c.repo, resolve_revision(c.repo, "side"), .{ merge = dry });
+            case .REVERT; error = revert(c.repo, head_id(c.repo), .{ merge = dry });
+            case .CHECKOUT; error = checkout_tree(c.repo, resolve_revision(c.repo, "side"), dry.checkout);
+        }
+        expect(error.code == .OK, tprint("%: %", it, error_text(error)));
+        expect(read_file(t, index_path(c)) == before && file_time(t, index_path(c)) == time, tprint("a dry run of % wrote the index", it));
+        reopen(t, *c);
+        expect(is_modified(c.repo, "f.txt"));
+    }
+} @test
+
+a_finished_rebase_says_so_with_the_index_locked :: (t: *Test) {
+    pin_temp_dir(t);
+    c := recent_case(t, "recent-rebase-end");
+    defer close(*c.repo);
+    prepare_after(t, *c, .REBASE_STEP);
+    rebase := open_rebase(c.repo);
+    defer close(*rebase);
+    for operations(*rebase) {
+        _, commit_error := commit_operation(*rebase, ADA);
+        expect(commit_error.code == .OK, error_text(commit_error));
+    }
+    write_entire_file(tprint("%/.git/index.lock", c.path), "");
+    defer file_delete(tprint("%/.git/index.lock", c.path));
+    _, more, error := next_operation(*rebase);
+    expect(!more && error.code == .OK, error_text(error));
 } @test

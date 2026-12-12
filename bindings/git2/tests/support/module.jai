@@ -268,7 +268,8 @@ file_time :: (t: *Test, path: string) -> Apollo_Time {
 
 // Makes it the time the file was last written. With it, two changes to a file can have one time on any file system, as they
 // have by chance where its clock is coarse.
-set_file_time :: (t: *Test, path: string, time: Apollo_Time) {
+// With `of_link`, a symbolic link's own time, which can't be set so on Windows.
+set_file_time :: (t: *Test, path: string, time: Apollo_Time, of_link := false) {
     // Only ever in the test's own folder, whatever went wrong before.
     top := temp_dir(t);
     if top.count < 4 || !begins_with(path, top) {
@@ -296,7 +297,8 @@ set_file_time :: (t: *Test, path: string, time: Apollo_Time) {
         HERE :: #ifx OS == .MACOS then cast(s32) -2 else cast(s32) -100; // AT_FDCWD
         time_value := Time.{ since_1970 / 1_000_000_000, since_1970 % 1_000_000_000 };
         times := Time.[time_value, time_value];
-        ok = utimensat(HERE, temp_c_string(path), times.data, 0) == 0;
+        NOT_FOLLOWED :: #ifx OS == .MACOS then cast(s32) 0x20 else cast(s32) 0x100; // AT_SYMLINK_NOFOLLOW
+        ok = utimensat(HERE, temp_c_string(path), times.data, ifx of_link then NOT_FOLLOWED else cast(s32) 0) == 0;
     }
     if !ok fail(t, tprint("couldn't set the time of %", path));
 }
