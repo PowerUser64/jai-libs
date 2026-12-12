@@ -38,6 +38,7 @@ libraries: [..] *Library;
 facts, rounds: [..] Fields;
 who_used, since_used: [..] bool;
 failures: int;
+writing: bool;   // the page, not only checking it
 
 fail :: (format: string, args: ..Any) { print("FAIL "); print(format, ..args); print("\n"); failures += 1; }
 
@@ -62,6 +63,7 @@ make_page :: (write: bool) {
         }
     }
     if libraries.count < 30 fail("only % libraries found", libraries.count);
+    writing = write;
     newest := newest_code();
     for libraries read_report(it, newest);
     for facts if it[0] == "fact" add_fact(it);
@@ -111,10 +113,12 @@ read_report :: (library: *Library, newest: Newest) {
     if time < newest.time { fail("what was asked about % is older than %: run tools/official_status/status.sh", library.name, newest.path); return; }
     if text == NOT_DONE {
         // Then nothing is known about the library, and the others are still looked at.
-        print("tools/translate wrote no report for %: see what ask.jai printed\n", library.name);
+        if writing fail("tools/translate wrote no report for %: see what ask.jai printed. The page would say that nothing is known", library.name);
+        else print("tools/translate wrote no report for %: see what ask.jai printed\n", library.name);
         add_problem(library, false, "`tools/translate` ended before it could say anything about it", "nobody yet");
         return;
     }
+    if !ends_with(text, tprint("\n%", END_OF_REPORT)) { fail("what was asked about % is cut off: run tools/official_status/status.sh", library.name); return; }
     asked, found := false, false;
     for split(text, "\n") {
         f := split(it, "\t");
