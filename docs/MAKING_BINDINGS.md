@@ -249,7 +249,7 @@ Quick start first, with a program someone can paste. Then what you need, the API
 
    Release from a fresh branch of trunk. GitHub takes a workflow from the branch it's started on, so an older branch releases by its older rules, without the checks described here.
 
-   Then merge the branch to trunk. That's the end of it: the push makes the package index, checks it and publishes it by itself, once for a batch of releases that's merged together. The packages are tried on all five platforms first, which takes two macOS jobs. Look at the `index` run. It ends without publishing, and green, when nothing has changed, or with a warning when a manifest names a version that isn't released yet: the push that brings that release starts it again. It fails if packages don't fit or don't work, or if the new index would take back a library or version that's listed now.
+   Then merge the branch to trunk. That's the end of it: the push makes the package index, checks it and publishes it by itself, once for a batch of releases that's merged together. The packages are tried on all five platforms first, which takes two macOS jobs. Look at the `index` run. It ends without publishing, and green, when nothing has changed, or with a warning when a manifest names a version that isn't released yet: the push that brings that release starts it again. It fails if packages don't fit or don't work, or if the new index would take back a library, a version or a source archive that's listed now.
 
    By hand, `gh workflow run index.yml --ref <branch>` tries an index and publishes nothing, without macOS unless you add `-f check=all`. To publish one after a repair: `gh workflow run index.yml --ref trunk -f publish=true`. If a library is dropped, that push fails, as it has to be meant. Name exactly what goes: `-f publish=true -f removed=mylib` for a library, `-f removed=mylib@1.2.3` for one version, with commas between several.
 
@@ -258,7 +258,7 @@ Quick start first, with a program someone can paste. Then what you need, the API
    A change that breaks the packages which need this one, such as a new name for a procedure, is refused. It's best to keep the old name beside the new one for a version. If that can't be:
 
    1. Publish the needed library with `-f unfit=<each published package that it breaks>`. Exactly those must not fit: one that's named and fits is an error too. From then on, who downloads the newest of both without the index has a pair that doesn't compile.
-   2. Publish each of those again, right after.
+   2. Publish each of those again, right after. With more than one, name those that are still to come, as they're checked together: with ggml, `unfit=whisper,llama`, then whisper with `unfit=llama`, and llama with nothing.
    3. Merge to trunk when all of them are out. The index knows no exceptions, so it stays as it was, with the old pair, and its runs are red until all fit.
 
    audio-plugin's examples' DSP isn't built by that workflow: `tools/faust_aot.jai` makes it on one machine. To publish it, put the files in a folder as they sit under `examples/` and run `tools/package.jai` once per platform with that folder, then upload the results the same way: to a draft, and publish that when all files are there. Nothing checks by itself that it fits what's published, so first:

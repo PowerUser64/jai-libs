@@ -10,9 +10,10 @@
 #   - every URL and checksum is right;
 #   - the latest packages that need each other fit together, type-checked for all five targets, which takes no Mac (packages_fit.sh);
 #   - packages downloaded through it compile and run, with no checkout of this repository (tests/packages/check.jai), on the platforms that AUTOMATIC_CHECK names;
-#   - it takes back nothing that the index has that's out now: no library or version is gone, and none goes back (compare_index.py);
+#   - it takes back nothing that the index has that's out now: no library, version or source archive is gone, and none goes back (compare_index.py);
+#   - trunk has nothing newer that the index is made from (newest.py). If it has, that push started a run of its own, and this one leaves it to that;
 #   - and something has changed. If not, it ends here, and that's no failure either.
-# The first, second and fifth are decide.py. Only the publish job can write, no package's code runs in it, and it's for trunk only.
+# decide.py looks at the first two, at what it takes back and at whether something has changed. Only the publish job can write, no package's code runs in it, and it's for trunk only.
 #
 # By hand, this tries an index and publishes nothing, unless publish=true is given, from trunk. That's for repairs, and for an index that's meant to lose something (`removed`).
 # GitHub takes this file from the branch that's started, so an older branch has its older rules: see step 5 of section 8 in docs/MAKING_BINDINGS.md.
@@ -165,14 +166,25 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/index
+        with: {persist-credentials: false}
       - uses: actions/download-artifact@v4
         with: {name: index, path: draft}
-      # What's out can be another index by now, when this job is run again days later. One made since has everything that this one has.
+      # This job can be one that's run again days later, or have waited while something was merged.
+      - name: Trunk has nothing newer that the index is made from
+        id: newest
+        run: |
+          git fetch -q --depth=1 origin refs/heads/trunk
+          code=0
+          python3 -I .github/index/newest.py "$(git rev-parse FETCH_HEAD)" || code=$?
+          case "$code/$GITHUB_EVENT_NAME" in
+            0/*) echo "go=true" >> "$GITHUB_OUTPUT" ;;
+            3/push) echo "::notice::Trunk has something newer, whose own run of this workflow publishes the index" ;;
+            3/*) echo "::error::Trunk has something newer. Start a new run from it."; exit 1 ;;
+            *) exit 1 ;;
+          esac
       - name: It still takes nothing back, and is still new
         id: still
+        if: steps.newest.outputs.go == 'true'
         env:
           REMOVED: ${{ inputs.removed }}
         run: |

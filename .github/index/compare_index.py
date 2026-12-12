@@ -1,5 +1,6 @@
 # Refuses an index that takes something back from the one that's out: a library or a version that's no longer listed, a library whose latest version is one that was there
-# already and wasn't the latest, or other files under a version that people have the checksums of. make_index.py goes by the checkout it runs in, so one from an older
+# already and wasn't the latest, or anything else under a version that's out: its files, where they are, its source archive, or that it's kept apart for its license. A release can't change, so those can't either.
+# What a version needs and its license can: the manifest is newer than the release's own text. That's only shown. make_index.py goes by the checkout it runs in, so one from an older
 # commit loses what came since, and verify_index.py can't see that, as everything it lists is there.
 # Usage: compare_index.py <new index.json> <the index that's out> [<library>|<library>@<version>,...]
 # The exit code is 0 for an index that's new and takes nothing back, 3 if it's the same as the one that's out, and 1 if it can't be published.
@@ -24,9 +25,14 @@ def problems(new, old, meant):
                 else:
                     found.append(f"{name} {version} is gone")
             else:
+                new_entry = now["versions"][version]
                 for platform, item in entry["platforms"].items():
-                    if now["versions"][version]["platforms"].get(platform, {}).get("sha256") != item["sha256"]:
+                    if new_entry["platforms"].get(platform) != item:
                         found.append(f"{name} {version} has another file for {platform}, or none")
+                if "source" in entry and new_entry.get("source") != entry["source"]:
+                    found.append(f"{name} {version} has another source archive, or none")
+                if new_entry.get("kept_apart") != entry.get("kept_apart"):
+                    found.append(f"{name} {version} was {'' if entry.get('kept_apart') else 'not '}kept apart, and now it's the other way")
         # By what was there, and not by comparing numbers: versions here are also b12359 and e82fd32-1. If the latest was taken away on purpose, an older one takes its place.
         latest = library["latest"]
         if now["latest"] != latest and now["latest"] in library["versions"] and f"{name}@{latest}" not in meant:
@@ -47,6 +53,11 @@ def main():
         before, now = old.get(name, {}).get("latest"), new[name]["latest"]
         if before != now:
             print(f"{name}: {before or 'new'} -> {now}")
+        for version, entry in old.get(name, {}).get("versions", {}).items():
+            for key in ("needs", "windows_needs", "license"):
+                after = new[name]["versions"].get(version, entry).get(key)
+                if after != entry.get(key):
+                    print(f"{name} {version}: {key} was {entry.get(key)!r}, and is {after!r}")
     if found:
         sys.exit("This index takes back what's published:\n  " + "\n  ".join(found))
     if new == old:
