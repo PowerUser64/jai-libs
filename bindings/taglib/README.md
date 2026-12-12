@@ -33,6 +33,8 @@ main :: () {
 }
 ```
 
+**Saving can destroy a file's audio in this version, while `save` reports success:** when the tags grow and the disk has no room for that; in fragmented MP4/M4A files that store absolute positions, with any amount of room; and in some files whose extension is wrong, such as an M4A named .mp3. Work on copies until the next version.
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
@@ -82,7 +84,7 @@ Everything from `#import "taglib"`. The doc comments in [module.jai](module.jai)
 | `pictures(file)` | Embedded pictures: `data`, `mime_type`, `description`, `picture_type`; `array_free` releases them |
 | `add_picture`, `set_pictures`, `remove_pictures(*file)`, `remove_pictures(*file, .FRONT_COVER)` | Change them |
 | `audio_properties(file)` | `length_ms`, `bitrate_kbps`, `sample_rate`, `channels`, `bits_per_sample` |
-| `save(*file)` | Writes the changes |
+| `save(*file)` | Writes the changes. **It can destroy the audio and report success:** see the warning below the first example |
 | `bytes(file)` | The bytes of a file opened from memory, with what `save` wrote |
 | `taglib_version()` | "2.3.2" |
 
