@@ -139,3 +139,4 @@ since	uniform	9819f8565dfa63a4	code	What ran has a type for one enum, from ci/ro
 since	ffmpeg	2df654162856a0c6	code	What ran has changes from ci/bindings-official, which aren't here yet. Without them nothing of ffmpeg compiles there
 since	git2	f1b38efc3a9f6788	code	Fixes to stashes, patches and other operations have come since, and haven't been tried there
 since	sqlite	43b6ffd1c89a0956	code	What ran has changes from ci/round13-sqlite, which aren't here yet, and without which nothing of sqlite compiles there
+since	sherpa-onnx	a8476e36dc14da43	code	What ran takes a folder's int8 model by default, where the code here takes the one in 32-bit floats if there is one. Nothing else has changed but comments

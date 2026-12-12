@@ -2,7 +2,7 @@
 //   jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model all   (quick; hashing is slow when interpreted)
 //   jaic tools/fetch_model.jai -interp -- offline                                 (works too)
 //
-// The names are: offline, online, online-fp32, keywords, vad, speaker, whisper, voice, tts, all. Run it with no name for the list.
+// The names are: offline, online, keywords, vad, speaker, whisper, voice, tts, all. Run it with no name for the list.
 // `dir=<path>` puts them somewhere other than models/.
 //
 // Upstream publishes whole models only as .tar.bz2, which Jai's archive reader cannot unpack, so these are the same
@@ -11,7 +11,7 @@
 // hashes are those of the files in upstream's official archive.
 //
 // Licenses, as their own sources state them. CI gets only what's stated clearly:
-//   offline, online*  Apache-2.0: the Hugging Face repositories' cards
+//   offline, online   Apache-2.0: the Hugging Face repositories' cards
 //   keywords          Apache-2.0: README.md in upstream's archive, sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01. It
 //                     was trained on GigaSpeech, whose terms say: "Researcher shall use the Database only for non-commercial
 //                     research and educational purposes", huggingface.co/datasets/speechcolab/gigaspeech
@@ -45,7 +45,10 @@ Model :: struct {
 KWS_DIR :: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01";
 
 MODELS :: Model.[
-    .{ "offline", "28 MB, zipformer transducer, English", .[
+    .{ "offline", "123 MB, zipformer transducer, English, in 32-bit floats and int8", .[
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/encoder-epoch-99-avg-1.onnx", "6d9e1e0907a950567705304e1c3f9d8e8fb8a16ff6017e4a7ba53493eaddd4aa", "sherpa-onnx-zipformer-small-en-2023-06-26/encoder-epoch-99-avg-1.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/decoder-epoch-99-avg-1.onnx", "1621a13eaa7f6fc52380f025ee2a6a05b56a87754ab5a0f4f580a3928f3467a2", "sherpa-onnx-zipformer-small-en-2023-06-26/decoder-epoch-99-avg-1.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/joiner-epoch-99-avg-1.onnx", "8d77c92e2ca649e0a5d2b7d27276c65421b90c523d9318b73523276e7f6b3e0f", "sherpa-onnx-zipformer-small-en-2023-06-26/joiner-epoch-99-avg-1.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/encoder-epoch-99-avg-1.int8.onnx", "3a6ac78a31cc2c60ca8c1e2e2f43c878fbbcaf051ada4900e0a42ef8ba53d375", "sherpa-onnx-zipformer-small-en-2023-06-26/encoder-epoch-99-avg-1.int8.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/decoder-epoch-99-avg-1.int8.onnx", "f462ab9189ba6f9b2658774e6bf3d651913de54a3833655dc5e093e2f5e4c2b6", "sherpa-onnx-zipformer-small-en-2023-06-26/decoder-epoch-99-avg-1.int8.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/joiner-epoch-99-avg-1.int8.onnx", "6b183b6ec656e4d3ca6b86d0aeca992dac14df80aae6b416d7c068d0ff2bd4d7", "sherpa-onnx-zipformer-small-en-2023-06-26/joiner-epoch-99-avg-1.int8.onnx" },
@@ -55,7 +58,9 @@ MODELS :: Model.[
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/8k.wav", "f6f3c8b33e2534cdc154fe773ad2750f1f6a2ca5096179cdf037ae782456613e", "sherpa-onnx-zipformer-small-en-2023-06-26/test_wavs/8k.wav" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/trans.txt", "b9ac44e7b794abb1a2d5faf0005e98a665971e7ac2ed15435832cc34edaa9100", "sherpa-onnx-zipformer-small-en-2023-06-26/test_wavs/trans.txt" },
     ] },
-    .{ "online", "44 MB, streaming zipformer transducer, English", .[
+    .{ "online", "134 MB, streaming zipformer transducer, English, in 32-bit floats and int8", .[
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/encoder-epoch-99-avg-1.onnx", "f77a22f4ff94604e1afb2aeb13504d7699363528c047c97d3436087c95c9b659", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/encoder-epoch-99-avg-1.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/joiner-epoch-99-avg-1.onnx", "343e17dffa4f386ca206e00d3c406908f68f473c3d35968d6c3cddd5b8559a94", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/joiner-epoch-99-avg-1.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/encoder-epoch-99-avg-1.int8.onnx", "3810755ce7c3ab26b42a8bcf39d191308fa27fb0f53358823ba46141d03b7eb3", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/encoder-epoch-99-avg-1.int8.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/decoder-epoch-99-avg-1.onnx", "45a7f940ecfb53d89fa270ad11b88b961e53a317203eb24b1c8e95ed208b0f30", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/decoder-epoch-99-avg-1.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/joiner-epoch-99-avg-1.int8.onnx", "e085d73b593cf9b0707f370dbd656d58327d3fe36d80d849202ef81df02cb01e", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/joiner-epoch-99-avg-1.int8.onnx" },
@@ -64,10 +69,6 @@ MODELS :: Model.[
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/1.wav", "5143a6ba93c4b274e2c4ac22deb75c2c48936c853f0519add1de828b6c79cc5a", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/test_wavs/1.wav" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/8k.wav", "f6f3c8b33e2534cdc154fe773ad2750f1f6a2ca5096179cdf037ae782456613e", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/test_wavs/8k.wav" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/trans.txt", "b9ac44e7b794abb1a2d5faf0005e98a665971e7ac2ed15435832cc34edaa9100", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/test_wavs/trans.txt" },
-    ] },
-    .{ "online-fp32", "90 MB, the same model's encoder and joiner in 32-bit floats, beside `online`: exact tests use them", .[
-        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/encoder-epoch-99-avg-1.onnx", "f77a22f4ff94604e1afb2aeb13504d7699363528c047c97d3436087c95c9b659", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/encoder-epoch-99-avg-1.onnx" },
-        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/joiner-epoch-99-avg-1.onnx", "343e17dffa4f386ca206e00d3c406908f68f473c3d35968d6c3cddd5b8559a94", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/joiner-epoch-99-avg-1.onnx" },
     ] },
     .{ "keywords", "6 MB, zipformer keyword spotter, English", .[
         .{ "https://huggingface.co/mobilebytesensei/sherpa-onnx-kws-zipformer-gigaspeech-3.3M/resolve/e8ca74a794ce66e38a100e7c60c0214189ff4100/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx", "1e721676515bcd42a186979733981213c66c80db680e1cc582dfedf3be76e678", "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" },

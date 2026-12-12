@@ -50,18 +50,12 @@ letters :: (text: string) -> string {
     return .{ out.count, out.data };
 }
 
-all_but_last_word :: (text: string) -> string {
-    last := find_index_from_right(text, #char " ");
-    if last < 0 return "";
-    return slice(text, 0, last);
-}
-
-// The streaming model in 32-bit floats, for exact comparisons: see "Against the published transcripts" below.
+// The streaming model in 32-bit floats, as the default is: see "Against the published transcripts" below.
 exact_online_config :: (t: *Test) -> Online_Recognizer_Config #expand {
     folder := model_path(ONLINE_DIR);
     need_model(t, folder);
     need_model(t, tprint("%/encoder-epoch-99-avg-1.onnx", folder));
-    config, config_error := online_config_from_folder(folder, prefer_int8 = false);
+    config, config_error := online_config_from_folder(folder);
     require(config_error == "");
     require(ends_with(config.model_config.transducer.encoder, "encoder-epoch-99-avg-1.onnx"));
     return config;
@@ -70,6 +64,7 @@ exact_online_config :: (t: *Test) -> Online_Recognizer_Config #expand {
 offline_transcribes_exactly :: (t: *Test) {
     folder := model_path(OFFLINE_DIR);
     need_model(t, folder);
+    need_model(t, tprint("%/encoder-epoch-99-avg-1.onnx", folder)); // Not only the int8 one, as fetch_model once gave.
     config, config_error := offline_config_from_folder(folder);
     require(config_error == "");
     recognizer, error := open_recognizer(config);
@@ -103,6 +98,7 @@ offline_transcribes_exactly :: (t: *Test) {
 offline_handles_other_rates_and_batches :: (t: *Test) {
     folder := model_path(OFFLINE_DIR);
     need_model(t, folder);
+    need_model(t, tprint("%/encoder-epoch-99-avg-1.onnx", folder)); // Not only the int8 one, as fetch_model once gave.
     config := offline_config_from_folder(folder);
     config.model_config.num_threads = 2;
     recognizer, error := open_recognizer(config);
@@ -128,13 +124,9 @@ offline_handles_other_rates_and_batches :: (t: *Test) {
     expect(contains(heard_second, "HESTER PRYNNE"), heard_second);
 } @test
 
-// With the int8 model. Its last word isn't compared: the model mishears it, and how depends on the computer (BROFFELS on
-// one, BROFFALS on another, with the same files). streaming_matches_upstream_on_every_clip has the exact comparison.
-streaming_hears_what_is_said_and_calls_back :: (t: *Test) {
+streaming_matches_upstream_and_calls_back :: (t: *Test) {
+    config := exact_online_config(t);
     folder := model_path(ONLINE_DIR);
-    need_model(t, folder);
-    config, config_error := online_config_from_folder(folder);
-    require(config_error == "");
     recognizer, error := open_recognizer(config);
     defer close(*recognizer);
     require(error == "");
@@ -154,7 +146,7 @@ streaming_hears_what_is_said_and_calls_back :: (t: *Test) {
         else seen.partials += 1;
         if !is_final array_add(*seen.texts, copy_string(text,, temp));
     },, temp);
-    expect_equal(all_but_last_word(text), all_but_last_word(TRANSCRIPT_0));
+    expect_equal(text, STREAMING_0);
     expect(seen.partials > 3, tprint("% partial results", seen.partials));
     expect_equal(seen.finals, 1);
 
@@ -334,6 +326,7 @@ text_to_speech_round_trips_through_recognition :: (t: *Test) {
 offline_refuses_what_upstream_aborts_on :: (t: *Test) {
     folder := model_path(OFFLINE_DIR);
     need_model(t, folder);
+    need_model(t, tprint("%/encoder-epoch-99-avg-1.onnx", folder)); // Not only the int8 one, as fetch_model once gave.
     config := offline_config_from_folder(folder);
     recognizer, error := open_recognizer(config);
     defer close(*recognizer);
@@ -425,6 +418,7 @@ online_refuses_what_upstream_aborts_on :: (t: *Test) {
 recognizer_configs_are_checked_first :: (t: *Test) {
     folder := model_path(OFFLINE_DIR);
     need_model(t, folder);
+    need_model(t, tprint("%/encoder-epoch-99-avg-1.onnx", folder)); // Not only the int8 one, as fetch_model once gave.
     config := offline_config_from_folder(folder);
     config.decoding_method = "nope";
     a, bad_method := open_recognizer(config);
@@ -586,14 +580,47 @@ text_to_speech_failures_say_why :: (t: *Test) {
 // "Upstream's program" is one from sherpa-onnx-v2.0.3-linux-x64-shared.tar.bz2, its release (SHA-256 615b1bf0...), run on these
 // clips with these models, one clip to a run, at its defaults unless it says so here. Its times have steps of 0.04 s.
 //
-// Exact comparisons of streaming use the model's encoder and joiner in 32-bit floats, fetch_model's `online-fp32`. The int8
-// ones gave BROFFALS for BROFFELS on GitHub's linux-x64 runner (run 48943051679), and not on its ARM and Windows runners. That it
-// comes from the CPU is inferred, not shown. They also give other text for clips decoded together: streaming 0.wav together with
-// 1.wav loses its first three words with them, and none with these.
+// The models are in 32-bit floats, but for Whisper and keywords, which are here as int8 alone. The int8 streaming model's text
+// isn't compared with anything: it depends on the computer. For 0.wav it gave BROFFALS in place of BROFFELS on one of GitHub's
+// linux-x64 runners (run 48943051679), and lost the first three words on one of its Windows runners (run 48947589564), where the
+// same files had given them before. The processor is the likely cause, and hasn't been shown to be: see the README.
+
+// What they hear isn't compared, for the reason above: only that they're the ones asked for, and that they hear something.
+int8_models_are_used_when_asked_for :: (t: *Test) {
+    offline_folder := model_path(OFFLINE_DIR);
+    need_model(t, offline_folder);
+    online_folder := model_path(ONLINE_DIR);
+    need_model(t, online_folder);
+    wave := read_wave(tprint("%/test_wavs/0.wav", offline_folder));
+    defer close(*wave);
+
+    offline := offline_config_from_folder(offline_folder, prefer_int8 = true);
+    expect(ends_with(offline.model_config.transducer.encoder, "encoder-epoch-99-avg-1.int8.onnx"));
+    recognizer, error := open_recognizer(offline);
+    defer close(*recognizer);
+    require(error == "");
+    expect(transcribe(recognizer, wave,, temp).count > 0);
+
+    online := online_config_from_folder(online_folder, prefer_int8 = true);
+    expect(ends_with(online.model_config.transducer.encoder, "encoder-epoch-99-avg-1.int8.onnx"));
+    streaming, streaming_error := open_recognizer(online);
+    defer close(*streaming);
+    require(streaming_error == "");
+    Calls :: struct {
+        count: int;
+    }
+    calls: Calls;
+    text := transcribe_streaming(streaming, wave.samples, wave.sample_rate, *calls, (calls: *Calls, text: string, is_final: bool) {
+        calls.count += 1;
+    },, temp);
+    expect(text.count > 0);
+    expect(calls.count > 1);
+} @test
 
 offline_matches_the_published_transcripts :: (t: *Test) {
     folder := model_path(OFFLINE_DIR);
     need_model(t, folder);
+    need_model(t, tprint("%/encoder-epoch-99-avg-1.onnx", folder)); // Not only the int8 one, as fetch_model once gave.
     for method: string.["greedy_search", "modified_beam_search"] {
         config := offline_config_from_folder(folder);
         config.decoding_method = method;
@@ -616,6 +643,7 @@ offline_matches_the_published_transcripts :: (t: *Test) {
 offline_hotwords_change_what_is_written :: (t: *Test) {
     folder := model_path(OFFLINE_DIR);
     need_model(t, folder);
+    need_model(t, tprint("%/encoder-epoch-99-avg-1.onnx", folder)); // Not only the int8 one, as fetch_model once gave.
     config := offline_config_from_folder(folder);
     config.decoding_method = "modified_beam_search";
     config.hotwords_score = 4;

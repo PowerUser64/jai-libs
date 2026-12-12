@@ -176,13 +176,25 @@ Each config is a plain struct mirroring upstream's, with the same member names a
 
 | Call | Finds |
 |---|---|
-| `offline_config_from_folder(folder, prefer_int8 = true)` | Transducer, Whisper, Moonshine, Canary, SenseVoice, Paraformer and other single-file models, by file and folder name |
-| `online_config_from_folder(folder, prefer_int8 = true)` | Transducer, Paraformer, CTC |
-| `keyword_config_from_folder(folder, prefer_int8 = true)` | As online, plus `keywords.txt` |
-| `tts_config_from_folder(folder, prefer_int8 = true)` | VITS and Piper, Kokoro, Kitten, Supertonic, Pocket, with rule FSTs |
+| `offline_config_from_folder(folder, prefer_int8 = false)` | Transducer, Whisper, Moonshine, Canary, SenseVoice, Paraformer and other single-file models, by file and folder name |
+| `online_config_from_folder(folder, prefer_int8 = false)` | Transducer, Paraformer, CTC |
+| `keyword_config_from_folder(folder, prefer_int8 = false)` | As online, plus `keywords.txt` |
+| `tts_config_from_folder(folder, prefer_int8 = false)` | VITS and Piper, Kokoro, Kitten, Supertonic, Pocket, with rule FSTs |
 | `vad_config_from_file(path)` | Silero or TEN VAD |
 
 **Which kinds have been run:** zipformer transducers (offline, streaming and keywords), Whisper (`tiny.en`), Silero VAD, NeMo's SpeakerNet and Piper voices. The tests run these with real models. Every other kind that the table names, TEN VAD among them, is only checked for picking the right files, not for running them. The same goes for choosing among a model's speakers: both Piper voices tried here have one.
+
+### Int8 models
+
+Many model folders have each model twice: in 32-bit floats, and quantized to 8-bit integers (`.int8.onnx`). The `*_config_from_folder` calls take the floats when both are there, the int8 one with `prefer_int8 = true`, and whichever there is when there's only one.
+
+**What an int8 model hears can depend on the computer.** With the streaming model in `fetch_model online` and one test clip, GitHub's machines gave three different texts: what the 32-bit model gives, one with another last word (which the model mishears anyway), and, on one Windows machine, one without its first three words. The 32-bit model gave upstream's text on all of them. The offline int8 model gave the right text everywhere it was tried.
+
+The likely cause is the processor, though we haven't shown it. [ONNX Runtime's documentation](https://onnxruntime.ai/docs/performance/model-optimizations/quantization.html#data-type-selection) says of x64 processors without VNNI instructions that the instruction it uses for 8-bit models "might suffer from saturation issues", that this is generally "not a big issue for the final result", and that "There is no such issue on other CPU architectures (x64 with VNNI and Arm®)".
+
+**Clips decoded together affect each other** with an int8 model, as they share the range that the numbers are scaled by. With `decode(recognizer, streams)`, the streaming model lost the first three words of one clip when another was decoded with it. With 32-bit floats, each gave what it gives alone.
+
+**What the floats cost:** about 1.3 times the processor time for the offline model in `fetch_model offline`, and 1.4 times for the streaming one, with one thread on a Ryzen AI Max+ 395, which has VNNI. Both are far faster than real time there: 0.012 and 0.032 seconds for a second of speech. The files are about 3.4 times and twice as large.
 
 ### Recognition
 
@@ -196,7 +208,7 @@ Each config is a plain struct mirroring upstream's, with the same member names a
 
 For live audio, lead with `accept_silence` and end with `input_finished`, which adds silence of its own: streaming models can lose the first and last words otherwise. The same goes for upstream's own programs, which pad by the same amounts.
 
-**Decoding several streams at once with an int8 model can change the text.** `decode(recognizer, streams)` gives each clip what it gets alone with 32-bit float models. With the int8 ones, which the `*_config_from_folder` calls prefer, clips decoded together affect each other: the streaming model lost the first three words of one test clip when another was decoded with it. Pass `prefer_int8 = false`, or decode one stream at a time, where that matters. An int8 model can also give slightly different text on another computer: the last word of that clip, which the model mishears anyway, came out as BROFFELS on three and BROFFALS on a fourth.
+See [Int8 models](#int8-models) before you decode several streams at once with one.
 
 ### Text to speech, voice activity, keywords, speakers
 
@@ -248,14 +260,14 @@ Without one, `#run` calling into sherpa-onnx is a compile error rather than a si
 
 ## Models
 
-`tools/fetch_model.jai` takes these names, or `all` (about 360 MB). Files are pinned by commit or release and checked by SHA-256.
+`tools/fetch_model.jai` takes these names, or `all` (about 460 MB). Files are pinned by commit or release and checked by SHA-256.
 
 | Name | Model | Size | License, as its makers state it | Trained on |
 |---|---|---|---|---|
-| `offline` | zipformer transducer, English | 28 MB | [Apache-2.0](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26) | LibriSpeech, [CC BY 4.0](https://www.openslr.org/12/) |
-| `online`, `online-fp32` | streaming zipformer transducer, English; the second adds its encoder and joiner in 32-bit floats | 44 MB, 90 MB | [Apache-2.0](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17) | LibriSpeech, as above |
-| `whisper` | OpenAI's Whisper `tiny.en` | 104 MB | [MIT, "code and model weights"](https://github.com/openai/whisper#license) | Audio ["collected from the internet"](https://github.com/openai/whisper/blob/main/model-card.md) |
-| `keywords` | zipformer keyword spotter, English | 6 MB | Apache-2.0, in `README.md` of [upstream's archive](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) | GigaSpeech, whose [terms](https://huggingface.co/datasets/speechcolab/gigaspeech) say "Researcher shall use the Database only for non-commercial research and educational purposes" |
+| `offline` | zipformer transducer, English, in 32-bit floats and int8 | 123 MB | [Apache-2.0](https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26) | LibriSpeech, [CC BY 4.0](https://www.openslr.org/12/) |
+| `online` | streaming zipformer transducer, English, in 32-bit floats and int8 | 134 MB | [Apache-2.0](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17) | LibriSpeech, as above |
+| `whisper` | OpenAI's Whisper `tiny.en`, int8 | 104 MB | [MIT, "code and model weights"](https://github.com/openai/whisper#license) | Audio ["collected from the internet"](https://github.com/openai/whisper/blob/main/model-card.md) |
+| `keywords` | zipformer keyword spotter, English, int8 | 6 MB | Apache-2.0, in `README.md` of [upstream's archive](https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models) | GigaSpeech, whose [terms](https://huggingface.co/datasets/speechcolab/gigaspeech) say "Researcher shall use the Database only for non-commercial research and educational purposes" |
 | `vad` | Silero VAD v5 | 2 MB | [MIT](https://github.com/snakers4/silero-vad/blob/master/LICENSE) | "Huge corpora" that aren't named |
 | `speaker` | NeMo SpeakerNet | 22 MB | [NeMo's](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/speakerverification_speakernet), Apache-2.0 | VoxCeleb 1 and 2, which state a license only [for their metadata](https://www.robots.ox.ac.uk/~vgg/data/voxceleb/vox1.html), CC BY-SA 4.0; MUSAN, [CC BY 4.0](https://www.openslr.org/17/) |
 | `voice` | Piper's `en_US-kristin-medium`, without a lexicon | 64 MB | [Public domain](https://brycebeattie.com/files/tts/) | Recordings from LibriVox, public domain |
@@ -267,6 +279,13 @@ Upstream publishes whole models only as `.tar.bz2`, which Jai's archive reader c
 - The Piper voice is the full 64 MB one. The 21 MB quantized one exists only inside a `.tar.bz2`.
 
 For any other model, unpack upstream's `.tar.bz2` with `tar` and point a `*_config_from_folder` call at the folder. See upstream's [model list](https://k2-fsa.github.io/sherpa/onnx/).
+
+## Changes
+
+Since 2.0.3-6, not released yet:
+
+- **Breaking:** `offline_config_from_folder`, `online_config_from_folder`, `keyword_config_from_folder` and `tts_config_from_folder` take a model in 32-bit floats, not the int8 one, when the folder has both. Pass `prefer_int8 = true` for what they did before. [Why](#int8-models).
+- `fetch_model offline` and `online` download the 32-bit models too, and `tts` another voice, whose license is clear.
 
 ## Maintainers
 

@@ -206,16 +206,24 @@ folder_finds_a_transducer :: (t: *Test) {
     config, error := offline_config_from_folder(dir);
     expect_equal(error, "");
     m := config.model_config;
-    expect_equal(m.transducer.encoder, tprint("%/encoder-1.int8.onnx", dir));
+    expect_equal(m.transducer.encoder, tprint("%/encoder-1.onnx", dir));
     expect_equal(m.transducer.decoder, tprint("%/decoder-1.onnx", dir)); // only the plain one exists
-    expect_equal(m.transducer.joiner, tprint("%/joiner-1.int8.onnx", dir));
+    expect_equal(m.transducer.joiner, tprint("%/joiner-1.onnx", dir));
     expect_equal(m.tokens, tprint("%/tokens.txt", dir));
 
-    plain := offline_config_from_folder(dir, prefer_int8 = false);
-    expect_equal(plain.model_config.transducer.encoder, tprint("%/encoder-1.onnx", dir));
+    quantized := offline_config_from_folder(dir, prefer_int8 = true);
+    expect_equal(quantized.model_config.transducer.encoder, tprint("%/encoder-1.int8.onnx", dir));
+    expect_equal(quantized.model_config.transducer.decoder, tprint("%/decoder-1.onnx", dir)); // only the plain one exists
 
     online := online_config_from_folder(tprint("%/", dir)); // a trailing slash is fine
+    expect_equal(online.model_config.transducer.joiner, tprint("%/joiner-1.onnx", dir));
+    online = online_config_from_folder(dir, prefer_int8 = true);
     expect_equal(online.model_config.transducer.joiner, tprint("%/joiner-1.int8.onnx", dir));
+
+    spotter := keyword_config_from_folder(dir);
+    expect_equal(spotter.model_config.transducer.encoder, tprint("%/encoder-1.onnx", dir));
+    spotter = keyword_config_from_folder(dir, prefer_int8 = true);
+    expect_equal(spotter.model_config.transducer.encoder, tprint("%/encoder-1.int8.onnx", dir));
 } @test
 
 folder_finds_other_kinds :: (t: *Test) {
@@ -263,6 +271,12 @@ folder_finds_other_kinds :: (t: *Test) {
     expect_equal(e.model.vits.model, tprint("%/en_US-amy-low.onnx", piper));
     expect_equal(e.model.vits.lexicon, tprint("%/lexicon-en-us.txt", piper));
     expect(contains(e.rule_fsts, "rule.fst") && contains(e.rule_fsts, ",") && contains(e.rule_fsts, "date.fst"));
+
+    both := named(base, "vits-piper-both", "voice.onnx", "voice.int8.onnx", "tokens.txt");
+    voice := tts_config_from_folder(both);
+    expect_equal(voice.model.vits.model, tprint("%/voice.onnx", both));
+    voice = tts_config_from_folder(both, prefer_int8 = true);
+    expect_equal(voice.model.vits.model, tprint("%/voice.int8.onnx", both));
 
     kokoro := named(base, "kokoro-en", "model.onnx", "voices.bin", "tokens.txt");
     e, tts_error = tts_config_from_folder(kokoro);

@@ -40,6 +40,15 @@ jobs:
           # Covers the committed archive and the checksums too, so publishing can never leave an older archive in use.
           key: sherpa-onnx-${{ matrix.os }}-${{ hashFiles('bindings/sherpa-onnx/tools/**', format('bindings/sherpa-onnx/lib/{0}/**', matrix.plat), 'tools/**') }}
       - uses: ./.github/actions/setup
+      # int8 models can give other text on other processors, so a difference has to be tied to one. What matters is VNNI.
+      - name: Print the processor
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux)   lscpu | grep -i 'model name\|^flags' | sed 's/^Flags:.*\(avx[^ ]*vnni[^ ]*\).*/with \1/; s/^Flags:.*/no x64 VNNI/' ;;
+            macOS)   sysctl -n machdep.cpu.brand_string ;;
+            Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name" ;;
+          esac
       - name: Provide the archive
         id: provide
         run: jaic build.jai -interp -- libs sherpa-onnx
