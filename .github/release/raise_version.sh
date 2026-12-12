@@ -51,6 +51,10 @@ if [ -n "$raised" ]; then
   while read -r file; do   # the status page's words are a person's when somebody has raised it by hand
     [ "$file" = tools/official_status/facts.txt ] || git show "$raised:$file" | cmp -s - "$temporary/tree/$file" || die "$lib is at $new already, but ${raised:0:10} has another $file than \"$how\" makes. Look at that commit"
   done < <(sed -n 's/^changed //p' <<< "$out")
+  # That was the commit that raised it. What's published is the branch as it is now.
+  git -C "$temporary/tree" reset -q --hard
+  git -C "$temporary/tree" checkout -q --detach "$head"
+  python3 -I "$here/raise_version.py" raised "$temporary/tree" "$lib" "$old" "$new" "$how" "$temporary/tags" 2>&1 || die "$lib was raised to $new in ${raised:0:10}, and what came after doesn't fit. Don't publish it like this"
   echo "$lib was raised from $old to $new in ${raised:0:10}, and isn't published yet."
 else
   echo "$out"

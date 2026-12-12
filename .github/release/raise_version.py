@@ -88,8 +88,8 @@ def changes(root, library, new, how, rows=ROWS):
         once(f"{folder}/tools/fetch.jai", f'VERSION :: "{old}"', f'VERSION :: "{new}"')
 
     itself, before = made_of(new), made_of(old)
-    if builds is not None and not (COMMIT.match(itself) and builds.startswith(itself) if is_commit else builds == itself):
-        raise Refused(f"{script} builds {builds}, and {new} is {itself}: " + ("that's another version" if itself == before else "bring the binding to that version first"))
+    if builds is not None:
+        check_builds(script, builds, is_commit, old, new)
     if itself != before and folder.startswith("bindings/") and library not in OWN_VERSION:
         if how == "reuse":
             raise Refused(f"{new} is another version of what's bound than {old}, so it can't have the old archive")
@@ -183,9 +183,38 @@ def check_higher(library, old, new, is_commit=False):
         raise Refused(f"{new} isn't higher than {old}")
 
 
-def check_released(root, library, new, how, tags):
+def check_raised(root, library, old, new, how, tags):
+    """That what's to be published is still right, when the version was raised before: later commits may have changed what the version rests on. Writes nothing."""
+    folder = folder_of(root, library)
+
+    def read(path):
+        with open(f"{root}/{path}", encoding="utf-8") as f:
+            return f.read()
+
+    if version_in(read(f"{folder}/jai-libs.toml")) != new:
+        raise Refused(f"{folder}/jai-libs.toml doesn't say {new} any more")
+    path = f"{folder}/tools/fetch.jai"
+    if os.path.isfile(f"{root}/{path}") and re.findall(r'^VERSION :: "(.*?)"', read(path), re.M) != [new]:
+        raise Refused(f"{path} doesn't say {new}")
+    path = f"{folder}/tools/build_libs.jai"
+    if folder.startswith("bindings/") and os.path.isfile(f"{root}/{path}"):
+        check_builds(path, *upstream_version(library, read(path)), old, new)
+    path = f"{folder}/module.jai"
+    for name, says in CONSTANT.findall(read(path)) if os.path.isfile(f"{root}/{path}") else []:
+        if says not in (new, made_of(new)):
+            raise Refused(f"{path} has {name} {says}, which isn't {made_of(new)}")
+    check_released(root, library, new, how, tags, old)
+
+
+def check_builds(script, builds, is_commit, old, new):
+    itself = made_of(new)
+    if builds is None or not (COMMIT.match(itself) and builds.startswith(itself) if is_commit else builds == itself):
+        raise Refused(f"{script} builds {builds}, and {new} is {itself}: " + ("that's another version" if itself == made_of(old) else "bring the binding to that version first"))
+
+
+def check_released(root, library, new, how, tags, old=None):
     """That every library's version is out, with its checksums committed, and the new one isn't. Only the one to raise may have its checksums taken out, with a new archive: a
-    branch that changes what's compiled does that, so that CI builds it."""
+    branch that changes what's compiled does that, so that CI builds it. `old` is the library's published version if its manifest has the new one already."""
     if f"{library}-{new}" in tags:
         raise Refused(f"{library} {new} is out already")
     for path in sorted(glob.glob("*/*/jai-libs.toml", root_dir=root)):
@@ -193,7 +222,7 @@ def check_released(root, library, new, how, tags):
         name = os.path.basename(folder)
         with open(f"{root}/{path}", encoding="utf-8") as f:
             manifest = f.read()
-        version = version_in(manifest)
+        version = old if old and name == library else version_in(manifest)
         if f"{name}-{version}" not in tags:
             if name != library and not any(t.startswith(f"{name}-") and VERSION.match(t[len(name) + 1 :]) for t in tags) and not os.path.isfile(f"{root}/{folder}/tools/prebuilts.sha256"):
                 continue   # a new library, which nobody has published
@@ -230,6 +259,13 @@ def after_building(library, path):
 
 
 def main():
+    if sys.argv[1:2] == ["raised"] and len(sys.argv) == 8:   # raised <repository> <library> <old version> <new version> <how> <file of tags>
+        try:
+            with open(sys.argv[7], encoding="utf-8") as f:
+                check_raised(*sys.argv[2:7], set(f.read().split()))
+        except Refused as e:
+            sys.exit(f"raise_version: {e}")
+        return
     if len(sys.argv) not in (5, 6):
         sys.exit("usage: raise_version.py <repository> <library> <new version> <reuse|build|none> [<file of tags>]")
     root, library, new, how = sys.argv[1:5]

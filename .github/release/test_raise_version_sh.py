@@ -213,6 +213,38 @@ def cases():
     c.commit({"libs/midi/jai-libs.toml": get(f"{c.path}/libs/midi/jai-libs.toml").replace(f'"{midi_old}"', '"9.0.0"')})
     c.run("raised by hand, and only in part", "midi 9.0.0 none", False, "Look at that commit")
 
+    # Raised, and then the branch changes what that rests on.
+    script, fetch = "bindings/zstd/tools/build_libs.jai", "bindings/zstd/tools/fetch.jai"
+    base = R.made_of(zstd)
+    other_midi = get(f"{ROOT}/libs/midi/jai-libs.toml").replace(f'version = "{midi_old}"', f'version = "{midi}"')
+    for what, how, path, change, says in (
+        ("the build script builds another version", "build", script, lambda t: t.replace(f'VERSION :: "{base}"', 'VERSION :: "1.99.0"'), "builds 1.99.0"),
+        ("the same, with the old archive", "reuse", script, lambda t: t.replace(f'VERSION :: "{base}"', 'VERSION :: "1.99.0"'), "builds 1.99.0"),
+        ("fetch.jai has the old version again", "reuse", fetch, lambda t: t.replace(f'"{zstd}"', f'"{zstd_old}"'), "fetch.jai doesn't say"),
+        ("the checksums are taken out", "reuse", zstd_sums, lambda t: "", "use build"),
+        ("one platform's are", "reuse", zstd_sums, lambda t: "".join(x for x in t.splitlines(True) if "macos-x64" not in x), "use build"),
+        ("another library is raised by hand", "reuse", "libs/midi/jai-libs.toml", lambda t: other_midi, f"midi {midi} isn't published"),
+    ):
+        c = Clone()
+        c.run(f"before {what}", f"zstd {zstd} {how}", True, "mode=release")
+        before = get(f"{c.path}/{path}")
+        if change(before) == before:
+            problems.append(what)
+            print(f"FAIL {what}: the test changes nothing in {path}")
+            continue
+        c.commit({path: change(before)})
+        c.run(f"raised, and then {what}", f"zstd {zstd} {how}", False, says, "Don't publish it")
+    c = Clone()
+    c.run("before the checksums are taken out, with build", f"zstd {zstd} build", True)
+    c.commit({zstd_sums: "", "bindings/zstd/README.md": get(f"{c.path}/bindings/zstd/README.md") + "more\n"})
+    c.run("raised with build, and then the checksums are taken out", f"zstd {zstd} build", True, "mode=release", commits=0)
+    c = Clone()
+    c.commit({"libs/midi/jai-libs.toml": other_midi})
+    c.run("raised by hand, as the script would have", f"midi {midi} none", True, "mode=release", commits=0)
+    c = Clone()
+    c.commit({path: get(f"{c.path}/{path}").replace(f'"{zstd_old}"', f'"{zstd}"') for path in ("bindings/zstd/jai-libs.toml", fetch)} | {zstd_sums: ""})
+    c.run("raised by hand in the commit that takes the checksums out", f"zstd {zstd} reuse", False, "use build")
+
     # Somebody pushes after the script has looked.
     c = Clone()
     other = f"{WORK}/other"
