@@ -60,9 +60,9 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     p, has_package := package_of(l);
     if !has_package return "pure Jai, with nothing to fetch", "";
     // With nothing to lock and no way to make one, lib/ can't be written. Nor can another `libs`, and what's here may be all that's wanted.
-    held, lock_problem, can_not_write := take_lock(l, LIB_LOCKS);
+    held, lock_problem, can_not_write := take_lock(l);
     if !held && !can_not_write return "", lock_problem;
-    defer if held release_lock(l, LIB_LOCKS);
+    defer if held release_lock(l);
 
     if held {
         problem := tidy_after_fetches(l, p);
