@@ -4,6 +4,8 @@
 //
 //   bidi_table.jai            the Bidi_Class of every character, and the brackets that come in pairs, for bidi.jai
 //   tests/unicode/emoji.txt   the code points of every emoji in emoji-test.txt, without the names
+//   tests/unicode/graphemes.txt, words.txt and lines.txt
+//                             every case of GraphemeBreakTest.txt, WordBreakTest.txt and LineBreakTest.txt, with | for a break and . for none
 //   tests/unicode/bidi_characters.txt, tests/unicode/bidi_classes.txt
 //                             every case of BidiCharacterTest.txt and BidiTest.txt: 15 MB of them, written shorter. The top of
 //                             each file says how to read it
@@ -21,12 +23,18 @@ BIDI_CLASS :: Source.{ "ucd/extracted/DerivedBidiClass.txt", "4867b4b7f0731ed1bf
 BIDI_BRACKETS :: Source.{ "ucd/BidiBrackets.txt", "dadbaf38a0d0246e5b805bf8725cb81b7c621f93d030595635f5ba2c2f179428" };
 BIDI_CHARACTER_TEST :: Source.{ "ucd/BidiCharacterTest.txt", "a3e6e905ab5afbe318a96df5401d0372a04cd73ef139ab5e3cf0ae241c255488" };
 BIDI_TEST :: Source.{ "ucd/BidiTest.txt", "888bdfc8090652272d1f859cdb00ae659e2dc6c26740be61ef1d03998a687620" };
+GRAPHEME_TEST :: Source.{ "ucd/auxiliary/GraphemeBreakTest.txt", "e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec" };
+WORD_TEST :: Source.{ "ucd/auxiliary/WordBreakTest.txt", "1de23a75f37904abc7d206239ee8d34f8fdf0fb4ab32a7174dfbabbde25419b2" };
+LINE_TEST :: Source.{ "ucd/auxiliary/LineBreakTest.txt", "e69884e0dde6a8724873f885d68c52dc14518abf9ae4ca9e2283b8773db3b752" };
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
     make_directory_if_it_does_not_exist("tests/unicode", recursive = true);
     classes := write_bidi_table();
     write_emoji();
+    write_breaks(GRAPHEME_TEST, "tests/unicode/graphemes.txt", 766);
+    write_breaks(WORD_TEST, "tests/unicode/words.txt", 1944);
+    write_breaks(LINE_TEST, "tests/unicode/lines.txt", 19338);
     write_bidi_characters();
     write_bidi_classes(classes);
 }
@@ -149,6 +157,23 @@ write_bidi_table :: () -> [] u8 {
     append(*out, "];\n");
     write_text("bidi_table.jai", *out);
     return classes;
+}
+
+// "÷ 0020 × 0308 ÷" becomes "|0020.0308|".
+write_breaks :: (source: Source, path: string, count: int) {
+    out: String_Builder;
+    append_notice(*out, "#", path_filename(source.path));
+    lines := data_lines(fetch(source));
+    if lines.count != count die("%: % cases, expected %", source.path, lines.count, count);
+    for line: lines {
+        for split(line, " ") {
+            if it == "÷" append(*out, "|");
+            else if it == "×" append(*out, ".");
+            else if it { code_point(it); append(*out, it); }
+        }
+        append(*out, "\n");
+    }
+    write_text(path, *out);
 }
 
 // ---- Cases for bidi.jai ------------------------------------------------------------------------------------

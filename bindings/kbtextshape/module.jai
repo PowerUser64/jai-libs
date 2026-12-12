@@ -757,7 +757,10 @@ break_text :: (text: string, direction: Kbts_Direction, japanese: Japanese_Line_
     out: [..] C.break_info;
     out.allocator = temp;
     state: C.break_state;
-    C.BreakBegin(*state, cast(u32) direction, cast(u8) japanese, 0);
+    // With this flag, kb_text_shape also keeps a closing quotation mark at the end of the text with the word before it (UAX #14, LB15b).
+    // It makes a hard line break of the end, which is taken out again below.
+    END_IS_HARD :: cast(u32) C.break_config_flags_enum.END_OF_TEXT_GENERATES_HARD_LINE_BREAK;
+    C.BreakBegin(*state, cast(u32) direction, cast(u8) japanese, END_IS_HARD);
     at := 0;
     late: [..] C.break_info; // Changes of script, in order themselves.
     late.allocator = temp;
@@ -798,7 +801,21 @@ break_text :: (text: string, direction: Kbts_Direction, japanese: Japanese_Line_
         array_add(*merged, b);
     }
     for next..late.count - 1 array_add(*merged, late[it]);
+    if merged.count && !ends_with_line_break(text) {
+        end := *merged[merged.count - 1];
+        if end.Position == text.count end.Flags &= ~cast(u32) Kbts_Break_Flags.LINE_HARD;
+    }
     return merged;
+}
+
+// UAX #14's BK, CR, LF and NL: U+000A to U+000D, U+0085, U+2028 and U+2029.
+ends_with_line_break :: (text: string) -> bool {
+    n := text.count;
+    if n == 0 return false;
+    last := text[n - 1];
+    if last >= 0x0A && last <= 0x0D return true;
+    if n >= 2 && text[n - 2] == 0xC2 && last == 0x85 return true;
+    return n >= 3 && text[n - 3] == 0xE2 && text[n - 2] == 0x80 && (last == 0xA8 || last == 0xA9);
 }
 
 // Puts a break into a list in order, where it belongs at the end or close to it.

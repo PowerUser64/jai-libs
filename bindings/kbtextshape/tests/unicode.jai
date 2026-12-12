@@ -58,6 +58,94 @@ emoji_stay_whole :: (t: *Test) {
     expect_equal(wrong, 0);
 } @test
 
+// Unicode's tests for graphemes, words and lines. kb_text_shape's tables are older than Unicode 17, and a few cases differ. Those are
+// here, so that a change shows.
+Break_Case_Result :: struct {
+    cases: int;
+    wrong: [..] string; // The lines of the file, in temporary storage.
+}
+
+check_break_file :: (name: string, kind: Kbts_Break_Flags) -> Break_Case_Result {
+    push_allocator(temp);
+    result: Break_Case_Result;
+    for line: data_lines(name) {
+        out: String_Builder;
+        breaks: [..] int; // where the file has them
+        size := 0;
+        at := 0;
+        while at < line.count {
+            if line[at] == #char "|" array_add(*breaks, size);
+            at += 1;
+            end := at;
+            while end < line.count && line[end] != #char "|" && line[end] != #char "." end += 1;
+            if end == at break;
+            value, ok := string_to_int(Str.slice(line, at, end - at), base = 16);
+            expect(ok, line);
+            character := character_utf32_to_utf8(cast(u32) value);
+            append(*out, character);
+            size += character.count;
+            at = end;
+        }
+        found: [..] int;
+        // UAX #14 gives small kana to the strict style.
+        for find_breaks(builder_to_string(*out), japanese = .STRICT) if it.flags & kind array_add(*found, it.position);
+        same := found.count == breaks.count;
+        if same for found if it != breaks[it_index] same = false;
+        if !same array_add(*result.wrong, line);
+        result.cases += 1;
+    }
+    return result;
+}
+
+graphemes_as_in_grapheme_break_test :: (t: *Test) {
+    // Conjuncts of Myanmar, Balinese and Khmer stay whole since Unicode 17, and U+2701 is no pictograph any more.
+    DIFFERENT :: string.[
+        "|2701.200D|2701|", "|1019.1039.1018|102C.1037|", "|1004.103A.1039.1011.1039.1011|",
+        "|1B12.1B01|1B32.1B44.1B2F|1B32.1B44.1B22.1B44.1B2C|1B32.1B44.1B22.1B38|", "|179F.17D2.178F.17D2.179A.17B8|", "|1B26|1B17.1B44.1B13|",
+        "|1B27|1B13.1B44.1B0B|1B0B.1B04|", "|1795.17D2.17AF|1798|", "|17A0.17D2.17AB|1791.17D0|1799|",
+    ];
+    result := check_break_file("graphemes.txt", .GRAPHEME);
+    expect_equal(result.cases, 766);
+    expect_equal(result.wrong.count, DIFFERENT.count);
+    for result.wrong expect(array_find(DIFFERENT, it), it);
+} @test
+
+words_as_in_word_break_test :: (t: *Test) {
+    result := check_break_file("words.txt", .WORD);
+    expect_equal(result.cases, 1944);
+    expect_equal(result.wrong.count, 2);
+    for result.wrong expect(it == "|2701.200D|2701|" || it == "|0061.200D|2701|", it);
+} @test
+
+lines_as_in_line_break_test :: (t: *Test) {
+    result := check_break_file("lines.txt", .LINE_SOFT | .LINE_HARD);
+    expect_equal(result.cases, 19338);
+    // In 154 cases kb_text_shape allows a break that Unicode 17 doesn't:
+    // - 128 with a Thai or Myanmar vowel sign after something of another script. LB1 takes it for a combining mark.
+    // - 23 with a hyphen or a maqaf, U+05BE, at the start of a word, before a Hebrew letter or after a Hebrew or Latin word (LB20a).
+    // - 3 with characters whose classes changed.
+    SIGNS :: string.[".0E31", "|0E31", ".102C", "|102C"];
+    OTHERS :: string.[
+        ".002D.05D0|", ".002D.0308.05D0|", ".1F8FF.1F3FB|", ".1F8FF.0308.1F3FB|",
+        ".0074.0068.0065.0020|0048.0065.0062.0072.0065.0077.0020|0073.0075.0066.0066.0069.0078.0020|200F.0020|002D.05D9|",
+        ".0074.0068.0065.0020|0048.0065.0062.0072.0065.0077.0020|0073.0075.0066.0066.0069.0078.0020|05BE.05D9|",
+        ".0074.0068.0065.0020|0048.0065.0062.0072.0065.0077.0020|0073.0075.0066.0066.0069.0078.0020|05BE.05B4.05D9|",
+        ".004C.0065.0074.0020|05E9.205F|2254.205F.007C|1D446.007C|",
+    ];
+    signs, maqafs, others := 0, 0, 0;
+    for line: result.wrong {
+        sign := false;
+        for SIGNS if Str.contains(line, it) sign = true;
+        if sign signs += 1;
+        else if Str.begins_with(line, ".05BE.") maqafs += 1;
+        else if array_find(OTHERS, line) others += 1;
+        else fail(t, line);
+    }
+    expect_equal(signs, 128);
+    expect_equal(maqafs, 18);
+    expect_equal(others, OTHERS.count);
+} @test
+
 // ---- Directions -----------------------------------------------------------------------------------------------------
 
 NO_LEVEL :: 255; // "x" in Unicode's files: rule X9 removes the character, so it has no level, and no place on the line.

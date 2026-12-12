@@ -143,6 +143,7 @@ These are in Jai, so they need no other archive. Kb_text_shape's own answers, th
 - **Directions.** `shape` and `find_breaks` follow Unicode's Bidirectional Algorithm ([bidi.jai](bidi.jai)). kb_text_shape decides in one pass, and the rules need to look ahead: in Unicode 17's `BidiCharacterTest.txt`, it gives a wrong direction in 35,673 of the 91,605 cases without explicit controls, and it ignores the controls.
 - **Fonts with an explicit `script`.** kb_text_shape chooses no font then. With two fonts and `script = .HEBREW`, "שלום" came out as four missing glyphs if the first font had no Hebrew.
 - **Scripts that go on for more than 32767 bytes** without a line break. kb_text_shape loses where they started, and shaped them as no script.
+- **A closing quotation mark at the end of a text.** A line could break before the » of "a »" (UAX #14, LB15b).
 - **Breaks in order.** `find_breaks` takes a time that grows with the text, and not with its square: 8 µs a byte came down to 0.2 for 40 KB of English. A change of script could also come after later breaks in the list.
 
 **What comes out differently since 2.33-1:**
@@ -160,7 +161,8 @@ Text that's all left to right goes the old way, and splits as it did. Shaping it
 - **Against HarfBuzz**, as above. HarfBuzz doesn't split text into runs, so each case lists its runs in `tools/oracle/make_golden.py` by hand: their direction worked out by the Unicode Bidirectional Algorithm, their script by UAX #24 with common characters taking the script before them, and their font as the first in the list whose `cmap` has the character. HarfBuzz then shapes each run with the whole text as context, at cluster level 2. The fonts are subsets made by fontTools (every OpenType feature and variation table kept), and both shapers read the same files.
 - **Against the font files**: metrics, glyph IDs and names as fontTools reads them.
 - **Against Unicode's own tests for directions:** every case of `BidiCharacterTest.txt` (91,707) and `BidiTest.txt` (490,846 sequences, 770,241 cases) of Unicode 17.0.0 gives the level of each character and their order on the line, explicit controls and isolates included. None is left out. `tests/unicode/` has them all, written shorter.
-- **Against Unicode's rules**: word, grapheme and line boundaries, script detection, and all emoji as whole graphemes.
+- **Against Unicode's own tests for boundaries**, also of 17.0.0: every emoji of `emoji-test.txt` (5,225) stays whole. `GraphemeBreakTest.txt`: 757 of 766 cases are right. `WordBreakTest.txt`: 1,942 of 1,944. `LineBreakTest.txt`: 19,184 of 19,338, in the strict style. kb_text_shape's tables are older than Unicode 17, which explains most of the others, and `tests/unicode.jai` pins each: conjuncts in Myanmar, Balinese and Khmer count as two graphemes; a line may break before a Thai or Myanmar vowel sign that follows another script, and after a hyphen that starts a Hebrew word; U+2701, which Unicode 17 no longer counts as a pictograph, still joins to the next.
+- **Against Unicode's rules**, by hand: script detection, and how mixed text stands on a line.
 - Errors, zero values, double `close`, truncated and non-font data, invalid UTF-8, bad feature tags and ranges, feature order, variations, `#run`. Changing one number in the golden data fails the test, naming the glyph.
 - Linked with every other binding in this repository in one program on linux-x64, which ran and passed. The archive exports only `kbts_*` symbols.
 

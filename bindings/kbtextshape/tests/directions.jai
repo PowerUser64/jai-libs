@@ -74,6 +74,18 @@ follows_paragraphs_and_controls :: (t: *Test) {
         expect_equal(starts[3].glyphs.count, 0);
     }
 
+    // With one font for all of it, only the line break splits these.
+    hebrew := shaper_with("hebrew");
+    defer close(*hebrew);
+    lines, lines_error := shape(*hebrew, "א\nב");
+    defer free_shaped_text(*lines);
+    expect_equal(lines_error, "");
+    if expect(lines.runs.count == 2, tprint("% runs", lines.runs.count)) {
+        hard := false;
+        if lines.runs[1].flags & .LINE_HARD hard = true;
+        expect(hard);
+    }
+
     // U+202E, an override: "ab" right to left, so b stands before a. U+202C ends it.
     levels := find_levels("‮ab‬c");
     defer array_free(levels);
@@ -190,6 +202,7 @@ find_breaks_reports_directions :: (t: *Test) {
     expect_equal(found, WANT.count);
 
     // CR LF is one separator (P1), so no paragraph starts between them.
+    for find_levels("א\r\nב",, temp) expect_equal(it, 1);
     paragraphs := 0;
     for find_breaks("א\r\nב",, temp) if it.flags & .PARAGRAPH_DIRECTION paragraphs += 1;
     expect_equal(paragraphs, 2);

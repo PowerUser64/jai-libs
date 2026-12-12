@@ -237,6 +237,13 @@ finds_unicode_breaks :: (t: *Test) {
     expect_equal(break_positions("🙂\u200d↔\ufe0f!", .GRAPHEME), "0 13 14");
     expect_equal(break_positions("🙂\u200d↔\ufe0f!", .LINE_SOFT), "14");
 
+    // A line may not break before a closing quotation mark at the end (LB15b), and the end is a hard break only after a newline.
+    expect_equal(break_positions("a »", .LINE_SOFT), "4");
+    expect_equal(break_positions("a", .LINE_HARD), "");
+    expect_equal(break_positions("a\n", .LINE_HARD), "2");
+    expect_equal(break_positions("a\u2029", .LINE_HARD), "4");
+    expect_equal(break_positions("a\u0085", .LINE_HARD), "3");
+
     // Direction changes, with the script.
     mixed := find_breaks("ab שלום",, temp);
     found := false;
