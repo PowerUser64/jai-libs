@@ -2,13 +2,13 @@
 
 Jai bindings for [miniaudio](https://github.com/mackron/miniaudio) 0.11.26, for live audio in and out. A Jai procedure of yours is called on the audio thread for every piece of sound, to play it, record it, or both at once. It also decodes WAV, FLAC and MP3 files. For mixing sounds in a game, [soloud](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/soloud) does more by itself.
 
-**On Linux, playing and recording work:** on real hardware it was tried once, on Linux x64 on 2026-12-11, with [check_hardware](examples/check_hardware.jai), and CI tests it through PulseAudio and ALSA with virtual devices. **On macOS and Windows it has been tested only on devices that miniaudio simulates,** and no real device has been opened.
+**Playing and recording work on Linux, macOS and Windows.** CI plays tones through each system's own audio, into virtual devices, and compares what comes back. On real hardware it was tried once, on Linux x64.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | Public domain (Unlicense) or MIT-0, as you choose: [details](#license) |
 | **At run time** | The system's audio libraries, if there are any: [details](#what-it-needs-on-each-platform) |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 
@@ -46,19 +46,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs miniaudio` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
-| A [package](https://github.com/PowerUser64/jai-libs/releases?q=miniaudio&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `miniaudio/`, or put `miniaudio/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name miniaudio --module bindings/miniaudio --min-release-age 0`, then `jaic modules/miniaudio/build.jai -interp -- libs miniaudio` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=miniaudio&expanded=true) | Unpack the one for your platform. Compile with `-import_dir` and the folder that holds `miniaudio/`, or put `miniaudio/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name miniaudio --module bindings/miniaudio --min-release-age 0`, then `jaic modules/miniaudio/build.jai -interp -- libs miniaudio`. Then `jacket run`, or compile with `-import_dir modules/miniaudio/bindings` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -96,6 +98,7 @@ The opened `Miniaudio_Device` says what it settled on, such as `sample_rate`, `p
 - **Errors** are a `Miniaudio_Error`, with a `kind` to branch on and a message that names the procedure.
 - **Memory:** lists of devices and decoded audio come from `context.allocator`. miniaudio's own state comes from `malloc`, and `close` frees it. The names in a `Miniaudio_Device` are good until `close`. Closing twice is safe.
 - **Converting rates costs treble.** miniaudio draws straight lines between samples. Between 44.1 and 48 kHz, a tone of 1 kHz keeps 99.8% of its level, one of 5 kHz 96%, and one of 10 kHz about 85%, which is 1.5 dB less. Leave `sample_rate` at 0 to get the device's own rate, or convert with [soxr](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/soxr).
+- **Permission to record:** Windows and macOS ask their user who may use the microphone. Without permission, Windows gives an error of the kind `.DEVICE_FAILED`, and with WASAPI its message names the setting. What macOS gives then is untested.
 - **Unplugging a device on PulseAudio:** a device that you chose from the list stops calling your callback then, but `is_started` stays true, as miniaudio doesn't notice. If it matters, watch whether the callback still runs. A default device moves to another by itself.
 - **Messages:** on Linux, the ALSA library may print `ALSA lib ...` while devices are looked for. That's harmless. miniaudio's own log isn't passed on.
 
@@ -113,9 +116,11 @@ No development packages are needed.
 
 | What | State |
 |---|---|
-| Real devices | Tried once, on Linux x64: a tone was played and recorded. Not on macOS or Windows |
-| Latency on real devices, exclusive mode, unplugging a real device | Not tested |
-| The backends WASAPI, DirectSound, WinMM, Core Audio and JACK | Not tested with any device |
+| Real hardware | Tried once, on Linux x64: a tone was played and recorded. Not on macOS or Windows |
+| Latency on real hardware, exclusive mode, unplugging real hardware | Not tested |
+| `.DUPLEX` | Tested only on simulated devices. With the systems' own audio, playing and recording are tested as two devices |
+| `.LOOPBACK`, on Windows | Not tested |
+| The JACK backend | Not tested with any device |
 | PulseAudio or PipeWire without a default source, as with no microphone | miniaudio 0.11.26 can't give the formats of other sources, and calls an opened one "Capture Device". They record all the same |
 | Encoding, waveforms, and miniaudio's engine, node graph and resource manager | Not in this build |
 | Vorbis | Use the standard library's `stb_vorbis` |
@@ -123,7 +128,7 @@ No development packages are needed.
 
 ## Examples
 
-Run them from this folder, such as `jaic examples/sine.jai -import_dir .. -exe examples/sine.bin && ./examples/sine.bin`.
+Run them from this folder, such as `jaic examples/sine.jai -import_dir .. -exe .build/sine && .build/sine`.
 
 | Example | What it shows |
 |---|---|
@@ -138,7 +143,7 @@ Run them from this folder, such as `jaic examples/sine.jai -import_dir .. -exe e
 
 ## Testing
 
-The tests play and record on simulated devices and check counts, timing and samples, exactly where they can. On Linux, more tests play through a real PulseAudio server and through ALSA, with virtual devices, and compare what comes back. If you try it on real hardware, [MAINTAINING.md](MAINTAINING.md#trying-it-on-real-hardware) says what's worth checking. It also says how to build the library from source. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
+The tests play and record on simulated devices and check counts, timing and samples, exactly where they can. More tests play tones through PulseAudio, ALSA, Core Audio, WASAPI, DirectSound and WinMM, with virtual devices, and compare pitch and level of what comes back. Those for Linux run with every change, and those for macOS and Windows when a maintainer starts them. If you try it on real hardware, [MAINTAINING.md](MAINTAINING.md#trying-it-on-real-hardware) says what's worth checking. It also says how to build the library from source. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
 
 ## License
 

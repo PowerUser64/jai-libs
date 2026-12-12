@@ -43,23 +43,41 @@ Jacket's standard library had nothing that records or calls back on the audio th
 | `loopback.jai` | A ramp of exact values comes back sample for sample, on every channel and in three formats, after exactly two periods. Clipping, and a second device refused |
 | `virtual_devices.jai`, PulseAudio | See below. Only with `run.sh` |
 | `virtual_devices.jai`, ALSA | Every sample is right in a file that it plays into, and from one that it records from. Only with `run.sh` |
-| `decode.jai` | WAVs written in the test, decoded exactly, in other channels and rates. Junk, empty and missing files refused |
+| `virtual_devices.jai`, a cable | See below. Only with `run.sh`, or with a virtual cable in CI |
+| `decode.jai` | WAVs written in the test, decoded exactly, in other channels and rates. What converting a rate costs in level. Junk, empty and missing files refused |
 
 - **PulseAudio:** two tones on two channels come back from a virtual sink with the right pitch. The level is within 1%, and nothing else is above 0.5% of it. That's with floats at 48 kHz, and with 16 bits from 44.1 to 32 kHz. Other tests list the devices, start again, look at the thread, ask for a device that isn't there, and take one away while it plays.
+- **A cable:** the same two tones, on every system, through a device whose sound comes back from a recording device. Also the pace of playing, starting again and a missing device. CI does this with Core Audio on ARM and Intel Macs, with WASAPI, DirectSound and WinMM, and with PulseAudio. The tones are lower where rates are converted, as miniaudio's converter takes a little of their level.
 - **The rate** is judged on every call: never more than three periods ahead of the clock, and back within three periods of the right place at the end. A busy machine only makes calls late, so it can't fail the test. A clock that was 3% fast or 4% slow failed in every run, and one that was 2% fast passes.
 - **A mistake on purpose,** one sample off in the output, fails 5 tests. 13 others, such as a wrong device, rate, channel, level or pitch, or a recording of NaN, each fail a test with virtual devices.
 - **Beside the others:** one program links this with every other binding in the repository, and runs.
 
+## Virtual cables on Windows and macOS
+
+GitHub's machines have no sound hardware, and the cables are other people's drivers, so these tests run only when they're asked for:
+
+```sh
+gh workflow run miniaudio.yml --ref <branch> -f cable=windows   # or macos
+```
+
+| System | Cable | How it gets there |
+|---|---|---|
+| Windows | [VB-CABLE](https://vb-audio.com/Cable/) by VB-Audio Software, which is donationware | Downloaded from its maker and installed, and the runner's user is allowed to record |
+| macOS | [BlackHole](https://github.com/ExistentialAudio/BlackHole) by Existential Audio | Built from its GPL-3.0 source under another name, as its ready-made installer reserves all rights |
+
+- **The scripts** are in [.github/virtual-cable](https://github.com/PowerUser64/jai-libs/tree/trunk/.github/virtual-cable). They pin what they download by SHA-256, and refuse to run anywhere but on GitHub's own machines.
+- **Nothing of the cables is kept:** no package, cache or artifact has any of it.
+
 ## Trying it on real hardware
 
-On 2026-12-11, `check_hardware` ran on real speakers and a real microphone on Linux x64. The tone was heard, and it printed `OK`. A first try printed `NOT HEARD`, because of the microphone.
+`check_hardware` ran on real speakers and a real microphone on Linux x64: the tone was heard, and it printed `OK`. It can print `NOT HEARD` because of the microphone, as it did there at first.
 
-CI's machines have no sound devices, so WASAPI, Core Audio and JACK have never opened one.
+JACK has never opened a device, and Core Audio, WASAPI, DirectSound and WinMM only virtual ones.
 
 | Try | Look for |
 |---|---|
-| `examples/check_hardware.bin out-loud` | `OK`: it plays a quiet tone and finds it in what the microphone hears |
-| `examples/list_devices.bin` | All devices, with the right default |
-| `examples/sine.bin out-loud` | A clean tone of 440 Hz |
-| `examples/record.bin 5`, then play `record.wav` | What was said |
+| `.build/check_hardware out-loud` | `OK`: it plays a quiet tone and finds it in what the microphone hears |
+| `.build/list_devices` | All devices, with the right default |
+| `.build/sine out-loud` | A clean tone of 440 Hz |
+| `.build/record 5`, then play `record.wav` | What was said |
 | Short periods, `exclusive`, and unplugging a device | The real latency, and errors instead of crashes |
