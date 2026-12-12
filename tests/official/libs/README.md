@@ -4,13 +4,24 @@ The probes in `tests/official/` ask one question each. This kit takes the projec
 compiler that runs it: whether its module type-checks, whether its examples compile, link and run, and whether each of its tests passes. It
 needs no network and no Jacket.
 
-`libraries.txt` names the libraries of the present round, round 10, the most wanted first. Round 9 had the same ones without audio-plugin, and tree-sitter, which now waits
-for a regex library of our own. Rounds 6 to 8 had sherpa-onnx, midi, ebur128 and blake3, and the bindings generator: see their commits, below.
+The present round, round 11, has all of the repository's libraries. `libraries.txt` names them, the most wanted first, with the other libraries that each needs. A module inside a library can have
+a line of its own, as `bindings/sqlite/orm` has: it's tried in a process of its own.
+
+| List | What it says |
+| --- | --- |
+| `libraries.txt` | What's tried, in which order, and what each needs of the others |
+| `left_out.txt` | Each test file and example that isn't tried, with the reason. A `+` marks folders that tests use |
+| `chosen_tests.txt` | Which tests run, for libraries where not all do, and why the others don't. git2 and shell have a list of the tests that run: one that's new there isn't run before somebody has looked at it |
+| `sources.txt` | Libraries that come from another commit than the kit's, as their branches aren't merged |
+| `rebuilt_archives.txt` | Archives that aren't published |
+
+**Nothing is missing silently.** `assemble.sh` stops if a library folder has neither an entry nor a reason. It also writes `INVENTORY.txt`, all files of the repository's `tests/`, `examples/` and `benches/` folders, and the kit's check of
+itself fails if one is neither tried nor in `left_out.txt`. The report has a SKIP line for each thing left out, and for each test noted `@should_fail` or `@compile_time`, which only Jacket's runner can run.
 
 ## Put the kit together
 
 ```sh
-bash tests/official/libs/assemble.sh [--rebuilt <folder>] <commit> <new folder>     # about 122 MB: 75 MB of it Whisper's model, 34 MB archives
+bash tests/official/libs/assemble.sh [--rebuilt <folder>] <commit> <new folder>     # about @SIZE@
 bash tests/official/assemble_round.sh <commit> <new folder>    # the probes in ROUND.txt
 ```
 
@@ -34,21 +45,25 @@ under `.out/`: delete that before a second run. A request's `run_libs.sh` gives 
 
 Other programs it starts: what it builds, `tar`, and, if an archive doesn't link for want of a symbol that a C compiler's own link adds, `ar` and the C compiler that `BuildCpp` uses.
 
+Programs that the kit builds get a `HOME` and a `TMPDIR` in `.out/`. shell's tests start `/bin/sh` and nothing else (`extra/shell/` has some of the kit's own). git2's start nothing and use no network.
+
 No sound is played and no audio device is opened: miniaudio and soloud run on their null devices, and tests and examples that could open a real one are left out or only compiled.
 
 ## What each line means
 
-`PASS`, `FAIL` and `SKIP` are results, `INFO` is a fact. `UNASKED` means that something else went wrong first, so the question has no answer. The lines hold only this
+`PASS`, `FAIL` and `SKIP` are results, `INFO` is a fact. `USED` follows a test's `PASS` and names the checks it went through (`expect`, `expect_equal`, `expect_near`, `assert_that`). `UNASKED` means that something else went wrong first, so the question has no answer. The lines hold only this
 project's own text: names and places in its own files, names of C symbols, exit codes, and what its tests say. The compiler's messages go to
 `.out/messages/`, one file per failure, and may quote the official library: redact them before showing them to anyone who may not see it.
 
 **kit.** The tests use Jacket's `Extensions/Testing`. `testing/module.jai` is a small module of our own with the procedures they call, put on the import path under that
 name, which the official compiler finds (rounds 7 and 8). `stubs/` does the same for `Extensions/Environment`. The kit then checks itself, with tests that end in each way a test can.
 
-**NaN.** On the official compiler an ordered comparison with a NaN is true, except as the whole condition of an `if`, `while` or `ifx` (rounds 8 and 9). So `expect(error < 0.01)` can't fail with a NaN there, and until round 10
-`expect_near` couldn't either: 57 passes of round 9 rested on it. Now `expect_near` does, and so does `assert_that(error, less_than(0.01))`, which Jacket's module has too, with `at_most`, `greater_than` and `at_least`. The
-libraries' tests use that for floats. `nan_blind.jai` finds tests that a NaN would pass by the old way: there are none in this kit, so no pass needs to be counted apart. It can't see a NaN that's lost before
-it gets to a check, as in `max`. The kit's check of itself has 11 tests of NaNs that must fail, and says how `expect(a < b)` behaves.
+**NaN.** On the official compiler an ordered comparison with a NaN is true, except as the whole condition of an `if`, `while` or `ifx` (rounds 8 and 9), and `if a == b` is most likely true too (round 10, below). So the testing
+module looks at a float's bits, with integers, before it compares. `expect(error < 0.01)` still can't fail with a NaN there, so the libraries' tests say `assert_that(error, less_than(0.01))`, which Jacket's module has too. `nan_blind.jai` finds
+tests that a NaN would pass. It can't see a NaN that's lost before it gets to a check, as in `max`.
+
+**If the kit's check of itself fails,** it names each of its tests that came out wrong, and the checks of the testing module that they're about. The report then counts, for each library, the passes that went through such a check: those are in
+doubt, and the others aren't. Their names are in `RESULTS.txt`, by the `USED` lines.
 
 **Each library**, in this order:
 
@@ -58,7 +73,8 @@ it gets to a check, as in `max`. The kit's check of itself has 11 tests of NaNs 
 | `module x/c`, `module x` | The raw C API, then the library, doesn't type-check. Nothing is linked. "It can be imported, but not every procedure type-checks" means that programs not using the broken part could still work. |
 | `x examples/y` | It didn't compile, didn't link, or didn't run: the line says which. For linking, it names undefined symbols. If one is in `csrc/crt_extras.c`, that's added to the staged archive, and the later steps use it. |
 | `x tests` | The files of `tests/` are one program, as Jacket has them. If that doesn't compile, each file is tried with only the ones it needs. |
-| `x tests: name` | That test failed: the place and the first failed check, or how its process ended. |
+| `x step name`, `x/path` | One of the ORM's steps, from the simplest on, or a program that must print certain lines. |
+| `x tests: name` | That test failed: the place and the first failed check, or how its process ended. If it ended with no result, all that it wrote is in the report, the last 50 lines at least. |
 
 **The raw module.** A program that writes `#import "zstd/c"` has to get the module that the library uses, or their types differ on the official compiler. There each binding's `raw.jai` imports it by name if the import path leads to the
 binding's own folder, and by file otherwise. On Jacket it always goes by file, where that's the same module. The kit runs it as committed. The line `raw module` at the end of each library counts the programs that use it. The questions
@@ -66,7 +82,7 @@ binding's own folder, and by file otherwise. On Jacket it always goes by file, w
 through a link; and the library imported by its folder, alone and with a copy, another version or a file `c.jai` on the import path. `raw_by_folder_and_on_the_path` is expected to fail there, and says what the choice costs
 ([RAW_MODULES.md](../../../docs/RAW_MODULES.md)). `import_path_in_run` says whether `#run` sees the folders of `-import_dir`: if not, the library can't go by name. Round 9 tried a form like this one, which didn't compare folders.
 
-**Time.** A test gets 60 seconds, and 15 in the plugin stage. After two tests of a program that don't end, the rest of that program is skipped. A request's `run_libs.sh` limits each library as a whole.
+**Time.** A test gets 60 seconds, and 15 in the plugin stage. After two tests of a program that don't end, the rest of that program is skipped. A request's `run_libs.sh` limits each library as a whole: 180 seconds, 300 for audio-plugin, and none is started after 1300.
 
 Not run: examples in doc comments, tests that must end by an assertion (`@should_fail`), checks for leaks, and tests that need more than one library of the project's.
 
@@ -78,12 +94,16 @@ Not run: examples in doc comments, tests that must end by an assertion (`@should
 | --- | --- | --- |
 | `question ...` | Eight language forms that the plugins depend on and no probe has shown to work: the comment at the top of each says where they're used | That form. Read these first: a later failure may be one of them |
 | `module x` | Type-checks `dsp`, `font`, `clap`, `vst3`, `lv2` and audio-plugin's own modules, each alone | As for the libraries above. Polymorphic procedures aren't checked before something uses them |
+| `its own tests/core.jai`, `runtime_params.jai`, `gui.jai` | The library's own tests of its core and of its drawing, into memory | That part of the library |
 | `tests/core.jai` | The gain plugin inside one program, with no shared library | The core: the `@Param` note, the block's walk, the contexts for calls from C, the CPU's floating-point mode |
 | `library clap`, `vst3`, `lv2` | Builds a shared library with that format alone, straight from the source, and reads from the file what it exports | It didn't compile, link, or export the entry points. The `INFO` line counts what else it exports, without naming it |
 | `tests/entry.jai` | Loads those with `dlopen` and calls the entry points as a C host does. Nothing of audio-plugin is in that program | The library itself |
 | `build_plugin` | Runs the example's own `build.jai`, for `Gain.clap`, `Gain.vst3` and `Gain.lv2` in one library, and reads what they export | Building bundles. If linking failed, it tries again without the list of what to export that `build_plugin` gives the linker there, to tell the two apart |
 | `build_plugin, named "Gain 1.0"` | The same plugin under a name with a dot in it | Something takes the dot for the start of the library's ending, and a file's own text names a file that isn't there |
 | `tests/clap.jai`, `vst3.jai`, `lv2.jai` | The library's own test host loads each, checks the parameter, and that a ramp comes out at half its level at -6.0206 dB, from the right sample on (in LV2, from the right run on), and that the state is saved as the documented bytes and loaded again | The adapter, or the test host |
+
+| `a_nan_changes_nothing` in each of the three | The host sends a NaN for the parameter, at -12 dB | The last guard, `if !(x == x) return`, lets it through. The value is compared as bits |
+| `tests/clap_steps.jai` and `clap.jai`, each `library that exports all` and `library from build_plugin` | The same calls as a CLAP host's, one step further in each test, with nothing of audio-plugin in the program, and then with the test host. The first library is as the compiler links it, the second exports the entry points only | Two `INFO` lines have all four counts side by side. If only clap.jai with the first library fails, a program that holds audio-plugin lends its own procedures to the library. Otherwise the last `step:` line on standard error names the call that didn't return |
 
 If `build_plugin` fails, the last step uses bundles put together from the libraries of the step before, and an `INFO` line says so.
 
@@ -95,6 +115,62 @@ If `build_plugin` fails, the last step uses bundles put together from the librar
 - whether the list of what to export, `--version-script`, reaches lld as it's written. Other linker arguments do, in public code.
 
 ## Results
+
+### Official compiler, round 10
+
+2026-12-12, linux-x64, kit 2845347, every file unmodified, no version reported, 184 s: 778 PASS, 41 FAIL, 21 SKIP, 1 UNASKED.
+
+**The kit's check of itself failed, so 778 isn't a count of what works.** `expect_near` takes a NaN there, because `if got == want` is taken for one (inferred: with that put in, Jacket gives the report's line word for word). 86 of the 627 passed
+tests compare a number with it, or in one case in another way that misses a NaN. They only show that the test ran. The other 692 passes don't depend on it.
+
+| | PASS | of them, can't have seen a NaN | FAIL | SKIP |
+| --- | --- | --- | --- | --- |
+| base | 21 | 0 | 2 (and 1 UNASKED) | 0 |
+| onnxruntime | 35 | 3 | 0 | 1 |
+| blake3 | 30 | 0 | 0 | 0 |
+| ggml | 15 | 0 | 0 | 0 |
+| whisper | 22 | 0 | 0 | 0 |
+| llama | 19 | 0 | 0 | 13 |
+| zstd | 1 | 0 | 9 | 0 |
+| sodium | 44 | 0 | 0 | 1 |
+| opus | 34 | 7 | 0 | 1 |
+| soxr | 37 | 2 | 0 | 0 |
+| rnnoise | 17 | 0 | 0 | 1 |
+| miniaudio | 27 | 0 | 0 | 1 |
+| soloud | 29 | 0 | 1 | 0 |
+| taglib | 31 | 0 | 0 | 0 |
+| box2d | 55 | 25 | 0 | 0 |
+| chromaprint | 45 | 0 | 0 | 1 |
+| kbtextshape | 10 | 0 | 1 | 0 |
+| dsp | 115 | 20 | 10 | 0 |
+| font | 24 | 0 | 0 | 0 |
+| realtime | 33 | 0 | 0 | 0 |
+| lv2 | 11 | 0 | 0 | 0 |
+| vst3 | 22 | 0 | 0 | 0 |
+| clap | 10 | 0 | 0 | 0 |
+| audio-plugin | 24 | 0 | 16 | 1 |
+| staffpad-timestretch | 24 | 0 | 2 | 0 |
+| ebur128 | 43 | 29 | 0 | 1 |
+
+| What failed | Why | Shown by the report, or inferred |
+| --- | --- | --- |
+| The kit's check: 3 of its tests | `if a == b` is taken for a NaN | The count and the first name are shown. The cause is inferred |
+| Question `raw_by_folder_and_on_the_path` | The arrangement given up, as expected | Shown |
+| Question `member_named_as_its_type` (UNASKED) | "circular dependencies" at its own declaration: the form isn't accepted | Shown |
+| zstd: 9 lines | c/module.jai:76, a constant made with `ifx` | Shown |
+| soloud tests/render.jai | An integer constant given for a `u32` | Shown |
+| kbtextshape tests/api.jai | `String_Builder` has no `initialized` | Shown |
+| dsp: the module and tests/spectral.jai, and audio-plugin: 5 modules and its copy of dsp's line | spectral.jai:322 and 326, `Dsp_Frames(Complex64)` for `Dsp_Frames(Dsp_Complex(T))` | Shown |
+| dsp tests/fft.jai | `sign: float64 = ifx inverse then 1 else -1` | Shown |
+| dsp: features, k_weighting, levels, noise, automation | `pow` is less exact | Inferred |
+| dsp: freqz, rbj | `atan2` is less exact for a negative second number | Inferred |
+| audio-plugin: host/module.jai:434 | `cast(u32) E.A \| cast(u32) E.B` | The place is shown |
+| audio-plugin: the VST3 library, `build_plugin` twice, and `vst3_entry_points_work` | vst3/module.jai:1051, the same form | The place is shown. The last of them follows |
+| audio-plugin tests/clap.jai: 5 tests | Not known: "its program gave no result (exit 1)" | Only that is shown |
+| staffpad-timestretch examples/stretch_wav | `float32 / 2147483648.0` is a float64 | Shown |
+| staffpad-timestretch tests: the reference | A `float32` constant cast to `float64` isn't rounded | Inferred: with it, Jacket gives the 19 hashes that are shown |
+
+blake3, box2d and kbtextshape linked with the archives that aren't published, without `csrc/crt_extras.c`.
 
 ### Official compiler, round 8
 

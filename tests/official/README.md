@@ -8,7 +8,7 @@ the whole compile. The questions come from `docs/OFFICIAL_JAI_COMPATIBILITY.md` 
 (round 2) a list of claimed differences between the two compilers that another project reported, (round 3)
 the compiler messages a metaprogram import check would rely on, and (round 4) more system-library names and the
 keyword arguments the repository passes to standard-library procedures, (round 5) what the build rewrite still relies
-on, and (round 6) output before `exit`, what some library modules rely on, what a build that starts no compiler relies on, (round 7) what round 6 left open, and (rounds 8 and 9) comparisons with a NaN.
+on, and (round 6) output before `exit`, what some library modules rely on, what a build that starts no compiler relies on, (round 7) what round 6 left open, (rounds 8 and 9) comparisons with a NaN, (round 10) the new build, and (round 11) comparisons with a NaN in each place, how exact Math is, joined enum members, what the ORM relies on, and the new build's test runner.
 
 **Everything here is the project's own code.** Nothing in it was copied from the official compiler, its standard
 library or its documentation, and running it never needs you to show any of those.
@@ -52,10 +52,11 @@ PASS note_text [compile 0, exe yes, run 0]
 Each line is the probe's own line, `PASS <id>`, `FAIL <id>: <reason>` or `INFO <id>: <value>`, then the compiler's exit
 code, whether an executable was written, and the program's exit code (or `signal N`, or `timeout`).
 
-- **The last line a probe prints counts.** A program prints a provisional `FAIL <id>: the program stopped before
-  reporting` or `FAIL <id>: stopped during <step>` first, and its real answer after. If it dies on the way, the
-  provisional line is what you see, instead of nothing. If the program prints a line, it replaces one printed while
-  compiling.
+- **One of a probe's lines is its verdict:** a FAIL if it printed one, else a PASS, else its last INFO, wherever that stands. The others follow, as `    said: ...`, with all that its program printed.
+  Many programs print a provisional `FAIL <id>: the program stopped before reporting` or `FAIL <id>: stopped during <step>` first. It counts only if no answer comes
+  after it, so it's what you see if the program dies on the way. Until round 10 the last line counted, and `run_parallel`'s INFO lines hid its FAIL. The line
+  `driver check: ok` says that the driver tried this rule on itself.
+- `FAIL <id>: the program printed its line, and then ended badly` comes from the driver, when a program was ended by a signal or by its time limit after its line.
 - `FAIL <id>: the program ended (N) without printing its line` comes from the driver, when a program exits non-zero
   and printed none of its lines.
 - `NOLINE <id>` means the probe printed nothing, usually because it didn't compile: that is an answer too (the feature
@@ -562,20 +563,60 @@ Official compiler, round 9, 2026-12-12, linux-x64. Round 8 tried `!=` as an `if`
 
 ### Round 10: what the new build depends on
 
-Prepared, not yet run on the official compiler. They come from the author of `build_new.jai`. Each stands alone.
+Ran on the official compiler on 2026-12-12 (round 10, linux-x64, every file unmodified, no version reported). They come from the author of `build_new.jai`. Each stands alone.
 
 | Probe | Asks | Jacket 0.45.0 | Official |
 | --- | --- | --- | --- |
-| `run_parallel` | can `#run` start several programs with `create_process` and look at each in turn? Decides whether tests run in parallel from `#run`, or from a compiled runner. | PASS |  |
-| `run_openat` | do `openat`, `mkdirat`, `renameat`, `unlinkat`, `readdir` and `flock`, by `#foreign`, work in `#run`? The build writes, moves and deletes through open folders with them. | PASS |  |
-| `ws_intermediate_path` | do a workspace's object files go to `intermediate_path`, if that folder exists? | PASS |  |
-| `header_filename` | does `get_filename` name the file of a procedure header in `Message_Typechecked`? The build tells its own `@test` procedures by it. | PASS |  |
-| `thread_run_command` | can a compiled program call `run_command` from several threads at once? Only needed if `run_parallel` fails. | PASS |  |
-| `ws_output_to_open_folder` | can a workspace write to `/proc/<pid>/fd/<n>`? | PASS |  |
-| `run_links` | do `readlink`, `realpath`, `symlink` and `unlink`, by `#foreign`, work in `#run`? | PASS |  |
-| `process_group` | can a program lead a process group, and be ended with all that it started? | PASS |  |
-| `tracking_allocator` | does an allocator of ours in the context see a test's allocations, and does `context.stack_trace` name the line? | PASS |  |
-| `return_invoker_nested` | does `return,invoker` through two macros end the right procedure, with its defers? | PASS |  |
+| `run_parallel` | can `#run` start several programs with `create_process` and look at each in turn? Decides whether tests run in parallel from `#run`, or from a compiled runner. | PASS | FAIL, by the probe's code: its last line is the one it prints for a program that didn't end as it should ("started true, ended false, exit 0, 100000 and 100000 bytes"). The driver kept only a probe's last line, so the verdict is lost. Asked again in round 11 |
+| `run_openat` | do `openat`, `mkdirat`, `renameat`, `unlinkat`, `readdir` and `flock`, by `#foreign`, work in `#run`? The build writes, moves and deletes through open folders with them. | PASS | PASS |
+| `ws_intermediate_path` | do a workspace's object files go to `intermediate_path`, if that folder exists? | PASS | PASS: no `.build` beside the source |
+| `header_filename` | does `get_filename` name the file of a procedure header in `Message_Typechecked`? The build tells its own `@test` procedures by it. | PASS | PASS |
+| `thread_run_command` | can a compiled program call `run_command` from several threads at once? Only needed if `run_parallel` fails. | PASS | PASS: 4 of 4, in 1007 ms |
+| `ws_output_to_open_folder` | can a workspace write to `/proc/<pid>/fd/<n>`? | PASS | PASS |
+| `run_links` | do `readlink`, `realpath`, `symlink` and `unlink`, by `#foreign`, work in `#run`? | PASS | PASS |
+| `process_group` | can a program lead a process group, and be ended with all that it started? | PASS | PASS |
+| `tracking_allocator` | does an allocator of ours in the context see a test's allocations, and does `context.stack_trace` name the line? | PASS | PASS |
+| `return_invoker_nested` | does `return,invoker` through two macros end the right procedure, with its defers? | PASS | PASS |
+
+### Round 11: comparisons with a NaN, a form each
+
+Prepared, not yet run on the official compiler. In round 10 three of the kit's own tests of NaNs passed, and `if got == want` is the likely cause: no probe had asked about `==` as a whole condition. Each of these takes one form
+through an `if`, a `while`, an `ifx`, an argument, a value and `if ... return`, for float64 and float32, unoptimized and optimized, with the NaN on each side, and answers with integers: 144 answers.
+
+| Probe | Asks | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `nan_form_equal` | is `x == y` with a NaN false in each place? Round 10 left it as the likely cause of a wrong check: `if got == want`. | PASS |  |
+| `nan_form_not_equal` | is `x != y` with a NaN true in each place? As a value it was false in round 8. | PASS |  |
+| `nan_form_not_of_equal` | is `!(x == y)` with a NaN true in each place? | PASS |  |
+| `nan_form_itself` | is `x == x` false for a NaN in each place? As a value it was right in round 8. | PASS |  |
+| `nan_form_not_itself` | is `!(x == x)` true for a NaN in each place? As a value it was right in round 8. `if !(x == x) return` is the last guard of a host's parameter values in audio-plugin, in every format. | PASS |  |
+| `nan_form_guarded` | is `x == x && x > 0` false for a NaN in each place? This is how the libraries accept a setting. | PASS |  |
+| `nan_form_not_guarded` | is `!(x == x && x > 0)` true for a NaN in each place? This is how the libraries refuse a setting. Round 10 showed it to be right in an if: a control. | PASS |  |
+| `nan_form_less` | is `x < y` with a NaN false in each place? Round 9 showed it to be right as a condition, and round 8 wrong as a value: a control. | PASS |  |
+| `nan_is_number_optimized` | in optimized code, is `d := x - x; return d == d;` false for a NaN and for both infinities, and true for numbers? audio-plugin's is_number is that, inlined and with no context. An optimizer that takes x - x for 0 would break it. | PASS |  |
+
+### Round 11: enum members joined as numbers
+
+Prepared, not yet run on the official compiler. One file for each form, as a refused one doesn't compile.
+
+| Probe | Asks | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `joined_flags_declared` | does `flags := cast(u32) E.A \| cast(u32) E.B \| ...` compile, with members of an enum? Round 10 stopped at such a line in audio-plugin's host/module.jai:434. | PASS |  |
+| `joined_flags_returned` | does `return cast(u32) F.A \| cast(u32) F.B \| ...` compile, where F is the enum by another name? Round 10 stopped at such a line in audio-plugin's vst3/module.jai:1051. | PASS |  |
+| `joined_flags_two_added` | does `if x flags \|= cast(u32) E.A \| cast(u32) E.B;` compile? git2's module.jai has that (1690, 4459). | PASS |  |
+| `joined_flags_three_added` | does `if x flags \|= cast(u32) E.A \| cast(u32) E.B \| cast(u32) E.C;` compile? git2's module.jai has that (4460). | PASS |  |
+| `joined_flags_one_at_a_time` | does `flags := cast(u32) E.A; flags \|= cast(u32) E.B;` compile? audio-plugin has it now in place of the joined form: a control. | PASS |  |
+| `joined_flags_in_parentheses` | does `(cast(u32) E.A) \| (cast(u32) E.B)` compile? It would be the smaller change, if the joined form is refused because the cast takes in what follows. | PASS |  |
+
+### Round 11: uniform, and the new build's test runner
+
+Prepared, not yet run on the official compiler. `test_runner_process` loads the build's own files, unchanged, from `helpers/test_runner/` (ci/build-switch at 091b089). It ends processes that it started itself: see its first lines.
+
+| Probe | Asks | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `cast_before_shift` | which comes first in `cast(u64)a << 9`, the cast or the shift? On Jacket the shift does, in a's own type, and bits are lost. uniform's | @CBS@ |  |
+| `custom_allocator_modes` | does an allocator procedure of our own work as uniform's scratch memory does: called for ALLOCATE, RESIZE and FREE with these five | @CAM@ |  |
+| `test_runner_process` | does the new build's test runner work in a compiled program here? Several threads each start tests with posix_spawn, each in a process group of its own, wait with waitid without | PASS: 31 of 31 |  |
 
 ### Round 11: Math, and float constants
 
@@ -607,6 +648,42 @@ Each `math_<procedure>_<type>` prints the bits of some results, and how many uni
 | `math_sqrt_float64` | how far is `sqrt` from the right answer, for float64? | INFO: 11 of 11 are the nearest, the farthest is 0 units off |  |
 | `math_tan_float32` | how far is `tan` from the right answer, for float32? | INFO: 15 of 19 are the nearest, the farthest is 1 units off |  |
 | `math_tan_float64` | how far is `tan` from the right answer, for float64? | INFO: 15 of 19 are the nearest, the farthest is 1 units off |  |
+
+### Round 11: what sqlite and its ORM rely on
+
+Prepared, not yet run on the official compiler: round 9 went without them. No round has tried `compiler_get_nodes`, which the ORM's filters and its check of `for transaction` are built on.
+`nodes_members` says which members and names are missing, all at once. The others then show whether the trees are what the ORM takes them for.
+
+| Probe | Asks | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `import_dir_in_module` | may a module found by name import a folder inside itself with `#import,dir`, and do that folder's names stay out of the program that imports the first? | PASS |  |
+| `note_on_struct_options` | does a struct's own note keep its options, and do a few notes after one member stay apart? | PASS |  |
+| `note_quoted_text` | may a note hold a quoted text with spaces and commas in it, and does type_info give it back unchanged, quotes and all? | PASS |  |
+| `constant_array_indexed` | can a constant array of u64 with values above 2^63, and a constant string, be indexed by a variable at run time? | PASS |  |
+| `inserted_hex_escape` | does a string literal in inserted code read \x22 and \xe9 as one byte each? | PASS |  |
+| `initializer_in_run` | does Type_Info_Struct.initializer work in #run, on memory from an array, so that a member's default can be looked at? | PASS |  |
+| `u64_arithmetic` | do u64 subtraction, addition and multiplication wrap, is >> on u64 unsigned, and may an int give the number of bits? | PASS |  |
+| `type_info_union` | does Type_Info_Struct say that a type is a union, as textual_flags & .UNION? | PASS |  |
+| `type_info_enum_internal` | does Type_Info_Enum have `internal_type` with `signed`, and `names` and `values` in the same order? | PASS |  |
+| `poly_kind_from_run` | can a polymorphic procedure choose its body by a constant enum that `#run` worked out from type info, and use a type that `#run` took out of type info? | PASS |  |
+| `poly_local_struct` | can a polymorphic procedure declare a struct of its own that holds a T, and see a *T as a pointer to it? | PASS |  |
+| `poly_recursive_insert` | can a polymorphic procedure whose body comes from `#insert #run` call itself for a struct that holds an array of itself? | PASS |  |
+| `vector3_members` | how many members does type_info show for Math's Vector3, and do any share memory? | INFO: 6 members, 3 of them over others |  |
+| `nodes_members` | do the compiler's syntax nodes have the members, kinds and operators that the ORM's filters (`#code it.age > 3`) and its check of `for transaction` read? | PASS |  |
+| `nodes_filter` | what tree does `#code it.age > least && it.name == "x"` give compiler_get_nodes? | PASS |  |
+| `nodes_text` | does Program_Print.print_expression write an expression back as code that can be inserted? | PASS: [((twice((p.x) + 1) * list[1]) - (p.y))] |  |
+| `nodes_caller` | does #caller_code of a macro give a procedure call with its arguments, as the ORM's `query` reads it? | PASS |  |
+| `nodes_body` | in a for_expansion, does `#run f(body)` see the loop's statements through compiler_get_nodes' second result, with names resolved to their declarations and types? | INFO: some nodes: 1 call, 2 uses of a local with a declaration, 0 with a type |  |
+| `code_default_constant` | may a constant hold a #code, be the default of a `$where: Code` parameter, and be told from a filter that was passed? | PASS |  |
+| `code_struct_parameter` | may a struct have `where: Code` as a parameter, so that a for_expansion over it can work with it while compiling? | PASS |  |
+| `report_at_place` | do the ways the ORM reports a mistake in a filter type-check: at a node's place, and at a file, line and character? | PASS |  |
+| `constant_procedure_minus_one` | may a constant be the address -1 cast to a procedure type, as SQLite's SQLITE_TRANSIENT is? | PASS |  |
+| `temporary_storage_of_its_own` | can a #c_call procedure give a fresh context temporary storage on the stack, as sqlite's does for SQL functions called with no Jai around? | PASS |  |
+| `nodes_subscript` | what does compiler_get_nodes give for `it.limits["cpu"]`, `it.sizes[2]` and `-3`? | PASS |  |
+| `table_api` | does Hash_Table have what the ORM uses for a `Table(string, T)` in JSON, also through a pointer to a table? | PASS |  |
+| `table_type_info` | can a program tell from type info that a type is a `Table(string, T)`, and what T is? | PASS |  |
+| `polymorph_alias` | can a polymorphic procedure of a named import be given a name of one's own, and be called by it? | PASS |  |
+| `constant_too_large` | can a macro tell that what it was given is a constant of 2^63 or more? | PASS |  |
 
 ## Reading the results
 
