@@ -1095,6 +1095,13 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             value := walk(w, args[0].expression);
             low := walk(w, args[1].expression);
             high := walk(w, args[2].expression);
+            if value.is_number || value.kind == .ENUM_LITERAL {
+                // It's written for each end, in the form that this one is stored in.
+                again := value;
+                if !unify(w, *value, *low, call) || !unify(w, *again, *high, call) return .{kind = .BAD};
+                for Operand.[value, again, low, high] if !need_order(w, *it, call, true) return .{kind = .BAD};
+                return condition(tprint("(% >= % AND % <= %)", value.text, low.text, again.text, high.text), call);
+            }
             if value.kind == .PARAMETER {
                 // It's bound once, so both ends have to be stored in the same way, and one that isn't just a number has the last word.
                 if !unify(w, *low, *high, call) return .{kind = .BAD};

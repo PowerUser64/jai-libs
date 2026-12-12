@@ -228,6 +228,16 @@ float32_compares_as_in_jai :: (t: *Test) {
     agree_as(t, db, rows, #code coalesce(0.2, it.v.f) == 0.2, #code true);
     agree_as(t, db, rows, #code is_same(it.f, 0.1), #code it.f == 0.1);
     agree_as(t, db, rows, #code coalesce(it.f, it.d) == 0.1, #code cast(float64) it.f == cast(float64) 0.1);    // A float64, as one of them is.
+    // A number between two columns is each one's own kind of float.
+    tenth: float64 = 0.1;
+    single: float32 = 0.1;
+    agree_as(t, db, rows, #code between(0.1, it.f, it.d),   #code single >= it.f && tenth <= it.d);
+    agree_as(t, db, rows, #code between(0.1, it.d, it.f),   #code tenth >= it.d && single <= it.f);
+    agree_as(t, db, rows, #code between(0.1, it.v.f, it.g), #code single >= it.f && single <= it.g);
+    agree_as(t, db, rows, #code between(0.1, it.f, it.v.g), #code single >= it.f && single <= it.g);
+    agree_as(t, db, rows, #code between(0.1, it.f, tenth),  #code single >= it.f);
+    agree_as(t, db, rows, #code between(5, it.n, it.js_n),  #code 5 >= it.n && 5 <= it.js_n);
+    agree_as(t, db, rows, #code between(.LARGE, it.size, it.v.number), #code Agree_Size.LARGE >= it.size && Agree_Size.LARGE <= it.size);
     small: u16 = 3;
     agree_as(t, db, rows, #code it.v.f < small, #code it.f < 3);
     agree_as(t, db, rows, #code it.f < small,   #code it.f < 3);
