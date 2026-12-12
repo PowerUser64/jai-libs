@@ -173,6 +173,63 @@ int main(int argc, char **argv)
         stream.writeBlock(sum);
         if (check_ogg({{&stream, true}, {&stream, false}, Kept(&stream)}) != AUDIO_LOST) wrong("OPUS_OPUS", "changed audio with a right checksum wasn't seen");
     }
+    auto compared = [](EditStream &stream) { return Compared{{&stream, true}, {&stream, false}, Kept(&stream)}; };
+    // An encrypted MP4's table of positions (saio), which nobody corrects
+    {
+        auto box = [](const std::string &type, const std::string &contents) {
+            ByteVector size = ByteVector::fromUInt((unsigned int) contents.size() + 8);
+            return std::string(size.data(), 4) + type + contents;
+        };
+        std::string place(4, '\0');
+        for (int round = 0; round < 2; round++) { // The second time with the right position
+            std::string moov = box("moov", box("trak", box("mdia", box("minf", box("stbl", box("saio", std::string("\0\0\0\0\0\0\0\1", 8) + place))))));
+            ByteVector at = ByteVector::fromUInt((unsigned int) moov.size() + 8);
+            place.assign(at.data(), 4);
+            if (!round) continue;
+            std::string data = moov + box("mdat", std::string(300, '\xAB'));
+            EditStream stream(data.data(), data.size());
+            if (!check_mp4(compared(stream)).empty()) wrong("saio", "something wrong with the file as it is");
+            stream.insert(ByteVector("\0\0\0\x0c" "free" "\0\0\0\0", 12), 8, 0);
+            stream.seek(0);
+            stream.writeBlock(ByteVector::fromUInt((unsigned int) moov.size() + 12));
+            if (check_mp4(compared(stream)) != NOT_FOUND) wrong("saio", "a position that's wrong wasn't seen");
+        }
+    }
+    // Ogg: a page with a wrong number and a right checksum, a page with a wrong checksum, and other header packets
+    for (int damage = 0; damage < 3; damage++) {
+        std::string data = load(source, "VORBIS_OGG");
+        size_t page = damage == 2 ? data.find("OggS", 4) : data.rfind("OggS"), next = data.find("OggS", page + 4);
+        if (next == std::string::npos) next = data.size();
+        EditStream stream(data.data(), data.size());
+        if (damage == 2) {
+            size_t comments = data.find("\x03vorbis", page), setup = data.find("\x05vorbis", page);
+            for (size_t at : {comments + 12, setup + 30}) {
+                stream.seek((offset_t) at);
+                stream.writeBlock(ByteVector(1, (char) ~data[at]));
+            }
+        } else {
+            stream.seek((offset_t) page + (damage ? 22 : 18));
+            stream.writeBlock(ByteVector(1, (char) (data[page + (damage ? 22 : 18)] + 1)));
+        }
+        if (damage != 1) {
+            stream.seek((offset_t) page);
+            ByteVector sum = ByteVector::fromUInt(ogg_checksum(stream.readBlock(next - page)), false);
+            stream.seek((offset_t) page + 22);
+            stream.writeBlock(sum);
+        }
+        std::string problem = check_ogg(compared(stream));
+        if (damage == 0 && problem != BROKEN) wrong("VORBIS_OGG", "a wrong page number wasn't seen");
+        if (damage == 1 && problem != BROKEN) wrong("VORBIS_OGG", "a wrong checksum wasn't seen");
+        if (damage == 2 && problem != AUDIO_LOST) wrong("VORBIS_OGG", "other header packets weren't seen");
+    }
+    // FLAC: the block that says how the audio is coded
+    {
+        std::string data = std::string("fLaC\x80\0\0\x22", 8) + std::string(34, '\1') + std::string(500, '\xAB');
+        EditStream stream(data.data(), data.size());
+        stream.seek(20);
+        stream.writeBlock(ByteVector(1, 'x'));
+        if (check_flac(compared(stream)).empty()) wrong("FLAC", "a changed STREAMINFO wasn't seen");
+    }
     if (failures) return 1;
     printf("layout_check_test: %d ways to damage audio in %d files, all seen\n", seen, (int) (sizeof SAMPLES / sizeof *SAMPLES));
     return 0;

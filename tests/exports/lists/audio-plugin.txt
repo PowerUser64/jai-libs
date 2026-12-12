@@ -257,6 +257,7 @@ Ui_Event_Kind
 Ui_Text_Style
 UnregisterClassW windows
 UpdateWindow windows
+VIEW_SIZABLE macos
 WHEEL_STEP
 WM_DESTROY windows
 WM_DPICHANGED windows
@@ -369,6 +370,7 @@ objc_getProtocol macos
 objc_lib macos
 objc_lookUpClass macos
 objc_msgSend macos
+objc_msgSend_stret macos
 objc_registerClassPair macos
 objc_registerProtocol macos
 object_getClass macos
@@ -395,6 +397,7 @@ send macos
 send_bool macos
 send_convert_point macos
 send_f64 macos
+send_for_rect macos
 send_point macos
 send_rect macos
 send_s8 macos
@@ -406,6 +409,7 @@ set_param
 show_window
 slider
 system_scale_changed
+take_view_size
 take_window_size
 text_scale
 text_width
@@ -415,6 +419,7 @@ user32 windows
 user_scale
 user_scale_path
 values_changed
+view_size_after
 visible_params
 wide windows
 x11 (a variable) linux
@@ -512,6 +517,7 @@ StretchDIBits windows
 TranslateMessage windows
 UnregisterClassW windows
 UpdateWindow windows
+VIEW_SIZABLE macos
 Vst3_Class_Description
 Vst3_Instance
 Vst3_Instance_State
@@ -558,6 +564,8 @@ X_ZPIXMAP linux
 Xsettings_Manager linux
 activate_sidechain
 appkit macos
+au_stream_format macos
+autoresizing_mask macos
 clap_preset_metadata
 clap_preset_provider_made
 clap_presets_refuse_location
@@ -568,15 +576,20 @@ class_addProtocol macos
 class_conformsToProtocol macos
 class_getInstanceVariable macos
 class_info_name macos
+clear_transport macos
 close
 close_editor
 close_host_window linux
 cls macos
+connect_sidechain macos
+connect_unit macos
 control
 core_graphics macos
+count_size_changes macos
 create_lv2_plugin
 create_plugin
 editor_view_scales macos
+element_name macos
 ensure_application macos
 factory_presets (a variable) macos
 find_editor_child linux
@@ -649,6 +662,7 @@ send macos
 send_bool macos
 send_convert_point macos
 send_f64 macos
+send_for_rect macos
 send_frame_height macos
 send_lv2_midi
 send_midi
@@ -659,19 +673,24 @@ send_rect macos
 send_s8 macos
 send_size macos
 send_transport
+set_container_size macos
 set_control
 set_param
 set_param_now macos
 set_present_preset macos
 set_transport
+set_view_size macos
 set_x_resources linux
 set_xsettings linux
 start_xsettings_manager linux
+stop_counting_sizes macos
 stop_xsettings_manager linux
 text_to_value
+tick_view macos
 user32 windows
 value_strings macos
 value_to_text
+view_size macos
 wide windows
 x11 (a variable) linux
 x_event_atom linux

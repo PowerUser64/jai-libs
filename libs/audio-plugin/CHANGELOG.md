@@ -11,6 +11,7 @@ Only what can break a program, newest first. Versions are those of the packages.
 - **Hosts can resize every editor** on Linux and Windows in CLAP and VST3, and what's in it scales. Before, only those with `EDITOR_LIMITS` could be resized.
 - **LV2 editors follow the display's scale.** On Linux and Windows they were always at 100%.
 - **What a host sends is checked:** a NaN doesn't change a parameter, the typed text "nan" is refused, and velocities, sample rates and tempos have limits. Nothing has to change in a plugin.
+- **Audio Units need an audio-unit newer than 0.1.0.** With an older one, the build stops and says so. They have the host's tempo and position, a sidechain, and editors with `EDITOR_LIMITS` that the host can resize. A plugin with a sidechain has a second input now.
 
 ## 0.1.0-3
 

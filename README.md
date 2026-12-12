@@ -50,7 +50,7 @@ The results are for the code in this repository, whose newest changes can be unt
 
 | Library | Status | Notes | Official | Notes | What it is |
 |---|:---:|---|:---:|---|---|
-| [audio-unit](bindings/audio-unit/) | 🟡 | Covers what plugins need, and no more. Not all of it is compared with Apple's SDK. | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
+| [audio-unit](bindings/audio-unit/) | 🟢 | Covers what plugins need, and no more. | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
 | [blake3](bindings/blake3/) | 🟢 | - | ✅ | Hashes match the published test vectors. Packages up to 1.8.9-2 don't link. | BLAKE3 hashing, MACs and key derivation |
 | [box2d](bindings/box2d/) | 🟢 | - | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. | Box2D 2D rigid-body physics |
 | [chromaprint](bindings/chromaprint/) | 🟢 | - | ✅ | Fingerprints are exactly the reference program's. Not the package. | Chromaprint audio fingerprinting |
@@ -72,7 +72,7 @@ The results are for the code in this repository, whose newest changes can be unt
 | [sodium](bindings/sodium/) | 🟢 | - | ✅ | Matches published test vectors. | libsodium encryption, signatures, key exchange and password hashing |
 | [soloud](bindings/soloud/) | 🟡 | 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). Both are SoLoud's own bugs. | ✅ | Mixes to memory and files. Real audio devices are untested. Not the package. | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | - | ✅ | Resamples correctly between five pairs of rates. Not the package. | libsoxr sample-rate conversion |
-| [sqlite](bindings/sqlite/) | 🟡 | SQLite itself is solid. **Don't use the ORM of packages up to 3.54.1-1 for data you can't lose.** [Its bugs](bindings/sqlite/README.md#breaking-changes) are fixed here. | ⚠️ | SQLite, vector search and nearly all of the ORM work. The ORM's latest changes and one of its test files are untested. Some filters need a variable for constants below zero. | SQLite, with an ORM, full-text search and user functions |
+| [sqlite](bindings/sqlite/) | 🟢 | **Coming from 3.54.1-1, [read what changed](bindings/sqlite/README.md#breaking-changes):** its ORM could lose data. The ORM is new, so back up before you change a schema. When you ask it to, it adds tables, columns and indexes. Any other change to a table is a migration that you write, and the README has the steps. | ⚠️ | SQLite, vector search and nearly all of the ORM work. The ORM's latest changes and one of its test files are untested. Some filters need a variable for constants below zero. | SQLite, with an ORM, full-text search and user functions |
 | [taglib](bindings/taglib/) | 🟢 | A crash or a power cut in the middle of a save can still break the file. | ✅ | Works for MP3, WAV and FLAC files. Other formats are untested, and so is 2.3.2-3, which saves in another way. | TagLib audio metadata reading and writing |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | - | ✅ | Parses as the grammars' own test files say. | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
 | [vst3](bindings/vst3/) | 🟢 | The types of procedures' parameters are checked only by reading. | ✅ | Sizes, offsets and IDs are C's. Not the package. | VST3 C API, as Jai types |
@@ -83,12 +83,12 @@ The results are for the code in this repository, whose newest changes can be unt
 
 | Library | Status | Notes | Official | Notes | What it is |
 |---|:---:|---|:---:|---|---|
-| [audio-plugin](libs/audio-plugin/) | 🟡 | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. On some Linux desktops editors come up small, and their menu has a choice of size, which is untested in DAWs. Audio Units lack transport, sidechain and resizing. | ⚠️ | The gain example works as CLAP, VST3 and LV2. Other plugins, editor windows and real DAWs are untested. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
+| [audio-plugin](libs/audio-plugin/) | 🟡 | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. On some Linux desktops editors come up small, and their menu has a choice of size, which is untested in DAWs. | ⚠️ | The gain example works as CLAP, VST3 and LV2. Other plugins, editor windows and real DAWs are untested. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
 | [dsp](libs/dsp/) | 🟢 | - | ✅ | All examples and tests give the right results. Not the package. | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
 | [font](libs/font/) | 🟢 | - | ✅ | Draws nearly the same pixels as FreeType, and exactly those of the stored images. | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | - | ✅ | Messages and files are right byte for byte. Not the package. | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
 | [realtime](libs/realtime/) | 🟢 | - | ✅ | Ten million numbers pass between threads in order. Not the package. | Lock-free building blocks for audio threads |
-| [shell](libs/shell/) | 🟢 | The package, 0.1.0, is an older and larger library with another API. | ✅ | Commands, pipes, redirection, timeouts and text commands work. Ending process trees, named pipes, `fork`, an ignored SIGCHLD and sharing a job between threads are untested. | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
+| [shell](libs/shell/) | 🟢 | - | ✅ | Commands, pipes, redirection, timeouts and text commands work. Ending process trees, named pipes, `fork`, an ignored SIGCHLD and sharing a job between threads are untested. | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
 | [testkit](libs/testkit/) | 🟡 | Made for this repository's own tests, so its API can change with them. | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. | Shared test helpers |
 | [uniform](libs/uniform/) | 🟢 | - | ✅ | Its answers are RE2's. | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
 

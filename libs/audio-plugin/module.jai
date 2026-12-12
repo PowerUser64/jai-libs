@@ -125,8 +125,8 @@ Process_Block :: struct {
     instance: *Plugin_Instance; // for [report_latency]
 }
 
-// Where the host's timeline is. A host that says nothing leaves `known` false and everything else zero, as do LV2 and
-// Audio Units, whose adapters don't read it yet. `has_...` says which parts the host gave.
+// Where the host's timeline is. A host that says nothing leaves `known` false and everything else zero, as does LV2,
+// whose adapter doesn't read it yet. `has_...` says which parts the host gave.
 Plugin_Transport :: struct {
     known: bool;                // the host gave a transport at all, for this block
     playing: bool;
