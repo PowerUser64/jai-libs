@@ -49,6 +49,7 @@
 #import "realtime";
 #import "shell";
 #import "testkit";
+#import "uniform";
 
 // After the libraries: when two modules export a type of the same name, the first import silently wins, so a library
 // exporting an Event of its own would win here and break the Input check in main.
@@ -118,6 +119,7 @@ main :: () {
     check(whisper_version().count > 0, "whisper_version");
     check(zstd_version().count > 0, "zstd_version");
     check(dsp_version().count > 0, "dsp_version");
+    check(uniform_version().count > 0, "uniform_version");
     check(font_version().count > 0, "font_version");
     check(midi_version().count > 0, "midi_version");
     check(realtime_version().count > 0, "realtime_version");

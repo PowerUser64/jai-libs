@@ -294,16 +294,21 @@ vtable :: (methods: Vst3_Methods($V, $T)) -> V {
 // The `Outer` object whose field `field` is at `inner`: for an object with several interfaces, the object from an
 // interface's `this`. `owner_of(this, My_Plugin, "processor")` for a `processor: Vst3.IAudioProcessor` field.
 owner_of :: (inner: *$I, $Outer: Type, $field: string) -> *Outer #no_context {
-    return cast(*Outer) ((cast(*u8) inner) - #run start_of(type_info(Outer), field));
+    return cast(*Outer) ((cast(*u8) inner) - #run start_of(Outer, field, size_of(I)));
 } @UseResult
 
 #scope_file
 
-// Where a struct's member starts. The official compiler has no offset_of.
-start_of :: (info: *Type_Info_Struct, field: string) -> int {
-    for info.members if it.name == field return it.offset_in_bytes;
-    assert(false, "vst3.owner_of: % has no member %", info.name, field);
-    return 0;
+// Where a member starts, also one that comes from a `using`. The official compiler has no offset_of.
+start_of :: ($Outer: Type, $field: string, size: int) -> int {
+    outer: Outer = ---;
+    memset(*outer, 0, size_of(Outer));
+    at: *u8;
+    #insert -> string { return tprint("at = cast(*u8) *outer.%;", field); }
+    start := at - cast(*u8) *outer;
+    // A `using` of a pointer leads elsewhere.
+    assert(start >= 0 && start + size <= size_of(Outer), "vst3.owner_of: %.% isn't in the object", Outer, field);
+    return start;
 }
 
 hex8 :: (v: u32) -> string {

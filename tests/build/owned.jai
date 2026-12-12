@@ -18,13 +18,13 @@
 #if OS == .WINDOWS #load "../../build_new/owned_windows.jai";
 else               #load "../../build_new/owned_posix.jai";
 #load "../../build_new/install.jai";
+#load "../../build_new/signals.jai";
 #load "../../build_new/lock.jai";
 
 #run {
     set_build_options_dc(.{do_output = false});
     requests();
     names();
-    groups();
     manifests();
     words := get_build_options().compile_time_command_line;
     if words.count == 2 && words[0] == "real" really(words[1]);
@@ -47,7 +47,7 @@ check :: (ok: bool, what: string, args: ..Any) {
 TOKEN :: "0123456789abcdef";
 
 token_for :: (place: Place) -> string {
-    if place == .LIB_STALE_LOCK || place == .BUILD_STALE_LOCK return "7";
+    if place == .LIB_STALE_LOCK return "7";
     if place == .UNPACKING || place == .RUN return TOKEN;
     return "";
 }
@@ -55,7 +55,7 @@ token_for :: (place: Place) -> string {
 // Every place, so that a new or changed one has to be looked at here.
 EXPECTED :: string.[
     "LIB", "lib/#", "LIB_BEFORE_BUILD", "lib/#.before-build", "LIB_AFTER_BUILD", "lib/#.after-build", "LIB_LOCK", "lib/#.lock", "LIB_STALE_LOCK", "lib/#.lock.stale-7",
-    "UNPACKING", "lib/#.unpacking-0123456789abcdef", "EXAMPLE_FILES", "examples", "BUILD_LOCK", ".build/new-build.lock", "BUILD_STALE_LOCK", ".build/new-build.lock.stale-7",
+    "UNPACKING", "lib/#.unpacking-0123456789abcdef", "EXAMPLE_FILES", "examples",
     "RUN", ".build/r-0123456789abcdef", "RESULTS", ".build/results",
 ];
 
@@ -82,13 +82,13 @@ requests :: () {
 
         for string.["", "/", ".", "..", "bindings", "bindings/", "bindings/..", "bindings/.", "bindings/a/", "bindings/a/..", "bindings/a/../..", "../repo/bindings/a", "bindings//a", "/bindings/a",
                     "people/someone", "tests/build", ".build/a", "bindings/a b", "bindings/a\\b", "bindings/C:", "bindings/~", "bindings/*", "Bindings/a", "bindings/a/examples/b", "bindings/a.b"]
-            if place != .RESULTS for doing: Doing.[.WRITE, .CLEAR] check(request_problem(owned(it, place, token_for(place)), doing, "").count > 0, "the library \"%\" isn't one", it);
+            if place != .RESULTS && (place != .RUN || it.count) for doing: Doing.[.WRITE, .CLEAR] check(request_problem(owned(it, place, token_for(place)), doing, "").count > 0, "the library \"%\" isn't one", it);
         if place == .RESULTS check(request_problem(owned("bindings/a", place), .WRITE, "").count > 0, "the results aren't in a library");
     }
-    for string.["", "0", "-1", "x", "7/..", "..", "../7", " 7", "7 "] for place: Place.[.LIB_STALE_LOCK, .BUILD_STALE_LOCK] check(request_problem(owned("bindings/a", place, it), .CLEAR, "").count > 0, "a stale lock of process \"%\"", it);
+    for string.["", "0", "-1", "x", "7/..", "..", "../7", " 7", "7 "] for place: Place.[.LIB_STALE_LOCK] check(request_problem(owned("bindings/a", place, it), .CLEAR, "").count > 0, "a stale lock of process \"%\"", it);
     for string.["", "7", "..", "0123456789abcde", "0123456789abcdef0", "0123456789abcdeF", "0123456789abcde/", "../../../../../a", "0123456789abcd.."]
         for place: Place.[.UNPACKING, .RUN] check(request_problem(owned("bindings/a", place, it), .CLEAR, "").count > 0, "a run called \"%\"", it);
-    for place: Place.[.LIB, .LIB_LOCK, .BUILD_LOCK, .EXAMPLE_FILES] check(request_problem(owned("bindings/a", place, "7"), .WRITE, "").count > 0, "% has no token", place);
+    for place: Place.[.LIB, .LIB_LOCK, .EXAMPLE_FILES] check(request_problem(owned("bindings/a", place, "7"), .WRITE, "").count > 0, "% has no token", place);
     check(request_problem(owned("bindings/a", cast(Place) 99), .CLEAR, "").count > 0, "a place that isn't one");
 
     // In examples, only compiled Faust programs, for this platform, and their record.
@@ -113,12 +113,6 @@ names :: () {
     for string.["/a/b", "/a/b/c", "/a/b/c/d"] check(is_in(it, "/a/b"), "% is in /a/b", it);
     for string.["/a", "/a/bc", "/", "/a/c/b", ""] check(!is_in(it, "/a/b"), "% isn't in /a/b", it);
     check(same_owner(5, "m", 5, "m") && !same_owner(5, "m", 6, "m") && !same_owner(5, "m", 5, "n"), "a lock's owner is its process and its machine");
-}
-
-// A signal to the wrong group would reach this build, or every process that the user has.
-groups :: () {
-    for string.["", "0", "1", "-1", "-5", " ", "x", "12 13", "12x", "1e3", "99999999999", "2147483648", "000", "001", "777"] check(group_to_stop(it, 777) == 0, "\"%\" names no group to stop", it);
-    check(group_to_stop("4321\n", 777) == 4321 && group_to_stop("2", 777) == 2 && group_to_stop("2147483647", 777) == 2147483647, "what a test writes");
 }
 
 manifests :: () {
@@ -188,7 +182,14 @@ really :: (temporary: string) {
     check(tokens_of(library, .RUN).count == 2, "two runs, and a folder that isn't one: %", tokens_of(library, .RUN));
     clear_place(owned(library, .RUN, "fedcba9876543210"));
 
+    in_repository := owned("", .RUN, TOKEN);
+    check(make_problem(in_repository) == "" && write_file(in_repository, "a", "a") == "" && path_of(in_repository, "a") == tprint("%/.build/r-%/a", owned_root, TOKEN) && clear_place(in_repository) == "", "a run can be in the repository itself");
+
     moving(run);
+    one_at_a_time();
+    holding(run);
+    #if OS != .WINDOWS { without_permission(run); short_of_space(run); }
+    many_files(run);
     installing();
     listed_only();
     links(run, in_library);
@@ -218,6 +219,92 @@ moving :: (run: Owned) {
     check(move_place(lib, owned("", .RESULTS)).count > 0, "nor to one that isn't cleared");
     clear_place(before);
     clear_place(lib);
+}
+
+one_at_a_time :: () {
+    for where: string.[library, ""] {
+        lock, got, problem := lock_run(where);
+        check(got == .HELD && problem == "", "a run locks \"%\": %", where, problem);
+        another, another_got, another_problem := lock_run(where);
+        check(another_got == .TAKEN && holds(another_problem, "another run"), "and a second one can't: %", another_problem);
+        unlock(lock);
+        another, another_got, another_problem = lock_run(where);
+        check(another_got == .HELD, "until it's done: %", another_problem);
+        unlock(another);
+    }
+}
+
+// What a program is given to write in is the open folder, whatever its name leads to since.
+holding :: (run: Owned) {
+    make_problem(run);
+    make_folders(run, "p");
+    held, problem := hold_folder(run, "p");
+    check(problem == "", "a folder is held: %", problem);
+    put(tprint("%/a", held.path), "a");
+    check(text_of(path_of(run, "p/a")) == "a", "what's written there is in it");
+    #if OS == .LINUX {
+        check(file_move(path_of(run, "p"), path_of(run, "moved")), "moving it away");
+        make_link(outside, path_of(run, "p"), folder = true);
+        put(tprint("%/b", held.path), "b");
+        check(text_of(path_of(run, "moved/b")) == "b" && !file_exists(tprint("%/b", outside)), "also when a link has taken its place: it goes to the folder, and not where the link leads");
+        check(kind_of(run, "p") == .LINK, "which is seen afterwards");
+    }
+    #if OS == .WINDOWS check(!file_move(path_of(run, "p"), path_of(run, "moved")), "it can't be moved away");
+    release_folder(*held);
+    nothing, nothing_problem := hold_folder(run, "nothing");
+    check(nothing_problem.count > 0, "what isn't there can't be held");
+    check(clear_place(run) == "", "and when it's let go, it can be cleared");
+}
+
+#if OS != .WINDOWS {
+    libc_for_limits :: #system_library "libc";
+    c_chmod_test :: (path: *u8, mode: u32) -> s32 #foreign libc_for_limits "chmod";
+    c_getrlimit  :: (what: s32, limit: *[2] u64) -> s32 #foreign libc_for_limits "getrlimit";
+    c_setrlimit  :: (what: s32, limit: *[2] u64) -> s32 #foreign libc_for_limits "setrlimit";
+    c_signal     :: (signal: s32, handler: *void) -> *void #foreign libc_for_limits "signal";
+
+    without_permission :: (run: Owned) {
+        for mode: u32.[0, 0x140, 0x80] {   // nothing, 0500, 0200
+            make_folders_of(run, "a/b");
+            write_file(run, "a/b/x", "x");
+            write_file(run, "a/y", "y");
+            for string.["a/b", "a"] c_chmod_test(temp_c_string(path_of(run, it)), mode);
+            check(clear_place(run) == "" && !file_exists(path_of(run)), "folders with permissions % are cleared", mode);
+        }
+    }
+
+    // A file that can't be written whole, as on a full disk: here, as this process may only write so much. The old one stays, and nothing is left beside it.
+    short_of_space :: (run: Owned) {
+        make_problem(run);
+        write_file(run, "a", "old");
+        FILE_SIZE :: 1;
+        TOO_LARGE :: 25;       // SIGXFSZ
+        before, small: [2] u64;
+        c_getrlimit(FILE_SIZE, *before);
+        small = before;
+        small[0] = 1000;
+        long := talloc_string(5000);
+        for i: 0..long.count-1 long[i] = #char "x";
+        IGNORE := cast(*void) 1;
+        was := c_signal(TOO_LARGE, IGNORE);
+        c_setrlimit(FILE_SIZE, *small);
+        problem := write_file(run, "a", long);
+        c_setrlimit(FILE_SIZE, *before);
+        c_signal(TOO_LARGE, was);
+        check(holds(problem, "is the disk full"), "a file that can't be written whole is a problem: %", problem);
+        check(text_of(path_of(run, "a")) == "old" && names_beside(path_of(run, "a")) == 1, "the old one stays, with nothing beside it: %", entries_in(path_of(run)));
+        check(write_file(run, "a", long) == "" && text_of(path_of(run, "a")) == long, "and with room it's written");
+        clear_place(run);
+    }
+}
+
+// Not slower for each file the more there are: a compiler may count the steps of compile-time code, and stop the build.
+many_files :: (run: Owned) {
+    make_folders_of(run, "t");
+    COUNT :: 6000;
+    folder := path_of(run, "t");
+    for 1..COUNT write_entire_file(tprint("%/file_with_a_usual_name_%", folder, (it * 7919) % COUNT), "");
+    check(clear_place(run) == "" && !file_exists(folder), "% files are cleared", COUNT);
 }
 
 // Old files and new ones: all of one or all of the other.
@@ -272,6 +359,19 @@ installing :: () {
     move_file(unpacking, "new/more/a.h", lib, "more/a.h");
     check(put_old_files_back(unpacking, lib, "libx.a") == "", "old files are put back over new ones");
     is_old(lib, "after that");
+
+    // One can't go back: then the archive doesn't either, and nothing that's aside is lost.
+    set_up(lib, unpacking);
+    make_folders(unpacking, OLD_FILES);
+    for OLD move_file(lib, it, unpacking, tprint("%/%", OLD_FILES, it));
+    put(path_of(lib, "more/a.h/mine.txt"), "mine");
+    for 1..2 {
+        check(holds(put_old_files_back(unpacking, lib, "libx.a"), "in the way"), "try %: a folder is in the way of an old file", it);
+        check(kind_of(lib, "libx.a") == .NOTHING && text_of(path_of(unpacking, "old/libx.a")) == "old" && text_of(path_of(unpacking, "old/more/a.h")) == "old" && text_of(path_of(lib, "more/a.h/mine.txt")) == "mine", "the archive and that file stay aside, and the folder stays too");
+    }
+    clear_place(lib);
+    make_problem(lib);
+    check(put_old_files_back(unpacking, lib, "libx.a") == "" && text_of(path_of(lib, "libx.a")) == "old" && text_of(path_of(lib, "more/a.h")) == "old", "with the folder gone, they go back");
     clear_place(lib);
     clear_place(unpacking);
 }
@@ -308,7 +408,7 @@ links :: (run: Owned, in_library: string) {
     check(clear_place(run) == "" && !file_exists(at_run), "a place with links in it is cleared, and they go themselves");
 
     // A link at each step of the way. What was there is moved aside, so the link hides it.
-    for step: string.["bindings", "bindings/a", "bindings/a/lib", "bindings/a/.build", "place"] for place: Place.[.LIB, .UNPACKING, .LIB_LOCK, .RUN, .BUILD_LOCK] {
+    for step: string.["bindings", "bindings/a", "bindings/a/lib", "bindings/a/.build", "place"] for place: Place.[.LIB, .UNPACKING, .LIB_LOCK, .RUN] {
         o := owned(library, place, token_for(place));
         below := ifx step == "place" then tprint("%/%", library, place_path(o)) else step;
         if step == "bindings/a/lib" && !begins(place_path(o), "lib/") continue;
@@ -337,6 +437,14 @@ links :: (run: Owned, in_library: string) {
     make_folders_of(run, "home/someone");
     set_environment(HOME_VARIABLES[0], path_of(run, "home/someone"));
     check(holds(clear_place(run), "home folder") && kind_of(run, "home/someone") == .FOLDER, "a place that holds the home folder stays");
+    #if OS != .WINDOWS {
+        // One that can't be found out about: in a folder that nobody may look into.
+        put(tprint("%/locked/home/mine.txt", base), "mine");
+        c_chmod_test(temp_c_string(tprint("%/locked", base)), 0);
+        set_environment(HOME_VARIABLES[0], tprint("%/locked/home", base));
+        check(holds(clear_place(run), "home folder") && kind_of(run, "home/someone") == .FOLDER, "with a home folder that can't be found, nothing is cleared");
+        c_chmod_test(temp_c_string(tprint("%/locked", base)), 0x1ff);
+    }
     set_environment(HOME_VARIABLES[0], path_of(run, "no/such/home"));
     check(clear_place(run) == "", "a home that isn't there keeps nothing");
     set_environment(HOME_VARIABLES[0], home);

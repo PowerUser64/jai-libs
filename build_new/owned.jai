@@ -13,10 +13,11 @@
 // its kin: owned_posix.jai), so it acts in that folder wherever that is now, and a link is removed or replaced itself. On Windows there's no such call that's documented for
 // this, so each folder on the way is held open so that nobody can rename or delete it, until the work in it is done (owned_windows.jai).
 //
-// What's left is what programs write for the build at a path: the compiler, the programs that download and unpack, and the tests. They get a folder that was made just before, with a name that can't be
-// guessed. But a process that can already change this repository could look for it, and swap it for a link before the program opens its files. Processes that a test
-// leaves running are the ones to expect, so they're ended after each test, before anything is compiled or deleted. One that makes a session of its own gets
-// away, and so does what an example leaves running. If one of those won that race, the compiler, or one of those programs, would write where its link leads, over a file with the same name there.
+// Some programs write for the build at a path: the compiler, curl, tar, and the tests. They get a folder that was made just before, with a name that can't be guessed, and the build holds it
+// open while they work (hold_folder). On Linux the compiler, curl and tar are given the path of the open folder itself, /proc/<this process>/fd/<number>, and on Windows a held folder can't be renamed or
+// deleted, so what they write goes there whatever becomes of the name. Macs have neither. There, and for a folder inside the one that's held, a process that can already change this repository
+// could put a link in its place first, and they would write where that leads, over a file with the same name. The build looks afterwards, and says so if it finds one. Processes that a test leaves running
+// are the ones to expect, so they're ended after each test. One that makes a session of its own gets away, and so does what an example leaves running.
 
 Place :: enum {
     LIB;                // lib/<platform>: what's published, or was built here
@@ -26,14 +27,12 @@ Place :: enum {
     LIB_STALE_LOCK;     // lib/<platform>.lock.stale-<process>: a lock taken over
     UNPACKING;          // lib/<platform>.unpacking-<token>: a download
     EXAMPLE_FILES;      // examples: audio-plugin's compiled Faust programs, in folders called faust/lib. The rest there is in git
-    BUILD_LOCK;         // .build/new-build.lock: one run of this build on a library
-    BUILD_STALE_LOCK;   // .build/new-build.lock.stale-<process>
-    RUN;                // .build/r-<token>: the programs of one run, and its tests' files
+    RUN;                // .build/r-<token>: the programs of one run, and its tests' files. In the library, or in the repository when that can't be written
     RESULTS;            // .build/results, in the repository itself
 }
 
 Owned :: struct {
-    library: string;    // its folder in the repository, such as bindings/zstd. "" for RESULTS
+    library: string;    // its folder in the repository, such as bindings/zstd. "" for RESULTS, and for a RUN in the repository's own .build
     place: Place;
     token: string;      // the process of a stale lock, or the token of an unpacking or a run
 }
@@ -44,7 +43,7 @@ Doing :: enum { WRITE; CLEAR; }
 
 // Where a place is in its library. "" for a token that it can't have.
 place_path :: (o: Owned) -> string {
-    numbered := o.place == .LIB_STALE_LOCK || o.place == .BUILD_STALE_LOCK;
+    numbered := o.place == .LIB_STALE_LOCK;
     random   := o.place == .UNPACKING || o.place == .RUN;
     if numbered && whole_number(o.token) <= 0 return "";
     if random && !is_token(o.token) return "";
@@ -57,8 +56,6 @@ place_path :: (o: Owned) -> string {
         case .LIB_STALE_LOCK;   return tprint("lib/%.lock.stale-%", HOST, o.token);
         case .UNPACKING;        return tprint("lib/%.unpacking-%", HOST, o.token);
         case .EXAMPLE_FILES;    return "examples";
-        case .BUILD_LOCK;       return ".build/new-build.lock";
-        case .BUILD_STALE_LOCK; return tprint(".build/new-build.lock.stale-%", o.token);
         case .RUN;              return tprint(".build/r-%", o.token);
         case .RESULTS;          return ".build/results";
     }
@@ -71,7 +68,7 @@ request_problem :: (o: Owned, doing: Doing, name: string) -> string {
     if !where.count return "that isn't one of the build's places";
     if o.place == .RESULTS {
         if o.library.count return "the results aren't in a library";
-    } else {
+    } else if o.place != .RUN || o.library.count {
         group, library, two_parts := group_and_name(o.library);
         if !two_parts || !has(LIBRARY_GROUPS, group) || !is_plain_name(library) return tprint("\"%\" isn't a library's folder", o.library);
     }
@@ -144,7 +141,7 @@ path_of :: (o: Owned, name := "") -> string {
 // The places of one kind in a library that others have left, such as the runs that were killed.
 tokens_of :: (library: string, place: Place) -> [..] string {
     tokens: [..] string;
-    sample := owned(library, place, ifx place == .LIB_STALE_LOCK || place == .BUILD_STALE_LOCK then "1" else "0000000000000000");
+    sample := owned(library, place, ifx place == .LIB_STALE_LOCK then "1" else "0000000000000000");
     if request_problem(sample, .CLEAR, "").count return tokens;
     parent, last, problem := open_parent(sample, make = false);
     defer close_way(*parent);
@@ -274,6 +271,49 @@ delete_unlisted :: (library: string, listed: [] string) -> problem: string {
     return clear_folder(*inside, path_of(o), listed, "");
 }
 
+// ---- A folder for another program to write in ----
+
+Held_Folder :: struct { way: Way; path: string; }   // the path to give it
+
+// Holds a folder in a place open. Release it when the program is done, and then look whether it's still there.
+hold_folder :: (o: Owned, name := "") -> Held_Folder, problem: string {
+    h: Held_Folder;
+    problem: string;
+    h.way, problem = open_inside_place(o, name, make = false);
+    if problem.count { close_way(*h.way); return h, problem; }
+    h.path = path_of(o, name);
+    #if OS == .LINUX {
+        open_one := copy_string(tprint("/proc/%/fd/%", this_process(), top(*h.way).descriptor));
+        if link_at(open_one) == .LINK h.path = open_one;   // without /proc, the folder's own path
+    }
+    return h, "";
+}
+
+release_folder :: (h: *Held_Folder) { close_way(*h.way); }
+
+// ---- One run at a time ----
+
+RUN_LOCK :: "run.lock";      // a file in .build, which stays there
+
+Got :: enum { CAN_NOT; TAKEN; HELD; }
+
+// Locks the .build of a library, or of the repository for "", for as long as this process lives: the system lets go of it when the process ends, however it does. So nothing is ever left to take over,
+// from another container or machine either. CAN_NOT comes with the reason, such as a library that can't be written.
+lock_run :: (library: string) -> lock: Lock_Handle, got: Got, problem: string {
+    none: Lock_Handle;
+    way, last, problem := open_parent(owned(library, .RUN, "0000000000000000"), make = true);
+    defer close_way(*way);
+    if problem.count return none, .CAN_NOT, problem;
+    // A run that has just been killed can have a process that's still ending.
+    for attempt: 1..15 {
+        lock, got := lock_in(top(*way), RUN_LOCK);
+        if got == .HELD return lock, .HELD, "";
+        if got == .CAN_NOT return none, .CAN_NOT, tprint("can't lock %/%", top(*way).path, RUN_LOCK);
+        sleep_milliseconds(200);
+    }
+    return none, .TAKEN, tprint("another run of this build is working in %", top(*way).path);
+}
+
 // A new name that nobody can guess, for a place of one run.
 new_token :: () -> string, ok: bool {
     bytes: [TOKEN_LENGTH / 2] u8;
@@ -287,13 +327,13 @@ new_token :: () -> string, ok: bool {
 #if OS == .WINDOWS HOME_VARIABLES :: string.["USERPROFILE", "HOME"];
 else               HOME_VARIABLES :: string.["HOME"];
 
+// Folders that are open, each in the one before. The last is where the work is.
+Way :: struct { folders: [..] Open_Folder; nothing_there: bool; }
+
 // This repository. Only tests/build/owned.jai has it somewhere else, in a folder that it made.
 owned_root: string;
 
 #scope_file
-
-// Folders that are open, each in the one before. The last is where the work is.
-Way :: struct { folders: [..] Open_Folder; nothing_there: bool; }
 
 top :: (way: *Way) -> *Open_Folder { return *way.folders[way.folders.count-1]; }
 
@@ -380,11 +420,14 @@ open_to_clear :: (o: Owned) -> way: Way, last: string, problem: string {
 // `path` is for messages only.
 clear_folder :: (folder: *Open_Folder, path: string, listed: [] string, below: string) -> problem: string {
     first_problem := "";
+    // A test can leave a folder that nobody may write or look into.
+    if !listed.count allow_all(folder);
     for names_in(folder) {
         if !is_one_step(it) { if !first_problem.count first_problem = tprint("% lists something called \"%\"", path, it); continue; }
         name := ifx below.count then tprint("%/%", below, it) else it;
         if has(listed, name) continue;
         inside, kind := open_in(folder, it);
+        if kind == .UNKNOWN && !listed.count && allow_all_in(folder, it) inside, kind = open_in(folder, it);
         if kind == .FOLDER {
             problem := clear_folder(*inside, copy_string(tprint("%/%", path, it)), listed, copy_string(name));
             close_folder(*inside);
