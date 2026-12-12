@@ -55,7 +55,8 @@ def make_repository():
     shutil.copy(HERE / "build_new.jai", repo)
     shutil.copytree(HERE / "build_new", repo / "build_new")
     (repo / "tools").mkdir()
-    shutil.copy(HERE / "tools" / "sha256.jai", repo / "tools")
+    for name in ("sha256.jai", "raw_module.jai", "reserved_names.jai", "generator.jai"): shutil.copy(HERE / "tools" / name, repo / "tools")
+    shutil.copytree(HERE / "tools" / "translate", repo / "tools" / "translate")
     write(tiny / "jai-libs.toml", 'archive = "tiny"\nversion = "1.0"\n')
     write(tiny / "module.jai", "TINY :: 1;\n")
 
@@ -659,7 +660,8 @@ def program_of(process):
     return path.value if found else ""
 
 def stop_suspended():
-    """Windows: the modules start a program suspended and then let it go on, so a build that's killed in between leaves one that never runs and never ends, with its file in use.
+    """Windows: the modules start a program suspended and then let it go on. A build that was killed in between left one that never ran and never ended, with its file in use, until the build was in a
+    job with what it starts (end_children_with_this). An older build can still have left one.
     Stops those whose file is in this test's own repository and whose threads are all suspended, and gives their number."""
     find = "Get-Process archive_tool -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id)|$(($_.Threads | ForEach-Object { $_.WaitReason }) -join ',')\" }"
     said = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.split("\n")
@@ -704,7 +706,7 @@ def killed_at_any_moment():
             shutil.rmtree(lock)
             by_hand += 1
             ran = libs()
-        if WINDOWS and ran.code == 0 and ran.done and not nothing_left() and stop_suspended(): ran = libs()
+        if WINDOWS and stop_suspended(): check(False, f"the kill ({i}) left a suspended program", ran.out); return
         if not (ran.code == 0 and ran.done and snapshot(lib) == good and nothing_left()):
             check(False, f"the run after a kill ({i})", ran.out + str(list((tiny / "lib").rglob("*"))))
             return
@@ -1231,23 +1233,177 @@ def imports():
     limit.write_text(text)
     for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
 
+# ---- Generated bindings ----
+
+MADE_H = """#define MADE_SIZE 12
+// A point.
+typedef struct { int x; int y; } made_point;
+typedef enum { MADE_RED = 1, MADE_BLUE = 2 } made_color;
+typedef struct { made_point at; made_color color; } made_dot;
+"""
+
+# What every real one does, and then what a test adds.
+GENERATOR = """#import "Basic";
+#import "File";
+#import "File_Utilities";
+#import "Process";
+#import "String";
+#load "../../../tools/generator.jai";
+main :: () {
+    set_working_directory(tprint("%..", #filepath));
+    o := usual_options();
+    array_add(*o.include_paths, "vendor/include");
+    array_add(*o.source_files, "vendor/include/made.h");
+    OPTIONS
+    if !generate_bindings(o, "c/module.jai") exit(1);
+    THEN
+}
+"""
+
+def generating():
+    made = repo / "bindings" / "made"
+    raw, header, script = made / "c" / "module.jai", made / "vendor" / "include" / "made.h", made / "tools" / "generate.jai"
+    comparable = HOST == "linux-x64"   # where the files in git are made
+    marker_folder = scratch / "generated outside"
+    write(marker_folder / "mine.txt", "mine")
+    outside_was = snapshot(marker_folder)
+
+    def fresh(then="", options="", raw_text=None):
+        if (made / "c").is_symlink(): (made / "c").unlink()
+        shutil.rmtree(made, ignore_errors=True)
+        write(made / "jai-libs.toml", 'version = "1"\n')
+        write(made / "module.jai", 'MADE :: 1;\n')
+        write(made / "README.md", "words\n")
+        write(made / "tests" / "t.jai", "not even Jai\n")
+        write(header, MADE_H)
+        write(script, GENERATOR.replace("OPTIONS", options).replace("THEN", then))
+        write(raw, good if raw_text is None else raw_text)
+        return in_git()
+    def in_git():
+        return {k: v for k, v in snapshot(made).items() if not k.startswith(".build")}
+    def cleared():
+        return [p.name for p in (made / ".build").iterdir()] == ["run.lock"]
+    def untouched(what, was):
+        check(in_git() == was, f"that changed nothing: {what}", in_git())
+
+    # What comes out is taken from a first run, wherever this is. A run that fails keeps its folder.
+    good = ""
+    was = fresh(raw_text="OLD :: 1;\n")
+    ran = build("generate", "made", "check")
+    if comparable:
+        refuses("what's in git isn't what comes out", ran, "new: ", "MADE_SIZE", "made_point", "1 gone: OLD", "it isn't what the generator writes", "without `check`")
+        untouched("a check", was)
+        passes("so it's replaced", build("generate", "made"), "1 gone: OLD", "bindings/made/c/module.jai: replaced", "test made")
+        good = raw.read_text()
+        check("MADE_SIZE ::" in good and {k: v for k, v in in_git().items() if k != "c/module.jai"} == {k: v for k, v in was.items() if k != "c/module.jai"} and cleared(), "only that file, and the run's folder is gone", in_git())
+        if not WINDOWS: check(raw.stat().st_mode & 0o777 == 0o666 & ~current_umask(), "with the permissions of any new file")
+        before = raw.stat().st_mtime_ns, raw.stat().st_ino
+        for words in ([], ["check"]):
+            passes(f"generate {words} with nothing to do", build("generate", "made", *words), "the same as what's in git")
+            check((raw.stat().st_mtime_ns, raw.stat().st_ino) == before and cleared(), "the file wasn't written")
+    else:
+        passes("on another platform it's tried, and not compared", ran, "they come out and compile", "linux-x64")
+        passes("nor replaced", build("generate", "made"), "not replaced")
+        untouched("either of them", was)
+        good = "OLD :: 1;\n"
+
+    if comparable:
+        # A new header: what changed is told by name.
+        fresh()
+        write(header, MADE_H.replace("int y;", "int y; int z;").replace("#define MADE_SIZE 12", "#define MADE_WIDTH 12").replace("// A point.", "// Another."))
+        ran = build("generate", "made", "check")
+        refuses("a header that changed", ran, "1 new: MADE_WIDTH", "1 gone: MADE_SIZE", "2 changed: made_point (lines that begin with #)")
+        check("made_color" not in ran.out.split("----")[2].split("first at")[0], "and nothing else is named", ran.out)
+        was = fresh(raw_text=good.replace("MADE_SIZE ::", "// A word.\nMADE_SIZE ::"))
+        refuses("only a comment differs", build("generate", "made", "check"), "no declaration is new, gone or changed", "first at line")
+        untouched("it", was)
+        # A text with // in it isn't a comment.
+        fresh('text, _ := read_entire_file("c/module.jai"); write_entire_file("c/module.jai", tprint("%\\nURI :: \\"http://b\\";\\n", text));', raw_text=good + '\nURI :: "http://a";\n')
+        refuses("a link that changed", build("generate", "made", "check"), "1 changed: URI")
+
+        # A second file, which has to say that it's generated.
+        second = 'write_entire_file("more.jai", "// Generated by tools/generate.jai. Don\'t edit.\\nMORE :: 2;\\n");'
+        fresh(second)
+        write(made / "more.jai", "// Generated by tools/generate.jai. Don't edit.\nMORE :: 1;\n")
+        passes("a generated file beside the raw module", build("generate", "made"), "bindings/made/more.jai: replaced")
+        check("MORE :: 2" in (made / "more.jai").read_text() and raw.read_text() == good, "and only that one")
+        was = fresh(second)
+        write(made / "more.jai", "MORE :: 1;   // by hand\n"); was = in_git()
+        refuses("one that was written by hand", build("generate", "made"), "changes more.jai, which isn't generated")
+        untouched("a file by hand", was)
+        was = fresh(second)
+        refuses("one that isn't in the library", build("generate", "made"), "writes more.jai, which isn't in the library")
+        untouched("a file that isn't there", was)
+
+    # What a generator mustn't do. Everything it does is in the copy.
+    for what, then, says in (
+        ("writes nothing",            'file_delete("c/module.jai");', "doesn't write c/module.jai"),
+        ("fails",                     'print("so it is\\n"); exit(3);', "ended with exit code 3"),
+        ("changes a header",          'write_entire_file("vendor/include/made.h", "");', "changes vendor/include/made.h, which isn't generated"),
+        ("changes the wrapper",       'write_entire_file("module.jai", "");', "changes module.jai, which isn't generated"),
+        ("deletes a file",            'file_delete("README.md");', "deletes README.md"),
+        ("leaves a file behind",      'write_entire_file("c/temp.txt", "x");', "leaves c/temp.txt behind"),
+        ("writes what isn't Jai",     'write_entire_file("c/module.jai", "A :: ;;;\\n");', "with mistakes"),
+        ("writes what doesn't check", 'write_entire_file("c/module.jai", "f :: () { x := NOTHING; }\\n");', "with mistakes"),
+        ("has a reserved word",       'write_entire_file("c/module.jai", "E :: enum { A; continue :: A; }\\n");', "`continue` is a reserved word"),
+        ("hides a name",              'write_entire_file("c/module.jai", "#scope_file\\nHIDDEN :: 1;\\n");', "users can't reach `HIDDEN`"),
+    ):
+        was = fresh(then)
+        refuses(f"a generator that {what}", build("generate", "made"), says)
+        untouched(f"one that {what}", was)
+    was = fresh(options="nonsense;")
+    refuses("a generator that doesn't compile", build("generate", "made"), "doesn't compile")
+    untouched("it", was)
+    was = fresh(f'make_directory_if_it_does_not_exist(".build"); write_entire_file(".build/input.h", "x"); make_directory_if_it_does_not_exist("lib"); write_entire_file("lib/{ARCHIVE}", "spoilt");')
+    write(lib.parent.parent.parent / "made" / "lib" / HOST / "kept.txt", "kept"); was = in_git()
+    passes("what it only needs as it runs goes in .build", build("generate", "made"))
+    untouched("a spoilt copy of lib/", was if comparable else was)
+    fresh(); script.unlink(); was = in_git()
+    refuses("a library with no generator", build("generate", "made"), "no tools/generate.jai")
+    untouched("it", was)
+
+    if not WINDOWS:
+        # Links in the place of what's replaced.
+        fresh(raw_text="OLD :: 1;\n"); raw.unlink(); write(marker_folder / "module.jai", "OLD :: 1;\n"); raw.symlink_to(marker_folder / "module.jai")
+        ran = build("generate", "made")
+        if comparable: refuses("the raw module is a link", ran, "isn't a file")
+        check(raw.is_symlink() and (marker_folder / "module.jai").read_text() == "OLD :: 1;\n", "what it leads to is as it was")
+        fresh(); shutil.rmtree(made / "c"); (made / "c").symlink_to(marker_folder)
+        refuses("c/ is a link", build("generate", "made"), "is a link")
+        check((marker_folder / "module.jai").read_text() == "OLD :: 1;\n", "what that leads to is as it was")
+        (made / "c").unlink(); (marker_folder / "module.jai").unlink()
+    check(snapshot(marker_folder) == outside_was, "nothing was written outside")
+
+    # Headers of a library that it needs, as llama's are ggml's.
+    other = repo / "bindings" / "other"
+    write(other / "jai-libs.toml", 'version = "1"\n'); write(other / "module.jai", "OTHER :: 1;\n"); write(other / "vendor" / "include" / "other.h", "#define OTHER_SIZE 3\ntypedef int other_int;\n")
+    fresh(options='array_add(*o.include_paths, "../other/vendor/include");', raw_text="OLD :: 1;\n")
+    write(made / "jai-libs.toml", 'version = "1"\nneeds = ["other"]\n'); write(header, '#include "other.h"\n' + MADE_H)
+    ran = build("generate", "made")
+    passes("a header of a library that it needs", ran, *(["OTHER_SIZE"] if comparable else []))
+    shutil.rmtree(made); shutil.rmtree(other)
+
+def current_umask():
+    mask = os.umask(0); os.umask(mask)
+    return mask
+
 def refusals():
     for name in ("shell", "one", "two"):
         write(repo / "libs" / name / "jai-libs.toml", 'version = "1"\nrun = ["hello"]\n')
         write(repo / "libs" / name / "examples" / "hello.jai", "main :: () {}\n")
     was = snapshot(repo)
-    for command in ("libs", "test", "examples", "imports", "rejections"):
+    for command in ("libs", "test", "examples", "imports", "rejections", "generate"):
         refuses(f"{command} of the paused library", build(command, "shell"), "paused by the user")
     refuses("two libraries in one run", build("test", "one", "two"), "one library a run, and this names 2: one, two")
     refuses("a library that isn't there", build("test", "three"), "is called three")
     refuses("a command that isn't there", build("frobnicate", "one"), "no command `frobnicate`")
-    for command in ("generate", "integration", "all"): refuses(f"`{command}`, which isn't here", build(command, "one"), command)
+    for command in ("integration", "all"): refuses(f"`{command}`, which isn't here", build(command, "one"), command)
     check(snapshot(repo) == was, "none of that wrote a file")
 
 make_repository()
 make_shims()
 wanted = [a for a in sys.argv[3:] if a != "--net"]
-PARTS = (fetching, bad_packages, outside, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, rejections, imports, refusals)
+PARTS = (fetching, bad_packages, outside, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, rejections, imports, generating, refusals)
 if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
 for part in PARTS:
     if wanted and part.__name__ not in wanted: continue

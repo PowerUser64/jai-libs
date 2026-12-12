@@ -13,13 +13,12 @@
 #import "String";
 #import "File";
 #import "File_Utilities";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
-    o.generate_library_declarations = false;
+    o := usual_options();
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/clap/all.h");
     o.strip_flags = 0;   // keep the static inline helpers in the output, so they can be found and removed below

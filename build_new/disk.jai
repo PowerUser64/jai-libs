@@ -16,6 +16,10 @@ Entry :: struct { name: string; is_folder: bool; }  // a link to a folder may be
     GetEnvironmentVariableW   :: (name: *u16, value: *u16, size: u32) -> u32 #foreign kernel32_for_disk;
     SetEnvironmentVariableW   :: (name: *u16, value: *u16) -> s32 #foreign kernel32_for_disk;
     GetCurrentProcessId       :: () -> u32 #foreign kernel32_for_disk;
+    CreateJobObjectW          :: (security: *void, name: *u16) -> *void #foreign kernel32_for_disk;
+    SetInformationJobObject   :: (job: *void, kind: s32, information: *void, size: u32) -> s32 #foreign kernel32_for_disk;
+    AssignProcessToJobObject  :: (job: *void, process: *void) -> s32 #foreign kernel32_for_disk;
+    GetCurrentProcess         :: () -> *void #foreign kernel32_for_disk;
 
     Wide_Text :: #import "Windows_Utf8";
 
@@ -141,6 +145,21 @@ environment :: (name: string) -> string {
         value := c_getenv(temp_c_string(name));
         if !value return "";
         return copy_string(to_string(value));
+    }
+}
+
+// On Windows, what the build starts ends when the build does, however that happens. Process starts a program suspended and only then puts it in a job of its own, so a build that was killed in between
+// left a program that never ran and never ended, with its file in use. With the build itself in a job, a program is in it from the moment that there is one. Elsewhere there's no such moment.
+end_children_with_this :: () {
+    #if OS == .WINDOWS {
+        job := CreateJobObjectW(null, null);
+        if !job return;
+        limits: [18] u64;   // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 144 bytes; LimitFlags is the 32 bits at byte 16
+        KILL_ON_JOB_CLOSE :: 0x2000;
+        limits[2] = KILL_ON_JOB_CLOSE;
+        EXTENDED_LIMITS :: 9;
+        // Never closed: it closes when this process ends.
+        if SetInformationJobObject(job, EXTENDED_LIMITS, limits.data, size_of(type_of(limits))) AssignProcessToJobObject(job, GetCurrentProcess());
     }
 }
 

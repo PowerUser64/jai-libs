@@ -15,7 +15,7 @@
 #import "Basic";
 #import "String";
 #import "File";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 HEADER :: "vendor/include/vst3_c_api.h";
@@ -85,8 +85,7 @@ main :: () {
     make_directory_if_it_does_not_exist(".build");
     write_entire_file(".build/vst3_c_api_generator_input.h", builder_to_string(*filtered));
 
-    o: Generate_Bindings_Options;
-    o.generate_library_declarations = false; // nothing to link: no foreign procedures in this header
+    o := usual_options();
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, ".build/vst3_c_api_generator_input.h");
     array_add(*o.strip_prefixes, "Steinberg_Vst_");

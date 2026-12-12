@@ -17,15 +17,14 @@
 #import "String";
 #import "File";
 #import "File_Utilities";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 #load "names.jai";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
     make_directory_if_it_does_not_exist(".build");
-    o: Generate_Bindings_Options;
-    o.generate_library_declarations = false;
+    o := usual_options();
     o.alias_original_enum_names = false;
     o.strip_flags = 0;   // keep the static inline helpers in the output, so they can be found and removed below
     array_add(*o.include_paths, "vendor/include");

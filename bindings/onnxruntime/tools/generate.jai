@@ -11,19 +11,18 @@
 #import "Basic";
 #import "String";
 #import "File";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/onnxruntime";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libonnxruntime";
     else #if OS == .LINUX archive := "lib/linux-arm64/libonnxruntime";
     else #if CPU == .ARM64 archive := "lib/macos-arm64/libonnxruntime";
     else archive := "lib/macos-x64/libonnxruntime";
     array_add(*o.libraries, .{ filename = archive, identifier = "onnxruntime_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/onnxruntime_c_api.h");
     o.try_to_preserve_comments = false; // the header's documentation is 8,000 lines; read it there

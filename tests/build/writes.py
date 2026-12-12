@@ -23,16 +23,17 @@ STANDARD = set("""
     alloc free print tprint print_to_builder append builder_to_string copy_string to_string temp_c_string array_add array_view array_free NewArray size_of type_of cast no_check xx assert exit
     formatInt formatFloat seconds_since_init sleep_milliseconds get_working_directory set_working_directory get_command_line_arguments
     file_exists read_entire_file visit_files file_modtime_and_size current_time_consensus seconds_to_apollo to_lower_copy memcpy utf8_to_wide wide_to_utf8
+    get_path_of_running_executable faults_in_raw_file declared_name
     get_build_options set_build_options set_build_options_dc compiler_create_workspace compiler_begin_intercept compiler_end_intercept compiler_wait_for_message compiler_report
     add_build_file add_build_string get_filename
 """.split())
 C = set("""
     readlink realpath getenv setenv fopen fread fclose gethostname time sysctlbyname gethostuuid
     GetFileAttributesW GetLastError CreateFileW GetFinalPathNameByHandleW CloseHandle GetEnvironmentVariableW SetEnvironmentVariableW GetCurrentProcessId OpenProcess GetExitCodeProcess GetComputerNameA
-    RegGetValueA
+    RegGetValueA CreateJobObjectW SetInformationJobObject AssignProcessToJobObject GetCurrentProcess
 """.split())
 POSIX = {"errno", "ESRCH", "getpid", "kill"}
-STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", "build_new/tests.jai", "build_new/programs.jai", "build_new/examples.jai"}
+STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", "build_new/tests.jai", "build_new/programs.jai", "build_new/examples.jai", "build_new/generator.jai", "build_new/generate.jai"}
 WORDS = {"if", "for", "while", "return", "case", "then", "else", "ifx", "defer", "push_context"}
 
 # The test module runs in the tests, not in the build. It may do this more: make the test's own folder, and say in which process it is.
@@ -74,7 +75,7 @@ def problems(files):
         for m in re.finditer(r"\bPosix\.(\w+)", c):
             if m[1] not in POSIX: found.append(f"{name}: names Posix.{m[1]}")
         for m in re.finditer(r'(\w+)?\s*(?:::)?\s*#import\s*(?:,\w+\s*)?"(POSIX|System|Windows\w*)"', bare):
-            if (name, m[1], m[2]) not in {("build_new/disk.jai", "Posix", "POSIX"), ("build_new/disk.jai", "Wide_Text", "Windows_Utf8")}: found.append(f"{name}: imports {m[2]}")
+            if (name, m[1], m[2]) not in {("build_new/disk.jai", "Posix", "POSIX"), ("build_new/disk.jai", "Wide_Text", "Windows_Utf8"), ("build_new/generator.jai", "Running", "System")}: found.append(f"{name}: imports {m[2]}")
         if "add_build_string" in c and (name != "build_new/compile.jai" or len(re.findall(r"add_build_string\(", c)) != len(re.findall(r"add_build_string\((?:TEST_SUPPORT|test_main\(program\.tests\)), w\)", c))): found.append(f"{name}: adds text to a program")
         # A procedure can also be passed on without being called by name.
         for word in ("file_delete", "file_move", "file_open", "write_entire_file", "copy_file", "copy_directory", "delete_directory", "delete_directory_tree", "file_link", "make_directory_if_it_does_not_exist", "file_write"):

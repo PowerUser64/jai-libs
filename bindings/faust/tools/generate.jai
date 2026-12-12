@@ -6,19 +6,18 @@
 #import "Basic";
 #import "File";
 #import "String";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/faust";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libfaust";
     else #if OS == .LINUX archive := "lib/linux-arm64/libfaust";
     else #if CPU == .ARM64 archive := "lib/macos-arm64/libfaust";
     else archive := "lib/macos-x64/libfaust";
     array_add(*o.libraries, .{ filename = archive, identifier = "faust_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/faust_api.h");
     o.footer = "#scope_file\n#load \"link.jai\";\n";

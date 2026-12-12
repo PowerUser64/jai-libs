@@ -7,7 +7,7 @@
 #import "Basic";
 #import "File";
 #import "String";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 OUTPUT :: "c/module.jai";
@@ -37,7 +37,7 @@ END
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/sodium";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libsodium";
     else #if OS == .LINUX archive := "lib/linux-arm64/libsodium";
@@ -45,7 +45,6 @@ main :: () {
     else archive := "lib/macos-x64/libsodium";
     // The name carries a path on purpose: a bare name would also match a system libsodium.
     array_add(*o.libraries, .{ filename = archive, identifier = "sodium_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.include_paths, "vendor/include/sodium");
     array_add(*o.source_files, "vendor/include/sodium.h");

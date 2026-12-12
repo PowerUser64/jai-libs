@@ -9,11 +9,11 @@
 #import "Basic";
 #import "String";
 #import "File";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/rnnoise";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/librnnoise";
     else #if OS == .LINUX archive := "lib/linux-arm64/librnnoise";
@@ -21,7 +21,6 @@ main :: () {
     else archive := "lib/macos-x64/librnnoise";
     // The name carries a path on purpose: a bare name would also match a system librnnoise.
     array_add(*o.libraries, .{ filename = archive, identifier = "rnnoise_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/rnnoise.h");
     array_add(*o.source_files, "vendor/include/rnnoise_jai.h");

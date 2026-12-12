@@ -7,7 +7,7 @@
 #import "Basic";
 #import "File";
 #import "String";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 OUTPUT :: "c/module.jai";
@@ -32,7 +32,7 @@ END
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/ebur128";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libebur128";
     else #if OS == .LINUX archive := "lib/linux-arm64/libebur128";
@@ -41,7 +41,6 @@ main :: () {
     #if OS == .WINDOWS #assert false "generate on a 64-bit Unix host: the unsigned long rewrite below expects u64";
     // The name carries a path on purpose: a bare name would also match a system libebur128.
     array_add(*o.libraries, .{ filename = archive, identifier = "ebur128_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/ebur128.h");
     o.footer = FOOTER;

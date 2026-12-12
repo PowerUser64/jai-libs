@@ -11,7 +11,7 @@
 #import "Basic";
 #import "String";
 #import "File";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 
 visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Result {
     if !parent && decl.kind == .FUNCTION {
@@ -23,7 +23,7 @@ visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Resul
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/opus";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libopus";
     else #if OS == .LINUX archive := "lib/linux-arm64/libopus";
@@ -31,7 +31,6 @@ main :: () {
     else archive := "lib/macos-x64/libopus";
     // The name carries a path on purpose: a bare name would also match a system libopus.
     array_add(*o.libraries, .{filename = archive, identifier = "opus_lib"});
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.include_paths, "tools");
     for string.["vendor/include/opus.h", "vendor/include/opus_multistream.h", "vendor/include/opus_projection.h",

@@ -1,0 +1,135 @@
+// `generate`: runs a library's tools/generate.jai, which writes its raw module, c/module.jai, from the headers in vendor/include. The raw modules stay in git, so nobody who uses a library needs this.
+//
+//     generate <library>         replaces what's in git if it isn't what comes out, and says what changed
+//     generate <library> check   writes nothing in the library, and fails if it isn't
+//
+// The generator works on a copy of the library in this run's own folder, where its generated files are missing. So one that writes nothing, writes somewhere else in the library or leaves another file
+// behind is noticed, and the library is as it was if anything goes wrong. Then, before anything is replaced:
+//
+//   - every file of the copy is compared with the library's (generated_tool.jai, which is compiled, as it reads megabytes);
+//   - the raw module has no name that users couldn't reach or that's a reserved word on the official compiler (tools/raw_module.jai);
+//   - the raw module is type-checked as a program of its own. When it's only imported, the compiler looks at what's used and no more, so a mistake in it can stay hidden.
+//
+// The wrapper and the tests aren't tried, as a new header often needs changes there: that's what `test` is for, afterwards.
+//
+// What depends on the compiler's own generator is in generator.jai.
+
+COPY :: "copy";      // in this run's folder: <library> and tools, as in the repository
+
+generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
+    what := copy_string(tprint("generated files of %", l.name));
+    if !file_exists(from_anywhere(tprint("%/tools/generate.jai", l.folder))) { fail(what, "it has no tools/generate.jai, so it has none"); return; }
+    // The generator looks up in the archive which of the headers' procedures exist.
+    if !provide_archive(l, options) { fail(what, "its generator needs its archive"); return; }
+
+    problem := copy_for_generator(l);
+    if problem.count { fail(what, problem); return; }
+    problem = run_generator(l.folder, COPY);
+    if problem.count { fail(what, problem); return; }
+    replaced, problems, compared := compare_generated(l);
+    if !compared { fail(what, "what came out couldn't be compared: see above"); return; }
+    for problems fail(what, it);
+
+    if !raw_module_compiles(l) { fail(what, tprint("% came out of the generator with mistakes: see the compiler's messages above", RAW_MODULE)); return; }
+    if problems.count return;
+    if !replaced.count { pass(tprint("%: the same as what's in git", what)); return; }
+    if !text_is_comparable() {
+        pass(tprint("%: they come out and compile. Not compared any further and not replaced, as the ones in git are made with Jacket on linux-x64", what));
+        return;
+    }
+    if only_check {
+        for replaced fail(tprint("%/%", l.folder, it), "it isn't what the generator writes: see above. Run the same command without `check` to replace it");
+        return;
+    }
+    for replaced {
+        text, ok := read_entire_file(path_of(this_run, tprint("%/%/%", COPY, l.folder, it)));
+        if ok problem = replace_generated(l.folder, it, text);
+        else  problem = "what came out can't be read";
+        if problem.count { fail(tprint("%/%", l.folder, it), problem); continue; }
+        pass(tprint("%/%: replaced. Read what changed, and run: test %", l.folder, it, l.name));
+    }
+}
+
+#scope_file
+
+copy_for_generator :: (l: *Library) -> problem: string {
+    files, problem := library_files(from_anywhere(l.folder));
+    if problem.count return problem;
+    for files {
+        source := from_anywhere(tprint("%/%", l.folder, it));
+        if it == RAW_MODULE continue;
+        if may_be_generated(it) {
+            text, ok := read_entire_file(source);
+            if !ok return tprint("can't read %", source);
+            if is_generated(it, text) continue;
+        }
+        problem = copy_into_run(this_run, tprint("%/%/%", COPY, l.folder, it), source);
+        if problem.count return problem;
+    }
+    problem = make_folders(this_run, tprint("%/%/c", COPY, l.folder));
+    if problem.count return problem;
+
+    // What the scripts load. The folder has nothing that's large, but for the tools' own tests.
+    for string.["tools", "tools/translate"] for file: files_in(from_anywhere(it), ".jai") {
+        problem = copy_into_run(this_run, tprint("%/%/%", COPY, it, file), from_anywhere(tprint("%/%", it, file)));
+        if problem.count return problem;
+    }
+    // All of lib/<platform>, as a generator looks in a shared library before an archive, and that can hide names which the archive has (sodium's does). Copies, and not links: a generator
+    // that wrote to one would change the real one. For what the library needs too, with its headers: llama's and whisper's include ggml's, and c/link.jai looks for some of those archives.
+    names: [..] string;
+    array_add(*names, l.name);
+    for with_needs(names) {
+        needed := find_library(it);
+        if !needed continue;
+        problem = copy_folder_for_generator(lib_folder(needed));
+        if !problem.count && needed.folder != l.folder problem = copy_folder_for_generator(tprint("%/vendor", needed.folder));
+        if problem.count return problem;
+    }
+    return "";
+}
+
+// `folder` is a path in the repository, and needn't be there.
+copy_folder_for_generator :: (folder: string) -> problem: string {
+    from_folder := copy_string(from_anywhere(folder));
+    if link_at(from_folder) == .NOTHING_THERE return "";
+    files: [..] string;
+    problem := add_files_below(from_folder, "", *files);
+    for files if !problem.count problem = copy_into_run(this_run, tprint("%/%/%", COPY, folder, it), tprint("%/%", from_folder, it));
+    return problem;
+}
+
+// The generated files that differ from the library's, and what's wrong with what came out. What differs in them is printed.
+compare_generated :: (l: *Library) -> replaced: [..] string, problems: [..] string, ok: bool {
+    replaced, problems: [..] string;
+    r: Compile_Request;
+    r.label  = "the comparison of generated files";
+    r.files  = string.[copy_string(from_anywhere("build_new/generated_tool.jai"))];
+    r.run_in = copy_string(from_anywhere("build_new"));
+    r.name   = "generated_tool";
+    tool := compile(r);
+    if !tool.ok return replaced, problems, false;
+    result, output, error := run_command(tool.path, copy_string(from_anywhere(l.folder)), path_of(this_run, tprint("%/%", COPY, l.folder)), working_directory = repository, capture_and_return_output = true);
+    ended := false;
+    for lines_of(output) {
+        if begins(it, "REPLACE ")      array_add(*replaced, copy_string(from(it, 8)));
+        else if begins(it, "PROBLEM ") array_add(*problems, copy_string(from(it, 8)));
+        else if it == "END"            ended = true;
+        else if it.count               print("%\n", it);
+    }
+    if result.type == .EXITED && result.exit_code == 0 && ended return replaced, problems, true;
+    print("%\n", error);
+    return replaced, problems, false;
+}
+
+raw_module_compiles :: (l: *Library) -> bool {
+    if !file_exists(path_of(this_run, tprint("%/%/%", COPY, l.folder, RAW_MODULE))) return true;   // which has been told
+    file := tprint("%/check_raw_module.jai", COPY);
+    problem := write_file(this_run, file, tprint("#load \"%/%\";\nmain :: () {}\n", l.folder, RAW_MODULE));
+    if problem.count { print("%\n", problem); return false; }
+    r: Compile_Request;
+    r.label        = copy_string(tprint("%/% as a program of its own", l.folder, RAW_MODULE));
+    r.files        = string.[path_of(this_run, file)];
+    r.import_paths = import_paths_for(folder_of(l.folder), rules_for_library(l.*, tests = false));
+    r.run_in       = path_of(this_run, COPY);
+    return compile(r).ok;
+}
