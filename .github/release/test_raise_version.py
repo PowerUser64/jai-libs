@@ -23,14 +23,14 @@ def read(root, path):
 
 
 def copy_to(root):
-    for pattern in ("*/*/jai-libs.toml", "*/*/module.jai", "*/*/README.md", "*/*/tools/fetch.jai", "tools/official_status/facts.txt"):
+    for pattern in ("*/*/jai-libs.toml", "*/*/module.jai", "*/*/README.md", "*/*/tools/fetch.jai", "*/*/tools/build_libs.jai", "*/*/tools/prebuilts.sha256", "tools/official_status/facts.txt"):
         for path in glob.glob(f"{ROOT}/{pattern}"):
             to = f"{root}/{os.path.relpath(path, ROOT)}"
             os.makedirs(os.path.dirname(to), exist_ok=True)
             shutil.copyfile(path, to)
 
 
-def look_at(root, library, folder, old, new, how, changed, facts, before):
+def look_at(root, library, folder, old, new, how, changed, facts, before, rows):
     """What has to hold after one library was raised."""
     name = f"{library} {old} -> {new} ({how})"
     manifest = read(root, f"{folder}/jai-libs.toml")
@@ -39,8 +39,9 @@ def look_at(root, library, folder, old, new, how, changed, facts, before):
     if os.path.isfile(f"{root}/{folder}/tools/fetch.jai"):
         check(re.findall(r'^VERSION :: "(.*?)"', read(root, f"{folder}/tools/fetch.jai"), re.M) == [new], f"{name}: fetch.jai")
     readme = read(root, f"{folder}/README.md")
-    check(f"release `{library}-{old}`" not in readme, f"{name}: the README still names the old release")
-    check(not re.search(rf"/releases/(download|tag)/{re.escape(library)}-{re.escape(old)}[/)\s>\"]", readme), f"{name}: the README still links to the old release")
+    named = re.findall(rf"(?:release `|/releases/(?:download|tag)/){re.escape(library)}-([0-9b][^`/)\s\"]*|[0-9a-f]{{7}}[^`/)\s\"]*)", readme)
+    check(all(v == new for v in named), f"{name}: the README names the releases {sorted(set(named))}")
+    check(len(named) == len(re.findall(rf"(?:release `|/releases/(?:download|tag)/){re.escape(library)}-", before[f"{folder}/README.md"])), f"{name}: the README names fewer releases than before")
     for constant, says in R.CONSTANT.findall(read(root, f"{folder}/module.jai")) if os.path.isfile(f"{root}/{folder}/module.jai") else []:
         check(new == says or re.fullmatch(re.escape(says) + "-[0-9]+", new), f"{name}: {constant} is {says}")
     allowed = {f"{folder}/{f}" for f in ("jai-libs.toml", "tools/fetch.jai", "README.md", "module.jai")} | {"tools/official_status/facts.txt"}
@@ -53,8 +54,10 @@ def look_at(root, library, folder, old, new, how, changed, facts, before):
         if fields[0] == "fact" and fields[1] == library and fields[3] == "jai-libs.toml":
             check(len(fields) == 7 and all(fields), f"{name}: {row}")
             check(fields[4] in manifest, f"{name}: facts.txt looks for {fields[4]}")
+            if how == "build":
+                check([fields[2], *fields[5:]] == R.rows_about(library, rows)[0][1:], f"{name}: the status line doesn't have raised_facts.txt's words")
             if how == "reuse":
-                check(fields[5:] == had[0].split("\t")[5:], f"{name}: the words changed, and the archive didn't")
+                check([fields[2], *fields[5:]] == [had[0].split("\t")[2], *had[0].split("\t")[5:]] and fields[5:] == had[0].split("\t")[5:], f"{name}: the words changed, and the archive didn't")
     others = lambda text: [r for r in text.split("\n") if not (r.startswith(f"fact\t{library}\t") and "\tjai-libs.toml\t" in r)]
     check(others(read(root, "tools/official_status/facts.txt")) == others(before["tools/official_status/facts.txt"]), f"{name}: another line of facts.txt changed")
 
@@ -75,7 +78,7 @@ def raise_in(root, library, new, how, rows=R.ROWS):
     for path, text in out.items():
         with open(f"{root}/{path}", "w", encoding="utf-8", newline="") as f:
             f.write(text)
-    look_at(root, library, folder, old, new, how, out, facts, before)
+    look_at(root, library, folder, old, new, how, out, facts, before, rows)
 
 
 def refuses(root, why, *args):
@@ -92,6 +95,23 @@ def again(version):
     """1.2 -> 1.2-1, 1.2-1 -> 1.2-2"""
     m = re.fullmatch(r"(.*)-([0-9]+)", version)
     return f"{m[1]}-{int(m[2]) + 1}" if m else f"{version}-1"
+
+
+def lower(version):
+    """Versions that can't come next: one after a gap, the one before, and impossible ones."""
+    base = R.made_of(version)
+    number = int(version[len(base) + 1 :] or 0)
+    yield f"{base}-{number + 2}"
+    yield f"{base}-0{number + 1}"
+    yield f"{base}-{number + 1}-test"
+    yield f"{base}..{number + 1}"
+    yield "x"
+    if number:
+        yield base
+    parts = base.split(".")
+    if len(parts) > 1 and base[0].isdigit():
+        yield ".".join(["0"] * len(parts))
+        yield f"{base}.0"
 
 
 def main():
@@ -118,6 +138,10 @@ def main():
         for path in libraries:
             folder, manifest = os.path.dirname(path), start[path]
             library, old = os.path.basename(folder), R.version_in(manifest)
+            if library == "audio-plugin":
+                for how in ("none", "reuse", "build"):
+                    refuses(root, "a library that the workflow doesn't build", library, again(old), how)
+                continue
             has_archive = bool(re.search(r"^archive *=", manifest, re.M))
             on_version = any(r.startswith(f"fact\t{library}\t") and "\tjai-libs.toml\t" in r for r in start["tools/official_status/facts.txt"].split("\n"))
             for how in ("reuse", "build") if has_archive else ("none",):
@@ -137,11 +161,32 @@ def main():
                 reset()
             refuses(root, "the version it has", library, old, "reuse" if has_archive else "none")
             refuses(root, "the wrong way", library, again(old), "none" if has_archive else "build")
+            # A higher version first, so that it isn't the order that refuses it.
+            if folder.startswith("bindings/") and library not in R.OWN_VERSION:
+                far = "b999999" if library == "llama" else "abcdef1" if library == "soloud" else "999.9.9"
+                for how in ("reuse", "build") if has_archive else ("none",):
+                    refuses(root, "an old library under a new upstream version", library, far, how)
+            for bad in lower(old):
+                refuses(root, "a version that isn't the next one", library, bad, "build" if has_archive else "none")
         refuses(root, "a library that isn't there", "nothing", "1.0", "none")
-        for bad in ("1.0\n", "1.0 x", "", "-1", "1.0;x", "../x"):
+        for bad in ("1.0\n", "1.0 x", "", "-1", "1.0;x", "../x", "x", "0.1.0..2", "0.1.0-1.", "0.1.0-1.lock", "0.1.0-1-test", "0.1.0-01", "0.01.0", "0.2", "0.0.9", "0.2.0-1", "1.0.0.0", "v1.0.0"):
             refuses(root, "a version that isn't one", "midi", bad, "none")
         refuses(root, "a library's name with a path in it", "../libs/midi", "1.0", "none")
         refuses(root, "a binding to another version than its constant's", "clap", "1.3.0", "none")
+        # A binding that was brought to a new version, and only then.
+        for library, old, new, constant in (("zstd", "1.6.0", "1.7.0", "VERSION"), ("opus", "1.6.1", "1.7", "OPUS_VERSION"), ("llama", "b12359", "b12400", "TAG"), ("soloud", "e82fd32", "abcdef1", "COMMIT")):
+            path = f"bindings/{library}/tools/build_libs.jai"
+            text, count = re.subn(rf'^({constant} *:: *"){old}', rf"\g<1>{new}", start[path], flags=re.M)
+            check(count == 1, f"{library}'s {constant} isn't {old} any more: change this test")
+            with open(f"{root}/{path}", "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            for module in (f"bindings/{library}/module.jai",):
+                with open(f"{root}/{module}", "w", encoding="utf-8", newline="") as f:
+                    f.write(start[module].replace(f'_VERSION :: "{old}"', f'_VERSION :: "{new}"'))
+            refuses(root, "a new upstream version with the old archive", library, new, "reuse")
+            refuses(root, "the old version made again by a script that builds a new one", library, again(R.version_in(start[f"bindings/{library}/jai-libs.toml"])), "build")
+            raise_in(root, library, new, "build")
+            reset()
 
         for library, new, how in last:  # one after another, in the same copy
             raise_in(root, library, new, how)
