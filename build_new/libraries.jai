@@ -24,10 +24,6 @@ else #if OS == .MACOS && CPU == .X64   HOST :: "macos-x64";
 else #if OS == .WINDOWS && CPU == .X64 HOST :: "windows-x64";
 else #assert false "no published archives exist for this OS and CPU";
 
-// A library that build_new.jai must not touch: no build, no test, no example. Its tests delete folders under the home folder, and
-// the user has paused it since they deleted real ones.
-PAUSED :: string.["libs/shell"];
-
 // Keys that only publishing reads.
 PUBLISHING_KEYS :: string.["shared", "license", "source", "source_without", "license_files"];
 
@@ -246,11 +242,11 @@ nothing_asked :: (here: string) -> string {
 // Libraries whose own code starts a compiler, so this can't build them yet.
 BUILT_WITH_A_COMPILER :: string.["libs/audio-plugin"];
 
-// The libraries that a command is for, when these were named, or why it's refused. `libs` takes any number, and none means all that aren't paused. Everything else takes one.
+// The libraries that a command is for, when these were named, or why it's refused. `libs` takes any number, and none means all of them. Everything else takes one.
 which_libraries :: (command: string, names: [] string) -> these: [..] Library, refusal: string {
     these: [..] Library;
     if command == "libs" && !names.count {
-        for libraries if !has(PAUSED, it.folder) array_add(*these, it);
+        for libraries array_add(*these, it);
         return these, ifx these.count then "" else "there are no libraries here";
     }
     if command == "integration" || command == "demo" return these, ifx names.count then tprint("`%` uses every library, so it takes no name", command) else "";
@@ -260,7 +256,6 @@ which_libraries :: (command: string, names: [] string) -> these: [..] Library, r
     for names {
         l := find_library(it);
         if !l return these, tprint("no library is called %", it);
-        if has(PAUSED, l.folder) return these, tprint("% is paused by the user, and this build doesn't touch it", l.name);
         if has(BUILT_WITH_A_COMPILER, l.folder) && command != "libs"
             return these, tprint("`% %` can't run here yet: its plugins are built by scripts that start the compiler. The old build does it", command, l.name);
         array_add(*these, l);

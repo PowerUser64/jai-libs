@@ -1855,12 +1855,10 @@ def modules_inside():
     for name in (folder, base): shutil.rmtree(name)
 
 def refusals():
-    for name in ("shell", "one", "two"):
+    for name in ("one", "two"):
         write(repo / "libs" / name / "jai-libs.toml", 'version = "1"\nrun = ["hello"]\n')
         write(repo / "libs" / name / "examples" / "hello.jai", "main :: () {}\n")
     was = snapshot(repo)
-    for command in ("libs", "test", "examples", "imports", "rejections", "generate"):
-        refuses(f"{command} of the paused library", build(command, "shell"), "paused by the user")
     refuses("two libraries in one run", build("test", "one", "two"), "one library a run, and this names 2: one, two")
     refuses("a library that isn't there", build("test", "three"), "is called three")
     refuses("a command that isn't there", build("frobnicate", "one"), "no command `frobnicate`")

@@ -311,7 +311,7 @@ which_ones :: () {
         return joined(all, " ");
     }
     // This test's folder has no libraries of its own, as find_libraries isn't called.
-    check(names_of("libs") == "one two audio-plugin", "libs without a name is for all but the paused one: %", names_of("libs"));
+    check(names_of("libs") == "one two audio-plugin shell", "libs without a name is for all of them: %", names_of("libs"));
     check(names_of("libs", "two", "one") == "two one", "or for those that are named: %", names_of("libs", "two", "one"));
     check(names_of("libs", "audio-plugin") == "audio-plugin", "audio-plugin can be fetched: %", names_of("libs", "audio-plugin"));
     for string.["test", "examples", "imports", "rejections", "generate"] {
@@ -322,8 +322,8 @@ which_ones :: () {
     }
     check(holds(nothing_asked("/a b"), "-interp -- libs") && holds(nothing_asked("/a b"), "\"/a b/build_new.jai\" - libs <library>"), "an old command gets the new one: %", nothing_asked("/a b"));
     for string.["integration", "demo"] check(names_of(it) == "" && holds(names_of(it, "one"), "takes no name"), "% of none, and of one: %", it, names_of(it, "one"));
-    for string.["libs", "test"] check(holds(names_of(it, "shell"), "refused: shell is paused"), "% of the paused one: %", it, names_of(it, "shell"));
-    check(holds(names_of("libs", "one", "shell"), "refused: shell is paused") && holds(names_of("libs", "three"), "refused: no library is called three"), "one that's refused stops all of it");
+    for string.["libs", "test", "examples", "imports", "rejections", "generate"] check(names_of(it, "shell") == "shell", "% of shell, as of any other: %", it, names_of(it, "shell"));
+    check(holds(names_of("libs", "one", "three"), "refused: no library is called three"), "one that's refused stops all of it");
 }
 
 // ---- Really doing it, in a folder of this test's own ----

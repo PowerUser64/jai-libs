@@ -32,7 +32,6 @@
 // as the exit code: build_new/results.jai says why.
 //
 // Not here yet, and said plainly when asked for: building archives from source, and tests that start a compiler (all of libs/audio-plugin's).
-// libs/shell is paused by the user, and refused.
 #import "Basic";
 #import "Compiler";
 #import "File";
@@ -175,7 +174,6 @@ list_libraries :: () {
     for libraries {
         state := "no archive needed";
         if it.archive.count state = ifx archive_missing(it) then "archive missing" else "archive here";
-        if has(PAUSED, it.folder) state = "paused, refused";
         needs := ifx it.needs.count then tprint(", needs %", joined(it.needs, " ")) else "";
         print("%1  %2  %3%4\n", it.folder, it.version, state, needs);
     }

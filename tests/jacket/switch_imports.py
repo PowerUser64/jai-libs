@@ -21,7 +21,7 @@ OLD, NEW = b'#import "Extensions/Testing"', b'#import "jai_libs_testing"'
 files = manifests = 0
 for name in tracked:
     path = repo / name
-    if not name or name.startswith("libs/shell/") or not path.is_file(): continue   # shell is paused
+    if not name or not path.is_file(): continue
     if name.endswith(".jai") and ("tests" in Path(name).parts or "tools" in Path(name).parts):
         text = path.read_bytes()
         if OLD in text: path.write_bytes(text.replace(OLD, NEW)); files += 1

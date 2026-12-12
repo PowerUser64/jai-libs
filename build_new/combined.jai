@@ -21,7 +21,7 @@ build_combined :: (command: string) {
     source, label := "";
     for COMBINED if it.command == command { source = it.source; label = it.label; }
     missing := 0;
-    for libraries if !begins(it.folder, "ports/") && !has(PAUSED, it.folder) && archive_missing(it) {
+    for libraries if !begins(it.folder, "ports/") && archive_missing(it) {
         fail(tprint("archive of %", it.name), tprint("it isn't here. %", how_to_get_archive(it)));
         missing += 1;
     }
