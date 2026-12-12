@@ -3,15 +3,21 @@
 # reuse: the package takes the archives of the version before. build: they're built anew. none: the library has no archive.
 # What it changes:
 #   - version in jai-libs.toml, and VERSION in tools/fetch.jai if there is one;
-#   - a constant such as MIDI_VERSION in a library of our own, if the version itself changes and not only the number after the hyphen. A binding's says upstream's version, which
-#     is in more places, so it's refused if it doesn't fit;
-#   - where the README names the release (release `zstd-1.6.0-1`) and links to it (/download/sherpa-onnx-2.0.3-6/);
+#   - a constant such as MIDI_VERSION in a library of our own, if the version itself changes and not only the number after the hyphen;
+#   - where the README names the release (release `zstd-1.6.0-1`) and links to it (/download/sherpa-onnx-2.0.3-6/), also if it names an older one;
 #   - the lines of tools/official_status/facts.txt that hang on the version. With `reuse` the archive is the old one, so they stay true for the new version. With `build` they say
 #     what raised_facts.txt has for the library.
+# What it refuses, as a published version can't be corrected:
+#   - a version that isn't higher than the one before;
+#   - another version of a binding than its build script builds, and any new one with an old archive. A binding's version is upstream's, with a number after it;
+#   - a library whose packages aren't made by the workflow.
 # Prints "facts" if those lines changed, as docs/OFFICIAL_STATUS.md has to be written again then.
 import os, re, sys
 
-PLAIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*\Z")
+VERSION = re.compile(r"[a-z0-9]+(\.[a-z0-9]+)*(-[0-9]+)?\Z")
+# Bindings whose version is their own, and not upstream's.
+OWN_VERSION = ["audio-unit"]
 CONSTANT = re.compile(r'^([A-Z][A-Z0-9_]*_VERSION(?:_TEXT)?) :: "([^"]*)";', re.M)
 
 
@@ -38,7 +44,7 @@ def version_in(manifest):
 
 def changes(root, library, new, how, rows=ROWS):
     """{path: new text} for everything that has to change, and whether the facts did. Writes nothing."""
-    if not PLAIN.match(library) or not PLAIN.match(new):
+    if not NAME.match(library) or not VERSION.match(new):
         raise Refused(f"not a library and a version: {library} {new}")
     folder = folder_of(root, library)
     out = {}
@@ -57,7 +63,10 @@ def changes(root, library, new, how, rows=ROWS):
     old = version_in(manifest)
     if old == new:
         raise Refused(f"{library} is at {new} already")
+    check_higher(library, old, new)
     has_archive = re.search(r"^archive *=", manifest, re.M) is not None
+    if not has_archive and os.path.isfile(f"{root}/{folder}/tools/fetch.jai"):
+        raise Refused(f"{library}'s packages have compiled files that publish-prebuilts doesn't make: section 8 of docs/MAKING_BINDINGS.md says how to publish it by hand")
     if has_archive != (how in ("reuse", "build")) or how not in ("reuse", "build", "none"):
         raise Refused(f"{library} has {'an archive: reuse or build' if has_archive else 'no archive: none'}, not {how}")
     if how == "reuse" and rows_about(library, rows):
@@ -67,8 +76,15 @@ def changes(root, library, new, how, rows=ROWS):
     if os.path.isfile(f"{root}/{folder}/tools/fetch.jai"):
         once(f"{folder}/tools/fetch.jai", f'VERSION :: "{old}"', f'VERSION :: "{new}"')
 
-    # 0.2-1 is 0.2 made again.
-    itself = re.sub(r"-[0-9]+\Z", "", new)
+    itself, before = made_of(new), made_of(old)
+    if itself != before and folder.startswith("bindings/") and library not in OWN_VERSION:
+        if how == "reuse":
+            raise Refused(f"{new} is another version of what's bound than {old}, so it can't have the old archive")
+        path = f"{folder}/tools/build_libs.jai"
+        if not os.path.isfile(f"{root}/{path}"):
+            path = f"{folder}/README.md"
+        if not says_version(read(path), itself) or says_version(read(path), before):
+            raise Refused(f"{path} doesn't say {itself}, or still says {before}: bring the binding to that version first")
     path = f"{folder}/module.jai"
     if os.path.isfile(f"{root}/{path}"):
         text = read(path)
@@ -83,9 +99,7 @@ def changes(root, library, new, how, rows=ROWS):
     path = f"{folder}/README.md"
     if os.path.isfile(f"{root}/{path}"):
         text = read(path)
-        changed = text.replace(f"release `{library}-{old}`", f"release `{library}-{new}`")
-        for link in ("/releases/download/", "/releases/tag/"):
-            changed = re.sub(re.escape(f"{link}{library}-{old}") + r"(?![A-Za-z0-9._-]*[A-Za-z0-9])", f"{link}{library}-{new}", changed)
+        changed = RELEASE(library).sub(lambda m: f"{m[1]}{library}-{new}", text)
         if changed != text:
             out[path] = changed
 
@@ -98,16 +112,50 @@ def changes(root, library, new, how, rows=ROWS):
                 facts = True
                 fields[4] = fields[4].replace(f'version = "{old}"', f'version = "{new}"')
                 if how == "build":
-                    kind, words, who = after_building(library, rows)
-                    if kind == "gone":
-                        print(f"{library}: the status page's line about the archive goes, as long as {words}")
-                        continue
-                    fields[2], fields[5], fields[6] = kind, words, who
+                    fields[2], fields[5], fields[6] = after_building(library, rows)
                 row = "\t".join(fields)
             kept.append(row)
         if facts:
             out[path] = "\n".join(kept)
     return folder, old, out, facts
+
+
+def RELEASE(library):
+    """Where a README names a release of the library, whichever it is: the group is what's before the name."""
+    return re.compile(r"(release `|/releases/(?:download|tag)/)" + re.escape(library) + r"-[a-z0-9]+(?:\.[a-z0-9]+)*(?:-[0-9]+)?(?=[`/)\s\"])")
+
+
+def made_of(version):
+    """0.2-1 is 0.2, made again."""
+    return re.sub(r"-[0-9]+\Z", "", version)
+
+
+def says_version(text, version):
+    return re.search(r"(?<![0-9A-Za-z.])" + re.escape(version) + ("" if re.fullmatch(r"[0-9a-f]{7,40}", version) else r"(?![0-9A-Za-z])(?!\.[0-9])"), text) is not None
+
+
+def check_higher(library, old, new):
+    def number(version):
+        m = re.search(r"-([0-9]+)\Z", version)
+        return int(m[1]) if m else 0
+
+    a, b = made_of(old), made_of(new)
+    if a == b:
+        if number(new) != number(old) + 1:
+            raise Refused(f"after {library} {old} comes {a}-{number(old) + 1}, or another version, and not {new}")
+        return
+    if number(new) != 0:
+        raise Refused(f"{new} would be {b} made again, and {b} isn't out")
+    split = lambda v: re.fullmatch(r"([a-z]*)([0-9]+(?:\.[0-9]+)*)", v)
+    x, y = split(a), split(b)
+    if re.fullmatch(r"[0-9a-f]{7,40}", a) and not x or re.fullmatch(r"(?=.*[a-f])[0-9a-f]{7,40}", a):   # a commit, which has no order
+        if not re.fullmatch(r"[0-9a-f]{7,40}", b):
+            raise Refused(f"{library}'s version is a commit, and {new} isn't one")
+        return
+    if not x or not y or x[1] != y[1]:
+        raise Refused(f"{new} isn't a version like {old}")
+    if [int(n) for n in y[2].split(".")] <= [int(n) for n in x[2].split(".")]:
+        raise Refused(f"{new} isn't higher than {old}")
 
 
 def rows_about(library, path):
@@ -117,7 +165,7 @@ def rows_about(library, path):
 
 def after_building(library, path):
     found = rows_about(library, path)
-    if len(found) != 1 or len(found[0]) != 4 or found[0][1] not in ("known", "unknown", "gone"):
+    if len(found) != 1 or len(found[0]) != 4 or found[0][1] not in ("known", "unknown"):
         raise Refused(f"facts.txt has a line about {library}'s archive, and raised_facts.txt doesn't say what it becomes with a new one")
     return found[0][1:]
 
