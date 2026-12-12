@@ -107,7 +107,7 @@ This says what happened on the official compiler the last time each was tried, w
 
 ⚠️, where everything passed:
 
-- **blake3**, **box2d**, **faust**, **kbtextshape** and **llvm-faust:** but with archives that weren't published then. Those published before don't link there, or probably don't. faust also needed a change that wasn't merged then, and without it most of it doesn't compile.
+- **blake3**, **box2d**, **faust**, **kbtextshape** and **llvm-faust:** but with archives that weren't published then. Those published before don't link there, or probably don't.
 - **testkit:** but with a change that wasn't merged then. Without it, its comparisons within a tolerance seem to take a NaN as close there.
 
 ⚠️, for another reason:
@@ -115,7 +115,7 @@ This says what happened on the official compiler the last time each was tried, w
 - **audio-plugin:** with changes that weren't merged then, the gain example worked as CLAP, VST3 and LV2. Some numbers are rounded another way in text: 1.25 is "1.3" there. No window was opened, and no real DAW tried it.
 - **audio-unit:** Audio Units are for macOS, and it was tried on Linux, so only its declarations were checked.
 - **dsp:** with a change that wasn't merged then, one test of 147 failed, by the last bit of a number.
-- **ffmpeg:** with changes and an archive that weren't out then, it decoded, encoded and converted. One line, in `frame_at`, was refused, and so was the test file that needs it. Without the changes nothing of it compiles.
+- **ffmpeg:** with an archive that wasn't published then, it decoded, encoded and converted. One line, in `frame_at`, was refused, and so was the test file that needs it. That line has been changed since.
 - **git2:** with changes and an archive that weren't out then, 36 tests passed. One line, for patches with unusual characters, was refused, and so was the test file that needs it. SSH and HTTPS weren't tried. Without the changes none of its tests compile.
 - **llama:** no model was loaded. Running one is its main job, so this isn't only a limit, as for the libraries with ✅ below.
 - **sqlite:** with changes that weren't merged then, SQLite itself, vector search and the ORM's migrations worked. Most of the test files didn't compile, and most of the ORM didn't. Without the changes nothing of it compiles.

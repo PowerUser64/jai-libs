@@ -179,18 +179,18 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 75 | What a build and its test programs can do | mostly OK (probes), also looking at several programs in turn | `build_new.jai` |
 | 76 | The type of a number with a point | It depends on the number (probes): `0.1` is a `float32`, and `2147483648.0` and `0.12345678` are `float64` | staffpad-timestretch |
 | 77 | `sqrt` of infinity, of a negative number and of -0 | AVOID (probes: a NaN, 0 and 0). The C library's, `#asm` and `#intrinsic "llvm.sqrt.f64"` are OK (probes) | dsp `rbj_q_from_slope`: changed |
-| 78 | `cast,force` between a float and an integer | AVOID (trial, probes: it converts the number) | dsp: changed. llvm-faust's tests |
+| 78 | `cast,force` between a float and an integer | AVOID (trial, probes: it converts the number) | dsp and llvm-faust's tests: changed |
 | 79 | `NAME :: #ifx ...` outside a procedure | AVOID (trial) | the tests of git2 and shell |
 | 80 | `#run` in a procedure's arguments or results | AVOID (trial) | sqlite/orm |
 | 81 | A note with a space in it, as `@json(rename="my key")` | AVOID (trial, probe) | sqlite/orm: `@json` and `@default` |
 | 82 | A constant that is a null procedure | AVOID (trial, probe) | sqlite's raw module |
-| 83 | The smallest `s64` as a number, `-9223372036854775808` | AVOID (trial) | ffmpeg's raw module |
+| 83 | The smallest `s64` as a number, `-9223372036854775808` | AVOID (trial) | ffmpeg's raw module: changed |
 | 84 | Names that aren't ASCII | AVOID (trial) | one of sqlite's tests |
 | 85 | `for_expansion` by value, for a struct with parameters | AVOID `(e: Each($a, $b), ...)`; `(e: *$E/Each, ...)` is OK (probes). For a plain struct OK (trial) | sqlite/orm |
-| 86 | Registers that an instruction fixes, in `#asm` | They have to be named (trial). And an operand's address mustn't be taken, also not by `print` (probes) | faust |
+| 86 | Registers that an instruction fixes, in `#asm` | They have to be named (trial). And an operand's address mustn't be taken, also not by `print` (probes) | faust: changed, it has none now |
 | 87 | `formatFloat`, for a number exactly between two | Differs (trial): 1.25 is "1.3" | audio-plugin |
 | 88 | `is_constant`, and telling a constant of 2^63 or more | AVOID (probe: not told) | sqlite/orm |
-| 89 | `max(1, x)` with a float `x` | AVOID (trial) | ffmpeg |
+| 89 | `max(1, x)` with a float `x` | AVOID (trial) | ffmpeg: changed |
 | 90 | `cast(string) .[c]` | AVOID (trial) | git2 |
 | 91 | `.{b = value}` for a union | AVOID (trial) | a test of sqlite/orm |
 | 92 | `==` between `*Code_Using` and `*Code_Node` | AVOID (trial) | sqlite/orm |
@@ -983,7 +983,7 @@ All **verified (official compiler library trial report, round 11, 2026-12-12, li
 - **86. Registers in `#asm`.** `#asm { xgetbv high, low, index; }`: "Form 'gpr, gpr, gpr' was provided, but expected 'gpr.d, gpr.a, gpr.c'." Jacket chooses them by itself.
   - **With the registers named it compiles. Verified (official compiler probe report round 12, 2026-12-12, linux-x64; probes `xgetbv_pinned_xsave`, `xgetbv_pinned`, `xgetbv_declared`).** faust's `target.jai` compiles with that (official compiler library trial report, round 12, 2026-12-12, linux-x64).
     What XGETBV gives isn't known. The three probes printed 0 and 0, which it can't give, as bit 0 of XCR0 is always 1. But the compiler says of the variable for the result: "This variable cannot be used as a register operand, because its address gets taken, which means it also has storage on the stack", for example by `print`, and the probes do print it.
-    So the 0 may be the probes' own doing (inferred, round 12). faust only computes with its two variables, and whether it sees the processor's AVX there isn't known.
+    So the 0 may be the probes' own doing (inferred, round 12). What faust had then only computed with its two variables. It has no `#asm` now: it asks LLVM what the system saves, which hasn't run there.
   - **Keep a variable that's an operand in `#asm` away from `print` and `*`** (from the same message). Or write the result through a pointer, as `root_by_asm_float64` does, which gives the right numbers.
 - **87. Rounding a tie in text.** audio-plugin's `param_to_text` of 1.25, with one digit, is "1.3 x". C's `printf` and Jacket give 1.2, the even one. **Inferred (round 11):** it's `formatFloat`.
 - **88. Telling a constant that's too large.** **Verified (official compiler probe report round 11, 2026-12-12, linux-x64; probe `constant_too_large`):** `is_constant(#insert,scope(call) text)` tells constants from variables, but a constant of 2^63 isn't seen to be one that an `s64` can't hold, by the way the ORM looks for it.
@@ -997,7 +997,7 @@ gives "Condition of #if is not constant". Ask for the kind itself in the `#run`,
 
 All **verified (official compiler library trial report, round 12, 2026-12-12, linux-x64)** by the compiler's message, unless it says otherwise. What to write instead hasn't run there, unless it says so.
 
-- **89. `max` of a whole number and a float.** `max(1, margin * 2)`, with a `float64`: "Procedure call did not match any of the possible overloads", for `(s64/literal, float64)` (ffmpeg's `module.jai:815`). **Instead:** `max(1.0, margin * 2)`. `min` is probably the same (inferred). With two integers, `max(1, n)` is fine: chromaprint and ebur128 have it, and pass.
+- **89. `max` of a whole number and a float.** `max(1, margin * 2)`, with a `float64`: "Procedure call did not match any of the possible overloads", for `(s64/literal, float64)` (ffmpeg's `module.jai:815`). **Instead:** `max(1.0, margin * 2)`, or the float first, `max(margin * 2, 1)`, as ffmpeg has now. Neither has run there. `min` is probably the same (inferred). With two integers, `max(1, n)` is fine: chromaprint and ebur128 have it, and pass.
 - **90. A string from an array literal.** `cast(string) .[c]`: "Attempt to match a unary '.' literal, that is not a struct, to a struct type." (git2's `module.jai:4815`). **Instead:** append the byte itself, or keep it in a variable and make a `string` with its address and a count of 1.
 - **91. A struct literal for a union.** `live: union { a: int; b: string; } = .{b = "a literal"};`: "Struct literals cannot be used to provide values for untagged unions." (a test of sqlite's ORM). Set the member in a statement. The line before it, `.{a = 5}` for such a union, wasn't complained of.
 - **92. Comparing two kinds of code nodes.** `using_node == node`: "Type wanted: *Code_Using; type given: *Code_Node" (sqlite/orm). Cast one to the other's type.
