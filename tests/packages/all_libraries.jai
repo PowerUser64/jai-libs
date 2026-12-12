@@ -37,6 +37,7 @@ Midi        :: #import "midi";
 Realtime    :: #import "realtime";
 Shell       :: #import "shell";
 Testkit     :: #import "testkit";
+Uniform     :: #import "uniform";
 
 failures := 0;
 
@@ -87,6 +88,7 @@ main :: () {
     check(Midi.midi_version().count > 0, "midi: version");
     check(Realtime.realtime_version().count > 0, "realtime: version");
     check(Testkit.testkit_version().count > 0, "testkit: version");
+    check(Uniform.uniform_version().count > 0, "uniform: version");
     check(Shell.split_lines("a\nb").count == 2, "shell: split_lines");
     if failures { print("% FAILED\n", failures); exit(1); }
     print("every library works\n");
