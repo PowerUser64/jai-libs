@@ -29,12 +29,13 @@
 //     mixed what the buffer still held, so the voice before it was heard twice, and uninitialized memory if there was none.
 //     It's cleared now. A step of more than a block, 512 samples, never got on, so the mixer went on forever. Upstream's
 //     limit is 4096, and lets NaN through. Such a voice is silent now.
-//   Loop points. `AudioSourceInstance::seek` is what goes back to one, and for looping it did four things wrong: it read what's
-//     before the loop point into the buffer that the mixer was writing the output to, counted samples at the rate that the
-//     play speed gives, not the source's own, rounded down, so that frame 15 at 44100 Hz became 14, and took the position
-//     that is heard for the one that is read. `seek_to_loop_point` goes around all four. `seek` itself is as it was, for
-//     those who call it, and a loop of a whole sound does just what it did.
-//   Seeking. Any number is a time now: below 0 and NaN are the start, and past the end is the end.
+//   Seeking. `AudioSourceInstance::seek` counted samples at the rate that the play speed gives, so at any speed but 1 it went to
+//     the wrong place. It goes by the sound's own rate now. And any number is a time: below 0 and NaN are the start, and past
+//     the end is the end. At speed 1, it goes where it went.
+//   Loop points. Going back to one was a `seek` too, and three more things were wrong: it read what's before the loop point into
+//     the buffer that the mixer was writing the output to, rounded down, so that frame 15 at 44100 Hz became 14, and took the
+//     position that is heard for the one that is read. `seek_to_loop_point` goes around them. A loop of a whole sound does just
+//     what it did.
 //   Streams. WAV, FLAC and MP3 streams can be looped and sought, each with its decoder's own way, and an Ogg stream goes to the
 //     frame, where it went to the packet after it.
 //   Looping. The loop for inaudible voices that keep their place went on forever if there was nothing to play after the loop
@@ -315,12 +316,9 @@ fixed_core :: (source: string) -> string {
 
 		// seek() rounds down, so half a frame more is exact. From its own place it goes to the start first, and counts from there.
 		const double seconds = (frame + 0.5) / aVoice->mBaseSamplerate;
-		const float samplerate = aVoice->mSamplerate;
 		const double position = aVoice->mStreamPosition;
-		aVoice->mSamplerate = aVoice->mBaseSamplerate;
 		aVoice->mStreamPosition = seconds;
 		const result res = aVoice->seek(seconds, scratch, size);
-		aVoice->mSamplerate = samplerate;
 		aVoice->mStreamPosition = res == SO_NO_ERROR ? aVoice->mLoopPoint : position;
 		return res;
 	}
@@ -467,13 +465,23 @@ fixed_audio_source :: (source: string) -> string {
 			aSeconds = 0;
 		double offset = aSeconds - mStreamPosition;
 END;
+    // At another speed, the position that is heard isn't quite the one that is read, so it counts from the start. At the normal
+    // speed, forward is from where it is, as it was.
+    FORWARD :: "		if (offset <= 0)\n		{\n";
+    FORWARD_FIXED :: #string END
+		if (offset > 0 && mSamplerate != mBaseSamplerate && rewind() == SO_NO_ERROR) // jai-libs: at another speed, from the start
+			offset = aSeconds;
+		else if (offset <= 0)
+		{
+END;
     DISCARD :: "		int samples_to_discard = (int)floor(mSamplerate * offset);\n";
     DISCARD_FIXED :: #string END
-		const double discard = floor(mSamplerate * offset); // jai-libs: a number that an int holds
+		const double discard = floor(mBaseSamplerate * offset); // jai-libs: the sound's own rate, and a number that an int holds
 		int samples_to_discard = !(discard > 0) ? 0 : discard < 0x7fffffff ? (int)discard : 0x7fffffff;
 END;
     changes := Change.[
         .{ BELOW_ZERO, BELOW_ZERO_FIXED },
+        .{ FORWARD, FORWARD_FIXED },
         .{ DISCARD, DISCARD_FIXED },
     ];
     return changed_copy(source, "core/soloud_audiosource", changes);

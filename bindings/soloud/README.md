@@ -138,7 +138,6 @@ No development packages are needed.
 | NaN and infinity in a source's samples or a filter's output | Such a sample is 0, also before it gets into a filter |
 | NaN and infinity in a volume or a position | That voice is silent, and the others go on |
 | An inaudible, looping voice that keeps its place, with nothing to play after its loop point | Stays silent |
-| `seek` at a play speed other than 1, in a sound that's in memory | Goes to the wrong place: at speed 2, `seek(voice, 1)` at the start goes to 2 s. Set the speed to 1, seek, and set it back. Streams go to the right place at any speed |
 | `seek` before the start or past the end | Goes to the start or the end |
 | A loop point below 0 | Loops the whole sound |
 | Sources that move with the listener | The listener's velocity shifts their pitch too. Set their Doppler factor to 0 |

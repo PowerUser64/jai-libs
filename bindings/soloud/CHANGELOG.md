@@ -14,7 +14,7 @@ Only what can break a program or changes what it sounds like, newest first. Vers
 | What comes nearer | Rises in pitch. What goes away falls. It was the other way around |
 | Sources that come nearer faster than `set_3d_sound_speed`, 343 units a second | Silent. Before, it was those that went away. Set the speed to suit your units |
 
-**Loops and streams sound different too:** a loop point above 0 now plays just the samples from there on, and WAV, FLAC and MP3 streams loop.
+**Loops and streams sound different too:** a loop point above 0 now plays just the samples from there on, and WAV, FLAC and MP3 streams loop. `seek` goes to the time you give at any play speed: if you divided the time by the speed to make up for it, take that out.
 
 If you turned a sound up, set a smaller rolloff or negated velocities to make up for the mistakes, take that out.
 
