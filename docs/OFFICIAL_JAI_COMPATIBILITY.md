@@ -85,6 +85,8 @@ source, but it was never run.
 
 The library trial ran again in rounds 7 and 8, cited the same way, with the integrity check passed and no version. Round 8's probes (11, all about NaN) are cited as **official compiler probe report round 8, 2026-12-11, linux-x64**.
 
+Round 9 had both parts again, with the integrity check passed and no version: 25 libraries, cited as **official compiler library trial report, round 9, 2026-12-12, linux-x64**, and four probes, cited as **official compiler probe report round 9, 2026-12-12, linux-x64**.
+
 ### What works there
 
 **Verified (official compiler library trial report, round 8, 2026-12-11, linux-x64):** sherpa-onnx, midi, ebur128 and blake3, with the examples and tests that the trial's kit runs, and the bindings generator on the headers of
@@ -145,6 +147,15 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 49 | Comparisons with a NaN, as values | AVOID `x != x` and relying on `<`, `<=`, `>`, `>=` being false (probe); `!(x == x)` is OK | changed on `ci/sherpa-official` |
 | 50 | A struct member `name: type_of(name)`, for an argument `name` | AVOID (trial: "circular dependencies") | sherpa-onnx, whisper, llama: changed on `ci/sherpa-official` |
 | 51 | Linking a static archive | OK (trial), if it doesn't ask for an executable stack | sherpa-onnx's linux-x64 archive up to 2.0.3-5 did |
+| 52 | Enum members written with `=` | AVOID (trial): `NAME :: 1;` | chromaprint, llvm-faust: changed |
+| 53 | `float16` | AVOID outside `#if #exists(float16)` (trial: undeclared) | onnxruntime: changed |
+| 54 | `.{}` for a fixed array | AVOID (trial) | vst3: changed. A search by type found no other, in all libraries but audio-plugin and shell |
+| 55 | An integer that isn't a literal, where a float is wanted | AVOID in comparisons, arguments and struct members (trial); OK in arithmetic | dsp, soloud, box2d: changed |
+| 56 | `#modify` on a struct, reached while an overload is tried | AVOID (trial: returning false is an error) | dsp: changed |
+| 57 | A type called `Complex` in a library | AVOID (trial: Math has one) | dsp: `Dsp_Complex` |
+| 58 | An `#import` without a name inside `#if #exists(NAME)` | AVOID (trial, inferred) | realtime: changed |
+| 59 | `#elsewhere` data from a library under another name | AVOID (trial: internal compiler error) | sodium's tests: changed |
+| 60 | C archives that need libgcc | AVOID (trial: undefined `__popcountdi2`) | blake3, box2d, kbtextshape: new archives needed; git2, ffmpeg, faust, llvm-faust: not done |
 
 ## The command line
 
@@ -677,9 +688,9 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   same file, have different types: "Type mismatch. Type wanted: *Handle (...c/module.jai:1); type given: *Handle (...c/module.jai:1)." (question
   `same_module_twice`.) `#import,dir "../c"` from a test gave the same error in sherpa-onnx and blake3.
 - **Jacket:** one module, and `docs/MAKING_BINDINGS.md` tells users to rely on that.
-- **Instead:** the library offers its raw module itself, under a prefixed name: `Sherpa_C :: #import,file "c/module.jai";` in the file that has `C`
-  (sherpa-onnx, ebur128 and blake3 on `ci/official-libs`). UNKNOWN whether these are one module there, whether `Lv2 :: C;` does, and whether both sides
-  importing by name does: questions `raw_module_*` of round 7.
+- **Instead:** import the raw module by name if the import path has it, and by file otherwise. **Verified (official compiler library trial report, round 9, 2026-12-12, linux-x64; questions `raw_find_*`, and blake3's and ggml's tests).** Every binding's
+  `raw.jai` does that. Of the other forms, by name alone stops a program that imports the binding by its folder, and `#import,dir "c"` is another module than the one by name. See [RAW_MODULES.md](RAW_MODULES.md).
+- **Verified (round 7, question `raw_module_alias`):** another name for the same constant, `Sherpa_C :: C;`, is the same module.
 
 ### 37. Module names with a slash: UNKNOWN, probably OK
 
@@ -769,7 +780,9 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
   - In `#run` all of them are right.
 - **Jacket:** right everywhere.
 - **Instead:** test for a NaN with `!(x == x)`. To refuse one in a range check that is a value (returned, assigned, or an argument, as in `assert(x > 0)`), say `x == x && x > 0`.
-- **UNKNOWN:** the ordered comparisons as conditions of `if`, `while` and `ifx`, under `!`, and as sides of `&&` and `||`. Many checks rely on `if !(x > 0)` refusing a NaN. Round 9's probes `nan_condition_*` ask.
+- **Official, verified (official compiler probe report round 9, 2026-12-12, linux-x64; probes `nan_condition_*`):** as the whole condition of `if`, `while` or `ifx`, `x > 1` and the others are false with a NaN, as they should be. On either side of `&&` and `||`, and under `!`, they're **true**:
+  `if !(x > 0)` isn't taken for a NaN.
+- **Instead, to refuse a NaN:** `if !(x == x && x > 0)`. A test that says `expect(a < b)` hands over a value, so a NaN passes it too.
 
 ### 50. A struct member with the name of the argument in its type: AVOID
 
@@ -783,6 +796,22 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 - **Official, verified (official compiler library trial report, round 7, 2026-12-11, linux-x64):** "requires an executable stack, but -z execstack is not specified", for an archive whose object has an executable `.note.GNU-stack`.
 - **Official, verified (official compiler library trial report, round 8, 2026-12-11, linux-x64):** with that mark cleared, sherpa-onnx links and runs, with the C++ runtime and ONNX Runtime inside its archive.
 - **Instead:** pass `-z noexecstack` to `ld -r`, after checking that no input needs an executable stack. `.github/exec-stack/check.py` fails for an archive that asks for one.
+
+### 52 to 60. What round 9's libraries showed
+
+All **verified (official compiler library trial report, round 9, 2026-12-12, linux-x64)** by the compiler's message, unless it says otherwise. The forms to use instead come from code that has compiled there, except where marked. None of the changes has run there yet.
+
+- **52. Enum members with `=`.** `TEST1 = 0;` in an enum: "Loose data assignments are not currently supported at global scope." Write `TEST1 :: 0;`.
+- **53. `float16`:** "Undeclared identifier 'float16'."
+- **54. `.{}` for a fixed array:** "Unary struct literals only cast to array views (ie. "[]"), not fixed-size or dynamic arrays." Declare a variable and return that.
+- **55. Integers where a float is wanted.** `n > RATE / 2` with an `s64` and a `float32`, an integer constant as a `float32` argument, and `.{ xx it * 3, 0 }` for a Vector2: "Number mismatch." In `+ - * /` with a float,
+  on either side, an integer is fine: opus, rnnoise and ebur128 do it and pass.
+- **56. `#modify` and overloads.** `operator - :: (a: $T, b: Complex(T))` tried with two complex numbers makes `Complex(Complex(float64))`, whose `#modify` returns false: an error, not a rejected overload. With `(a: T, b: Complex($T))` that type is never made (Jacket only so far).
+- **57. `Complex`:** "Redeclaration of 'Complex'", for a program that imports Math and dsp.
+- **58. `#if #exists(BUILD_OS) { ... } else { #import "Atomics"; ... }`** in a module: "blocked by an inserter that could not complete", and then `Type` and `Allocator` are undeclared. **Inferred:** an import that adds names could add the
+  one that `#exists` asks about. An import under a name, in the same place, is fine (question `raw_compiler_passes_type`).
+- **59.** With `sodium_lib :: C.sodium_lib;`, data declared `#elsewhere sodium_lib "symbol"`: "Internal compiler error: library_ident on this procedure did not resolve to a library!" **Inferred:** it's the second name. With a library declared in the same file it works (round 2, `diff_elsewhere_data`).
+- **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named.
 
 ## A list of claimed differences, checked
 
