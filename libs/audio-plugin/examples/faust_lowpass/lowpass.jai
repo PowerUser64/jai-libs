@@ -1,6 +1,6 @@
 // A lowpass filter written in Faust (lowpass.dsp) and compiled ahead of time: the plugin links the few kilobytes of
-// code Faust's LLVM backend generated, from faust/lib/, and has no Faust compiler, LLVM or JIT in it. See the README
-// for how faust/ is made.
+// code Faust's LLVM backend generated, from faust/lib/, and has no Faust compiler, LLVM or JIT in it. See
+// EXAMPLES.md for how faust/ is made.
 #import "Basic";
 #import "audio-plugin";
 #load "faust/dsp.jai";

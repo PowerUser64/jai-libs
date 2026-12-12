@@ -5,9 +5,9 @@ name: shell
 on:
   push:
     branches: [trunk, "ci/shell", "ci/shell-platforms"]
-    paths: ["libs/shell/**", ".github/workflows/shell.yml", ".github/actions/**"]
+    paths: ["libs/shell/**", "libs/uniform/**", ".github/workflows/shell.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/shell/**", ".github/workflows/shell.yml", ".github/actions/**"]
+    paths: ["libs/shell/**", "libs/uniform/**", ".github/workflows/shell.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -33,25 +33,19 @@ jobs:
       - uses: ./.github/actions/setup
       - name: Build and run the examples
         run: |
-          jaic examples/find_large_files.jai -import_dir .. -exe examples/find_large_files.exe &&
-          ./examples/find_large_files.exe --top 3 . &&
           jaic examples/log_grep.jai -import_dir .. -exe examples/log_grep.exe &&
           ./examples/log_grep.exe &&
-          jaic examples/backup_port.jai -import_dir .. -exe examples/backup_port.exe &&
-          ./examples/backup_port.exe &&
-          jaic examples/build_project.jai -import_dir .. -exe examples/build_project.exe &&
-          ./examples/build_project.exe &&
-          jaic tools/jai_script.jai -import_dir .. -exe examples/jai-script.exe &&
-          ./examples/jai-script.exe examples/find_large_files.jai --top 2 .
+          jaic examples/own_commands.jai -import_dir .. -exe examples/own_commands.exe &&
+          ./examples/own_commands.exe
       - name: Run the examples in the interpreter
         run: |
           jaic examples/log_grep.jai -interp &&
-          jaic examples/backup_port.jai -interp &&
-          jaic examples/build_project.jai -interp
+          jaic examples/own_commands.jai -interp
       - name: Run a shebang script
         if: runner.os != 'Windows'
-        run: ./examples/find_large_files.jai
+        run: ./examples/log_grep.jai
       - name: Run the tests
         run: jacket test
       - name: Run the tests in the interpreter
+        if: ${{ !cancelled() }}      # also if the step before failed, so that one run says all
         run: jacket test --interp

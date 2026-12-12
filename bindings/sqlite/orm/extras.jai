@@ -345,7 +345,8 @@ query_code :: (sql: string, call: Code) -> string {
         // text, not the query's.
         text := tprint("/* a hole of the query at %:% */ %\n;", file, loc.line_number, it.text);
         print_to_builder(*b, "HOLE_%1 := (#insert,scope(call) %2);\n", it_index, quoted(text));
-        print_to_builder(*b, "#assert type_of(HOLE_%1) != void %2;\n", it_index, quoted(tprint("the hole `%` in the query at %:% has no value", it.text, file, loc.line_number)));
+        // With Jacket only: see check_parameter_of. There a hole without a value is an error in its own words.
+        print_to_builder(*b, "#if #exists(BUILD_OS) { #assert type_of(HOLE_%1) != void %2; }\n", it_index, quoted(tprint("the hole `%` in the query at %:% has no value", it.text, file, loc.line_number)));
     }
     // passes_arguments can't see every argument: one after SQL in a constant, where `T` is baked in, only shows here.
     append(*b, "rows: [] T;\nerr: Sqlite_Error;\n");

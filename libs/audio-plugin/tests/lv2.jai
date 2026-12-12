@@ -32,7 +32,7 @@ lv2_probe_checks :: () {
 }
 
 lv2_runtime_parameters :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     lv2_runtime_params_are_ports();
 } @test
 

@@ -150,8 +150,8 @@ write_note :: (dest: string, lib: *Library, platform: string) {
     if needs.count print_to_builder(*b, "It imports these, which you need beside it: %.\n", join(..needs, ", "));
     write_what_examples_need(*b, lib);
     if platform == "windows-x64" && lib.windows_needs.count print_to_builder(*b, "On Windows it also needs: %.\n", join(..lib.windows_needs, ", "));
-    if lib.gpl print_to_builder(*b, "\nTHIS LIBRARY IS UNDER THE GPL (GPL-2.0-or-later), unlike most of jai-libs. A program using it must be distributed under the GPL's terms. See LICENSE and NOTICE.\n");
-    if lib.source.count print_to_builder(*b, "\nThis library is copyleft as built. Linking it statically brings relinking obligations for programs you distribute: see the README's License section. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
+    if lib.gpl print_to_builder(*b, "\nTHIS LIBRARY IS UNDER THE GPL (GPL-2.0-or-later), unlike most of jai-libs. Section 2(b) of version 2 says: \"You must cause any work that you distribute or publish, that in whole or in part contains or is derived from the Program or any part thereof, to be licensed as a whole at no charge to all third parties under the terms of this License.\" What that means for your program is a legal question. The whole text is in LICENSE, and see NOTICE.\n");
+    if lib.source.count print_to_builder(*b, "\nThis library, or a part of it, is under the LGPL, the MPL or the GPL. The License line above and the README's License section say which, and the texts are in this folder. Upstream's source and how this was built are on the same release, as %-%-source.tar.gz.\n", lib.name, lib.version);
     if !write_entire_file(tprint("%/PACKAGE.txt", dest), builder_to_string(*b)) die("cannot write PACKAGE.txt in %", dest);
 }
 

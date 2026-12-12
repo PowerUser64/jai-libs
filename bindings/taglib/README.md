@@ -1,12 +1,20 @@
-# taglib for Jai
+# taglib
 
-Bindings for [TagLib](https://taglib.org) 2.3.2, the library that reads and writes audio metadata: titles and artists, any other tag through a property map, embedded cover pictures, and audio properties, in ID3v1 and ID3v2 (MP3, WAV, AIFF), Vorbis comments (Ogg Vorbis, Opus, Speex, FLAC), MP4, APE, RIFF INFO, ASF, Matroska, WavPack, Musepack, TrueAudio, DSF and DSDIFF. From files on disk or bytes in memory. Linked statically, with the C++ runtime kept inside the archive on Linux.
+Jai bindings for [TagLib](https://taglib.org) 2.3.2, which reads and writes what audio files say about themselves: title and artist, any other tag, cover pictures, and the length and sample rate. It handles MP3, FLAC, Ogg, MP4, WAV and [others](#formats), from files or from bytes in memory.
+
+| Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
+|---|---|
+| **License** | MPL 1.1, chosen from that and the LGPL 2.1, with other parts: [details](#license) |
+| **At run time** | Linux: the C library, glibc 2.35 or newer. macOS: parts of the system. Windows: the Visual C++ runtime |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 
-The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs taglib` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
+**Versions up to 2.3.2-2 could destroy a file's audio while `save` reported success.** Use a later one. What can still go wrong is under [Writing to people's files](#writing-to-peoples-files).
 
-```jai
+This reads a file's tags, and changes its title and artists:
+
+```jai,no_run
 #import "Basic";
 #import "taglib";
 
@@ -15,11 +23,11 @@ main :: () {
     defer close(*file);
     if error.kind { print("%\n", error_text(error)); exit(1); }
 
-    t := tags(file);                                    // title, artist, album, comment, genre, year, track
+    t := tags(file);   // title, artist, album, comment, genre, year, track
     defer free_tags(*t);
     print("% by % (%)\n", t.title, t.artist, t.year);
 
-    map := properties(file);                            // every tag, as keys with lists of values
+    map := properties(file);   // every tag, as keys with lists of values
     defer free_properties(*map);
     for map print("%: %\n", it.key, it.values);
 
@@ -33,147 +41,181 @@ main :: () {
 }
 ```
 
-**Saving can destroy a file's audio in this version, while `save` reports success:** when the tags grow and the disk has no room for that; in fragmented MP4/M4A files that store absolute positions, with any amount of room; and in some files whose extension is wrong, such as an M4A named .mp3. Don't call `save` twice on one open MP4 or Matroska file. Close it and open it again. Work on copies until the next version.
+[Install it](#install), save this as `main.jai`, and run:
 
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
-Run the examples and tests from here:
+## Install
 
-```sh
-jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin
-jaic examples/show_tags.jai -import_dir .. -exe examples/show_tags.bin && ./examples/show_tags.bin song.mp3 ...
-jacket test
-```
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
-`hello` needs no arguments: it writes a WAV file, tags it, adds a picture, and reads it all back. `show_tags` prints what TagLib finds in the files you name.
+| From | Steps |
+|---|---|
+| A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs taglib` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=taglib&expanded=true) | Unpack the one for your platform. Compile with `-import_dir` and the folder that holds `taglib/`, or put `taglib/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name taglib --module bindings/taglib --min-release-age 0`, then `jaic modules/taglib/build.jai -interp -- libs taglib`. Then `jacket run`, or compile with `-import_dir modules/taglib/bindings` |
 
-## Getting it into a project
-
-1. Copy this folder, `bindings/taglib/`, into `modules/` beside your program. It needs nothing else.
-2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. Or with Jacket: `jacket dep add <this repository> --name taglib --module bindings/taglib`, then `jacket run`.
-
-`for` over a property map needs a plain `#import "taglib"`, or a `using` of a named import.
-
-## What you need
-
-Jacket and the platform's linker, which Jacket uses for every program: Xcode Command Line Tools on macOS, MSVC Build Tools on Windows, and `cc`/`ld` on Linux. Nothing else at build time: no CMake, no TagLib package, no utfcpp, no zlib. At run time:
-
-- **Linux:** libc and libm. TagLib is C++, and the archive holds the parts of the C++ runtime it needs (libstdc++, and libgcc's unwinder) as private symbols, so programs need neither `libstdc++.so` nor `libgcc_s.so`, and the runtime inside can't clash with another C++ library in the same program. Only the binding's 32 C functions are global.
-- **macOS:** the system `libc++`, which is always there.
-- **Windows:** the archive is built against the `/MD` CRT, so programs need the Visual C++ runtime (`MSVCP140.dll`), the normal redistributable.
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## API
 
-Everything from `#import "taglib"`. The doc comments in [module.jai](module.jai) have the details, and `jacket doc` renders them.
+[module.jai](module.jai) documents each of these.
 
-| | |
+| Call | What it does |
 |---|---|
-| `open_tag_file(path, audio = .AVERAGE)` | Opens by path, UTF-8 on every platform. Opens for writing where allowed, otherwise read-only (`file.read_only`) |
-| `open_tag_memory(data, audio = .AVERAGE)` | Opens a copy of bytes in memory; `save` changes the copy, which `bytes(file)` returns |
-| `close(*file)` | Frees it, without saving. Safe twice, and on a zero or failed value |
-| `file.format` | `.MPEG`, `.FLAC`, `.OGG_VORBIS`, `.MP4`, `.WAV`, ...: what TagLib recognised |
-| `tags(file)`, `free_tags(*t)` | The basic tag: `title`, `artist`, `album`, `comment`, `genre`, `year`, `track` |
-| `set_title`, `set_artist`, `set_album`, `set_comment`, `set_genre`, `set_year`, `set_track`, `set_tags` | Change the basic tag |
-| `properties(file)`, `free_properties(*map)` | Every property, as `it.key` and `it.values` in a `for` loop |
-| `property(file, key)` | One key's values, as `[] string`; `array_free` releases them |
-| `set_property(*file, key, ..values)`, `remove_property(*file, key)` | Replace or remove one key, keeping the others |
-| `set_properties(*file, entries)` | Replace the whole map |
-| `pictures(file)` | Embedded pictures: `data`, `mime_type`, `description`, `picture_type`; `array_free` releases them |
-| `add_picture`, `set_pictures`, `remove_pictures(*file)`, `remove_pictures(*file, .FRONT_COVER)` | Change them |
-| `audio_properties(file)` | `length_ms`, `bitrate_kbps`, `sample_rate`, `channels`, `bits_per_sample` |
-| `save(*file)` | Writes the changes. **It can destroy the audio and report success:** see the warning below the first example |
+| `open_tag_file(path, audio = .AVERAGE)` | Opens a file, for writing too where that's allowed. Otherwise `file.read_only` is true |
+| `open_tag_memory(data, audio = .AVERAGE)` | Opens a copy of bytes in memory |
+| `save(*file)` | Writes the changes, or fails and leaves the file as it was: [details](#writing-to-peoples-files) |
 | `bytes(file)` | The bytes of a file opened from memory, with what `save` wrote |
-| `taglib_version()` | "2.3.2" |
+| `close(*file)` | Frees it, without saving. Safe twice, and after a failed open |
+| `file.format` | What the contents are: `.MPEG`, `.FLAC`, `.OGG_VORBIS`, `.MP4`, `.WAV` and so on |
+| `audio_properties(file)` | `length_ms`, `bitrate_kbps`, `sample_rate`, `channels`, `bits_per_sample` |
+| `taglib_version()` | `"2.3.2"` |
 
-Things worth knowing:
+Changes stay in memory until `save`.
 
-- **Errors** are a `Taglib_Error` returned last: `kind` to branch on, `message` in temporary storage, `error_text(error)` for one line. A missing file is `.NOT_FOUND`; one this program may not read is `.PERMISSION_DENIED`; one that isn't audio TagLib knows is `.UNSUPPORTED_FORMAT`, whatever its name; a known format that's damaged or truncated is `.INVALID_FILE`; saving a file that could only be opened for reading is `.READ_ONLY`. A zero or closed `Taglib_File` gives `.NOT_OPEN`. Errors never need freeing.
-- **Memory.** TagLib allocates its own state with C++ `new`, and `close` frees it. Everything this module returns is a copy from `context.allocator`, in one allocation per call, so `,, temp` works anywhere, and `free_tags`, `free_properties` or `array_free` releases it, even under another allocator.
-- **Keys** in the property map are upper case and case-insensitive: "TITLE", "ARTIST", "ALBUMARTIST", "TRACKNUMBER", "DATE", "COMPOSER", "LYRICS", "MUSICBRAINZ_TRACKID" and so on. TagLib maps them to each format's frames, atoms or fields, and keeps keys it has no mapping for where the format allows, as ID3v2 `TXXX` frames for example. `tags(file).artist` joins several artists as "Ann / Bo"; `property(file, "ARTIST")` gives them apart.
-- **What `save` writes** is TagLib's default for the format. An MP3 gets an ID3v2.4 tag, with text in Latin-1 where it fits and UTF-8 otherwise, and an ID3v1 tag at the end as well, so older players see the basic fields. A WAV gets both RIFF INFO, in UTF-8, and an ID3v2 chunk. A tag left empty is removed.
-- **Paths** are UTF-8 everywhere. On Windows they're converted to UTF-16 for `CreateFileW`, so any file name works.
-- **Lenience.** TagLib reads what it can. A WAV cut short still opens, with whatever audio properties its header gives, rather than failing; a truncated FLAC or one with no metadata fails with `.INVALID_FILE`.
-- **Not included:** TagLib's tracker formats (MOD, S3M, IT, XM), for license reasons given below, and zlib, so the rare ID3v2 frames stored compressed come back empty. Everything else TagLib reads is here.
-- **Logging.** TagLib is built with `NDEBUG`, so its debug messages are compiled out and it prints nothing. This module logs nothing.
-- **Threads.** One `Taglib_File` per thread. Separate files may be used on separate threads.
+| Tags | What it does |
+|---|---|
+| `tags(file)`, `free_tags(*t)` | `title`, `artist`, `album`, `comment`, `genre`, `year`, `track` |
+| `set_title`, `set_artist`, `set_album`, `set_comment`, `set_genre`, `set_year`, `set_track`, `set_tags` | Change those |
+| `properties(file)`, `free_properties(*map)` | Every tag, as `it.key` and `it.values` in a `for` loop |
+| `property(file, key)` | One key's values, as `[] string` |
+| `set_property(*file, key, ..values)`, `remove_property(*file, key)` | Replace or remove one key |
+| `set_properties(*file, entries)` | Replaces all of them: keys that aren't listed are removed |
 
-### The raw C API
+| Pictures | What it does |
+|---|---|
+| `pictures(file)` | `data`, `mime_type`, `description` and `picture_type` of each |
+| `add_picture`, `set_pictures` | Adds one, or replaces all |
+| `remove_pictures(*file)`, `remove_pictures(*file, .FRONT_COVER)` | Removes all, or those of one type |
 
-TagLib's own API is C++, which Jai can't call. This binding has a small C layer of its own over it, [tools/taglib_shim.cpp](tools/taglib_shim.cpp) with [vendor/include/taglib_shim.h](vendor/include/taglib_shim.h), and the module above is written on that. It's private to the module, so that plain imports stay clean. To reach it, import it under a name you choose. It's the same module, so `file.handle` passes straight to it:
+## Formats
 
-```jai
+| Format | Tag | Reads | Writes | What's different |
+|---|---|:---:|:---:|---|
+| MP3, MP2, AAC (ADTS) | ID3v2.4 and ID3v1, APEv2 if it's there | ✅ | ✅ | |
+| FLAC | Vorbis comments | ✅ | ✅ | |
+| Ogg Vorbis, Opus, Speex, Ogg FLAC | Vorbis comments | ✅ | ✅ | |
+| MP4: M4A with AAC or ALAC | iTunes' atoms | ✅ | ✅ | Pictures have no type or description. See below |
+| WMA (ASF) | ASF's attributes | ✅ | ✅ | See below |
+| WAV | RIFF INFO and ID3v2.4 | ✅ | ✅ | |
+| AIFF, TrueAudio, DSF | ID3v2.4 | ✅ | ✅ | |
+| DSDIFF | ID3v2.4, and title and artist in its own chunks if they're Latin-1 | ✅ | ✅ | |
+| WavPack, Monkey's Audio, Musepack (SV7, SV8) | APEv2 | ✅ | ✅ | Pictures have no MIME type, and there's one of each picture type |
+| Matroska, WebM | Matroska's tags and attachments | ✅ | ✅ | Pictures have no type. See below |
+| Shorten | none | ✅ | ❌ | Audio properties only. `file.read_only` is true |
+
+All of them have the basic tag, the property map, pictures and audio properties, except Shorten.
+
+- **MP4:** AAC's length includes the encoder's delay. A fragmented file's length is 0.
+- **WMA:** there's one artist, title and comment, and several are joined with " / ". Keys that TagLib has no ASF name for are `.REJECTED`.
+- **Matroska:** TagLib doesn't take FFmpeg's `ALBUM` and `DATE` for `album` and `year`. They're in `properties(file)`. A title outside the tags, where FFmpeg puts it, can't be removed, only replaced.
+
+## Writing to people's files
+
+**A save succeeds, or it fails and the file is as it was.** Two things can still break a file: **a crash or a power cut in the middle of a save,** as the file is changed in place, and a disk that fails and then doesn't take back what was there. The error says `THE FILE MAY BE DAMAGED` then.
+
+After a failure the changes are still set, so `save` can be called again, once there's room or with something smaller.
+
+| What happens | `save` |
+|---|---|
+| There's no room on the disk | `.IO`. The room that the file grows by is written first |
+| A later write fails, for any reason | `.IO`. Everything already done is undone |
+| TagLib would break the file | `.IO`. Before anything is written, the result is opened again, and a check without TagLib looks at it: all of the audio has to be there, byte for byte, where the file says it is, in a sound structure |
+| A text or picture isn't in the result as it was set, for example because it's too large for the format: a picture over 16 MB in a FLAC, or a title of 40,000 letters in a WMA | `.REJECTED`. Nothing is written |
+| Something else has changed, replaced or deleted the file since it was opened | `.IO`. Open it again |
+| The file can only be read | `.READ_ONLY` |
+
+- **Tags that were there before** stay as they were, such as a track "A1" in an MP3, and the order of several composers in a WMA. A file that has only an ID3v1 tag gets its format's main one, with what was in the old one, and so does an MP3 with an APE tag and no ID3v2 tag.
+- **What it writes** is TagLib's default for the format. An MP3 gets an ID3v2.4 tag, with text in Latin-1 where it fits and UTF-8 otherwise, and an ID3v1 tag for older players. A WAV gets RIFF INFO, in UTF-8, and an ID3v2 chunk. A tag left empty is removed.
+- **A save that moves the audio waits for the disk,** so it can take a while for a large file.
+- **Links, owner, permissions and attributes** of the file stay.
+
+With these files, `save` can be refused, with nothing written, or do less well:
+
+| File | What happens |
+|---|---|
+| WAV and AIFF that don't say how long their audio is, as when a recorder has crashed, or that end with something that isn't a chunk, such as an ID3v1 tag | `.INVALID_FILE` |
+| M4A with a tag whose own name has a colon in it, such as `PERFORMER:GUITAR` | `.REJECTED` until that tag is removed, as TagLib can't write it |
+| MP3, WAV, AIFF, DSF, DSDIFF or TrueAudio that's given an empty text as the first of several values | `.REJECTED`, or `.IO` for a WAV that had no tags |
+| MP4 of nearly 4 GB, whose tables have 32 bits | `.IO` if the tags would move the audio past 4 GB |
+| Ogg that's already damaged, with something else between its pages | Can play worse after a save. All of its audio is kept, but TagLib numbers only the pages before the damage anew |
+| Any, on a full disk with btrfs, ZFS or APFS, which write changed data to a new place | Untested. A full disk was only tried on tmpfs |
+
+## Good to know
+
+- **Errors** are a `Taglib_Error`, returned last, with a `kind` to branch on and a message. `error_text(error)` gives one line. They never need freeing.
+
+| `kind` | Means |
+|---|---|
+| `.NOT_FOUND`, `.PERMISSION_DENIED` | There's no such file, or this program may not read it |
+| `.UNSUPPORTED_FORMAT` | It isn't audio that TagLib knows, whatever its name |
+| `.INVALID_FILE` | Opening: a known format, but damaged or cut short, such as a FLAC that ends too early. `save`: [a WAV or AIFF that tags can't be added to](#writing-to-peoples-files) |
+| `.REJECTED` | The format can't hold that tag, picture or name, or it's too large |
+| `.READ_ONLY` | `save` on a file that this program may only read, or on a Shorten file |
+| `.IO` | The path is a folder, or reading or writing failed: see [what `save` does](#writing-to-peoples-files) |
+| `.NOT_OPEN` | The `Taglib_File` is zero or closed |
+| `.INVALID_ARGUMENT`, `.NOT_AVAILABLE`, `.OUT_OF_MEMORY`, `.OTHER` | See [module.jai](module.jai) |
+
+- **A wrong extension doesn't matter:** the contents decide. An M4A called `.mp3` is an MP4, and a picture called `.mp3` is `.UNSUPPORTED_FORMAT`.
+- **Damaged files:** TagLib reads what it can. A WAV that's cut short still opens, with what its header says, and saving it corrects the size that its audio claims to have.
+- **Keys** are upper case, and any case finds them: `TITLE`, `ARTIST`, `ALBUMARTIST`, `TRACKNUMBER`, `DATE`, `COMPOSER`, `LYRICS`, `MUSICBRAINZ_TRACKID` and so on. TagLib translates them to each format's own names, and keeps others where the format allows it.
+- **Several artists:** `tags(file).artist` joins them as "Ann / Bo", and in MP4 as "Ann, Bo". `property(file, "ARTIST")` gives them apart.
+- **Memory:** what you get is a copy from `context.allocator`, in one allocation for each call, so `,, temp` works. Free it with `free_tags`, `free_properties`, or `array_free` for arrays. TagLib's own state comes from C++'s `new`, and `close` frees it.
+- **Threads:** use a `Taglib_File` on one thread at a time. Different files can be used on different threads.
+- **Paths** are UTF-8, on Windows too.
+- **Looping over `properties(file)`** with `for` needs a plain `#import "taglib"`, or a `using` of a named import.
+- **Messages:** neither TagLib nor this module prints or logs anything.
+
+## Limits
+
+| What | State |
+|---|---|
+| Tracker formats: MOD, S3M, IT, XM | Not included, because of [their license](LICENSES.md) |
+| Compressed ID3v2 frames, which are rare | Come back empty, as zlib isn't included |
+| ID3v2 frames and MP4 atoms as such | Not available: only what the property map and the pictures reach |
+| `#run` | Can't call TagLib. A library of the system's is never loaded instead |
+
+## Examples
+
+Run them from this folder.
+
+| Example | What it shows |
+|---|---|
+| [hello](examples/hello.jai) | Writes a WAV file, tags it, adds a picture, and reads it all again: `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello` |
+| [show_tags](examples/show_tags.jai) | Prints what's in the files that you name: `jaic examples/show_tags.jai -import_dir .. -exe .build/show_tags && .build/show_tags song.mp3` |
+
+## The raw C API
+
+TagLib's own API is C++, which Jai can't call. `taglib/c` is this binding's small C layer over it, declared in [taglib_shim.h](vendor/include/taglib_shim.h). `file.handle` passes straight to it:
+
+```jai,ignore
 C :: #import "taglib/c";
 print("%\n", C.taglib_shim_read_only(file.handle));
 ```
 
-`C.taglib_shim_runtime_check()` throws and catches a C++ exception inside the archive and checks RTTI, which is how the tests show that the private runtime works in a given program.
+On Linux, only those 32 functions are visible outside the library, and its C++ runtime is inside, so it can't clash with another C++ library in the same program.
 
-There's nothing for ID3v2 frames or MP4 atoms as such beyond what the property map and pictures cover, since those reach almost everything people use; a frame-level API would mean more C++ in the shim.
+## Testing
 
-### Compile time
-
-There's no shared build of the archive, so TagLib can't be called from `#run`. `,no_dll` keeps `#run` from silently loading a system `libtag` instead.
-
-## Platforms
-
-| Platform | Status |
-|---|---|
-| linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and on a source checkout of that time, and in CI on Ubuntu 22.04, on Jacket 0.45.0 too (integration run 48505388574). Linked and run in one program with every other binding in this repository, where faust's C++ exceptions and this archive's both work |
-| linux-arm64 | Ran: all tests and examples in CI on Ubuntu 22.04 arm64, and locally under qemu, with the published archive and with one cross-built by Zig against libc++ |
-| macos-arm64, macos-x64 | Ran: all tests and examples in CI, on macOS 15 |
-| windows-x64 | Ran in CI, on Windows Server 2025: all tests and examples, including the non-ASCII path and the read-only file. The unreadable-file test skips itself, as Windows has no portable way to take away read permission |
-
-## How it was checked
-
-All the media is made in the tests, byte by byte from the specifications, in [tests/media.jai](tests/media.jai): MPEG-1 Layer III frames of silence with a Xing header, ID3v2.4 tags, WAV files with LIST/INFO chunks, and FLAC files with STREAMINFO, VORBIS_COMMENT and one verbatim frame with its CRC-8 and CRC-16. Nothing is downloaded or committed.
-
-- **Reading:** tags written here, in UTF-8, UTF-16 with a byte order mark, and several values to a frame, read through TagLib: basic fields, the property map, `TXXX`, `APIC`, Vorbis comments, RIFF INFO.
-- **Writing:** what TagLib writes, parsed here and checked against the specifications: the ID3v2.4 header, syncsafe sizes, frame IDs and flags, text encodings, `COMM`'s language and description, `APIC`'s MIME type, picture type and data, the ID3v1 tag's fields and genre number, RIFF chunk sizes and padding and INFO's terminating zeros, FLAC's block headers, `VORBIS_COMMENT` and `PICTURE` layouts. The audio after the tags must come through byte for byte.
-- **Audio properties** against what the files were built with: sample rate, channels, bits per sample, and length from the frame count, sample count or STREAMINFO.
-- **Errors:** missing files and folders, a folder, an unreadable file, a read-only file that reads but won't save, text named `.flac`, truncated FLACs, bad arguments, and the zero value and a second `close`. A file name with non-ASCII characters is written, opened, saved and read again.
-
-`C.taglib_shim_runtime_check()` throws and catches a C++ exception inside the archive on every platform. It found that MSVC's `/EHsc` dropped the shim's `try` blocks, hence `/EHs`.
-
-By hand, on linux-x64, the test files were also given to other tools: `flac -t` 1.5 passed the hand-built FLAC and the one TagLib wrote, CRCs included, and `ffprobe` read the same tags, durations and sample rates from all six files.
-
-## Maintainers
-
-`tools/build_libs.jai` replaces TagLib's CMake: it downloads the release tarball and utfcpp 4.2.0 (header-only, needed to compile TagLib's `tstring.cpp`, and nowhere else) with pinned SHA-256s, writes the two configuration headers CMake would generate, and compiles TagLib's sources with the shim, eight at a time. It does nothing if the archive exists, unless given `-- force`.
-
-| Platform | Needs | Then |
-|---|---|---|
-| Linux | `c++` (GCC, for its `libstdc++.a`, `libgcc_eh.a` and `libgcc.a`), `ld`, `objcopy`, `ar` | `ld -r` merges everything with the C++ runtime into one object, `objcopy --keep-global-symbols` leaves only the shim's C API global, and the script fails if anything still needs an outside C++ runtime |
-| macOS | Xcode Command Line Tools | `ld -r -exported_symbols_list` hides everything but the C API; the system libc++ is linked by programs |
-| Windows | A Visual Studio prompt (`cl`, `lib`) | `/MD`, `/EHs` (not `/EHsc`, which would let MSVC drop the shim's `try` around TagLib), `/std:c++17`; plain objects in a `.lib`. TagLib's names are all in its own C++ namespace |
-
-The published archives are built by the `publish-prebuilts` workflow: Linux on Ubuntu 22.04 and its arm64 counterpart, which sets the glibc floor at 2.35 and keeps any `__isoc23_*` symbols out. They're 6.3 MB on Linux, 1.6 to 1.9 MB on macOS and 12 MB on Windows, where every object keeps its own copies of the STL templates it uses. To cross-build for linux-arm64 locally, see the top of `tools/build_libs.jai`.
-
-On Linux the script ends by linking and running a small C program against the archive. That catches a problem `nm` can't see: with `ld -r --gc-sections`, binutils 2.38 left `R_X86_64_NONE` relocations in `.eh_frame`, so programs linking the archive got no `.eh_frame_hdr` table, and C++ exceptions in other libraries of the same program stopped being caught. The linker says so only as a warning, which `jaic` doesn't show.
-
-```sh
-jaic tools/build_libs.jai -interp -- force     # the archive
-jaic tools/generate.jai -interp                # c/module.jai, from vendor/include/taglib_shim.h
-```
+Each package is built and tested on all five platforms, and isn't published if a test fails on one. Every format is tested by reading its tags, and by writing longer and shorter ones where TagLib can, and the result is read without TagLib. Files that this binding wrote were also read by FFmpeg and mutagen. [MAINTAINING.md](MAINTAINING.md) has the details, says what isn't tested on Windows, and how to build the library from source. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program or matter for your files.
 
 ## License
 
-TagLib is **dual-licensed: LGPL 2.1 (`COPYING.LGPL`) or MPL 1.1 (`COPYING.MPL`), at your option.** Each of its source files says so in its header, except three: `it/itfile.h` and `mod/modfileprivate.h` are LGPL 2.1 only, and `mpeg/id3v2/id3v2.h`, a documentation header, has no license header of its own. The first two belong to the tracker formats, which this build leaves out, so that everything in the archive offers both licenses.
+**This binding links TagLib statically, so a program that you distribute contains its code.** [LICENSES.md](LICENSES.md) says what that asks of you, with quotations. In short:
 
-| Part | License | In the archive |
-|---|---|---|
-| TagLib 2.3.2, less the tracker formats | LGPL 2.1 or MPL 1.1, your choice | Yes |
-| utfcpp 4.2.0 | Boost Software License 1.0 | Yes, inlined into TagLib's string code. The BSL asks for its notice with source copies only, not with binaries |
-| libstdc++ and libgcc, on Linux | GPL 3 with the GCC Runtime Library Exception | Yes, on Linux. The exception lets programs built with GCC carry these under terms of their choice |
-| This binding's shim and Jai code | MIT, as the repository | Yes |
+| Part | License |
+|---|---|
+| TagLib | LGPL 2.1 or MPL 1.1, your choice |
+| [tools/render_vint.cpp](https://github.com/PowerUser64/jai-libs/blob/trunk/bindings/taglib/tools/render_vint.cpp), in place of a function of TagLib's | LGPL 2.1 or MPL 1.1, your choice, as TagLib |
+| utfcpp | Boost Software License 1.0 |
+| On Linux: libstdc++ and libgcc | GPL 3 with the GCC Runtime Library Exception. A part of libstdc++ is under the GPL 2 or later, and on ARM64 a part of libgcc under the LGPL 2.1 or later, each with a permission to link |
+| This binding's shim and Jai code | [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE) |
 
-**Which to rely on, for a program you distribute.** This binding links TagLib statically, so the program contains TagLib's code.
+**The archives here rely on the MPL 1.1,** and you may choose either. The MPL asks you to make the source of TagLib as used available, with any changes you made to its files, and to say in your program's notices that it's available under the MPL and where.
 
-- Under the **LGPL 2.1**, you must let recipients relink your program against a modified TagLib, for example by providing your program's object files or source, along with TagLib's source and license.
-- Under the **MPL 1.1**, the obligations attach to TagLib's own files rather than to the program. Sections 3.2 and 3.6 ask you to make the source of TagLib as used available, with any changes you made to its files, and to say in your program's notices that TagLib's source is available under the MPL and where. The rest of the program may be under any terms, with no relinking requirement. This binding doesn't change TagLib's files, so the source is upstream's 2.3.2 release, which `tools/build_libs.jai` names and checks by SHA-256.
+This binding doesn't change TagLib's files: the source is upstream's 2.3.2 release. One function is replaced when it's compiled. `EBML::renderVINT` in `matroska/ebml/ebmlutils.cpp` gets another name, and `tools/render_vint.cpp` has this binding's own in its place, which writes Matroska's sizes correctly.
 
-**We rely on the MPL 1.1 option** for the archives here, as the simpler fit for static linking, and you may choose either. This is our reading rather than legal advice, so check what it means for your project. A program you don't distribute isn't affected.
-
-The texts are in [vendor/licenses/](vendor/licenses/). The shim and the rest of this folder are under the repository's MIT License.
+The source of this package's archive is on its release page, as `taglib-<version>-source.tar.gz`: TagLib's and utfcpp's archives as upstream has them, and in `build/` the script, the shim and `render_vint.cpp`. The license texts are in [vendor/licenses](vendor/licenses).

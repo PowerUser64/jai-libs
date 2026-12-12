@@ -1,6 +1,6 @@
 // The adapter interface: [Plugin_Class] describes a plugin type with its procedures erased to `*void`, and
 // [Plugin_Instance] is one instance a host made. A format adapter calls only what's in this file, on the threads each
-// procedure names, and every format's adapter shares it. See the README for the whole contract.
+// procedure names, and every format's adapter shares it. See GUIDE.md for the whole contract.
 
 // A plugin type, made by [export_plugin] from the author's struct. Adapters read it and never change it.
 Plugin_Class :: struct {
@@ -32,6 +32,7 @@ Plugin_Class :: struct {
     editor_min_height: int;
     editor_max_width: int;
     editor_max_height: int;
+    no_scale_menu: bool;        // from the author's `EDITOR_SCALE_MENU :: false;`: see gui/user_scale.jai
 }
 
 // One parameter's value as both threads see it. Each u64 holds a float64's bits, read and written atomically.

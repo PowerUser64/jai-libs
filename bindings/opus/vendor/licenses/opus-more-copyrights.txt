@@ -1,0 +1,20 @@
+Copyright lines in opus's source that opus-COPYING doesn't name
+
+The files they're in have the BSD terms that opus-COPYING has, some without the third clause.
+
+Copyright (c) 2024 Arm Limited
+Copyright (c) 2014, Cisco Systems, INC
+Copyright (c) 2014-2020, Cisco Systems, INC
+Copyright (c) 2014, Cisco Systems, INC MingXiang WeiZhou MinPeng YanWang
+Copyright (c) 2018 David Rowe
+Copyright (C) 2001 Erik de Castro Lopo <erikd AT mega-nerd DOT com>
+Copyright (c) 2017 Google Inc.
+Copyright (c) 2021 Google Inc.
+Copyright (c) 2017 Google Inc., Jean-Marc Valin
+Copyright (c) 2013 Jean-Marc Valin and John Ridges
+Copyright (c) 2013, Koen Vos. All rights reserved.
+Copyright (c) 2013 Parrot
+Copyright (C) 2013 Parrot
+Copyright (C) 2015 Vidyo
+Copyright (C) 2014 Vidyo
+Copyright (c) 2014 Vidyo.

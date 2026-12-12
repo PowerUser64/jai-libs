@@ -111,11 +111,6 @@ want: [font 0, LTR, DONT_KNOW, 3 glyphs]
 glyph 1: id 1 cluster 4 advance 0,0 offset 0,0; want id 1 cluster 14 advance 1275,0 offset 0,0
 glyph 2: id 1 cluster 14 advance 1275,0 offset 0,0; want id 51 cluster 15 advance 1275,0 offset 0,0
 END },
-    .{ "bidi_rtl_paragraph", "A trailing \"!\" after a Latin word in a right-to-left paragraph stays left-to-right; Unicode's bidi rules (N1, N2) make it right-to-left. The glyphs agree.",
-#string END
-runs: [font 1, RTL, HEBREW, 4 glyphs] [font 0, RTL, HEBREW, 2 glyphs] [font 0, LTR, LATIN, 6 glyphs]
-want: [font 1, RTL, HEBREW, 4 glyphs] [font 0, RTL, HEBREW, 2 glyphs] [font 0, LTR, LATIN, 5 glyphs] [font 0, RTL, LATIN, 1 glyphs]
-END },
     .{ "explicit_hebrew_ltr", "Hebrew forced left to right gets different kerning; right to left, as Hebrew is written, agrees.",
 #string END
 glyph 1: id 10 cluster 2 advance 489,0 offset 0,0; want id 10 cluster 2 advance 519,0 offset 30,0

@@ -5,9 +5,9 @@ name: uniform
 on:
   push:
     branches: [trunk, "ci/uniform", "ci/uniform-2"]
-    paths: ["libs/uniform/**", ".github/workflows/uniform.yml", ".github/actions/**"]
+    paths: ["libs/uniform/**", ".github/workflows/uniform.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/uniform/**", ".github/workflows/uniform.yml", ".github/actions/**"]
+    paths: ["libs/uniform/**", ".github/workflows/uniform.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

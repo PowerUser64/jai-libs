@@ -667,7 +667,7 @@ PRESET_KIND_PLUGIN: u32 : xx C.clap_preset_discovery_location_kind.PLUGIN;
 // Alone (@serial): with three plugins to build, it takes the longest, and longer still beside other builds.
 presets_through_the_formats :: (t: *Test) {
     push_allocator(temp);
-    building_test = t.name;
+    begin_building(t);
     keep_an_x_connection();     // tests/features.jai
     build("tests/features/presets/build.jai", "tests/features/presets/Presets.clap");
     build("tests/features/presets/many/build.jai", "tests/features/presets/many/Many.clap");

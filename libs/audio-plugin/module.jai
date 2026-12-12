@@ -3,7 +3,7 @@
 // The core here knows no plugin format. It's modelled on CLAP: a plugin has a descriptor, parameters, audio ports,
 // events with sample offsets, and a state it saves and loads. A format adapter, such as `audio-plugin/clap`, turns one
 // format's calls into calls on this core. The adapter interface is [Plugin_Class] and the procedures that take a
-// [Plugin_Instance]; the README describes it.
+// [Plugin_Instance]; GUIDE.md describes it.
 //
 // An author writes a struct whose fields marked `@Param` are its parameters, with a `process` procedure inside it:
 //
@@ -83,9 +83,9 @@ Plugin_Info :: struct {
     audio_outputs: s32 = 2;     // channels of the main audio output; 0 for none
     note_input := false;        // takes notes and MIDI; always true for an INSTRUMENT or NOTE_EFFECT
     note_output := false;       // sends notes and MIDI
-    state_version: u32 = 1;     // raise when a saved state's meaning changes; older states still load (see migrate_state in the README)
+    state_version: u32 = 1;     // raise when a saved state's meaning changes; older states still load (see migrate_state in STATE_AND_PRESETS.md)
     sidechain_inputs: s32 = 0;  // channels of a second, optional audio input: a compressor's key, say; see [Process_Block.sidechain]
-    midi_controllers := false;  // wants MIDI controllers, pitch bend and channel pressure in VST3 too, as hidden parameters mapped to MIDI (see the README's VST3 section)
+    midi_controllers := false;  // wants MIDI controllers, pitch bend and channel pressure in VST3 too, as hidden parameters mapped to MIDI (see VST3 in FORMATS.md)
     vst3_class_id: string;      // VST3's class id, 32 hex digits; default: made from `id` (see audio-plugin/vst3)
     tail_seconds: float64;      // how long the output goes on after the input falls silent, as a reverb's does; -1 for ever
     lv2_uri: string;            // LV2's plugin URI; default: made from `id` (see audio-plugin/lv2)
@@ -168,8 +168,8 @@ send_event :: (block: *Process_Block, event: Plugin_Event, time := 0) -> bool {
 
 // Tells the host the plugin's latency is now `samples`, from `process` or an `event` hook: after a window size or a
 // lookahead changed, say. `latency` must then give the same number, since it's asked again when the host restarts the
-// plugin to compensate. Without a `latency` procedure it does nothing: such a plugin has told hosts it has none. See the
-// README's Latency section for what each format does.
+// plugin to compensate. Without a `latency` procedure it does nothing: such a plugin has told hosts it has none. See
+// Latency in GUIDE.md for what each format does.
 report_latency :: (block: *Process_Block, samples: int) {
     if block.instance && block.instance.class.latency atomic_store(*block.instance.pending_latency, cast(s64) samples);
 }

@@ -125,8 +125,8 @@ failed_constraint_names_each_one :: (t: *Test) {
     expect_equal(failed_constraint(exec(db, "insert into t values (4, 1, 1, 9)")), Sqlite_Constraint.FOREIGN_KEY);
     expect_equal(failed_constraint(exec(db, "insert into p values (1)")), Sqlite_Constraint.PRIMARY_KEY);
     // The enum holds what the raw constants hold.
-    expect_equal(cast(s32) C.CONSTRAINT | (cast(s32) Sqlite_Constraint.DATATYPE << 8), cast(s32) C.CONSTRAINT_DATATYPE);
-    expect_equal(cast(s32) C.CONSTRAINT | (cast(s32) Sqlite_Constraint.CHECK << 8), cast(s32) C.CONSTRAINT_CHECK);
+    expect_equal((cast(s32) C.CONSTRAINT) | ((cast(s32) Sqlite_Constraint.DATATYPE) << 8), cast(s32) C.CONSTRAINT_DATATYPE);
+    expect_equal((cast(s32) C.CONSTRAINT) | ((cast(s32) Sqlite_Constraint.CHECK) << 8), cast(s32) C.CONSTRAINT_CHECK);
     none: Sqlite_Error;
     expect_equal(failed_constraint(none), Sqlite_Constraint.NONE);
 } @test

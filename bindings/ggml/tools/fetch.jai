@@ -5,7 +5,7 @@
 #load "../../../tools/build_common.jai";
 
 // The release the archives are published under: ggml's version, plus "-N" for a later packaging of it.
-VERSION :: "1.0.0";
+VERSION :: "1.0.0-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

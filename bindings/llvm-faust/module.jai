@@ -47,6 +47,7 @@
 #import "Basic";
 
 #load "raw.jai";
+#load "jit_helpers.jai";
 #scope_export
 
 // The context in which types, constants and modules live. Not safe to share between threads. Get one from
@@ -1025,6 +1026,8 @@ llvm_jit_create :: () -> Llvm_Jit, error: string {
     jit.llvm_context = C.ContextCreate();
     C.ContextSetDiagnosticHandler(jit.llvm_context, null, *jit_context_tag);
     jit.safe_context = C.OrcCreateNewThreadSafeContextFromLLVMContext(jit.llvm_context);
+    error = add_runtime_helpers(jit);
+    if error { close(*jit); return .{}, error; }
     return jit, "";
 } @Opens
 
@@ -1063,6 +1066,11 @@ jit_add_module :: (jit: *Llvm_Jit, m: *Llvm_Module) -> error: string {
 
 // Lets JIT-compiled code call `name`, resolving it to `address`. Use this for your own #c_call procedures, which the
 // JIT cannot find by itself. Declare `name` in the module with [add_function]. libc is found without this.
+//
+// On Linux the system can't look through compiled code, only LLVM's own copy of GCC's runtime can. So if `address` is C++ of
+// yours, catch what it throws before it returns: an exception that has to pass through compiled code ends the program. From
+// a procedure that compiled code called, `backtrace` shows nothing above that code, and `pthread_exit` ends the thread
+// without visiting the frames above it.
 jit_define_symbol :: (jit: *Llvm_Jit, name: string, address: *void) -> error: string {
     if !jit.handle return "llvm-faust.jit_define_symbol: this JIT isn't open; get one from llvm_jit_create";
     if !address return tprint("llvm-faust.jit_define_symbol: the address of % is null", name);

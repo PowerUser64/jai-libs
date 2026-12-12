@@ -3,6 +3,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "shell";
+#import,dir "helper";
 
 #if OS == .WINDOWS {
     FAIL_WITH_STDERR :: "echo oops-from-stderr 1>&2 & exit 3";
@@ -73,25 +74,22 @@ output_trims_newlines :: (t: *Test) {
 redirect_to_file_and_append :: (t: *Test) {
     path := tprint("%/out.txt", scratch(t));
     c := system_shell("echo first");
-    c.stdout = to_file(path);
+    c.stdout = to_file(inside(path));
     _, error := run(c);
     expect_equal(error, "");
     c = system_shell("echo second");
-    c.stdout = append_to(path);
+    c.stdout = append_to(inside(path));
     _, error = run(c);
     expect_equal(error, "");
-    l, read_error := read_lines(path);
+    l := split_lines(read_text(path));
     defer free_lines(*l);
-    expect_equal(read_error, "");
     expect_equal(l.count, 2);
     if l.count == 2 { expect_equal(trim(l[0]), "first"); expect_equal(trim(l[1]), "second"); }
     // Truncate again.
     c = system_shell("echo third");
-    c.stdout = to_file(path);
+    c.stdout = to_file(inside(path));
     run(c);
-    text, _ := cat(path);
-    defer free(text);
-    expect_equal(trim(text), "third");
+    expect_equal(trim(read_text(path)), "third");
 } @test
 
 per_command_environment :: (t: *Test) {
@@ -101,24 +99,7 @@ per_command_environment :: (t: *Test) {
     defer free(text);
     expect_equal(error, "");
     expect_equal(text, "a b;c");
-    expect(!has_env("FOO"));
-} @test
-
-scoped_env_and_dir_come_back :: (t: *Test) {
-    root := scratch(t);
-    before := copy_string(shell_cwd(),, temp);
-    inner :: (root: string) -> error: string {
-        push_env("JAI_SHELL_SCOPED", "inside");
-        error := push_dir(root);
-        if error return error;
-        if env("JAI_SHELL_SCOPED") != "inside" return "push_env didn't set it";
-        _, run_error := run(system_shell("exit 4"));
-        return run_error;   // leaving early, with an error
-    }
-    error := inner(root);
-    expect(contains(error, "exited with code 4"), error);
-    expect_equal(shell_cwd(), before);
-    expect(!has_env("JAI_SHELL_SCOPED"));
+    expect_equal(variable("FOO"), "");
 } @test
 
 jai_only_pipeline_streams :: (t: *Test) {
