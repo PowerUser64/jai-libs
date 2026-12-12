@@ -4,9 +4,9 @@ name: realtime
 on:
   push:
     branches: [trunk, "ci/realtime"]
-    paths: ["libs/realtime/**", ".github/workflows/realtime.yml", ".github/actions/**"]
+    paths: ["libs/realtime/**", ".github/workflows/realtime.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/realtime/**", ".github/workflows/realtime.yml", ".github/actions/**"]
+    paths: ["libs/realtime/**", ".github/workflows/realtime.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

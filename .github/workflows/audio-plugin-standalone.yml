@@ -6,9 +6,9 @@ name: audio-plugin-standalone
 on:
   push:
     branches: [trunk, "ci/audio-io"]
-    paths: ["libs/audio-plugin/**", "bindings/miniaudio/**", "bindings/clap/**", ".github/workflows/audio-plugin-standalone.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/miniaudio/**", "bindings/clap/**", ".github/workflows/audio-plugin-standalone.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/miniaudio/**", "bindings/clap/**", ".github/workflows/audio-plugin-standalone.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/miniaudio/**", "bindings/clap/**", ".github/workflows/audio-plugin-standalone.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

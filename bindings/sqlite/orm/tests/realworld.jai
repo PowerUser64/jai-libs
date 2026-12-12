@@ -208,7 +208,7 @@ text_key_relations_with_many_parents_hit_the_right_ones :: (t: *Test) {
         with recursive n(i) as (select 1 union all select i + 1 from n where i < 500)
         insert into vault_users(uuid, email) select 'user-' || i, 'mail-' || i from n;
         insert into vault_folders(uuid, name, owner) select 'f-' || rowid, 'folder of ' || uuid, uuid from vault_users;
-    SQL);
+SQL);
     users := select(db, Vault_User); defer free_rows(users);
     expect_equal(users.count, 500);
     folders, e1 := load_many(db, users, Vault_Folder);
@@ -336,7 +336,7 @@ list_db :: () -> Sqlite_Db {
         insert into orgs(id, name) values (1, 'o');
         insert into people(id, email_address, age, nick, state, perm, org, score) values
             (1, 'a@x', 30, 'A', 0, 0, 1, 0), (2, 'b@x', 40, null, 0, 0, null, 0), (3, 'c@x', 50, 'C', 5, 0, 1, 0);
-    SQL);
+SQL);
     return db;
 }
 
@@ -434,7 +434,7 @@ form_db :: () -> Sqlite_Db {
         insert into form_docs(id, title, state, level, deleted) values
             (1, 'alpha', 'DONE', 5, null), (2, 'beta', 'OPEN', 0, null), (3, 'gamma', 'DONE', 0, 9), (4, 'delta', 'OPEN', 5, null);
         insert into form_tags values (1, 7), (2, 7), (3, 7), (4, 8);
-    SQL);
+SQL);
     return db;
 }
 
@@ -688,7 +688,7 @@ playlist_db :: () -> Sqlite_Db {
         insert into playlists(id, name) values (10, 'p'), (11, 'q'), (12, 'empty');
         insert into playlist_songs(playlist, position, song) values (10, 2, 1), (10, 1, 3), (11, 1, 1), (10, 3, null);
         insert into song_links(from_song, to_song) values (1, 3), (1, 2), (3, 1);
-    SQL);
+SQL);
     return db;
 }
 
@@ -845,45 +845,6 @@ why_read_then_write_needs_the_lock_first :: (t: *Test) {
 
 // ---- A COMMIT that fails: every call that opens its own transaction has to close it, or later writes are lost in it ----
 
-Busy_Parent :: struct @table(busy_parents) { id: s64; @primary_key name: string; }
-
-// A second connection, partway through a SELECT, holds the shared lock that stops a rollback-journal COMMIT.
-Commit_Blocker :: struct { db: Sqlite_Db; stmt: Sqlite_Stmt; }
-
-block_commits :: (path: string) -> Commit_Blocker {
-    out: Commit_Blocker;
-    out.db = open_sqlite(path);
-    out.stmt = prepare(out.db, "select * from busy_parents");
-    has_row, err := step(out.stmt);
-    assert(has_row && err.kind == .NONE, "the blocker needs a row to stay on");
-    return out;
-}
-
-unblock_commits :: (b: *Commit_Blocker) {
-    close(*b.stmt);
-    close(*b.db);
-}
-
-blocked_writer :: (t: *Test, name: string) -> Orm_Database, string {
-    path := test_file(t, name);
-    db := open_database(path, busy_milliseconds = 0);
-    err := create_table(db, Busy_Parent);
-    assert(err.kind == .NONE, err.message);
-    exec(db, "insert into busy_parents(id, name) values (1, 'there')");
-    return db, path;
-}
-
-// What the failure must not have left behind: an open transaction, in which a later write reports success and is lost.
-expect_nothing_left_open :: (t: *Test, db: Orm_Database, path: string, line := #caller_location) {
-    expect(!in_transaction(db), tprint("line %: the transaction stayed open", line.line_number));
-    _, err := insert_id(db, Busy_Parent.{id = 77, name = "later"});
-    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
-    again := open_sqlite(path);
-    defer close(*again);
-    expect_equal(raw_int(again, "select count(*) from busy_parents where id = 77"), 1);
-    expect_equal(raw_int(again, "select count(*) from busy_parents where id <> 77 and id <> 1"), 0);
-}
-
 insert_or_ignore_undoes_itself_when_its_commit_fails :: (t: *Test) {
     db, path := blocked_writer(t, "ignore.db"); defer close(*db);
     b := block_commits(path);
@@ -943,7 +904,7 @@ apply_plan_undoes_itself_when_its_commit_fails :: (t: *Test) {
     defer free_plan(*plan);
     expect_equal(plan_err.kind, Sqlite_Error_Kind.NONE);
     b := block_commits(path);
-    err := apply_plan(db, plan, allow = .ADDITIVE);
+    err := apply_plan(db, plan);
     expect_equal(err.kind, Sqlite_Error_Kind.BUSY);
     unblock_commits(*b);
     expect_nothing_left_open(t, db, path);

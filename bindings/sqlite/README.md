@@ -95,24 +95,11 @@ Three promises hold everywhere:
 - **Raw SQL is always available.** `Orm_Database` is a `Sqlite_Db`, so `exec`, `prepare` and `query_all` work on it, and every SQL string the ORM runs can be seen with `to_sql`, `filter_sql` and `create_table_sql`.
 - **Errors are values.** Everything that can fail returns a `Sqlite_Error` last, with a message naming the table, column and SQL where they apply, as in `users.nick: the value is NULL, but the member is not Orm_Nullable`. No row found is not an error: `find` returns `found`.
 
-### Known problems
-
-In the published version, 3.54.1-1, and here. Fixes are written and not merged yet:
-
-- **An update can leave a row that can't be read any more:** `it.small += 10` on a `u8` of 250 stores 260, and every later `select` that reads that row fails. `select id from t where small not between 0 and 255` finds such rows.
-- **A `u64` of 2^63 or more** is compared and written as the negative number with its bits. So a filter can match the wrong rows, and `delete_by_id(db, T, big)` can delete the row with the id -1.
-- **A rebuild of a table** by `plan_schema` and `apply_plan` drops `AUTOINCREMENT`. The table then gives the ids of deleted rows to new ones.
-- **A whole `@json` column that holds one value** is its JSON text in an order, `length`, `sum`, `min`, `max` and the like. So 10 comes before 9, a text is two characters longer for its quotes, and `delete_where(db, T, #code length(it.name) > 4)` deletes "abc" too.
-- **A `float32` column** can get a number from `it.ratio = 0.1` in `update_where` and `upsert` that no `float32` is. `it.ratio == x` doesn't find that row then.
-- **`any_of()` of an empty list,** joined to another condition, adds nothing: `q & any_of(..none)` gives every row of `q`. That's here only. In the published version it's an SQL error.
-
-SQLite itself and the [binding's own API](#the-bindings-api) don't have these.
-
 ### Connections
 
 | | |
 |---|---|
-| `open_database(path, cache_capacity = 128, foreign_keys = true, wal = false, busy_milliseconds = 5000) -> Orm_Database, err` | A `Sqlite_Db` plus a statement cache, with foreign keys on. `close(*db)`, safe twice |
+| `open_database(path, cache_capacity = 128, foreign_keys = true, wal = false, busy_milliseconds = 5000) -> Orm_Database, err` | A `Sqlite_Db` plus a statement cache, with foreign keys on. `close(*db)`, safe twice. **Give `wal = true` when several connections or programs share a file** on a local disk: readers and a writer don't wait for each other then |
 | `configure(db, foreign_keys = true, wal = false, busy_milliseconds = 5000)` | The same settings for a plain `Sqlite_Db`. `open_sqlite` leaves SQLite's defaults, where foreign keys aren't enforced |
 | `clear_statement_cache(db)` | `db.cache.prepares` and `db.cache.hits` show what it's doing |
 
@@ -149,7 +136,7 @@ User :: struct @table(users) {
 SCHEMA :: Type.[Org, User];
 #run check_model(User);        // Optional: every ORM call checks anyway.
 err := create_tables(db, SCHEMA);    // Parents first, in one transaction.
-SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
+SQL :: #run create_table_sql(User);  // The table's text. schema_sql(SCHEMA) has the indexes too, for a migration file.
 ```
 
 | Note | On | Meaning |
@@ -161,7 +148,8 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@unique(a,b)` | struct | Composite unique constraint |
 | `@index`, `@index(name)` | member | The same name on several members makes one composite index |
 | `@index(a,b)` | struct | Composite index |
-| `@default(sql)` | member | A literal default. It must agree with the Jai initializer, or the build stops |
+| `@default` | member | The column's default is the member's initializer, as `insert` stores it: `name: string = "no name"; @default`. Not for `@json`, codecs or an empty `Orm_Nullable`: write those out |
+| `@default(sql)` | member | The same, written out, as in `@default(5)`, or `@default('{"size":3}')` for a `@json` member. Of numbers, texts, bools, enums and `Apollo_Time` it must agree with the initializer, or the build stops. With the official compiler it can't hold a space |
 | `@db_default(expr)` | member | An SQL expression. The database owns this column: `insert` and `update` leave it out, and `insert` reads it back |
 | `@references(table.column)` | member | A foreign key on a plain value. Prefer `Orm_Id(T)`, which is checked |
 | `@on_delete(x)`, `@on_update(x)` | member | `cascade`, `restrict`, `set_null`, `set_default`, `no_action` |
@@ -171,7 +159,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@as_text` | enum member | Store the name rather than the number. Renaming a value is then a data migration |
 | `@as_blob` | `[N] int or float` member | A little-endian blob with a length check |
 | `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it. See [JSON columns](#json-columns) |
-| `@u64_bits` | `u64` member | Accept storing the bit pattern. Without it, a `u64` is a compile error, since SQL would see 2^64-1 as -1 |
+| `@u64_bits` | `u64` member | **Use an `s64` unless you need all 64 bits,** as for a hash or a set of flags: SQLite has no integers of 2^63 or more. With the note the bits are stored, and 2^64-1 is -1 in SQLite. A filter can compare such a column with `==`, `!=` and `in`, also under a mask, as in `(it.flags & 4) != 0`, and an update can set it. Anything else stops the build: count in your code, or write `sql("...")`. Without the note, a `u64` is a compile error |
 | `@renamed_from(old)` | member | Tells the planner this is a rename. Renames are never guessed |
 | `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none`. Works inside `using` and `@flatten` structs |
 | `@vector_filter` | member of a model with `@vector` | A copy of the column in each vector table, so that `nearest_models` filters on it during the search: see [Filters during the search](#filters-during-the-search) |
@@ -183,7 +171,7 @@ Member types:
 | Jai | Stored | Notes |
 |---|---|---|
 | Integers, `bool` | INTEGER | A value too big for the member is an error when read |
-| `float64`, `float32` | REAL | NaN is NULL to SQLite, so it fails `NOT NULL`. Infinity works |
+| `float64`, `float32` | REAL | **Prefer `float64`,** which SQLite has itself. A `float32` is stored as the `float64` equal to it, so in SQL 0.1 is 0.10000000149011612, and what an update works out is rounded in SQL. NaN is NULL to SQLite, so it fails `NOT NULL`, and a filter given one is an error. Infinity works |
 | `string`, `[] u8` | TEXT, BLOB | Embedded NUL round-trips. Empty isn't NULL |
 | `[N] u8` | BLOB | Length checked by a `CHECK` and on read |
 | `enum`, `enum_flags` | INTEGER, or TEXT with `@as_text` | A number or name that isn't in a plain enum is an error when read |
@@ -193,9 +181,26 @@ Member types:
 | `#type,distinct` | as its base | `Unix_Seconds :: #type,distinct s64` works with SQL's date functions |
 | `Apollo_Time` | INTEGER, unix milliseconds | |
 | `[N] float32` with `@vector` | A vec1 table, `<table>_<member>` (`<table>_<member>_<field>` through `@flatten`) | See [Vector members](#vector-members) |
-| A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. Anything it allocates is yours to free |
+| A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. See [below](#codecs) |
 
 Anything else, such as pointers, `Any` or `[..] T`, is a compile error naming the member, unless it has `@json` or `@ignore`.
+
+### Codecs
+
+A struct chooses how it's stored with `SQL_TYPE` and two procedures:
+
+```jai
+Url :: struct {
+    text: string;
+    SQL_TYPE   :: "TEXT";                                       // INTEGER, REAL, TEXT or BLOB.
+    sql_encode :: (url: Url) -> string { return url.text; }
+    sql_decode :: (raw: string) -> Url { return .{raw}; }
+}
+```
+
+- **`sql_decode` may keep what it's given, or parts of it.** In a row that's yours, from `find`, `select`, `fetch` and the rest, each string and array of its result that points into `raw` gets memory of its own. In an `each` it's borrowed until the next row, as every string is.
+- **What is in a codec is yours to free,** before the row: those copies, and whatever `sql_decode` allocated. `free_row` and `copy_row` leave it alone, since only you know what it holds. So a `copy_row` in an `each` needs its codecs copied by you.
+- **`sql_encode` is called for every write and comparison,** and SQLite copies what it returns. Let it allocate in `temp`.
 
 ### JSON columns
 
@@ -223,7 +228,7 @@ It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, stri
 
 | Note | On | Meaning |
 |---|---|---|
-| `@json(rename=x)` | member | Its key. Quote a name with a comma or a space: `rename="a, b"` |
+| `@json(rename=x)` | member | Its key. Quote a name with a comma or a space, as a JSON string: `rename="a, b"`. For the official compiler, write each space as `\u0020`: a note ends at a space there |
 | `@json(alias=x)` | member | One more key to read it from. Repeatable |
 | `@json(default)` | member, struct | May be missing, and then keeps its initializer. Without it, a missing key is an error, so give it to a member you add to a struct that's already stored |
 | `@json(skip)`, `skip_serializing`, `skip_deserializing` | member | Left out both ways, when writing, or when reading |
@@ -239,15 +244,16 @@ Options combine with commas. An option that isn't in the table, or that is for a
 
 - **What can't be read is an error** that names the place: `profiles.prefs: the JSON could not be read as a Prefs: prefs.fontSize: expected an integer, not a string (at byte 12)`. Reading is strict: no comments, trailing commas or bad UTF-8, no key of the struct twice, and at most 256 levels. Keys the struct doesn't have are passed over, repeated or not, unless it's `deny_unknown_fields`.
 - **Every finite float comes back to the bit,** except that `skip_serializing_if=zero` leaves out -0 too, which reads back as 0. NaN is stored as `null`, and `null` reads as NaN where a float belongs. JSON has no infinity, so storing one is an error.
-- **In a filter, a value inside the JSON is compared as it's stored there:** an enum by the name its note gives it, and an `Orm_Id` by its key. A column that is one number, text, bool or enum, such as `count: u8; @json`, is compared by that value. A larger one can't be compared whole.
-- **A `u64` inside JSON keeps all its values, but SQLite has no integers of 2^63 or more,** so a filter that could find the wrong rows doesn't compile: a `u64` parameter or list, a literal or a constant of 2^63 or more, two `u64` with each other, counting with one, as in `it.prefs.size + 1` or `it.prefs.size & 2`, and `enum_flags` with a value of 2^63. Compare with an `s64`, as in `it.prefs.size > cast(s64) size`, which is right whatever is stored.
+- **In a filter, a value inside the JSON is compared as it's stored there:** an enum by the name its note gives it, and an `Orm_Id` by its key. A column that is one number, text, bool or enum, such as `count: u8; @json`, is that value wherever it stands in a filter, an order or a `select_value`. A larger one can't be compared or ordered whole, and `select_value(db, string, T, #code it.prefs)` gives its JSON text. In `sql("...")`, `%(it.count)` is the column, so its JSON text.
+- **A `float32` inside JSON is stored as its shortest decimal, such as 0.1,** where a `float32` column has 0.10000000149011612. So a filter compares it with a `float32`, whole numbers of at most 16 bits, and literals that are one, and with nothing else: not with a `float64`, nor with a column that isn't a `float32` inside JSON too. `it.prefs.scale * 2` and sums count with the decimals.
+- **A `u64` inside JSON keeps all its values, but SQLite has no integers of 2^63 or more,** so a filter that could find the wrong rows doesn't compile: a `u64` parameter or list, a literal or a constant of 2^63 or more, two `u64` with each other, counting with one, as in `it.prefs.size + 1` or `it.prefs.size & 2`, ordering by one, `min` and `max`, and `enum_flags`, or an enum with `as_number`, with a value of 2^63 or more. Compare with an `s64`, as in `it.prefs.size > cast(s64) size`, which is right whatever is stored.
 - **`update_where` and the `set` of an `upsert` store a whole `@json` column as JSON,** from a value in your code or another `@json` column of the same type. To change a part of it in place, use `sql("json_set(...)")`.
 - **What's in a union,** which only a `skip` member can be, is neither copied with the row nor freed.
 - **Bytes in a string that aren't UTF-8** are stored as U+FFFD, since JSON can't hold them. Use a `[] u8` column for those.
 
 ### JSON of any shape
 
-An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`.
+An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`. In an update, what it holds can be given to a column, as in `it.small = it.data.n`: a value that the member can't hold is an error, and for a blob or a codec the build stops. `it.data = it.data.part` stores that part. **A filter or an update can't count with it:** `it.data.n + 1`, `abs`, `sum` and the like stop the build, as it may hold a text, and SQLite counts with one as 0. Read the rows and count in your code, or keep the number in a `@json` struct or a column of its own.
 
 ```jai
 Event :: struct @table(events) {
@@ -270,7 +276,7 @@ It's a struct to look at and change: `kind` (`.NULL`, `.BOOL`, `.NUMBER`, `.STRI
 | Example | What it does |
 |---|---|
 | `data, problem := parse_json("{\"tries\": 2}");` | JSON text as a value. `problem` is "", or says what's wrong and where |
-| `data := make_json(prefs);` | Anything a `@json` member can be as a value: a string, a number, a struct |
+| `data := make_json(prefs);` | Anything a `@json` member can be as a value: a string, a number, a struct. A constant of 2^63 or more needs its type: `make_json(cast(u64) TOP)` |
 | `text := json_to_string(data);` | Its JSON text, in temporary storage |
 | `item := json_find(*data, "windows[2].title");` | A pointer to what's there, to read or change, or null. Quote a key with anything but letters, digits and underscores, as JSON does: `"\"my key\".size"` |
 | `tries, problem := json_as(item.*, int);` | A value as a type of your own, by the rules and notes above |
@@ -341,6 +347,8 @@ stored, err = upsert(db, user, #code it.email);                                /
 stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 ```
 
+**What an update works out has to fit the member,** as `it.small += 10` may not in a `u8`, and `it.small = it.n`. If one row's number doesn't, the call is a `.MISMATCH` error that names the column and the number, and no row is changed.
+
 `update_where` and `delete_where` have no default filter, and refuse `#code true`, so a forgotten filter can't touch every row.
 
 `insert_or_ignore` is `ON CONFLICT DO NOTHING`: a missing foreign key or a failed `CHECK` is still an error, and undoes the call. For a key you generate yourself, `insert_id` returns your own string, not a copy. If the database makes a text key with `@db_default`, `insert_id` has no key to return and won't compile: use `insert`.
@@ -365,11 +373,13 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 | `it.created`, `it.stamps.created` | A member through `using` |
 | `it.home.city` | `"home_city"`, through `@flatten` |
 | `it.prefs.font_size > 10`, `it.sizes[0] == 1`, `it.limits["cpu"] > 3` | `("prefs" ->> '$.font_size' > 10)`, through `@json`, by the key its notes give it. An index or a key in brackets has to be written there. An enum in there compares by name |
-| `like(a, b)`, `glob(a, b)` | `LIKE`, `GLOB` |
+| `like(a, b)`, `glob(a, b)` | `LIKE`, `GLOB`. They stop at a zero byte in either |
+| `contains_text(it.title, typed)` | `instr(lower(it.title), lower(?)) > 0`: that text anywhere, `%` and `_` as themselves, with upper and lower case the same for ASCII letters. For what a user typed |
 | `in(it.age, ages)`, `not_in(...)` | One bound JSON array, so any length works, and an empty one is false |
 | `between(x, a, b)` | `BETWEEN` |
-| `lower`, `upper`, `length`, `abs`, `coalesce(a, b)` | SQL's own |
-| `count()`, `sum`, `avg`, `min`, `max` | For `select_value` |
+| `lower`, `upper`, `abs`, `coalesce(a, b)` | SQL's own |
+| `length(it.email)` | Of text, its characters, not its bytes. A text with a zero byte is an error, since SQLite's length ends there. Of a `[] u8`, its bytes. Of anything else, the build stops |
+| `count()`, `sum`, `avg`, `min`, `max` | For `select_value`. `sum` and `avg` need something stored as a number, where a `bool` is 0 or 1 |
 | `sql("%(it.age) * 2 > %min")` | An escape hatch: raw SQL, with `%(it.col)` a column, `%name` or `%(expr)` a bound value, and `%%` a percent sign |
 
 `order_by` takes `#code it.age`, `#code desc(it.age)`, or `#code .[it.state, desc(it.id)]`.
@@ -379,7 +389,9 @@ The compiler can't see inside `#code`, so the ORM checks it, and reports on your
 Things to know:
 
 - **`it` in a filter always means the row.** Inside `for`, copy the loop's `it` to a local first, or name the loop variable.
-- **A float32 parameter is a compile error,** since `f := 0.1` would compare as 0.100000001 and match nothing. Write `f: float64 = 0.1` or `cast(float64) f`. A literal in the filter is exact.
+- **A float32 parameter is a compile error, except beside a `float32` member,** since `f := 0.1` would compare as 0.100000001 and match nothing. Write `f: float64 = 0.1` or `cast(float64) f`. A literal in the filter is exact, and beside a `float32` member it's a float32, so `it.ratio == 0.1` finds 0.1.
+- **What would find the wrong rows stops the build,** and the message says what to write instead. SQLite orders what is stored, so an enum that is stored by its name can't be compared with `<`, ordered by, or given to `between`, `min` and `max`: that order would be the alphabet's. Nor can an enum or `enum_flags` with a value of 2^63 or more, which is a negative number there. An order that you do want so is `sql("%(it.state)")`.
+- **A constant without a type is checked too:** `it.n == TOP` with `TOP :: 0x8000_0000_0000_0000` stops the build, as it would be compared as a negative number. So do `find`, `delete_by_id`, `some`, `limit` and `offset`, and dynamic filters. In `s64.[TOP]`, `Orm_Id(User).{TOP}` and `x: s64 = TOP` Jacket makes it negative before the ORM sees it, and nothing can be said.
 - **A `Orm_Nullable` parameter with `==` is a compile error,** since `= NULL` matches nothing, so an empty one would never find a row. Use `is_same`, or compare `.value`.
 - **The names in the table above are SQL in a filter,** even with no column in them. To call your own `lower`, put the result in a local.
 - **`,,` right after a `#code` goes inside the `#code`,** which loses the filter. Parentheses fix it: `select(db, User, (#code it.age > 3),, temp)`. The ORM stops the build with that advice if you forget.
@@ -475,6 +487,8 @@ for transaction(db, *err) {
 if err.kind print("not saved: %\n", err.message);
 ```
 
+To leave it from a loop inside, give it a name: `for tx: transaction(db, *err)`, and `break tx;`.
+
 A statement's failure doesn't end a transaction by itself: check each one and `break`, as above, or what came before it still commits.
 
 So a body that drops the error of an ORM write doesn't compile:
@@ -484,6 +498,8 @@ main.jai:12:9: error[metaprogram-report]: `insert_id` in a `for transaction` bod
 the rest still commits. Check it: `value, e := insert_id(...); if e.kind { err = e; break; }`. If a failure here really
 doesn't matter, say so: `unchecked_write(insert_id(...))`.
 ```
+
+**The check is a help, not a promise.** It follows names through the text of the body, so it can miss a write: [what it can't see](#what-the-check-cant-see) lists what's known. With the official compiler it doesn't run at all.
 
 The writes are `insert`, `insert_id`, `upsert`, `insert_many`, `insert_or_ignore`, `update`, `update_where`, `update_all`, `delete`, `delete_by_id`, `delete_where`, `delete_all`, `create_table`, `create_tables`, `migrate` and `apply_plan`, anywhere in the body, including nested blocks, loops and `defer`.
 
@@ -507,6 +523,8 @@ The writes are `insert`, `insert_id`, `upsert`, `insert_many`, `insert_or_ignore
 Your own procedures are left alone, even with the same names: `update(*state, dt)` is fine, since the check also looks for a database as the first argument. A procedure of yours named like an ORM write and taking a `Sqlite_Db` first is treated as one. A test fails if a public procedure taking a database is in neither the list of writes nor the list of those that don't write, so a new one can't be forgotten.
 
 #### What the check can't see
+
+**With the official compiler, nothing is checked:** its syntax tree doesn't say what a name in the body was declared as. A warning says so when you build. Look at the error of every write yourself.
 
 It reads the body as written. It's a check for a common mistake, and doesn't prove a transaction is right.
 
@@ -561,7 +579,7 @@ Users: Orm_Columns(User);
 q := Users.age > min;
 if name q = q & (Users.name == name);                    // Parentheses: `&` binds tighter than `==`.
 rows, err := select_dynamic(db, User, sorted(q, Users.age, .DESC));
-// also: any_of(a, b), all_of(a, b), not_of(q), is_null(Users.nick), matches(Users.name, "a%"), is_in(Users.age, ages), limited(q, 10, offset = 20)
+// also: any_of(a, b), all_of(a, b), not_of(q), is_null(Users.nick), matches(Users.name, "a%"), contains_text(Users.name, typed), is_in(Users.age, ages), limited(q, 10, offset = 20)
 total, err2 := count_dynamic(db, User, q);               // How many in all, ignoring limited, for a page's total.
 ```
 
@@ -569,7 +587,7 @@ total, err2 := count_dynamic(db, User, q);               // How many in all, ign
 
 ```jai
 q := every_row(Doc);
-if title   q = q & matches(Docs.title, tprint("%%%", "%", title, "%"));
+if title   q = q & contains_text(Docs.title, title);
 if tag     q = q & sql_condition(Doc, "id IN (SELECT doc FROM doc_tags WHERE tag = ?)", tag);
 ```
 
@@ -596,9 +614,9 @@ applied, err := migrate(db, MIGRATIONS);                  // Runs what's new, in
 states, err2 := migration_status(db, MIGRATIONS);         // PENDING, APPLIED, MODIFIED, MISSING, OUT_OF_ORDER.
 ```
 
-Each file runs in one `BEGIN IMMEDIATE`, and rolls back whole on failure, along with any code given for it (below). They're forward-only, with no down files. A ledger table, `orm_migrations`, records a digest of each, and `migrate` refuses to start if a file changed after it ran (`migration 0002_age.sql was edited after it ran`), if one this program doesn't have has run, or if a new one sorts before one that has. Racing connections each take the lock and look again, so a migration runs once. A bad file name or repeated number is a compile error.
+Each file runs in one `BEGIN IMMEDIATE`, and rolls back whole on failure, along with any code given for it (below). They're forward-only, with no down files. A ledger table, `orm_migrations`, records a digest of each, and `migrate` refuses to start if a file changed after it ran (`migration 0002_age.sql was edited after it ran`), if one this program doesn't have has run, or if a new one sorts before one that has. Racing connections each take the lock and look again, so a migration runs once. The others wait for their busy timeout, 5 seconds unless you gave `open_database` another, and then fail with `.BUSY`, having changed nothing. A migration of many rows, or a busy disk, can take longer: give `busy_milliseconds = 60000` where that may be. A bad file name or repeated number is a compile error.
 
-`-- orm: foreign-keys-off` as a file's first line turns foreign keys off around its transaction, which is what a table rebuild needs, and checks them before committing. `-- orm: no-transaction` runs it outside a transaction, where a failure may leave it half done.
+`-- orm: foreign-keys-off` among the comments at the top of a file turns foreign keys off around its transaction, which is what it takes to [make a table again](#making-a-table-again), and checks them before committing. Without it, dropping a table that rows of another one refer to is an error, and nothing is changed: SQLite would delete those rows, or empty their references. **That's the only guard.** `INSERT OR REPLACE` and `REPLACE INTO` replace a row by deleting it, and with it the rows that refer to it, `UPDATE OR REPLACE` likewise. A `DELETE` does as it says, and what the code of a migration does isn't looked at. A line of this kind that isn't read, for where it is or how it's written, is an error too. `-- orm: no-transaction` runs it outside a transaction, where a failure may leave it half done.
 
 Some changes need your program, such as filling a new column by a rule that isn't SQL. Give the code to `migrate`, and it runs in that migration's transaction, after its SQL:
 
@@ -610,29 +628,99 @@ applied, err := migrate(db, MIGRATIONS, code = Orm_Migration_Code.[.{3, fill_sor
 
 Migration 3 still needs its numbered file, which marks its place in the order and may be only a comment. The digest covers the file, so changing the procedure later isn't noticed. Keep such a procedure working against the schema as of its migration: it shouldn't use the models, which describe the latest one. `check_migrations` replays the SQL alone.
 
-**The planner writes those files for you.** It compares models with a live database, and changes nothing:
+**Back up the database before you change the schema of one with data you need.** `backup(source, destination)` copies it while it's in use. No database of anybody else has been through this yet.
+
+**A plan says what the database lacks.** It compares the models with a live database, and changes nothing:
 
 ```jai
 plan, err := plan_schema(db, SCHEMA);
 defer free_plan(*plan);
 for plan.steps print("% %\n  %\n", it.kind, it.note, it.sql);
 //   ADD_COLUMN    ALTER TABLE "accounts" ADD COLUMN "age" INTEGER NOT NULL DEFAULT 18
+//   CREATE_INDEX  CREATE INDEX IF NOT EXISTS "accounts_age_idx" ON "accounts"("age")
 //   RENAME_COLUMN from mail. ALTER TABLE "accounts" RENAME COLUMN "mail" TO "email"
 //   DROP_COLUMN   column bio would be dropped, losing its data
-//   REBUILD       accounts: email changes type from TEXT to BLOB
+//   REBUILD       accounts: nick becomes nullable. It has index accounts_by_nick
 //   BLOCKED       nick is NOT NULL with no @default, so existing rows would have no value
 
-text := plan_as_sql(plan);                                // A migration file. Review it, and commit it.
-err = apply_plan(db, plan, allow = .ADDITIVE);            // Or apply it. `allow` has no default: the risk is on this line.
-err = apply_plan(db, plan, allow = .ADDITIVE | .RENAME | .DROP_COLUMN | .REBUILD);
+err = apply_plan(db, plan);                               // Adds tables, columns and indexes.
+text := plan_as_sql(plan);                                // Or a migration file. Review it, and commit it.
 err = check_schema(db, SCHEMA);                           // An error unless they match. Cheap enough for startup.
 ```
 
-`apply_plan` runs the whole plan in one transaction, or changes nothing. It's never run for you: there's no automatic sync at startup.
+**`apply_plan` only adds:** tables, columns and indexes, in one transaction. A plan with anything else in it changes nothing. It's never run for you: there's no automatic sync at startup. A column isn't added where a view or a trigger might notice it, such as one with `select *`. It goes by the words of those that name the table, so it may stop for a harmless one: write the `ALTER TABLE` from the plan's note in a migration then. What fails, such as an index whose name another table has, adds nothing. It can't look at the SQL in your programs: in `owner IN (SELECT owner FROM u)`, the inner `owner` is the outer table's until `u` gets a column of that name. Write `u.owner`.
 
-A rebuild follows SQLite's twelve-step procedure, and `foreign_keys = OFF` comes **before** `BEGIN`, since it does nothing inside a transaction and dropping the old table would otherwise cascade away every child row. The tests show both ways of losing them, and the way that doesn't. Indexes and triggers come back, views keep working, `foreign_key_check` runs before the commit, and foreign keys are restored even on failure. A conversion that can't succeed, like NULLs into `NOT NULL` or text into a `STRICT` blob, fails with the data as it was. It refuses to run inside an open transaction.
+A plan is for the schema it was made from. If that has changed since, `apply_plan` changes nothing. Make a new plan.
 
-The planner doesn't notice a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes). A trigger that uses a dropped column makes the rebuild fail safely, and you'd rewrite it by hand.
+Everything else goes into a migration that you've read. `plan_as_sql` has the statements for a renamed or dropped column and a changed index. SQLite itself changes the indexes, triggers and views that name a renamed column, and refuses to drop one that they use.
+
+It compares what SQLite stores, not what your program means by it. A `u8` that was an `s64`, seconds that become milliseconds, or an enum whose numbers are given out anew are no change to it. Nor is an integer that becomes a `bool`: 5 reads as true then, and `it.on == true` doesn't find it. It doesn't change or drop a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes).
+
+#### Making a table again
+
+SQLite can't change a column's type, `NOT NULL` or default in place, nor a key or a unique constraint. The table has to be made again, and its rows copied. A plan says `REBUILD` then, with the reasons, the model's table, and the indexes and triggers that go with the old one. The rest is yours to write. The file that `plan_as_sql` makes fails until you've written it.
+
+Here `nick` becomes nullable, in a table with an index, a trigger, a view, a full-text index (FTS5) and other tables that refer to it:
+
+```sql
+-- orm: foreign-keys-off
+PRAGMA legacy_alter_table = ON;
+CREATE TABLE accounts_new (id INTEGER PRIMARY KEY, email TEXT NOT NULL, nick TEXT) STRICT;
+INSERT INTO accounts_new (rowid, email, nick) SELECT rowid, email, nick FROM accounts;
+DROP TABLE accounts;
+ALTER TABLE accounts_new RENAME TO accounts;
+CREATE INDEX accounts_nicked ON accounts(email COLLATE NOCASE DESC) WHERE nick <> '';
+CREATE TRIGGER accounts_logged AFTER INSERT ON accounts BEGIN INSERT INTO log (what) VALUES (new.email); END;
+PRAGMA legacy_alter_table = OFF;
+```
+
+- **The line at the top** keeps the rows of other tables: with foreign keys on, dropping the old table would delete those with `on_delete(cascade)`. They're checked before the commit. Several tables can be made again in one file. This guard is `migrate`'s: if you run the SQL yourself, with `exec` or the `sqlite3` program, nothing checks that line.
+- **`legacy_alter_table`** keeps views and references as they are, while the table has another name.
+- **The new table** is the one in the plan, under another name, with what the model can't say: your own `CHECK` and `COLLATE`, generated columns, a foreign key of several columns, `DEFERRABLE` and `ON CONFLICT`. `SELECT sql FROM sqlite_schema WHERE name = 'accounts'` shows the old one, so go through it word by word. Leave generated columns out of the `INSERT`.
+- **`rowid` is copied by name,** as a full-text index and anything else that holds rowids would point at other rows otherwise. An integer key is the rowid, so leave it out beside it. A table `WITHOUT ROWID` has none.
+- **Indexes and triggers go with the old table.** `SELECT sql FROM sqlite_schema WHERE tbl_name = 'accounts' AND type IN ('index', 'trigger')` shows them all, with their `WHERE`, `COLLATE` and `DESC`. Those of a `@vector` member are among them. A `TEMP` trigger belongs to one connection and isn't: make it again where you made it.
+- **The statistics of `ANALYZE`** for the table go too. Run it again if you use it.
+- **If it has `AUTOINCREMENT`**, keep the word, and carry the last id over before the `DROP TABLE`:
+
+  ```sql
+  DELETE FROM sqlite_sequence WHERE name = 'accounts_new';
+  INSERT INTO sqlite_sequence (name, seq) SELECT 'accounts_new', seq FROM sqlite_sequence WHERE name = 'accounts';
+  ```
+
+Try it on a copy of the database first, and compare the rows. A migration that fails changes nothing.
+
+**A column that changes its type.** A copy would keep the old values under the new type. So add a column, fill it, and give it the old one's name. Here an enum gets `@as_text`:
+
+```sql
+ALTER TABLE customers ADD COLUMN level_name TEXT NOT NULL DEFAULT '';
+UPDATE customers SET level_name = CASE level WHEN 0 THEN 'LOW' WHEN 1 THEN 'HIGH' END;
+ALTER TABLE customers DROP COLUMN level;
+ALTER TABLE customers RENAME COLUMN level_name TO level;
+```
+
+A number without a name becomes NULL there, and the migration fails. If the old column has an index, the `DROP COLUMN` fails: `DROP INDEX` before it, and make the index again at the end. `check_schema` still finds the `DEFAULT ''`. If you need it to pass, make the table again as above, and convert in its `SELECT`.
+
+**A reference to another key,** as when `teams` gets an `id` and `players.team` was its code. Make both tables again, and join them by the old key. Copied as they are, the old keys can be taken for other rows' new ones:
+
+```sql
+-- orm: foreign-keys-off
+CREATE TABLE new_teams (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL) STRICT;
+INSERT INTO new_teams (code, name) SELECT code, name FROM teams;
+CREATE TABLE new_players (id INTEGER PRIMARY KEY, name TEXT NOT NULL, team INTEGER NOT NULL REFERENCES new_teams(id) ON DELETE CASCADE) STRICT;
+INSERT INTO new_players (id, name, team) SELECT p.id, p.name, t.id FROM players AS p LEFT JOIN new_teams AS t ON t.code = p.team;
+DROP TABLE players;
+DROP TABLE teams;
+ALTER TABLE new_teams RENAME TO teams;
+ALTER TABLE new_players RENAME TO players;
+```
+
+This one has no views, indexes or triggers to keep. With some, drop them first and make them again at the end.
+
+**A table that gets another name.** A struct with another `@table` is a new table to a plan, without rows, and the old one stays as it is. The plan's note lists the tables without a model. `check_schema` fails before the new table is made, and not after. So rename it in a migration before any plan makes the new one. References to it follow:
+
+```sql
+ALTER TABLE "clients" RENAME TO "customers";
+```
 
 ### Limits
 
@@ -640,16 +728,20 @@ The planner doesn't notice a table removed from your models, leaves alone indexe
 - A foreign key from an `Orm_Id(T)` needs `T` to have a one-column integer or text key. Composite foreign keys are raw SQL.
 - `@vector` models need an integer key.
 - `@as_text` enums can't be used with `in`.
+- `coalesce(it.owner, id)` with an `Orm_Id` of your own stops the build. Write `it.owner == id || it.owner == null`, or `sql("...")`.
 - A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`, or `sql_condition` when building one at run time. So is a `GROUP BY`: `fetch` into a struct with a member per result column, and `fetch_checked` checks that while compiling.
 - Full-text search is SQL too: create the FTS5 table and its triggers in a migration, and read through `fetch`, or `sql("%(it.id) in (select rowid from notes_fts where body match %q)")`. Quote a user's words as FTS5 strings, or a word like `AND` is an operator.
 - The `for` iterators `each` and `transaction` need a plain import, or a local `using`. Every other name stays out of your way: types carry the `Orm_` prefix, so a program can declare its own `Id`, `Nullable`, `Database` or `Migration`.
+- With the official compiler, write a `sql_condition` with variables of your own on a line before the call that takes it, `q := sql_condition(T, "n = ?", n);`. Written into the call, the build can stop with "Undeclared identifier".
+- **With the official compiler, a named constant below zero stops the build** in a filter, `find`, `delete_by_id` or `sql_condition`, as `LAST :: -1` can't be told from a constant of 2^63 or more there. Write the number itself, or use a variable. In a dynamic filter, use a variable.
 
 Compile errors land on your line, except one kind: a mistake **inside** a parameter expression that isn't an unknown name, such as `it.id > foo("x")` where `foo` takes an int. That one is reported in `<#insert at .../crud.jai>`, with your expression quoted and `foo`'s declaration as a note.
 
 ### Breaking changes
 
-There are no outside users yet, but code from before these should know:
+**Changed after 3.54.1-1:** everything below. Some of it makes a build stop, some changes what a program finds or stores, and some says how to find rows that were stored or deleted wrongly. [Some names of the binding](#the-bindings-api) have changed too.
 
+- **Two models could be mixed up while compiling,** if a program asked for SQL in `#run` with `,, temp`, as in `schema_sql(SCHEMA,, temp)`. A table could then get another's columns. `check_schema(db, SCHEMA)` says whether one did.
 - **A `for transaction` body with an unchecked ORM write no longer compiles.** See [Transactions](#transactions). That includes `x := insert_id(...)` and `x, _ := insert_id(...)`. Check the error, or wrap the call in `unchecked_write` if a failure really doesn't matter. In this repository it took 15 changed writes in tests and 8 in examples and doc examples, and none of those needed its logic changed.
 - **`transaction(db, *err)` now takes the write lock at the start.** It was `.DEFERRED`. A read-only transaction should say `mode = .DEFERRED`, or it holds up writers, and under `PRAGMA query_only` it fails with `.READONLY`.
 - **`Orm_Id` has a second parameter, `Key`, defaulting to `s64`.** `Orm_Id(T)` means what it did. A procedure of yours taking `Orm_Id($T)` won't match `Orm_Id(T, string)`: write `Orm_Id($T, $K)`.
@@ -673,16 +765,38 @@ There are no outside users yet, but code from before these should know:
 - **A comparison of a whole `@json` column used to compare its text,** so `==` with a text or an enum never matched, and `!=` always did, in a `delete_where` too. It compares the value now, and one with a struct or an array doesn't compile. In a dynamic filter it's an error, for which there is `sql_condition`.
 - **`rename_all` that gives two values of an enum one name stops the build,** as `lowercase` does with `Dark` and `DARK`. It stored that name for both, and read the first for either. Rows that had the second can't be told from the others. To go on, use another rule or `as_number`, after changing what is stored: `update t set c = json_set(c, '$.mode', 'DARK') where id in (...)`.
 - **`coalesce`, `min` and `max` of an enum stored by its name** compare with the name. They compared with the number, so `coalesce(it.mode, a) == b` never matched, and an `update_where` that set such a column to one stored a number as text, which can't be read.
-- **A `[N] T` column with `@json` had a check for the size of a blob,** so that inserts failed unless the text happened to be as long. A table made then still has it. Nothing changes it by itself, but `plan_schema` and `check_schema` see it now. Let the planner make the table again, which keeps its rows, the rows of other tables that point at it, its indexes, triggers and views:
-
-  ```jai
-  plan, err := plan_schema(db, SCHEMA);                // REBUILD, for each such table.
-  defer free_plan(*plan);
-  if !err.kind err = apply_plan(db, plan, allow = .REBUILD);
-  ```
-
-  Look at the plan first, as it may have other steps, and commit `plan_as_sql(plan)` as a migration if you use those. Don't drop the old table by hand: foreign keys are on, and rows that point at it with `on_delete(cascade)` go with it.
+- **A `[N] T` column with `@json` had a check for the size of a blob,** so that inserts failed unless the text happened to be as long. A table made then still has it. Nothing changes it by itself, but `plan_schema` and `check_schema` see it now. [Make the table again](#making-a-table-again): the plan has it without that check.
 - **Storing infinity through `@json` is an error.** It used to store `null`, and then the row couldn't be read.
+- **A rebuild used to drop `AUTOINCREMENT`,** and `plan_schema` asked for one whenever an integer key was also `NOT NULL`, which Room writes. A table that lost it gives the ids of deleted rows to new ones. `select name, sql from sqlite_schema where type = 'table'` shows which have it. To give it back, create the table again with it in a migration, copy the rows, and put the highest id ever used into `sqlite_sequence`. If nothing recorded that id, use one safely above it.
+- **A `u64` of 2^63 or more used to be compared and written as the negative number with its bits,** so `delete_by_id(db, T, big)` could delete the row with the id -1, and a list of them never matched a `@u64_bits` column. Now:
+  - In a comparison it's the number it is: no integer equals it, and all are less. In a sum, or on a `@vector_filter` column, it's an error.
+  - Written to an `s64` column with `update_where`, or the `set` of an `upsert`, it's an error that names the column. So is any number that doesn't fit the member, such as 300 in a `u8`, which used to be stored and left a row that couldn't be read.
+  - A literal or a constant that doesn't fit stops the build.
+  - Its bits are still used with a `@u64_bits` column, with `&` and `|`, and in raw SQL, as in `sql("%(it.n) = %big")` and `fetch`.
+  - To find what was written wrongly, look for negative numbers where there should be none. `select id, n from t where n < 0` has them all, but only you can tell them from others.
+- **A [codec](#codecs) that kept the string its `sql_decode` was given** had it point into freed memory as soon as the row was read, and an `update` of that row stored the garbage. It's copied now, and yours to free. A codec that made its own copy works as before. Rows that were damaged stay so: look for values your `sql_decode` wouldn't accept.
+- **A `@default` on an `Apollo_Time` or an enum has to agree with its initializer** too, or the build stops. It wasn't checked, so `last_sync: Apollo_Time; @default(0)` stored 1969-07-20 through `insert`, which is what an `Apollo_Time` of 0 is, and 1970 through SQL. The table is right either way. `select count(*) from t where c = -14182941000` counts the rows that `insert` gave no time. If they should have the default, `update t set c = 0 where c = -14182941000`.
+- **`any_of()` of no conditions matches no row,** as its comment always said. Alone it was `.MISUSE`, and joined to another condition, as in `q & any_of(..tags)` with no tags, a syntax error in the SQL. Where no tags should mean any tag, write `if tags.count q = q & any_of(..tags);`.
+- **`check_migrations` compares unique constraints,** and what an index is on, where it only looked at the names of indexes. A model and migrations that passed may not now, and then the database is as the migrations made it: without the constraint, `insert_or_ignore` has stored duplicates, and an `upsert` on it fails. Look for them with `select a, b, count(*) from t group by a, b having count(*) > 1`, and add a migration that removes them and then rebuilds the table, which `plan_as_sql` writes. An index with a `WHERE`, or on an expression, may now be in the migrations alone.
+- **A whole `@json` column used to be its JSON text in an order, `length`, `abs`, `sum`, `avg`, `min`, `max` and `select_value`.** So 10 came before 9, a text was two characters longer for its quotes, and `delete_where(db, T, #code length(it.name) > 4)` deleted "abc" too. It's the value now, or the build stops. `select_values(db, string, T, #code it.name)` gives a text without its quotes: take the `parse_json` out, if you had one. A dynamic filter `sorted` by one is an error.
+- **`length` of a number, an enum or an array of numbers,** `sum`, `avg` and `abs` of text or of an enum that is stored by its name, and [orders that aren't the values' own](#filters) stop the build. They gave the number of digits or bytes, 0, and the alphabet's order. In a dynamic filter, `<` and `sorted` on such an enum are errors.
+- **A `float32` column could get a number that no float32 is,** from `it.ratio = 0.1`, `it.ratio = it.ratio / 3` and the like in `update_where` and `upsert`, so `it.ratio == x` didn't find the row, not even with the `x` that was read from it. What is stored is rounded now. To put older rows right: `update t set ratio = ratio * 536870913.0 - (ratio * 536870913.0 - ratio)`, which leaves a float32 as it is. And `it.ratio == 0.1` never found one.
+- **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
+- **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
+- **`find` by key, `delete_by_id`, `limited` and `some` are macros,** to see a constant of 2^63 or more before it turns into a negative number. `delete_by_id(db, T, 0xffff_ffff_ffff_ffff)` deleted the row with the id -1. They can't be passed as procedures.
+- **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `|`, `~`, `<<` and an order under a mask, `(it.n & 7) > 1`, stop the build too. `(it.n & 4) != 0` works. The same goes for an `Orm_Id` of a row whose key is a `u64`, which has the key's bits: `delete_where(db, T, #code it.key < 5)` deleted the row with 2^64-1.
+- **An update that gives a number the member can't hold is an error.** `it.small += 10` stored 260 in a `u8`, and then every `select` with that row failed. To find such rows: `select id from t where small not between 0 and 255`.
+- **An enum value without a name isn't stored in a column of numbers.** `insert_id` and `update_where` took it, and then the row couldn't be read. An enum whose values start at 1 needs one before the row is inserted.
+- **`apply_plan` only adds tables, columns and indexes,** and has no `allow` any more: write `apply_plan(db, plan)`. It also renamed and dropped columns and made tables again, and that could lose or change data without a word. Rows could belong to other parents after a key changed, an enum that got `@as_text` couldn't be read, hand-made indexes lost their `WHERE`, rowids changed under a full-text index, and a plan that was out of date dropped a column that had come since. Such steps are for a [migration](#making-a-table-again) now. If you used `.REBUILD` with 3.54.1-1, compare what it made with a backup.
+- **A migration file that `plan_as_sql` wrote for a `REBUILD` with 3.54.1-1** has the same faults. One that has run stays as it is, or `migrate` refuses to start. If it hasn't run on a database with data you need, make sure of that first.
+- **`migrate` refuses to drop a table that rows of another one refer to,** unless the file has `-- orm: foreign-keys-off` at its top. It deleted those rows. A line that begins with `-- orm:` and isn't read is an error now, for a file that hasn't run yet. It was passed over.
+- **`@renamed_from` is refused where it can't be told what was renamed:** when the table or the model has both columns, as in a swap. Take the note out once the rename is done.
+- **A NaN given to a filter is an error.** It's NULL to SQLite, so `it.d != x` and `!(it.d < x)` found no rows with one, where Jai has them true for each.
+- **`length` of a text with a zero byte is an error.** It was the length up to there.
+- **A `@u64_bits` column can't be compared with a signed or a float column,** or set from one: 2^64-1 was equal to -1. With another `u64`, a smaller unsigned member or the `Orm_Id` of a `u64` key it works.
+- **A negative number is no `u64`.** With a `u64` key or a `@u64_bits` column, `find(db, T, n)`, `delete_by_id(db, T, n)` and `it.n == n` with an `n` of -1 found, or deleted, the row with 2^64-1, which has the same bits. A variable below zero finds none now, writing one is an error, and a constant stops the build. Where you keep such a key in an `s64` for its bits, give `cast,no_check(u64) n`. An `Orm_Id` has the bits of its row's key, and works as before.
+- **A `@default` without a value used to do nothing.** It's the initializer now, so a table made before has no default there. `plan_schema` makes it again.
+- **An index with a `WHERE` isn't the model's,** even with its name and columns, so `check_schema` fails for it and `plan_schema` has a `CHANGE_INDEX` that makes it one of all rows. Give your own another name to keep it.
 - **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs
@@ -898,6 +1012,8 @@ vec1's x64 code is built twice, once with AVX2 and FMA, and the entry point chec
 
 Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need a C compiler for SQLite, CMake, or a system SQLite package. The result links SQLite statically, so `ldd` shows only libc and libm.
 
+With the official compiler, names in code are ASCII, so a struct can't have a member for a column such as `名前`. Name the column in the SQL, `select 名前 as name`, and use that member. Data and SQL text can hold anything.
+
 ## Platforms
 
 | Platform | Archive | Status |
@@ -984,11 +1100,11 @@ sum := query_value(db, int, "select add_up(2, 3)");
 | `blob_open(db, table, column, rowid, writable = false) -> Sqlite_Blob, err` | `close(*stream)`, safe twice |
 | `blob_size`, `blob_read(stream, out, offset)`, `blob_write(stream, data, offset)` | Size is fixed; make room with `bind_zeroblob` |
 
-The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
+The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it. `SQLITE_STATIC` and `SQLITE_TRANSIENT` are procedures there, `Sqlite_C.TRANSIENT()`.
 
 `#import "sqlite/c"` is the same module, if the import path has this binding. If you import the binding by its folder, use `Sqlite_C`, or `#import,dir "<folder>/c"`.
 
-**Changed after 3.54.1-1:** `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C.
+**Changed after 3.54.1-1:** `use_context_logger` is `use_sqlite_context_logger`. In the raw module, `STATIC` and `TRANSIENT` are procedures, so `C.TRANSIENT` is `C.TRANSIENT()`: they were constants, which the official compiler doesn't take. `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C. For the ORM, see [Breaking changes](#breaking-changes).
 
 `for` over `rows` (and the ORM's `each` and `transaction`) needs a plain `#import`, or a local `using`, as a named import doesn't reach the iterator.
 

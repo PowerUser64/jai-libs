@@ -2,7 +2,7 @@
 
 Jai bindings for [miniaudio](https://github.com/mackron/miniaudio) 0.11.26, for live audio in and out. A Jai procedure of yours is called on the audio thread for every piece of sound, to play it, record it, or both at once. It also decodes WAV, FLAC and MP3 files. For mixing sounds in a game, [soloud](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/soloud) does more by itself.
 
-**On Linux, playing and recording work:** CI tests them through PulseAudio and ALSA with virtual devices, and on real hardware they were tried once, on Linux x64. **On macOS and Windows, only devices that miniaudio simulates are tested.** Real devices are untested there.
+**Playing and recording work on Linux, macOS and Windows.** CI has played tones through each system's own audio, into virtual devices, and compared what came back. On real hardware it was tried once, on Linux x64.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
@@ -97,6 +97,8 @@ The opened `Miniaudio_Device` says what it settled on, such as `sample_rate`, `p
 - **Without a sound card:** the backend `.NULL` plays into nothing and records silence, in real time. `.NULL_LOOPBACK` gives what a `.DUPLEX` device plays back as its input, for one device at a time. So programs and tests can run their audio code anywhere.
 - **Errors** are a `Miniaudio_Error`, with a `kind` to branch on and a message that names the procedure.
 - **Memory:** lists of devices and decoded audio come from `context.allocator`. miniaudio's own state comes from `malloc`, and `close` frees it. The names in a `Miniaudio_Device` are good until `close`. Closing twice is safe.
+- **Converting rates costs treble.** miniaudio draws straight lines between samples. Between 44.1 and 48 kHz, a tone of 1 kHz keeps 99.8% of its level, one of 5 kHz 96%, and one of 10 kHz about 85%, which is 1.5 dB less. Leave `sample_rate` at 0 to get the device's own rate, or convert with [soxr](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/soxr).
+- **Permission to record:** Windows and macOS ask their user who may use the microphone. Without permission, opening the device fails on Windows. WASAPI, which is tried first, gives an error of the kind `.DEVICE_FAILED` whose message names the setting. WinMM gives `.DEVICE_FAILED` without the reason, and DirectSound only `.OTHER`. What macOS gives then is untested.
 - **Unplugging a device on PulseAudio:** a device that you chose from the list stops calling your callback then, but `is_started` stays true, as miniaudio doesn't notice. If it matters, watch whether the callback still runs. A default device moves to another by itself.
 - **Messages:** on Linux, the ALSA library may print `ALSA lib ...` while devices are looked for. That's harmless. miniaudio's own log isn't passed on.
 
@@ -114,9 +116,11 @@ No development packages are needed.
 
 | What | State |
 |---|---|
-| Real devices | Tried once, on Linux x64: a tone was played and recorded. Not on macOS or Windows |
-| Latency on real devices, exclusive mode, unplugging a real device | Not tested |
-| The backends WASAPI, DirectSound, WinMM, Core Audio and JACK | Not tested with any device |
+| Real hardware | Tried once, on Linux x64: a tone was played and recorded. Not on macOS or Windows |
+| Latency on real hardware, exclusive mode, unplugging real hardware | Not tested |
+| `.DUPLEX` | Tested only on simulated devices. With the systems' own audio, playing and recording are tested as two devices |
+| `.LOOPBACK`, on Windows | Not tested |
+| The JACK backend | Not tested with any device |
 | PulseAudio or PipeWire without a default source, as with no microphone | miniaudio 0.11.26 can't give the formats of other sources, and calls an opened one "Capture Device". They record all the same |
 | Encoding, waveforms, and miniaudio's engine, node graph and resource manager | Not in this build |
 | Vorbis | Use the standard library's `stb_vorbis` |
@@ -139,7 +143,7 @@ Run them from this folder, such as `jaic examples/sine.jai -import_dir .. -exe .
 
 ## Testing
 
-The tests play and record on simulated devices and check counts, timing and samples, exactly where they can. On Linux, more tests play through a real PulseAudio server and through ALSA, with virtual devices, and compare what comes back. If you try it on real hardware, [MAINTAINING.md](MAINTAINING.md#trying-it-on-real-hardware) says what's worth checking. It also says how to build the library from source. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
+The tests play and record on simulated devices and check counts, timing and samples, exactly where they can. More tests play tones through PulseAudio, ALSA, Core Audio, WASAPI, DirectSound and WinMM, with virtual devices, and compare pitch and level of what comes back. Those for Linux run with every change, and those for macOS and Windows when a maintainer starts them. If you try it on real hardware, [MAINTAINING.md](MAINTAINING.md#trying-it-on-real-hardware) says what's worth checking. It also says how to build the library from source. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
 
 ## License
 
