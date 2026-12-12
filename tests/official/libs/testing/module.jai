@@ -129,6 +129,9 @@ skip :: (t: *Test, reason := "") {
     testing_finish();
 }
 
+// Whether this test runs in the compiler. Never here: the kit leaves out tests noted `@compile_time`.
+at_compile_time :: () -> bool { return false; }
+
 // Prints a line to the test's output.
 log :: (t: *Test, format: string, args: ..Any) {
     print(format, ..args);

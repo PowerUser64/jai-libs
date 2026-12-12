@@ -3,6 +3,6 @@ archive = "faust"
 run = ["hello", "params", "sine_wav"]
 compile = []
 version = "2.95.5-3"
-license = "LGPL-2.1-or-later; LLVM; libstdc++ on Linux; Faust library files under their own terms"
+license = "LGPL-2.1-or-later; LLVM; libstdc++ and libgcc on Linux; Faust library files under their own terms"
 source = ["https://github.com/grame-cncm/faust/releases/download/2.95.5/faust-2.95.5.tar.gz#0ae56172af8b44199b7cecf4ac96fc613a6ead69b8e244bd524464e5e4a1b98e"]
 license_files = ["vendor/LICENSE-faust.txt", "vendor/licenses/LLVM-LICENSE.TXT", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3"]

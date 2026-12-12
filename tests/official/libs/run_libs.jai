@@ -39,7 +39,9 @@ Library :: struct {
     examples: [..] Example;
     tests: [] string;
     shared: [] string;     // files in tests/ that the others need beside them
-    left_out: [] string;   // tests that would open a real device
+    left_out: [] string;   // tests that aren't run
+    left_out_why: string;
+    as_it_is: bool;        // its archive isn't repaired with csrc/crt_extras.c: whether it links by itself is the question
 }
 
 TINY_EN :: "models/ggml-tiny.en.bin";
@@ -58,6 +60,7 @@ list_libraries :: () {
         l.tests = words_of(tests);
         l.shared = words_of(shared);
         l.left_out = words_of(left_out);
+        l.left_out_why = "it would open a real audio device";
         for words_of(examples) {  // an example after "-" is only compiled
             e: Example;
             e.file = tprint("examples/%", it);
@@ -67,7 +70,19 @@ list_libraries :: () {
         array_add(*libraries, l);
         return *libraries[libraries.count-1];
     }
-    l := add("onnxruntime", "c", "hello -inspect", "api errors inference linking models onnx_node_tests threads", "models");
+    l := add("llvm-faust", "c", "hello loop emit_object", "basics builders ownership");
+    l.as_it_is = true;
+    l = add("faust", "c", "", "faust_tests jit_target", "", "",
+        "compile_time_use_says_why_it_cannot_work plain_imports_leave_the_generic_names_alone a_missing_archive_says_what_to_run");
+    l.left_out_why = "it starts Jacket's compiler";
+    l.as_it_is = true;
+    for string.["tests/exceptions", "examples/hello", "examples/params", "examples/sine_wav"] {  // the first is the smallest that throws
+        e: Example;
+        e.file = it;
+        array_add(*l.examples, e);
+    }
+    l.examples[0].expected = "threw and caught 3 times";
+    l = add("onnxruntime", "c", "hello -inspect", "api errors inference linking models onnx_node_tests threads", "models");
     l = add("blake3", "c", "hello", "api compile_time vectors zero_value");
     l = add("ggml", "c", "hello", "api linking");
     l = add("whisper", "c", "hello transcribe_file", "api linking models", "golden", "ggml");
@@ -124,6 +139,7 @@ compiler: string;
 testing_missing := false; // the compiler said that `#import "Extensions/Testing"` finds nothing, or found another module than ours
 keep_programs := false;
 test_timeout_ms: s32 = RUN_TIMEOUT_MS;
+left_out_why: string;      // of the library being tried
 message_files := 0;
 
 passed, failed, skipped, unasked: int;
@@ -531,6 +547,7 @@ check_the_kit :: () {
 
 try_library :: (l: *Library) {
     root := tprint("%/%", stage, l.name);
+    left_out_why = l.left_out_why;
     if !file_exists(tprint("%libs/%", here, l.name)) { fail("%: its folder isn't in the kit", l.name); return; }
     for l.needs {
         if !file_exists(tprint("%libs/%", here, it)) { fail("%: it needs %, which isn't in the kit", l.name, it); continue; }
@@ -552,7 +569,7 @@ try_library :: (l: *Library) {
     }
     module_works := check_module(l, l.name, tprint("%/module.jai", root));
     raw_programs, raw_worked: int;       // programs that import "<library>/c" themselves
-    extras_tried := false;
+    extras_tried := l.as_it_is;
     for * e: l.examples {
         label := tprint("% %", l.name, e.file);
         built := build_example(l, e, label);
@@ -832,7 +849,7 @@ run_test_file :: (library: string, file: string, shared: [] string = .[], left_o
         r: Test_Result;
         r.name = it;
         if hung == MAX_HUNG_TESTS { r.outcome = .SKIP; r.text = tprint("not run: % tests of this program before it didn't end", hung); array_add(*results, r); continue; }
-        if has(left_out, it) { r.outcome = .SKIP; r.text = "left out: it would open a real audio device"; array_add(*results, r); continue; }
+        if has(left_out, it) { r.outcome = .SKIP; r.text = tprint("left out: %", left_out_why); array_add(*results, r); continue; }
         test_label := tprint("% %", label, it);
         // The test makes this folder if it wants one.
         ran := run_program(test_label, program, it, tprint("%/files", work_folder(tprint("% run", test_label))), timeout_ms = test_timeout_ms);
@@ -934,6 +951,7 @@ wait_for_result :: (w: Workspace, declared: [] string = .[]) -> string {
                 for note: header.notes if note.text == "test" is_test = true;
                 // A test that has to end by an assertion: only Jacket's runner expects that.
                 for note: header.notes if begins(note.text, "should_fail") is_test = false;
+                for note: header.notes if note.text == "compile_time" is_test = false;  // it has to run in the compiler, and here tests run in a program
                 // Other modules have procedures noted @test too, the official compiler's own among them.
                 if !is_test || !has(declared, header.name) continue;
                 known := false;
