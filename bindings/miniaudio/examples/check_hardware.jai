@@ -98,5 +98,8 @@ main :: () {
     }
     print("at % Hz: % before the tone, and % during it\n", PITCH, formatFloat(quiet, trailing_width = 6, zero_removal = .NO), formatFloat(loud, trailing_width = 6, zero_removal = .NO));
     if loud > 4 * quiet && loud > 0.0001 print("OK: the tone was played and recorded\n");
-    else print("NOT HEARD: if you heard it, the microphone is muted or far away. If you didn't, it's the speaker\n");
+    else {
+        print("NOT HEARD by \"%\". If you heard the tone yourself, that's most likely not the microphone you meant: choose another\n", microphone.capture_name);
+        print("default input in the system's sound settings. It can also be muted or far away. If you heard nothing, it's the speaker, \"%\".\n", speaker.playback_name);
+    }
 }

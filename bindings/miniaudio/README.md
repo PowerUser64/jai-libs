@@ -2,7 +2,7 @@
 
 Jai bindings for [miniaudio](https://github.com/mackron/miniaudio) 0.11.26, for live audio in and out. A Jai procedure of yours is called on the audio thread for every piece of sound, to play it, record it, or both at once. It also decodes WAV, FLAC and MP3 files. For mixing sounds in a game, [soloud](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/soloud) does more by itself.
 
-**It has been tested only without sound cards.** On Linux, through PulseAudio and ALSA with virtual devices. On macOS and Windows, only on devices that miniaudio simulates. Playing and recording on real hardware is untested.
+**On Linux, playing and recording work:** on real hardware it was tried once, on Linux x64 on 2026-12-11, with [check_hardware](examples/check_hardware.jai), and CI tests it through PulseAudio and ALSA with virtual devices. **On macOS and Windows it has been tested only on devices that miniaudio simulates,** and no real device has been opened.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
@@ -112,7 +112,8 @@ No development packages are needed.
 
 | What | State |
 |---|---|
-| Real devices: opening them, their latency, exclusive mode, unplugging one | Not tested |
+| Real devices | Tried once, on Linux x64: a tone was played and recorded. Not on macOS or Windows |
+| Latency on real devices, exclusive mode, unplugging a real device | Not tested |
 | The backends WASAPI, DirectSound, WinMM, Core Audio and JACK | Not tested with any device |
 | PulseAudio or PipeWire without a default source, as with no microphone | miniaudio 0.11.26 can't give the formats of other sources, and calls an opened one "Capture Device". They record all the same |
 | Encoding, waveforms, and miniaudio's engine, node graph and resource manager | Not in this build |

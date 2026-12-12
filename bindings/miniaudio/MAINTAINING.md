@@ -52,7 +52,9 @@ Jacket's standard library had nothing that records or calls back on the audio th
 
 ## Trying it on real hardware
 
-CI's machines have no sound devices, so WASAPI, Core Audio and JACK have never opened one. Nobody has played anything out loud with this yet: on one Linux machine, real ALSA devices were listed, and no more.
+On 2026-12-11, `check_hardware` ran on real speakers and a real microphone on Linux x64. The tone was heard, and it printed `OK`. A first try printed `NOT HEARD`, because of the microphone.
+
+CI's machines have no sound devices, so WASAPI, Core Audio and JACK have never opened one.
 
 | Try | Look for |
 |---|---|
