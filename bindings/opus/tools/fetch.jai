@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs opus` runs this. VERSION is the release tag's version: release opus-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "1.6.1";
+VERSION :: "1.6.1-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

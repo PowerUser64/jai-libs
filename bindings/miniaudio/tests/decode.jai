@@ -1,6 +1,7 @@
 // Decoding WAV in memory and from a file, with miniaudio's channel and rate conversion, and the errors.
 #import "Basic";
 #import "File";
+#import "Math";
 #import "Extensions/Testing";
 #import "miniaudio";
 
@@ -61,6 +62,36 @@ converts_the_rate :: (t: *Test) {
     expect_equal(audio.sample_rate, 16000);
     expect(abs(audio.frames - 16000) <= 2, tprint("% frames", audio.frames));
     for 100..audio.frames - 100 if !assert_that(abs(audio.samples[it] - 0.25), at_most(1.0e-6)) { print("sample % is %\n", it, audio.samples[it]); break; }
+} @test
+
+// miniaudio converts rates by drawing straight lines between samples. A sine then keeps (sin x / x)^2 of its level, with x = pi * pitch / rate: at
+// 10 kHz, 16% is lost. Not a fault, but worth knowing, so it's measured: at half a second, and within 0.01%.
+converting_the_rate_costs_level :: (t: *Test) {
+    Rates :: struct { from, to: int; }
+    for rates: Rates.[.{44100, 48000}, .{48000, 44100}] for pitch: float64.[500, 1500, 5000, 10000] {
+        samples := NewArray(rates.from, s16);
+        defer array_free(samples);
+        for * samples it.* = cast(s16) floor(16384 * sin(TAU * pitch * it_index / rates.from) + 0.5);
+        wav := make_wav(samples, 1, rates.from);
+        defer free(cast(string) wav);
+        audio, error := decode_audio(wav, sample_rate = rates.to);
+        defer free_decoded_audio(*audio);
+        require(error.kind == .NONE, error_text(error));
+
+        // Whole periods, away from the ends.
+        first, count := rates.to / 5, rates.to / 2;
+        require(audio.frames >= first + count, "too short");
+        re, im: float64;
+        for i: 0..count - 1 {
+            angle := TAU * pitch * i / rates.to;
+            re += audio.samples[first + i] * cos(angle);
+            im += audio.samples[first + i] * sin(angle);
+        }
+        kept := 2 * sqrt(re * re + im * im) / count / 0.5;
+        x := PI * pitch / rates.from;
+        log(t, "% to %: % of % Hz", rates.from, rates.to, kept, pitch);
+        expect_near(kept, (sin(x) / x) * (sin(x) / x), 0.0001);
+    }
 } @test
 
 decodes_a_file :: (t: *Test) {

@@ -1,4 +1,5 @@
 // For check.jai: what's public here is known, and is in EXAMPLE there.
+// The word only_the_neighbours isn't a name here: example_neighbour has it, and is asked about in the same program.
 #import "Basic";
 #scope_module
 #load "other.jai";

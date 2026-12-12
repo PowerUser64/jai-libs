@@ -115,7 +115,7 @@ vector_members :: (info: *Type_Info_Struct) -> [] Vector_Member {
     if #compile_time {
         for compile_time_vectors if it.info == info return it.members;
     }
-    allocator := ifx #compile_time then context.allocator else temp;
+    allocator := ifx #compile_time then context.default_allocator else temp;    // Kept: see columns_for_checks.
     out: [..] Vector_Member;
     out.allocator = allocator;
     add_vector_members(*out, info, table_name(type_of_info(info)), "", "", true, allocator);
@@ -123,6 +123,7 @@ vector_members :: (info: *Type_Info_Struct) -> [] Vector_Member {
         entry: type_of(compile_time_vectors[0]);
         entry.info = info;
         entry.members = out;
+        push_allocator(allocator);
         array_add(*compile_time_vectors, entry);
     }
     return out;
@@ -502,11 +503,10 @@ rowid_code :: (T: Type, from: string) -> string {
 // The vector member a `.name`, `it.name` or `it.a.name` names, or null with the problem reported at `call`.
 vector_member_for :: (T: Type, member: Code, call: Code) -> *Vector_Member {
     root := code_root(member);
-    name := "";
-    if root && root.kind == .BINARY_OPERATOR {
-        op := cast(*Code_Binary_Operator) root;
-        if op.operator_type == #char "." && !op.left && op.right && op.right.kind == .IDENT name = (cast(*Code_Ident) op.right).name;
-        else name = it_path(root);
+    name := dot_name(root);
+    if name {
+    } else if root && root.kind == .BINARY_OPERATOR {
+        name = it_path(root);
     } else if root && root.kind == .IDENT {
         name = (cast(*Code_Ident) root).name;
     }
@@ -636,7 +636,7 @@ collect_neighbors :: (s: *Orm_Stmt, $T: Type, first_error: Sqlite_Error, conn: O
         err = read_model(s.stmt, *item.row);
         if err.kind break;
         item.distance = column(s.stmt, distance_column, float64);
-        copy_members(*item.row);
+        copy_members(s.stmt, *item.row);
         array_add(*out, item);
     }
     if err.kind {

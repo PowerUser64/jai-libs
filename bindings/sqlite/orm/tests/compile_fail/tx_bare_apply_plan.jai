@@ -3,6 +3,6 @@
 main :: () {
     db: Sqlite_Db; odb: Orm_Database; err: Sqlite_Error; plan: Schema_Plan;
     for transaction(db, *err) {
-        apply_plan(db, plan, .{});
+        apply_plan(db, plan);
     }
 }
