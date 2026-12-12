@@ -32,7 +32,7 @@ TABLE = [
     ("ENOENT", D, "NO_ENTRY :: 2"), ("ENOTDIR", D, "NOT_A_FOLDER :: 20"), ("EINVAL", D, "INVALID :: 22"),
 ]
 if MACOS: TABLE += [("AT_FDCWD", O, "AT_FDCWD     :: -2"), ("AT_SYMLINK_NOFOLLOW", O, "NO_FOLLOWING :: 0x20"), ("POSIX_SPAWN_CLOEXEC_DEFAULT", T, "NOTHING_ELSE_OPEN :: 0x4000")]
-else: TABLE += [("AT_FDCWD", O, "AT_FDCWD     :: -100"), ("O_PATH", O, "O_PATH       :: 0x20_0000"), ("O_CREAT", O, "O_CREAT      :: 0x40"), ("O_EXCL", O, "O_EXCL       :: 0x80"), ("RLIMIT_CORE", T, "CORE :: 4")]
+else: TABLE += [("AT_FDCWD", O, "AT_FDCWD     :: -100"), ("O_PATH", O, "O_PATH       :: 0x20_0000"), ("O_RDWR", O, "O_RDWR       :: 2"), ("O_CREAT", O, "O_CREAT      :: 0x40"), ("O_EXCL", O, "O_EXCL       :: 0x80"), ("RLIMIT_CORE", T, "CORE :: 4")]
 # How much room the Jai code gives what C fills: (what C calls it, the file, the text, the bytes that the text means)
 ROOM = [("sizeof(posix_spawn_file_actions_t)", T, "actions, attributes: [64] u64", 512), ("sizeof(posix_spawnattr_t)", T, "actions, attributes: [64] u64", 512), ("sizeof(sigset_t)", T, "signals: [16] u64", 128), ("sizeof(siginfo_t)", S, "information: [64] s32", 256)]
 

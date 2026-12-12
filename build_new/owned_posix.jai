@@ -104,6 +104,17 @@ rename_in :: (a: *Open_Folder, a_name: string, b: *Open_Folder, b_name: string, 
 // A file, or a link itself. Fails on a folder.
 remove_file_in :: (folder: *Open_Folder, name: string) -> bool { return c_unlinkat(folder.descriptor, temp_c_string(name), 0) == 0; }
 
+// A new file that has lost its name already, open for writing and reading. -1 if there's none.
+new_without_name_in :: (folder: *Open_Folder) -> s32 {
+    file, name := create_new_in(folder);
+    if file < 0 return -1;
+    if remove_file_in(folder, name) return file;
+    c_close(file);
+    return -1;
+}
+
+close_file_without_name :: (descriptor: s32) { c_close(descriptor); }
+
 // An empty folder. Fails on anything else.
 remove_folder_in :: (folder: *Open_Folder, name: string) -> bool { return c_unlinkat(folder.descriptor, temp_c_string(name), AT_REMOVEDIR) == 0; }
 
@@ -173,7 +184,7 @@ create_new_in :: (folder: *Open_Folder) -> file: s32, name: string {
         for 1..100 {
             new_files += 1;
             name = copy_string(tprint(".new-%-%", Posix.getpid(), new_files));
-            file = c_openat(folder.descriptor, temp_c_string(name), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0x1b6);   // 0666, less the umask
+            file = c_openat(folder.descriptor, temp_c_string(name), O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0x1b6);   // 0666, less the umask
             if file >= 0 || Posix.errno() != THERE_ALREADY break;
         }
     }
@@ -216,7 +227,7 @@ NOT_A_LINK_AT_ALL :: 22;   // EINVAL, of readlink
     O_PATH       :: 0x20_0000;
     AT_FDCWD     :: -100;
     AT_REMOVEDIR :: 0x200;
-    O_WRONLY     :: 1;
+    O_RDWR       :: 2;
     O_CREAT      :: 0x40;
     O_EXCL       :: 0x80;
     O_CLOEXEC    :: 0x8_0000;

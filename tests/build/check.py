@@ -1359,13 +1359,15 @@ def signals():
         check(len(names) == 7 and set(ids) == set(names), "each test ran", (ids, ran.out))
         check(all(process == group and parent not in (process, 0) for process, group, parent in ids.values()), "each leads a group of its own", ids)
         wanted = [n for test in sorted(ids) for n in ([-ids[test][0], ids[test][0]] if test == "out_of_time" else [-ids[test][0]])]
-        check(recorded == wanted, "each test's own group is signalled once, the one that's still running by itself too, and nothing else", (recorded, ids, ran.out))
+        # The build starts the runner, which is every test's parent, and ends its group when it has ended. It prints what the runner said after that.
+        runners = {parent for _, _, parent in ids.values()}
+        check(len(runners) == 1 and recorded == [-n for n in runners] + wanted, "the runner's own group is signalled once, then each test's, the one that's still running by itself too, and nothing else", (recorded, ids, ran.out))
         check("FAIL test wrong_numbers.out_of_time: timed out after 1 s" in ran.results and "FAIL test wrong_numbers.ends_at_once: ended with exit code 3" in ran.results and "5 passed, 2 failed" in ran.results, "and knows how each ended", ran.results)
 
         # One that can't be started.
         write(folder / "tests" / "t.jai", '#import "Basic";\n#import "File";\n#import "jai_libs_testing";\na :: () { file_delete(get_command_line_arguments()[0]); } @test\nb :: () { } @test\n')
         ran = build("test", name, "jobs=1")
-        check("FAIL test wrong_numbers.b: its program couldn't be started" in ran.results and ran.out.count("@@signal ") == 1, "a program that can't be started has nothing to signal", ran.out)
+        check("FAIL test wrong_numbers.b: its program couldn't be started" in ran.results and len(set(re.findall(r"(?m)^@@signal (-\d+)$", ran.out))) == ran.out.count("@@signal ") == 2, "a program that can't be started has nothing to signal: only the runner and the other test have", ran.out)
     finally:
         real.write_text(text)
         shutil.rmtree(repo / "tests", ignore_errors=True); shutil.rmtree(folder, ignore_errors=True)

@@ -36,7 +36,7 @@ POSIX = {"errno", "ESRCH", "getpid"}
 # Only these two files may start or end a process in another way than run_command. SIGNALS is how signals.jai may look at and signal processes, each call word for word: see signals_of.
 SIGNALS, SPAWNS, RUNNER = "build_new/signals.jai", "build_new/test_process.jai", {"build_new/test_runner.jai", "build_new/test_threads.jai", "build_new/watch_parent.jai"}
 ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid".split()),
-           SPAWNS: {"getrlimit", "setrlimit", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawnp", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
+           SPAWNS: {"getrlimit", "setrlimit", "lseek", "read", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawnp", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen _file_actions_adddup2 attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
 STARTS_PROGRAMS = {"build_new/archive_tool.jai", SPAWNS, "build_new/start.jai"}   # run_command in #run can hang for ever on Jacket: see start.jai, the only one of these that's in the build itself
 # What the test runner does with its threads. It's a program of its own.
 IN_RUNNER = set("write_string init lock unlock thread_init thread_start thread_is_done get_number_of_processors reset_temporary_storage Thread".split())
@@ -56,8 +56,8 @@ def problems(files):
     found = []
     code = {name: code_of(text) for name, text in files.items()}
     own = {name: set(re.findall(r"(?m)\b(\w+)\s*::\s*(?:inline\s*)?\(", c)) for name, c in code.items()}
-    primitives = {"open_root", "open_in", "kind_in", "close_folder", "make_in", "names_in", "write_new_in", "copy_new_in", "link_in", "rename_in", "remove_file_in", "remove_folder_in"}
-    everywhere = set().union(*(v for k, v in own.items() if k not in OWNED)) | own.get("build_new/owned.jai", set()) | {"unlock"}   # it only lets go of a lock
+    primitives = {"open_root", "open_in", "kind_in", "close_folder", "make_in", "names_in", "new_without_name_in", "write_new_in", "copy_new_in", "link_in", "rename_in", "remove_file_in", "remove_folder_in"}
+    everywhere = set().union(*(v for k, v in own.items() if k not in OWNED)) | own.get("build_new/owned.jai", set()) | {"unlock", "close_file_without_name"}   # they only let go of something
     for name, c in code.items():
         if name in OWNED: continue
         in_tests = name.startswith("build_new/testing/")

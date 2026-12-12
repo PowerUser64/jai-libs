@@ -5,6 +5,7 @@ Job :: struct {
     may_leave_nothing: bool;             // say whether something that it started still runs when it has ended
     timeout_s: int;                      // 0 is none
     output_file, error_file: string;     // there already, and empty. Not used on Windows
+    output_descriptor, error_descriptor: s32;   // open files in place of those two, or 0. Only within one program: they aren't in the text
     command: [..] string;                // the program first, an absolute path
 }
 

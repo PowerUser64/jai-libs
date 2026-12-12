@@ -428,6 +428,11 @@ copying :: (run: Owned) {
 linking :: (run: Owned) {
     #if OS != .WINDOWS {
         kept := copy_string(tprint("%/kept.txt", outside));
+        before := names_beside(path_of(run, "x"));
+        unnamed, no_problem := file_without_name(run);
+        check(unnamed > 2 && !no_problem.count && names_beside(path_of(run, "x")) == before, "a file without a name is open, and isn't in the folder: % %", unnamed, no_problem);
+        close_file_without_name(unnamed);
+        for place: Place.[.LIB, .RESULTS, .GENERATED, .EXAMPLE_FILES] { unnamed, no_problem = file_without_name(owned(ifx place == .RESULTS then "" else library, place)); check(unnamed < 0 && no_problem.count > 0, "nor is one made in %", place); }
         check(link_into_run(run, "libraries/a.so.1", kept) == "" && text_of(path_of(run, "libraries/a.so.1")) == "kept" && kind_of(run, "libraries/a.so.1") == .LINK, "a link is made");
         check(link_into_run(run, "libraries/a.so.1", "/nowhere").count > 0 && text_of(path_of(run, "libraries/a.so.1")) == "kept", "not in the place of another");
         for string.["../a", "a/../../b", "/a", ""] check(link_into_run(run, it, kept).count > 0, "no link is made at \"%\"", it);

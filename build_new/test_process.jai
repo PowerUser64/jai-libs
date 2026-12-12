@@ -49,8 +49,8 @@ run_test_program :: (job: Job) -> Ended {
         ended.how = ifx signal then .SIGNALED else .EXITED;
         ended.code = ifx signal then signal else (status >> 8) & 0xff;
         if state == .NOT_OURS { ended.how = .LOST; ended.code = 0; }   // somebody else reaped it
-        ended.output = text_printed(job.output_file);
-        ended.error  = text_printed(job.error_file);
+        ended.output = ifx job.output_descriptor then text_in(job.output_descriptor) else text_printed(job.output_file);
+        ended.error  = ifx job.error_descriptor  then text_in(job.error_descriptor)  else text_printed(job.error_file);
     }
     return ended;
 }
@@ -113,6 +113,21 @@ others_stay_in_group :: (group: int) -> bool {
     }
 }
 
+// All of an open file, from its beginning.
+text_in :: (file: s32) -> string {
+    c_lseek(file, 0, 0);
+    b: String_Builder;
+    chunk: [16384] u8;
+    while true {
+        count := c_read_printed(file, chunk.data, chunk.count);
+        INTERRUPTED :: 4;
+        if count < 0 && Posix.errno() == INTERRUPTED continue;
+        if count <= 0 break;
+        append(*b, to_string(chunk.data, count));
+    }
+    return builder_to_string(*b);
+}
+
 // It gets what's in this program's environment, and nothing to read.
 start_in_own_group :: (job: Job) -> Started {
     started: Started;
@@ -128,8 +143,10 @@ start_in_own_group :: (job: Job) -> Started {
     else             AT_THE_END :: 0x400;   // O_APPEND
     problems: s32;
     problems |= c_posix_spawn_file_actions_addopen(actions.data, 0, temp_c_string("/dev/null"), 0, 0);
-    problems |= c_posix_spawn_file_actions_addopen(actions.data, 1, temp_c_string(job.output_file), WRITE_ONLY | AT_THE_END, 0);
-    problems |= c_posix_spawn_file_actions_addopen(actions.data, 2, temp_c_string(job.error_file), WRITE_ONLY | AT_THE_END, 0);
+    if job.output_descriptor problems |= c_posix_spawn_file_actions_adddup2(actions.data, job.output_descriptor, 1);
+    else                     problems |= c_posix_spawn_file_actions_addopen(actions.data, 1, temp_c_string(job.output_file), WRITE_ONLY | AT_THE_END, 0);
+    if job.error_descriptor  problems |= c_posix_spawn_file_actions_adddup2(actions.data, job.error_descriptor, 2);
+    else                     problems |= c_posix_spawn_file_actions_addopen(actions.data, 2, temp_c_string(job.error_file), WRITE_ONLY | AT_THE_END, 0);
 
     // A compiler may ignore SIGPIPE or block signals, and what it starts would too.
     NEW_GROUP :: 2;
@@ -176,6 +193,9 @@ c_posix_spawnp                     :: (id: *s32, path: *u8, actions: *void, attr
 c_posix_spawn_file_actions_init    :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_init";
 c_posix_spawn_file_actions_destroy :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_destroy";
 c_posix_spawn_file_actions_addopen :: (actions: *void, descriptor: s32, path: *u8, flags: s32, mode: u32) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_addopen";
+c_posix_spawn_file_actions_adddup2 :: (actions: *void, from: s32, to: s32) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_adddup2";
+c_lseek                            :: (file: s32, offset: s64, from: s32) -> s64 #foreign libc_for_tests "lseek";
+c_read_printed                     :: (file: s32, data: *void, size: u64) -> s64 #foreign libc_for_tests "read";
 c_posix_spawnattr_init             :: (attributes: *void) -> s32 #foreign libc_for_tests "posix_spawnattr_init";
 c_posix_spawnattr_destroy          :: (attributes: *void) -> s32 #foreign libc_for_tests "posix_spawnattr_destroy";
 c_posix_spawnattr_setflags         :: (attributes: *void, flags: s16) -> s32 #foreign libc_for_tests "posix_spawnattr_setflags";

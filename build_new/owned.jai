@@ -206,6 +206,19 @@ copy_into_run :: (run: Owned, name: string, source: string) -> problem: string {
     return tprint("can't copy % to %, is the disk full?", source, path_of(run, name));
 }
 
+// A new file in this run's folder that has no name any more, open for writing and reading: it's gone when it's closed. For what a program prints that others, such as tests, mustn't be able to change. They
+// find every file that has a path.
+#if OS != .WINDOWS {
+file_without_name :: (run: Owned) -> descriptor: s32, problem: string {
+    if run.place != .RUN return -1, "files without a name are only made in a run's folder";
+    way, problem := open_inside_place(run, "", make = false);
+    defer close_way(*way);
+    if problem.count return -1, problem;
+    file := new_without_name_in(top(*way));
+    return file, ifx file < 0 then tprint("can't make a file in %", path_of(run)) else "";
+}
+}
+
 // Makes a link in this run's folder, to a file that a program is to find under another name. Windows needs a permission for links, and none of them.
 #if OS != .WINDOWS {
 link_into_run :: (run: Owned, name: string, target: string) -> problem: string {

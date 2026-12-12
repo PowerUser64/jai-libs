@@ -10,15 +10,20 @@
 BY_POSIX_SPAWN :: #run OS != .WINDOWS && #exists(BUILD_OS);    // BUILD_OS is Jacket's
 #if BY_POSIX_SPAWN #load "test_process.jai";
 
-starts := 0;
-
 // Runs a program, the first of `command` by its absolute path, in `folder`, and waits for it. It has no time limit: both kinds have their own inside.
 start_and_wait :: (folder: string, command: ..string) -> Ended, problem: string {
     ended: Ended;
     #if BY_POSIX_SPAWN {
-        starts += 1;
-        job, problem := new_job(tprint("start-%", starts), 0, ..command);
+        // What it prints goes to files without a name. The runner's output says how every test ended, and a test can write to all that has a path.
+        job: Job;
+        problem: string;
+        job.output_descriptor, problem = file_without_name(this_run);
         if problem.count return ended, problem;
+        defer close_file_without_name(job.output_descriptor);
+        job.error_descriptor, problem = file_without_name(this_run);
+        if problem.count return ended, problem;
+        defer close_file_without_name(job.error_descriptor);
+        array_add(*job.command, ..command);
         // The working folder is the whole compiler's, and what it starts gets that.
         before := copy_string(get_working_directory());
         set_working_directory(folder);
