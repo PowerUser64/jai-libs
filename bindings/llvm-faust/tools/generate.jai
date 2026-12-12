@@ -35,5 +35,72 @@ main :: () {
     o.try_to_preserve_comments = false;
     o.visitor = omit_host_constants;
     if !generate_bindings(o, "c/module.jai") exit(1);
+    add_short_enum_names("c/module.jai");
+    rename_parameters("c/module.jai", .[
+        .["(ContextRef: ContextRef,", "(Context: ContextRef,"], .[", Linkage: Linkage)", ", TheLinkage: Linkage)"], .[", UnnamedAddr: UnnamedAddr)", ", TheUnnamedAddr: UnnamedAddr)"],
+        .[", ChecksumKind: ChecksumKind,", ", TheChecksumKind: ChecksumKind,"], .[", CodeModel: CodeModel)", ", TheCodeModel: CodeModel)"],
+        // A field keeps its name, which users write, and its type gets a second one.
+        .["\n CodeModel: CodeModel;", "\n CodeModel: CodeModel_Type;"], .["\nCodeModel :: enum", "\nCodeModel_Type :: CodeModel;\nCodeModel :: enum"],
+    ]);
     Translate.translate_generated_file("c/module.jai");
+}
+
+// Enum members lose `LLVM` as everything else does, and keep C's name as a second one: `C.Opcode.Ret` and `C.Opcode.LLVMRet`. Jacket 0.45.0's generator no longer
+// writes the first for most of them, so it's added here.
+add_short_enum_names :: (path: string) {
+    text, ok := read_entire_file(path);
+    if !ok {
+        print("cannot read %\n", path);
+        exit(1);
+    }
+    lines := split(text, "\n");
+    out: String_Builder;
+    inside := false;
+    members: [..] string;   // the names in this enum
+    added := 0;
+    for line: lines {
+        if it_index append(*out, "\n");
+        if contains(line, " :: enum") && ends_with(line, "{") {
+            inside = true;
+            array_reset_keeping_memory(*members);
+            for i: it_index + 1..lines.count - 1 {
+                if begins_with(trim(lines[i]), "}") break;
+                found, name := split_from_left(trim(lines[i]), " :: ");
+                if found array_add(*members, name);
+            }
+        } else if begins_with(trim(line), "}") inside = false;
+        found, name, value := split_from_left(trim(line), " :: ");
+        if inside && found && begins_with(name, "LLVM") && name.count > 4 && !is_digit(name[4]) {
+            short := slice(name, 4, name.count - 4);
+            if !array_find(members, short) {
+                print_to_builder(*out, " % :: %\n % :: %;", short, value, name, short);
+                added += 1;
+                continue;
+            }
+        }
+        append(*out, line);
+    }
+    if added < 400 {
+        print("only % enum members got a short name: has the generator changed?\n", added);
+        exit(1);
+    }
+    write_entire_file(path, builder_to_string(*out));
+}
+
+// The official Jai compiler refuses a parameter with the name of its own type, `device: *device`: "Attempt to use a value inside its own declaration" (round 9). So those
+// get another name. The order of the parameters, and what C is called with, don't change.
+rename_parameters :: (path: string, renames: [] [2] string) {
+    text, ok := read_entire_file(path);
+    if !ok {
+        print("cannot read %\n", path);
+        exit(1);
+    }
+    for renames {
+        if !contains(text, it[0]) {
+            print("expected \"%\" in the output\n", it[0]);
+            exit(1);
+        }
+        text = replace(text, it[0], it[1]);
+    }
+    if !write_entire_file(path, text) exit(1);
 }

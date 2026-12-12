@@ -218,6 +218,7 @@ ggml_ftype :: enum s32 {
 ggml_op :: enum u32 {
  NONE :: cast(u32) (0);
  GGML_OP_NONE :: NONE;
+
  DUP :: cast(u32) (1);
  GGML_OP_DUP :: DUP;
  ADD :: cast(u32) (2);
@@ -272,12 +273,14 @@ ggml_op :: enum u32 {
  GGML_OP_GROUP_NORM :: GROUP_NORM;
  L2_NORM :: cast(u32) (27);
  GGML_OP_L2_NORM :: L2_NORM;
+
  MUL_MAT :: cast(u32) (28);
  GGML_OP_MUL_MAT :: MUL_MAT;
  MUL_MAT_ID :: cast(u32) (29);
  GGML_OP_MUL_MAT_ID :: MUL_MAT_ID;
  OUT_PROD :: cast(u32) (30);
  GGML_OP_OUT_PROD :: OUT_PROD;
+
  SCALE :: cast(u32) (31);
  GGML_OP_SCALE :: SCALE;
  SET :: cast(u32) (32);
@@ -358,6 +361,7 @@ ggml_op :: enum u32 {
  GGML_OP_TRI :: TRI;
  FILL :: cast(u32) (70);
  GGML_OP_FILL :: FILL;
+
  FLASH_ATTN_EXT :: cast(u32) (71);
  GGML_OP_FLASH_ATTN_EXT :: FLASH_ATTN_EXT;
  FLASH_ATTN_BACK :: cast(u32) (72);
@@ -394,16 +398,20 @@ ggml_op :: enum u32 {
  GGML_OP_DSV4_HC_POST :: DSV4_HC_POST;
  TOP_K_MASK :: cast(u32) (88);
  GGML_OP_TOP_K_MASK :: TOP_K_MASK;
+
  UNARY :: cast(u32) (89);
  GGML_OP_UNARY :: UNARY;
+
  MAP_CUSTOM1 :: cast(u32) (90);
  GGML_OP_MAP_CUSTOM1 :: MAP_CUSTOM1;
  MAP_CUSTOM2 :: cast(u32) (91);
  GGML_OP_MAP_CUSTOM2 :: MAP_CUSTOM2;
  MAP_CUSTOM3 :: cast(u32) (92);
  GGML_OP_MAP_CUSTOM3 :: MAP_CUSTOM3;
+
  CUSTOM :: cast(u32) (93);
  GGML_OP_CUSTOM :: CUSTOM;
+
  CROSS_ENTROPY_LOSS :: cast(u32) (94);
  GGML_OP_CROSS_ENTROPY_LOSS :: CROSS_ENTROPY_LOSS;
  CROSS_ENTROPY_LOSS_BACK :: cast(u32) (95);
@@ -412,8 +420,10 @@ ggml_op :: enum u32 {
  GGML_OP_OPT_STEP_ADAMW :: OPT_STEP_ADAMW;
  OPT_STEP_SGD :: cast(u32) (97);
  GGML_OP_OPT_STEP_SGD :: OPT_STEP_SGD;
+
  GLU :: cast(u32) (98);
  GGML_OP_GLU :: GLU;
+
  COUNT :: cast(u32) (99);
  GGML_OP_COUNT :: COUNT;
 }
@@ -462,6 +472,7 @@ ggml_unary_op :: enum u32 {
  GGML_UNARY_OP_ROUND :: ROUND;
  TRUNC :: cast(u32) (21);
  GGML_UNARY_OP_TRUNC :: TRUNC;
+
  COUNT :: cast(u32) (22);
  GGML_UNARY_OP_COUNT :: COUNT;
 }
@@ -480,6 +491,7 @@ ggml_glu_op :: enum u32 {
  GGML_GLU_OP_GEGLU_QUICK :: GEGLU_QUICK;
  SWIGLU_CLAMP :: cast(u32) (6);
  GGML_GLU_OP_SWIGLU_CLAMP :: SWIGLU_CLAMP;
+
  COUNT :: cast(u32) (7);
  GGML_GLU_OP_COUNT :: COUNT;
 }
@@ -534,7 +546,6 @@ ggml_init_params :: struct {
 }
 ggml_tensor :: struct {
  type: ggml_type #align 8;
- ggml_backend_buffer :: struct {} // Native incomplete type; pointers only.
  buffer: *ggml_backend_buffer;
  ne: [4] s64;
  nb: [4] u64;
@@ -836,6 +847,7 @@ ggml_scale_mode :: enum u32 {
  GGML_SCALE_MODE_BILINEAR :: BILINEAR;
  BICUBIC :: cast(u32) (2);
  GGML_SCALE_MODE_BICUBIC :: BICUBIC;
+
  COUNT :: cast(u32) (3);
  GGML_SCALE_MODE_COUNT :: COUNT;
 }
@@ -978,7 +990,7 @@ ggml_threadpool_params_init :: (p: *ggml_threadpool_params, n_threads: s32) -> v
 ggml_threadpool_params_match :: (p0: *ggml_threadpool_params, p1: *ggml_threadpool_params) -> bool #c_call #foreign ggml_lib;
 ggml_backend_buffer_type :: struct {} // Native incomplete type; pointers only.
 ggml_backend_buffer_type_t :: *ggml_backend_buffer_type;
-ggml_backend_buffer_t :: *ggml_tensor.ggml_backend_buffer;
+ggml_backend_buffer_t :: *ggml_backend_buffer;
 ggml_backend :: struct {} // Native incomplete type; pointers only.
 ggml_backend_t :: *ggml_backend;
 ggml_tallocr :: struct {
@@ -1000,8 +1012,8 @@ ggml_gallocr_reserve_n :: (galloc: ggml_gallocr_t, graph: *ggml_cgraph, node_buf
 ggml_gallocr_alloc_graph :: (galloc: ggml_gallocr_t, graph: *ggml_cgraph) -> bool #c_call #foreign ggml_lib;
 ggml_gallocr_get_buffer_size :: (galloc: ggml_gallocr_t, buffer_id: s32) -> u64 #c_call #foreign ggml_lib;
 ggml_backend_alloc_ctx_tensors_from_buft_size :: (ctx: *ggml_context, buft: ggml_backend_buffer_type_t) -> u64 #c_call #foreign ggml_lib;
-ggml_backend_alloc_ctx_tensors_from_buft :: (ctx: *ggml_context, buft: ggml_backend_buffer_type_t) -> *ggml_tensor.ggml_backend_buffer #c_call #foreign ggml_lib;
-ggml_backend_alloc_ctx_tensors :: (ctx: *ggml_context, backend: ggml_backend_t) -> *ggml_tensor.ggml_backend_buffer #c_call #foreign ggml_lib;
+ggml_backend_alloc_ctx_tensors_from_buft :: (ctx: *ggml_context, buft: ggml_backend_buffer_type_t) -> *ggml_backend_buffer #c_call #foreign ggml_lib;
+ggml_backend_alloc_ctx_tensors :: (ctx: *ggml_context, backend: ggml_backend_t) -> *ggml_backend_buffer #c_call #foreign ggml_lib;
 ggml_backend_event :: struct {} // Native incomplete type; pointers only.
 ggml_backend_event_t :: *ggml_backend_event;
 ggml_backend_graph_plan_t :: *void;
@@ -1186,10 +1198,12 @@ ggml_backend_meta_split_axis :: enum u32 {
  GGML_BACKEND_SPLIT_AXIS_2 :: _2;
  _3 :: cast(u32) (3);
  GGML_BACKEND_SPLIT_AXIS_3 :: _3;
+
  MIRRORED :: cast(u32) (10);
  GGML_BACKEND_SPLIT_AXIS_MIRRORED :: MIRRORED;
  PARTIAL :: cast(u32) (11);
  GGML_BACKEND_SPLIT_AXIS_PARTIAL :: PARTIAL;
+
  NONE :: cast(u32) (98);
  GGML_BACKEND_SPLIT_AXIS_NONE :: NONE;
  UNKNOWN :: cast(u32) (99);
@@ -1352,6 +1366,7 @@ ggml_opt_optimizer_type :: enum u32 {
  GGML_OPT_OPTIMIZER_TYPE_ADAMW :: ADAMW;
  SGD :: cast(u32) (1);
  GGML_OPT_OPTIMIZER_TYPE_SGD :: SGD;
+
  COUNT :: cast(u32) (2);
  GGML_OPT_OPTIMIZER_TYPE_COUNT :: COUNT;
 }
@@ -1417,8 +1432,10 @@ ggml_jai_cpu_variant_score :: (i: s32) -> s32 #c_call #foreign ggml_lib;
 ggml_jai_cpu_variant_reg :: (i: s32) -> ggml_backend_reg_t #c_call #foreign ggml_lib;
 ggml_jai_cpu_variant_chosen :: () -> s32 #c_call #foreign ggml_lib;
 ggml_jai_cpu_variant_prefer :: (i: s32) -> s32 #c_call #foreign ggml_lib;
+ggml_backend_buffer :: struct {} // Native incomplete type; pointers only.
 
 #scope_file
+#scope_export
 // C's stdio FILE, which the generator leaves out; pointers only.
 FILE :: struct {}
 #scope_file

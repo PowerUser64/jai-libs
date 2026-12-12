@@ -322,3 +322,16 @@ errors_leave_nothing_to_free :: (t: *Test) {
     _, ok = decode_hex("xyz");
     expect(!ok);
 } @test
+
+// The two sources of randomness are C globals, which the raw module declares by hand.
+raw_randomness_can_be_chosen :: (t: *Test) {
+    C.randombytes_set_implementation(*C.randombytes_internal_implementation);
+    expect_equal(to_string(C.randombytes_implementation_name()), "internal");
+    C.randombytes_set_implementation(*C.randombytes_sysrandom_implementation);
+    expect_equal(to_string(C.randombytes_implementation_name()), "sysrandom");
+    bytes: [32] u8;
+    C.randombytes_buf(bytes.data, bytes.count);
+    zeros := 0;
+    for bytes if !it zeros += 1;
+    expect(zeros < 16);
+} @test
