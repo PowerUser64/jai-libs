@@ -34,8 +34,9 @@ main :: () {
     Translate.write_generated_from("c/module.jai", raw);
 }
 
-// C's `?:` in macro constants is `ifx` in Jai. zstd has one whose type matters, ZSTD_HASHLOG_MAX. A `?:` that the generator leaves as it
-// is stops this script, so that it's looked at rather than broken.
+// C's `?:` in macro constants is `ifx` in Jai, which the official compiler doesn't take in a constant: "Declaration claims to be constant, but
+// uses an expression that is not constant" (round 10). zstd has one, ZSTD_HASHLOG_MAX, written here as the number it comes to. Another one, or
+// a `?:` that the generator leaves as it is, stops this script, so that it's looked at rather than broken.
 fix_ternaries :: (path: string) {
     text, ok := read_entire_file(path);
     if !ok {
@@ -47,8 +48,8 @@ fix_ternaries :: (path: string) {
         print("expected \"%\" in the output\n", FROM);
         exit(1);
     }
-    // An int in C. Without a cast, an ifx of two whole numbers may have another type on the official compiler.
-    text = replace(text, FROM, "ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30);");
+    // An int in C.
+    text = replace(text, FROM, tprint("ZSTD_HASHLOG_MAX: s32 : %;", min(constant_number(text, "ZSTD_WINDOWLOG_MAX"), 30)));
     for line: split(text, "\n") {
         code := line;
         comment := find_index_from_left(code, "//");
@@ -57,8 +58,25 @@ fix_ternaries :: (path: string) {
             print("an unconverted ternary in %: %\n", path, line);
             exit(1);
         }
+        if contains(code, " :: ") && contains(code, "ifx ") {
+            print("an ifx in a constant in %: %\n", path, line);
+            exit(1);
+        }
     }
     write_entire_file(path, text);
+}
+
+// The value of `NAME :: 123;` in the generated text.
+constant_number :: (text: string, name: string) -> int {
+    for line: split(text, "\n") {
+        start := tprint("% :: ", name);
+        if !begins_with(line, start) continue;
+        value, ok := string_to_int(slice(line, start.count, line.count - start.count));
+        if ok return value;
+    }
+    print("expected a whole number for % in the output\n", name);
+    exit(1);
+    return 0;
 }
 
 // Two constants that are errors once a compiler looks at them, which Jacket does only where they're used.
