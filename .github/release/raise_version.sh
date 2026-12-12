@@ -18,11 +18,17 @@ remote=https://github.com/$repository.git
 GIT=(git -c credential.helper= -c 'credential.helper=!gh auth git-credential')
 "${GIT[@]}" pull -q --ff-only "$remote" "$branch"
 [ "$(git rev-parse HEAD)" = "$(git ls-remote "$remote" "refs/heads/$branch" | cut -f1)" ] || die "there are commits here that aren't on GitHub, and they'd be pushed too"
-# A release's checksums name its version, and are committed once it's out. A library that has none yet is new.
+# A release's checksums name its version, and are committed once it's out. A library without the file is new. A branch that changes what's compiled into an archive takes the
+# checksums out, so that CI builds it: then that library can be raised, with a new archive, and no other one from that branch.
 for sums in */*/tools/prebuilts.sha256; do
   folder=${sums%/tools/prebuilts.sha256} name=$(basename "${sums%/tools/prebuilts.sha256}")
   version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$folder/jai-libs.toml")
-  grep -qF "  $name-$version.json" "$sums" || die "$name $version isn't published, or its checksums aren't committed. Finish or undo that one first"
+  packages=$(grep -cE "  $name-(GPL-)?(linux-x64|linux-arm64|macos-arm64|macos-x64|windows-x64|any)\.(tar\.gz|zip)\$" "$sums" || true)
+  if [ "$name" = "$lib" ] && [ "$packages" = 0 ]; then
+    [ "$how" = build ] || die "$lib's checksums were taken out, so its archive has to be new: use build"
+    continue
+  fi
+  [ "$packages" != 0 ] && grep -qF "  $name-$version.json" "$sums" || die "$name $version isn't published, or its checksums aren't committed. Finish or undo that one first"
 done
 out=$(python3 -I "$here/raise_version.py" . "$lib" "$new" "$how") || { echo "$out"; exit 1; }
 echo "$out"
