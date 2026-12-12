@@ -102,5 +102,5 @@ since	ffmpeg	2df654162856a0c6	code	What was tried hadn't the latest change to ho
 since	llvm-faust	59fa626165f01051	code	What ran names libm for the linker, which isn't here yet
 since	sqlite	43b6ffd1c89a0956	code	What was tried had `Sqlite_C` as a second import of the raw module, and it's another name for it now
 since	audio-plugin	2d6add1d4d7bc855	code	What ran has changes for that compiler that aren't here yet
-since	dsp	dd8940075bc41f3e	code	What ran hadn't two changes since: an impossible shelf slope is refused where `sqrt` of a negative number is 0, and a number's sign is read from its bits
+since	dsp	3c19a235646e2d55	code	What ran hadn't three changes since: an impossible shelf slope is refused where `sqrt` of a negative number is 0, a number's sign is read from its bits, and `DSP_VERSION` is 0.2.0
 since	testkit	d7a5304c73975a38	code	What ran looks for a NaN by its bits, from ci/nan-tests, which isn't here yet
