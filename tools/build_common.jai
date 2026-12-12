@@ -10,6 +10,7 @@
 #import "String";
 #import "Process";
 #import "Extensions/Http";
+Io :: #import "Extensions/Io";
 #import "Extensions/Archive";
 #load "sha256.jai";
 
@@ -61,39 +62,78 @@ die_if_offline :: (what: string, fix: string) {
     if is_offline() die("offline, so not %1, since JAI_LIBS_OFFLINE is set. %2", what, fix);
 }
 
-// Waits between tries when a connection fails, so three tries in all. See tests/submodule/download.jai.
+// Waits between tries when a download may be tried again, so three tries in all. See tests/submodule/download.jai.
 DOWNLOAD_RETRY_WAITS_S :: int.[2, 8];
 
-// Downloads `url` to `dest`. Follows redirects, has no size limit, streams to disk. A failed connection is tried again, since one
-// can be lost on the way; an answer from the server isn't, whatever it says, and neither is a certificate that doesn't check out.
+// How long a server may send nothing, before its answer or in the middle of the file. It isn't a limit on the whole download, so a
+// large file on a slow line is fine. The new build gives curl the same. A variable only for the test.
+download_silence_ms := 300_000;
+
+// What a server says when one behind it didn't answer, which passes: bad gateway, service unavailable, gateway timeout.
+is_passing_status :: (status: int) -> bool { return status == 502 || status == 503 || status == 504; }
+
+// Downloads `url` to `dest`. Follows redirects, has no size limit, streams to disk. If no answer came, as a connection can be lost on
+// the way, it's tried again, and so is an answer of 502, 503 or 504. Nothing else is: not another answer, not a certificate that
+// doesn't check out, and not a file that broke off or stopped coming after its answer had begun.
 download :: (url: string, dest: string) {
     die_if_offline(tprint("downloading %", url), tprint("With a network, run this again without it, or put that file at % yourself, in %.", dest, get_working_directory()));
     print("GET %\n", url);
-    client: Client;
-    response, failure := send(*client, .{method = .GET, url = url, timeout = 0, max_response_size = 16 << 30});
-    for wait: DOWNLOAD_RETRY_WAITS_S {
-        if failure.kind != .TRANSPORT && failure.kind != .TIMED_OUT break;
-        print("GET %: %, trying again in % s\n", url, error_text(failure), wait);
-        sleep_milliseconds(cast(s32) (wait * 1000));
-        response, failure = send(*client, .{method = .GET, url = url, timeout = 0, max_response_size = 16 << 30});
-    }
-    if failure.kind != .NONE die("GET %: %", url, error_text(failure));
-    defer close(*response);
-    if response.status != 200 die("GET %: HTTP %", url, response.status);
-    make_directory_if_it_does_not_exist(path_strip_filename(dest), recursive = true);
     // To one side until it's all here, so that being killed can't leave part of a file under the name that later runs trust.
-    part := tprint("%.part", dest);
-    file, opened := file_open(part, for_writing = true);
-    if !opened die("cannot write %", part);
+    part := copy_string(tprint("%.part", dest));
+    for attempt: 0..DOWNLOAD_RETRY_WAITS_S.count {
+        one: Download_Try;
+        one.url = url;
+        one.part = part;
+        // In a scheduler of its own. Without one, `send` reads the whole body before it returns, an error page that never ends too.
+        Io.io_run(try_download, *one);
+        if !one.problem.count { replace_file(part, dest); return; }
+        if !one.may_pass || attempt == DOWNLOAD_RETRY_WAITS_S.count die("GET %: %", url, one.problem);
+        print("GET %: %, trying again in % s\n", url, one.problem, DOWNLOAD_RETRY_WAITS_S[attempt]);
+        sleep_milliseconds(cast(s32) (DOWNLOAD_RETRY_WAITS_S[attempt] * 1000));
+    }
+}
+
+Download_Try :: struct {
+    url: string;
+    part: string;       // where the file goes
+    problem: string;    // "" if it's all there
+    may_pass: bool;     // the problem may be gone the next time
+}
+
+try_download :: (one: *Download_Try) {
+    client: Client;
+    response: Client_Response;
+    failure: Client_Error;
+    Io.with_deadline(download_silence_ms, #code {
+        response, failure = send(*client, .{method = .GET, url = one.url, timeout = 0});
+    });
+    if failure.kind != .NONE {
+        one.problem = copy_string(error_text(failure));
+        one.may_pass = failure.kind == .TRANSPORT || failure.kind == .TIMED_OUT;
+        return;
+    }
+    defer close(*response);
+    // The status is enough. What comes with it isn't waited for.
+    if response.status != 200 {
+        one.problem = copy_string(tprint("HTTP %", response.status));
+        one.may_pass = is_passing_status(xx response.status);
+        return;
+    }
+    make_directory_if_it_does_not_exist(path_strip_filename(one.part), recursive = true);
+    file, opened := file_open(one.part, for_writing = true);
+    if !opened { one.problem = copy_string(tprint("cannot write %", one.part)); return; }
     buffer: [64 * 1024] u8;
     while true {
-        n, read_failure := read_some(*response, buffer);
-        if read_failure.kind != .NONE die("reading %: %", url, error_text(read_failure));
+        n: int;
+        Io.with_deadline(download_silence_ms, #code {
+            n, failure = read_some(*response, buffer);
+        });
+        if failure.kind != .NONE { one.problem = copy_string(error_text(failure)); break; }
         if n == 0 break;
-        if !file_write(*file, buffer.data, n) die("short write to %", part);
+        if !file_write(*file, buffer.data, n) { one.problem = copy_string(tprint("short write to %", one.part)); break; }
     }
     file_close(*file);
-    replace_file(part, dest);
+    if one.problem.count file_delete(one.part);
 }
 
 // Moves `from` over `to`. On Windows, a move can't replace a file.
