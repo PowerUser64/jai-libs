@@ -4390,7 +4390,7 @@ bracket :: struct {
 // which we don't have, so you may want to tweak this constant, although, really, if the defaults
 // don't work, then you have likely found very strange/adversarial text.
 break_state :: struct {
- Breaks: [32] break_info #align 8; // jai-libs: 8 were too few for some text
+ Breaks: [32] break_info #align 8; // jai-libs: larger than upstream's
  BreakCount: u32;
  ParagraphDirection: direction;
  UserParagraphDirection: direction;

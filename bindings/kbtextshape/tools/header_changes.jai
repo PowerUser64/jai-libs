@@ -36,7 +36,7 @@ change_header :: (header: string) -> string {
 END;
 
     ROOM       :: "  kbts_break Breaks[8];\n";
-    ROOM_FIXED :: "  kbts_break Breaks[32]; // jai-libs: 8 were too few for some text\n";
+    ROOM_FIXED :: "  kbts_break Breaks[32]; // jai-libs: larger than upstream's\n";
 
     WRITE       :: "    State->Breaks[State->BreakCount] = Break;\n    State->BreakCount += !Matched;\n";
     WRITE_FIXED :: #string END
