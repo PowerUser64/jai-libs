@@ -224,12 +224,17 @@ os_spawn :: (program: string, argv: [] string, environment: [] string, use_envir
     }
 
     pid: s32;
+    signals: Sigset;
+    if group begin_starting(*signals);
     code := c_posix_spawn(*pid, temp_c_string(program), *actions, *attributes, c_argv.data, envp);
-    if code != 0 return .{}, os_error_text(code);
-    if group && group.id == 0 {
-        group.id = pid;
-        remember_group(pid);
+    if group {
+        if code == 0 && group.id == 0 {
+            group.id = pid;
+            remember_group(pid);
+        }
+        end_starting(*signals);
     }
+    if code != 0 return .{}, os_error_text(code);
     return .{pid}, "";
 }
 
@@ -397,11 +402,44 @@ forget_group :: (id: s32) {
 
 default_action: POSIX.sigaction_t;   // all zero: SIG_DFL
 
+// A job being started exists before its group is in the list, and the system holds signals back while it starts it: one that
+// came then was delivered just before the group was remembered, and the job went on alone. So this thread takes none of the
+// signals that are passed on until the group is in the list, and a handler on another thread waits for that.
+starting: s32;      // how many are being started
+ending: s32;        // a handler has begun: what's started now might not be in the list when it looks
+
+begin_starting :: (saved: *Sigset) {
+    held: Sigset;
+    c_sigemptyset(*held);
+    for FORWARDED c_sigaddset(*held, it);
+    c_pthread_sigmask(SIG_BLOCK, *held, saved);
+    while true {
+        atomic_add(*starting, 1);
+        if compare_and_swap(*ending, 0, 0) break;
+        // This program is about to end by the signal. If it hasn't after a second, something kept it alive (it's process 1 of a
+        // container, say, for which the default action is to do nothing), and it may go on.
+        atomic_add(*starting, -1);
+        sleep_milliseconds(1000);
+        compare_and_swap(*ending, 1, 0);
+    }
+}
+
+end_starting :: (saved: *Sigset) {
+    atomic_add(*starting, -1);
+    c_pthread_sigmask(SIG_SETMASK, saved, null);
+}
+
+FORWARDED :: s32.[SIGHUP, SIGINT, SIGQUIT, SIGTERM];
+
 // Runs in a signal handler: no context, and only calls that are safe there. The signal is delivered again with its
 // default action once this returns, so this program ends just as it would have. SIGCONT because a stopped process
 // doesn't act on the signal until it's running. The system would see to that when this program's end orphans its group,
 // but not if a subreaper in the same session takes it over.
 forward_signal :: (signal: s32) #c_call {
+    compare_and_swap(*ending, 0, 1);
+    // Never on a thread that's starting one. Starting takes a moment, and no longer than this in any case.
+    tries := 0;
+    while tries < 5000 && !compare_and_swap(*starting, 0, 0) { c_poll(null, 0, 1); tries += 1; }
     i := 0;
     while i < live_groups.count {
         id := live_groups[i];
@@ -413,16 +451,21 @@ forward_signal :: (signal: s32) #c_call {
 }
 
 // Only signals still at their default action, and those are the only ones written to: a program with its own handler
-// has its own plan, and an ignored signal (nohup) should stay ignored.
+// has its own plan, and an ignored signal (nohup) should stay ignored. No job starts before they're in place, on any thread.
 forward_signals_once :: () {
-    if !compare_and_swap(*signals_forwarded, 0, 1) return;
+    NOT_YET :: 0; BEING_SET :: 1; SET :: 2;
+    if !compare_and_swap(*signals_forwarded, NOT_YET, BEING_SET) {
+        while !compare_and_swap(*signals_forwarded, SET, SET) sleep_milliseconds(1);
+        return;
+    }
     action: POSIX.sigaction_t;
     action.sa_handler = cast(type_of(action.sa_handler)) forward_signal;
-    for signal: s32.[SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
+    for signal: FORWARDED {
         current: POSIX.sigaction_t;
         if POSIX.sigaction(signal, null, *current) != 0 continue;
         if cast(*void) current.sa_handler == null POSIX.sigaction(signal, *action, null);
     }
+    compare_and_swap(*signals_forwarded, BEING_SET, SET);
 }
 
 #if OS == .MACOS {
@@ -434,6 +477,7 @@ forward_signals_once :: () {
     Spawn_File_Actions :: *void;
     Spawn_Attributes :: *void;
     SIG_BLOCK :: 1;
+    SIG_SETMASK :: 3;
     F_SETNOSIGPIPE :: 73;
     F_DUPFD_CLOEXEC :: 67;
     O_CREAT :: 0x200; O_TRUNC :: 0x400; O_APPEND :: 0x8; O_CLOEXEC :: 0x1000000; O_NONBLOCK :: 0x4;
@@ -455,6 +499,7 @@ forward_signals_once :: () {
     Spawn_File_Actions :: struct { opaque: [10] u64; }    // 80 bytes in glibc
     Spawn_Attributes :: struct { opaque: [42] u64; }      // 336 bytes in glibc
     SIG_BLOCK :: 0;
+    SIG_SETMASK :: 2;
     F_DUPFD_CLOEXEC :: 1030;
     O_CREAT :: 0x40; O_TRUNC :: 0x200; O_APPEND :: 0x400; O_CLOEXEC :: 0x80000; O_NONBLOCK :: 0x800;
     EINTR :: 4;

@@ -939,6 +939,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 
 #if OS != .WINDOWS {
     c_getpgrp :: () -> s32 #foreign libc "getpgrp";
+    c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
     libc :: #system_library "libc";
 
     in_terminal :: (t: *Test, typed: string, allowed_seconds: int, program: ..string) -> string {
@@ -1212,6 +1213,65 @@ PY
         expect_equal(trim(result.output), mine);
         free_result(*result);
     } @test @timeout(60)
+
+    a_signal_while_a_job_is_being_started :: (t: *Test) {
+        child := build_child(t);
+        dir := scratch(t);
+        // At whatever moment it comes, a job either isn't started or gets it too. Each of these is one try at a moment when
+        // it once didn't: after the process was there, and before this program had made a note of it.
+        for 1..60 {
+            beat := tprint("%/beat%", dir, it);
+            pid_file := tprint("%/pid%", dir, it);
+            job, error := start(cmd(child, "tree-with-a-job", beat, "20000", pid_file));
+            expect_equal(error, "");
+            began := current_time_monotonic();
+            while size_of_file(pid_file) == 0 && to_milliseconds(current_time_monotonic() - began) < 30_000 {}
+            pid := string_to_int(read_pid(pid_file));
+            spin := current_time_monotonic();
+            while to_microseconds(current_time_monotonic() - spin) < it * 20 {}
+            c_kill(cast(s32) pid, 2);
+            wait(*job);
+        }
+        sleep_milliseconds(500);
+        sizes: [61] int;
+        for 1..60 sizes[it] = size_of_file(tprint("%/beat%", dir, it));
+        sleep_milliseconds(1000);
+        missed := 0;
+        for 1..60 if size_of_file(tprint("%/beat%", dir, it)) != sizes[it] missed += 1;
+        expect_equal(missed, 0, "jobs that went on alone");
+    } @test @timeout(120)
+
+    a_signal_while_other_threads_start_jobs :: (t: *Test) {
+        child := build_child(t);
+        dir := scratch(t);
+        started, missed := 0;
+        for 1..12 {
+            folder := tprint("%/%", dir, it);
+            make_folder(folder);
+            job, error := start(cmd(child, "start-on-threads", folder));
+            expect_equal(error, "");
+            pid_file := tprint("%/pid", folder);
+            began := current_time_monotonic();
+            while size_of_file(pid_file) == 0 && to_milliseconds(current_time_monotonic() - began) < 30_000 sleep_milliseconds(1);
+            pid := string_to_int(read_pid(pid_file));
+            sleep_milliseconds(cast(s32) it);
+            c_kill(cast(s32) pid, 2);
+            result, _ := wait(*job);
+            expect_equal(result.signal, 2);
+        }
+        sleep_milliseconds(500);
+        sizes: [..] int;
+        sizes.allocator = temp;
+        files := file_list(dir, recursive = true,, temp);
+        for files array_add(*sizes, size_of_file(it));
+        sleep_milliseconds(1000);
+        for files {
+            if contains(it, "/work/") && !ends_with(it, "/pid") && !ends_with(it, "/child") started += 1;
+            if size_of_file(it) != sizes[it_index] missed += 1;
+        }
+        expect(started > 12, tprint("only % jobs were started", started));
+        expect_equal(missed, 0, tprint("of % jobs, went on alone", started));
+    } @test @timeout(120)
 
     signals_to_this_program_reach_its_jobs :: (t: *Test) {
         child := build_child(t);

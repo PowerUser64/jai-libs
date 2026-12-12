@@ -439,8 +439,28 @@ copy_input :: (limit: int) {
     c_sigaddset :: (set: *[128] u8, signal: s32) -> s32 #foreign libc "sigaddset";
     c_pthread_sigmask :: (how: s32, set: *[128] u8, old: *void) -> s32 #foreign libc "pthread_sigmask";
 
+    starter_program, starter_folder: string;
+    starter :: (thread: *Thread) -> s64 {
+        for 1..30 {
+            c := cmd(starter_program, "beat", tprint("%/%-%", starter_folder, thread.index, it), "20000");
+            c.stdin = NULL_DEVICE;
+            c.stdout = NULL_DEVICE;
+            c.stderr = NULL_DEVICE;
+            start(c);
+        }
+        return 0;
+    }
+
     unix_command :: (args: [] string, rest: [] string) -> bool {
         if args[1] == {
+            case "start-on-threads";
+                // Four threads start jobs as fast as they can, and whichever thread the signal comes to isn't all of them.
+                for s32.[1, 2, 3, 15] c_signal(it, null);
+                starter_program, starter_folder = args[0], rest[0];
+                threads: [4] Thread;
+                for *threads { thread_init(it, starter, temporary_storage_size = 1_000_000); thread_start(it); }
+                write_entire_file(tprint("%/pid", rest[0]), tprint("%", c_getpid()));
+                sleep_milliseconds(30000);
             case "few-descriptors";
                 // With room for fewer and fewer descriptors, a pipeline works or fails with an error. It never loses the data
                 // quietly, or reads this program's own stdin. The limit is this process's own.
