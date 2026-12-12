@@ -1,0 +1,23 @@
+== uniform
+UNIFORM_VERSION
+Uniform_Error
+Uniform_Error_Kind
+Uniform_Match
+Uniform_Matches
+Uniform_Options
+Uniform_Regex
+close
+compile_regex
+error_text
+escape_regex
+find
+find_all
+find_groups
+for_expansion
+group_index
+matches
+matches_whole
+next_match
+replace
+replace_all
+uniform_version

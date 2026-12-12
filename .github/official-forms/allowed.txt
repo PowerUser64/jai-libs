@@ -4,8 +4,6 @@ libs/shell/module.jai	P10	Regex :: #import "Extensions/Regex";
 libs/shell/module.jai	P10	Io :: #import "Extensions/Io";
 # Going needs a test framework of our own.
 libs/testkit/module.jai	P10	#import "Extensions/Testing";
-# ci/round13-singles gives it its type: take this line away with that.
-libs/uniform/upstream/program.jai	P14	EmptyOp :: enum_flags {
 # Exports a data symbol. Whether the official compiler has another way to is not known.
 libs/audio-plugin/au/export_au.jai	P9	__AUDIO_PLUGIN_AU_VIEW_FACTORY :: #run __Audio_Plugin_AU.view_factory_asm(__AUDIO_PLUGIN_TYPE.INFO, "jai_au_view_factory_version", "jai_au_view_factory_view"); @Module_Asm
 libs/audio-plugin/clap/export_clap.jai	P9	__AUDIO_PLUGIN_CLAP_ENTRY :: #run __Audio_Plugin_Clap.clap_entry_asm("audio_plugin_clap_init", "audio_plugin_clap_deinit", "audio_plugin_clap_get_factory"); @Module_Asm

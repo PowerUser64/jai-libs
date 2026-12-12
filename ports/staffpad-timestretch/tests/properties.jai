@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "staffpad-timestretch";
 
 mono :: (signal: Signal, frames := ONE_SECOND) -> [] float32 {
@@ -68,7 +69,7 @@ sine_frequency_is_preserved :: (t: *Test) {
         for ratio: float64.[0.5, 0.75, 1.5, 2, 4] {
             out := stretch(input, ratio,, temp);
             measured := measure_frequency(middle(out));
-            expect(abs(measured - frequency) < 0.001 * frequency, tprint("%Hz at ratio % measured %", frequency, ratio, measured));
+            if !assert_that(abs(measured - frequency), less_than(0.001 * frequency)) print("%Hz at ratio % measured %\n", frequency, ratio, measured);
         }
     }
 } @test
@@ -80,7 +81,7 @@ pitch_shifts_by_the_factor :: (t: *Test) {
         for ratio: float64.[0.75, 1, 1.5] {
             out := stretch(input, ratio, pitch,, temp);
             measured := measure_frequency(middle(out));
-            expect(abs(measured - 1000 * pitch) < 1 * pitch, tprint("pitch % ratio % measured %", pitch, ratio, measured));
+            if !assert_that(abs(measured - 1000 * pitch), less_than(1 * pitch)) print("pitch % ratio % measured %\n", pitch, ratio, measured);
         }
     }
 } @test
@@ -100,7 +101,7 @@ energy_is_about_right :: (t: *Test) {
         for ratio: float64.[0.5, 0.8, 1.5, 2, 4] {
             out := stretch(input, ratio,, temp);
             db := 20 * log(rms(middle(out)) / before) / log(cast(float64) 10);
-            expect(db >= it.lowest && db <= it.highest, tprint("% at ratio %: % dB", it.signal, ratio, db));
+            if !assert_that(db, at_least(it.lowest)) || !assert_that(db, at_most(it.highest)) print("% at ratio %: % dB\n", it.signal, ratio, db);
         }
     }
 } @test
@@ -166,8 +167,8 @@ core_at_ratio_one_returns_the_input_delayed :: (t: *Test) {
     }
     delay := latency_samples(*s) + 1; // found by searching; the nominal figure is one short for this feed pattern
     worst: float64 = 0;
-    for i: 8192..out.count - 8192 worst = max(worst, abs(cast(float64) out[i] - (16.0 / 17.0) * cast(float64) input[i - delay]));
-    expect(worst < 1.0e-5, tprint("worst %", worst));
+    for i: 8192..out.count - 8192 worst = max_or_nan(worst, abs(cast(float64) out[i] - (16.0 / 17.0) * cast(float64) input[i - delay]));
+    if !assert_that(worst, less_than(1.0e-5)) print("worst %\n", worst);
 } @test
 
 nothing_blows_up :: (t: *Test) {
@@ -304,7 +305,7 @@ core_feed_size_changes_little :: (t: *Test) {
         other := run_case(c, input, channels);
         expect(abs(other.count - reference.count) <= block, tprint("block %: % vs %", block, other.count, reference.count));
         difference := abs(rms(middle(other)) - rms(middle(reference)));
-        expect(difference < 0.002, tprint("block %: RMS moved %", block, difference));
+        if !assert_that(difference, less_than(0.002)) print("block %: RMS moved %\n", block, difference);
     }
 } @test
 
@@ -318,8 +319,8 @@ identical_channels_stay_identical :: (t: *Test) {
         // With no side signal, stereo is the mono path.
         single := stretch(input, setting);
         worst: float64 = 0;
-        for i: 0..single.count - 1 worst = max(worst, abs(cast(float64) left[i] - single[i]));
-        expect(worst < 1.0e-6, tprint("ratio %: mono and stereo differ by %", setting, worst));
+        for i: 0..single.count - 1 worst = max_or_nan(worst, abs(cast(float64) left[i] - single[i]));
+        if !assert_that(worst, less_than(1.0e-6)) print("ratio %: mono and stereo differ by %\n", setting, worst);
     }
 } @test
 
@@ -364,7 +365,7 @@ phase_between_channels_is_steady :: (t: *Test) {
         }
         early := channel_phase(part(out_left, quarter, quarter), part(out_right, quarter, quarter), FREQUENCY);
         late := channel_phase(part(out_left, 2 * quarter, quarter), part(out_right, 2 * quarter, quarter), FREQUENCY);
-        expect(abs(early - late) < 0.02, tprint("ratio %: % drifted to %", ratio, early, late));
+        if !assert_that(abs(early - late), less_than(0.02)) print("ratio %: % drifted to %\n", ratio, early, late);
     }
 } @test
 
@@ -386,7 +387,7 @@ clicks_land_in_the_right_place :: (t: *Test) {
         }
         centre := weighted / total;
         expected := 22050 * ratio;
-        expect(abs(centre - expected) < 512, tprint("ratio %: centre %, expected %", ratio, centre, expected));
+        if !assert_that(abs(centre - expected), less_than(512)) print("ratio %: centre %, expected %\n", ratio, centre, expected);
     }
 } @test
 
@@ -463,7 +464,7 @@ ratio_can_change_while_streaming :: (t: *Test) {
     expect(finite(out), "finite");
     expect(abs(out.count - (input.count / 2 + (input.count - input.count / 2) * 2)) <= 1, tprint("frames %", out.count));
     tail: [] float32 = .{ ONE_SECOND / 2, out.data + out.count - ONE_SECOND / 2 - 8192 };
-    expect(abs(measure_frequency(tail) - 1500) < 2, tprint("frequency %", measure_frequency(tail)));
+    if !assert_that(abs(measure_frequency(tail) - 1500), less_than(2)) print("frequency %\n", measure_frequency(tail));
 } @test
 
 bad_arguments_give_errors :: (t: *Test) {

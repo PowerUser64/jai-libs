@@ -116,8 +116,8 @@ subtitles_give_times_and_plain_text :: (t: *Test) {
     count := 0;
     for cue: subtitles(*media, 0) {
         require(count < EXPECTED.count, "too many cues");
-        expect(abs(cue.start_seconds - EXPECTED[count].start) < 0.001, tprint("start of % is %", count, cue.start_seconds));
-        expect(abs(cue.end_seconds - EXPECTED[count].end) < 0.001, tprint("end of % is %", count, cue.end_seconds));
+        if !assert_that(abs(cue.start_seconds - EXPECTED[count].start), less_than(0.001)) print("start of % is %\n", count, cue.start_seconds);
+        if !assert_that(abs(cue.end_seconds - EXPECTED[count].end), less_than(0.001)) print("end of % is %\n", count, cue.end_seconds);
         expect_equal(cue.text, EXPECTED[count].text);
         count += 1;
     }
@@ -134,8 +134,8 @@ subtitle_times_are_exact_after_ten_hours :: (t: *Test) {
     defer close(*media);
     count := 0;
     for cue: subtitles(*media, 0) {
-        expect(abs(cue.start_seconds - 36000.123) < 0.00001, tprint("start %", cue.start_seconds));
-        expect(abs(cue.end_seconds - 36001.457) < 0.00001, tprint("end %", cue.end_seconds));
+        if !assert_that(abs(cue.start_seconds - 36000.123), less_than(0.00001)) print("start of % is %\n", count, cue.start_seconds);
+        if !assert_that(abs(cue.end_seconds - 36001.457), less_than(0.00001)) print("end of % is %\n", count, cue.end_seconds);
         count += 1;
     }
     expect_equal(count, 1);
@@ -276,7 +276,7 @@ frame_at_finds_the_exact_frame_between_keyframes :: (t: *Test) {
         frame, frame_error := frame_at(*media, stream, n / 25.0);
         require(frame_error.code == 0, frame_error.message);
         expect(abs(center_luma(frame) - luma_of_frame(n)) <= 2, tprint("frame % has luma %, not %", n, center_luma(frame), luma_of_frame(n)));
-        expect(abs(frame_seconds(frame) - n / 25.0) < 0.001, tprint("frame % is at %", n, frame_seconds(frame)));
+        if !assert_that(abs(frame_seconds(frame) - n / 25.0), less_than(0.001)) print("frame % is at %\n", n, frame_seconds(frame));
     }
 
     // Between two frames it's the later one, as `ffmpeg -ss` gives.
@@ -305,12 +305,12 @@ times_count_from_the_start_of_the_file :: (t: *Test) {
     media, err := open_media(path);
     require(err.code == 0, err.message);
     defer close(*media);
-    expect(abs(media.start_seconds - 5) < 0.1, tprint("start is %", media.start_seconds));
+    if !assert_that(abs(media.start_seconds - 5), less_than(0.1)) print("start is %\n", media.start_seconds);
     stream := best_stream(*media, .VIDEO);
 
     for frame: frames(*media, stream) {
-        expect(abs(frame_seconds(frame) - 5) < 0.1, tprint("first frame is at %", frame_seconds(frame)));
-        expect(abs(position_seconds(*media, frame)) < 0.001, tprint("first frame is at %", position_seconds(*media, frame)));
+        if !assert_that(abs(frame_seconds(frame) - 5), less_than(0.1)) print("first frame is at %\n", frame_seconds(frame));
+        if !assert_that(abs(position_seconds(*media, frame)), less_than(0.001)) print("first frame is at %\n", position_seconds(*media, frame));
         break;
     }
 
@@ -401,19 +401,19 @@ audio_keeps_in_step_with_video_after_a_seek :: (t: *Test) {
 
     copy_from(source_path, whole_path, 4, false);
     video_at, audio_at := first_times(whole_path);
-    expect(abs(video_at - 4) < 0.1, tprint("video at %", video_at));
+    if !assert_that(abs(video_at - 4), less_than(0.1)) print("video at %\n", video_at);
     // Within the block FLAC cut the source into, of 1024 samples at 8 kHz, as this is whole frames from the source.
-    expect(abs(audio_at - 4) < 0.13, tprint("audio at %, video at %", audio_at, video_at));
+    if !assert_that(abs(audio_at - 4), less_than(0.13)) print("audio at %, video at %\n", audio_at, video_at);
 
     // A clip starts at zero, and has the time after the cut in it.
     copy_from(source_path, clip_path, 4, true);
     video_at, audio_at = first_times(clip_path);
-    expect(abs(video_at) < 0.1, tprint("video at %", video_at));
-    expect(abs(audio_at) < 0.001, tprint("audio at %", audio_at));
+    if !assert_that(abs(video_at), less_than(0.1)) print("video at %\n", video_at);
+    if !assert_that(abs(audio_at), less_than(0.001)) print("audio at %\n", audio_at);
     clip, clip_error := open_media(clip_path);
     require(clip_error.code == 0, clip_error.message);
     defer close(*clip);
-    expect(abs(clip.duration_seconds - 4) < 0.2, tprint("clip is % s", clip.duration_seconds));
+    if !assert_that(abs(clip.duration_seconds - 4), less_than(0.2)) print("clip is % s\n", clip.duration_seconds);
     first := next_frame(*clip, best_stream(*clip, .VIDEO));
     require(first.raw != null);
     expect(abs(center_luma(first) - luma_of_frame(100)) <= 2, tprint("clip starts with luma %", center_luma(first)));
@@ -456,7 +456,7 @@ faster_video_than_the_stream_is_an_error_unless_told :: (t: *Test) {
         media, open_error := open_media(path);
         require(open_error.code == 0, open_error.message);
         defer close(*media);
-        expect(abs(media.duration_seconds - 3) < 0.05, tprint("% s long", media.duration_seconds));
+        if !assert_that(abs(media.duration_seconds - 3), less_than(0.05)) print("% s long\n", media.duration_seconds);
         count := 0;
         for video_frames(*media) count += 1;
         expect_equal(count, 75);
@@ -469,7 +469,7 @@ faster_video_than_the_stream_is_an_error_unless_told :: (t: *Test) {
     media, open_error := open_media(path);
     require(open_error.code == 0, open_error.message);
     defer close(*media);
-    expect(abs(media.duration_seconds - 90.0 / 25) < 0.05, tprint("% s long", media.duration_seconds));
+    if !assert_that(abs(media.duration_seconds - 90.0 / 25), less_than(0.05)) print("% s long\n", media.duration_seconds);
     count := 0;
     for video_frames(*media) count += 1;
     expect_equal(count, 90);
@@ -567,7 +567,7 @@ variable_frame_rate_survives_with_a_time_base :: (t: *Test) {
     count := 0;
     for frame: video_frames(*media) {
         require(count < TIMES.count);
-        expect(abs(frame_seconds(frame) - TIMES[count] / 1000.0) < 0.0015, tprint("frame % at %", count, frame_seconds(frame)));
+        if !assert_that(abs(frame_seconds(frame) - TIMES[count] / 1000.0), less_than(0.0015)) print("frame % at %\n", count, frame_seconds(frame));
         count += 1;
     }
     expect_equal(count, TIMES.count);
@@ -747,8 +747,8 @@ remuxing_keeps_metadata :: (t: *Test) {
 
     require_equal(media.chapters.count, 2);
     expect_equal(media.chapters[1].title, "Two");
-    expect(abs(media.chapters[1].start_seconds - 1) < 0.001);
-    expect(abs(media.chapters[1].end_seconds - 2) < 0.001);
+    assert_that(abs(media.chapters[1].start_seconds - 1), less_than(0.001));
+    assert_that(abs(media.chapters[1].end_seconds - 2), less_than(0.001));
 } @test
 
 // The flags are FFmpeg's numbers, so that the cast from its int works.
@@ -1012,7 +1012,7 @@ filter_graph_knows_the_frame_rate :: (t: *Test) {
     }
     for output: drain_filter(*graph) array_add(*times, frame_seconds(output));
     require_equal(times.count, 4);
-    for times expect(abs(it - it_index * 0.1) < 0.001, tprint("frame % at %", it_index, it));
+    for times { if !assert_that(abs(it - it_index * 0.1), less_than(0.001)) print("frame % at %\n", it_index, it); }
 
     // A decoded frame's duration is enough.
     timed := flat_frame(16, 16, 100);
@@ -1089,7 +1089,7 @@ amix_adds_two_audio_inputs :: (t: *Test) {
     for output: filtered_frames(*graph, b, 1) collect(output);
     for output: drain_filter(*graph) collect(output);
     expect_equal(mixed.count, 1024);
-    for mixed expect(abs(it - 0.375) < 0.001, tprint("sample % is %", it_index, it));
+    for mixed { if !assert_that(abs(it - 0.375), less_than(0.001)) print("sample % is %\n", it_index, it); }
     expect(graph.last_error.kind == .NONE, error_text(graph.last_error));
 } @test
 
@@ -1237,8 +1237,8 @@ frame_at_goes_around_a_seek_that_fails :: (t: *Test) {
         wanted -= 0.003;
         frame, frame_error := frame_at(*media, 0, wanted);
         require(frame_error.code == 0, tprint("at %: %", wanted, error_text(frame_error)));
-        if wanted <= last_position expect(position_seconds(*media, frame) >= wanted - 0.001);
-        expect(position_seconds(*media, frame) < wanted + 4608.0 / 44100 + 0.001, tprint("% for %", position_seconds(*media, frame), wanted));
+        if wanted <= last_position assert_that(position_seconds(*media, frame), at_least(wanted - 0.001));
+        if !assert_that(position_seconds(*media, frame), less_than(wanted + 4608.0 / 44100 + 0.001)) print("% for %\n", position_seconds(*media, frame), wanted);
     }
     _, not_a_time := frame_at(*media, 0, 0.0 / zero_for_nan);
     expect(not_a_time.kind == .INVALID_ARGUMENT, error_text(not_a_time));
@@ -1335,7 +1335,7 @@ clip_audio_is_cut_to_the_sample :: (t: *Test) {
         require(err.code == 0, err.message);
         defer close(*clip);
         for frame: audio_frames(*clip) {
-            expect(abs(frame_seconds(frame)) < 0.001, tprint("audio starts at %", frame_seconds(frame)));
+            if !assert_that(abs(frame_seconds(frame)), less_than(0.001)) print("audio starts at %\n", frame_seconds(frame));
             first_sample := audio_samples(frame, s16)[0];
             wanted := cast(int) floor(cut * RATE + 0.5);
             expect(abs(cast(int) first_sample - value_at(wanted)) <= 1, tprint("first sample % at cut %, wanted %", first_sample, cut, value_at(wanted)));
@@ -1353,7 +1353,7 @@ clip_audio_is_cut_to_the_sample :: (t: *Test) {
         require(seek(*clip, 0).kind == .NONE);
         for frame: video_frames(*clip) {
             first_frame := cast(int) ceil(cut * 25 - 0.001);
-            expect(abs(frame_seconds(frame) - (first_frame / 25.0 - cut)) < 0.021, tprint("video starts at % for cut %", frame_seconds(frame), cut));
+            if !assert_that(abs(frame_seconds(frame) - (first_frame / 25.0 - cut)), less_than(0.021)) print("video starts at % for cut %\n", frame_seconds(frame), cut);
             break;
         }
         close(*clip);
@@ -1661,12 +1661,12 @@ seek_counts_from_the_start_of_the_file :: (t: *Test) {
     media, err := open_media(path);
     require(err.code == 0, err.message);
     defer close(*media);
-    expect(abs(media.start_seconds - 5) < 0.05, tprint("start %", media.start_seconds));
+    if !assert_that(abs(media.start_seconds - 5), less_than(0.05)) print("start %\n", media.start_seconds);
     require(seek(*media, 2).kind == .NONE);
     frame := next_frame(*media, 0);
     require(frame.raw != null);
     position := position_seconds(*media, frame);
-    expect(position > 1.5 && position <= 2.001, tprint("landed at %", position));
+    if !assert_that(position, greater_than(1.5)) || !assert_that(position, at_most(2.001)) print("landed at %\n", position);
 } @test
 
 // The encoder chooses its keyframes, whatever the source's frames were, and the caller's frame is left as it was.
@@ -1728,13 +1728,13 @@ negative_audio_time_starts_at_zero :: (t: *Test) {
     media, err := open_media(path);
     require(err.code == 0, err.message);
     defer close(*media);
-    expect(abs(media.start_seconds) < 0.001, tprint("starts at %", media.start_seconds));
+    if !assert_that(abs(media.start_seconds), less_than(0.001)) print("starts at %\n", media.start_seconds);
     samples := 0;
     for frame: audio_frames(*media) samples += frame.nb_samples;
     expect_equal(samples, 8000);
     require(seek(*media, 0).kind == .NONE);
     for frame: frames(*media, best_stream(*media, .VIDEO)) {
-        expect(abs(frame_seconds(frame)) < 0.001, tprint("video at %", frame_seconds(frame)));
+        if !assert_that(abs(frame_seconds(frame)), less_than(0.001)) print("video at %\n", frame_seconds(frame));
         break;
     }
 } @test
@@ -1795,13 +1795,13 @@ copied_clip_moves_timestamps_back :: (t: *Test) {
     media, err := open_media(clip_path);
     require(err.code == 0, err.message);
     defer close(*media);
-    expect(abs(media.duration_seconds - 2) < 0.1, tprint("% s", media.duration_seconds));
+    if !assert_that(abs(media.duration_seconds - 2), less_than(0.1)) print("% s\n", media.duration_seconds);
     time_base := media.streams[0].time_base;
     index := 0;
     for packet: packets(*media) {
         require(index < original.count);
         // The source and the clip are both this muxer's, at this time base.
-        expect(abs(to_seconds(packet.pts, time_base) - (to_seconds(original[index].pts, time_base) - CUT)) < 0.1, tprint("pts of %", index));
+        if !assert_that(abs(to_seconds(packet.pts, time_base) - (to_seconds(original[index].pts, time_base) - CUT)), less_than(0.1)) print("pts of %\n", index);
         expect_equal(packet.pts - packet.dts, original[index].pts - original[index].dts);
         index += 1;
     }
@@ -1847,11 +1847,11 @@ copied_chapters_follow_the_cut :: (t: *Test) {
     defer close(*media);
     require(media.chapters.count == 2, tprint("% chapters", media.chapters.count));
     expect_equal(media.chapters[0].title, "Straddles");
-    expect(abs(media.chapters[0].start_seconds) < 0.001, tprint("%", media.chapters[0].start_seconds));
-    expect(abs(media.chapters[0].end_seconds - 0.5) < 0.001, tprint("%", media.chapters[0].end_seconds));
+    if !assert_that(abs(media.chapters[0].start_seconds), less_than(0.001)) print("%\n", media.chapters[0].start_seconds);
+    if !assert_that(abs(media.chapters[0].end_seconds - 0.5), less_than(0.001)) print("%\n", media.chapters[0].end_seconds);
     expect_equal(media.chapters[1].title, "Moves");
-    expect(abs(media.chapters[1].start_seconds - 0.5) < 0.001, tprint("%", media.chapters[1].start_seconds));
-    expect(abs(media.chapters[1].end_seconds - 1.5) < 0.001, tprint("%", media.chapters[1].end_seconds));
+    if !assert_that(abs(media.chapters[1].start_seconds - 0.5), less_than(0.001)) print("%\n", media.chapters[1].start_seconds);
+    if !assert_that(abs(media.chapters[1].end_seconds - 1.5), less_than(0.001)) print("%\n", media.chapters[1].end_seconds);
 } @test
 
 ASS_TEXT :: #string END
@@ -2079,7 +2079,7 @@ resampler_follows_a_change_of_channels_alone :: (t: *Test) {
     values := audio_samples(out, float32);
     require(values.count >= 3000, tprint("% samples", values.count));
     // One channel to one needs no mixing, so it comes through as it is.
-    expect(abs(values[values.count - 1] - 0.25) < 0.001, tprint("%", values[values.count - 1]));
+    if !assert_that(abs(values[values.count - 1] - 0.25), less_than(0.001)) print("%\n", values[values.count - 1]);
 } @test
 
 resampled_samples_of :: (rate: int) -> int {

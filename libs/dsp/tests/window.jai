@@ -37,8 +37,8 @@ window_symmetry_endpoints_and_gain :: (t: *Test) {
     for kind: Dsp_Window.[.HANN, .HAMMING, .BLACKMAN, .BLACKMAN_HARRIS, .FLAT_TOP, .KAISER, .TUKEY] {
         w := make_window(float64, kind, 33, symmetric = true);
         defer array_free(w);
-        for i: 0..16 expect(abs(w[i] - w[32 - i]) < 1.0e-15, tprint("% not symmetric at %", kind, i));
-        expect(abs(w[16] - 1) < 1.0e-3, tprint("% peak %", kind, w[16])); // flat-top's peak is 1.000000003
+        for i: 0..16 { if !assert_that(abs(w[i] - w[32 - i]), less_than(1.0e-15)) print("% not symmetric at %\n", kind, i); }
+        if !assert_that(abs(w[16] - 1), less_than(1.0e-3)) print("% peak %\n", kind, w[16]); // flat-top's peak is 1.000000003
     }
     // Hann: zero ends, coherent gain (mean) exactly 1/2 for the periodic window.
     w := make_window(float64, .HANN, 64);
@@ -46,7 +46,7 @@ window_symmetry_endpoints_and_gain :: (t: *Test) {
     expect(w[0] == 0 && w[32] == 1);
     sum: float64;
     for w sum += it;
-    expect(abs(sum / 64 - 0.5) < 1.0e-15, tprint("Hann coherent gain %", sum / 64));
+    if !assert_that(abs(sum / 64 - 0.5), less_than(1.0e-15)) print("Hann coherent gain %\n", sum / 64);
     // Tukey's limits.
     a := make_window(float64, .TUKEY, 20, alpha = 0);
     defer array_free(a);
@@ -55,7 +55,7 @@ window_symmetry_endpoints_and_gain :: (t: *Test) {
     defer array_free(b);
     c := make_window(float64, .HANN, 20);
     defer array_free(c);
-    for b expect(abs(it - c[it_index]) < 1.0e-15);
+    for b assert_that(abs(it - c[it_index]), less_than(1.0e-15));
 } @test
 
 window_cola :: (t: *Test) {
@@ -77,7 +77,7 @@ window_cola :: (t: *Test) {
     // The COLA sum of Hann at 75% is exactly 2: four windows of mean 1/2.
     sum: float64;
     for i: 0..3 sum += hann[i * 128 + 5];
-    expect(abs(sum - 2) < 1.0e-14, tprint("Hann sum at a hop of n/4: %", sum));
+    if !assert_that(abs(sum - 2), less_than(1.0e-14)) print("Hann sum at a hop of n/4: %\n", sum);
 } @test
 
 WINDOW_AT_COMPILE_TIME :: #run make_window(float32, .BLACKMAN_HARRIS, 8);
@@ -101,5 +101,5 @@ kaiser_ends_whatever_beta_is :: (t: *Test) {
     w := make_window(float64, .KAISER, 9, symmetric = true, beta = 90);
     defer array_free(w);
     expect_equal(w[4], 1.0);
-    expect(w[0] > 0 && w[0] < 1.0e-30, tprint("end of the window %", w[0]));
+    if !assert_that(w[0], greater_than(0)) || !assert_that(w[0], less_than(1.0e-30)) print("end of the window %\n", w[0]);
 } @test
