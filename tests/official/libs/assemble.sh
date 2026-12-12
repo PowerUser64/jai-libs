@@ -5,7 +5,7 @@
 #
 # The folder then needs no network and no Jacket. The same commit and options give the same files, byte for byte (compare
 # SHA256SUMS). What isn't in the repository is downloaded and checked against the checksums the commit pins:
-#   BLAKE3's and libebur128's C sources         bindings/*/tools/build_libs.jai
+#   BLAKE3's, libebur128's and SQLite's C sources bindings/*/tools/build_libs.jai
 #   sherpa-onnx's published static archive      bindings/sherpa-onnx/tools/prebuilts.sha256
 #   the voice and speech models                 bindings/sherpa-onnx/tools/fetch_model.jai
 # Downloads are kept in KIT_CACHE (default: ${TMPDIR:-/tmp}/jai-libs-kit-cache), named by checksum.
@@ -56,12 +56,15 @@ show LICENSE > "$kit/licenses/jai-libs-LICENSE"
 show NOTICE > "$kit/licenses/jai-libs-NOTICE"
 
 # 2. The libraries: modules, examples, tests and licenses, without what only maintainers or Jacket use.
-for lib in bindings/sherpa-onnx libs/midi bindings/ebur128 bindings/blake3; do
+for lib in bindings/sherpa-onnx libs/midi bindings/ebur128 bindings/blake3 bindings/sqlite; do
     git -C "$repo" archive "$commit" "$lib" | tar -x -C "$work"
     name=$(basename "$lib"); from="$work/$lib"
     mkdir -p "$kit/libs/$name"
     command rm -rf "$from/tools" "$from/vendor/include" "$from/tests/compile_fail" "$from/examples/audio_plugin_events" \
         "$from/jacket.toml" "$from/jai-libs.toml" "$from/.gitignore" "$from/README.md"
+    # Nested modules, and what only Jacket can compile: Jacket's own JSON module to compare with, and `#import "x/c"` for the library's own module.
+    command rm -rf "$from"/orm/tests/compile_fail "$from"/orm/tests/fail_support "$from"/orm/tests/no_check_library "$from"/orm/tests/vectors_not_enabled \
+        "$from"/orm/tests/vector*.jai "$from"/orm/json/tests/compare.jai "$from"/orm/tests/json_beside_jackets "$from"/tests/raw_module_by_path.jai "$from"/vector/tests "$from"/examples/vectors.jai
     cp -R "$from/." "$kit/libs/$name/"
 done
 
@@ -77,13 +80,16 @@ for lib in sherpa-onnx ebur128; do
 done
 
 # 3. C sources, as text.
-mkdir -p "$kit/sources/blake3" "$kit/sources/ebur128" "$work/c"
+mkdir -p "$kit/sources/blake3" "$kit/sources/ebur128" "$kit/sources/sqlite" "$work/c"
 zip=$(fetch "$(constant bindings/blake3/tools/build_libs.jai URL)" "$(constant bindings/blake3/tools/build_libs.jai SHA256)")
 unzip -q "$zip" -d "$work/c"
 for f in blake3.c blake3_dispatch.c blake3_portable.c blake3.h blake3_impl.h; do cp "$work"/c/BLAKE3-*/c/$f "$kit/sources/blake3/"; done
 tgz=$(fetch "$(constant bindings/ebur128/tools/build_libs.jai URL)" "$(constant bindings/ebur128/tools/build_libs.jai SHA256)")
 tar -xzf "$tgz" -C "$work/c"
 for f in ebur128.c ebur128.h queue/sys/queue.h; do cp "$work"/c/libebur128-*/ebur128/$f "$kit/sources/ebur128/"; done
+zip=$(fetch "$(constant bindings/sqlite/tools/build_libs.jai URL)" "$(constant bindings/sqlite/tools/build_libs.jai SHA256)")
+unzip -q "$zip" -d "$work/c"
+for f in sqlite3.c sqlite3.h; do cp "$work"/c/sqlite-amalgamation-*/$f "$kit/sources/sqlite/"; done
 
 # 4. sherpa-onnx's archive, still packed. The one binary that isn't data.
 version=$(constant bindings/sherpa-onnx/tools/fetch.jai VERSION)
@@ -137,7 +143,8 @@ done
 
 # 6. Nothing from this machine, no stray build output, and the checksums.
 find "$kit" -type f -exec chmod 644 {} +
-bad=$(grep -rIlE '(^|[^A-Za-z0-9.])/(home|Users|projects)/[A-Za-z]' "$kit" --include='*.jai' --include='*.c' --include='*.h' --include='*.md' --include='*.txt' --exclude-dir=licenses || true)
+bad=$(grep -rIlE '(^|[^A-Za-z0-9.])/(home|Users|projects)/[A-Za-z]' "$kit" --include='*.jai' --include='*.c' --include='*.h' --include='*.md' --include='*.txt' --exclude-dir=licenses \
+    --exclude=sqlite3.c --exclude=sqlite3.h || true)    # SQLite's comments have examples with /home/fred/, and its zip is checked above.
 [ -z "$bad" ] || die "these files name a folder of somebody's machine: $bad"
 bad=$(find "$kit" -type f \( -name '*.a' -o -name '*.so' -o -name '*.o' -o -name '*.exe' -o -name '*.bin' \))
 [ -z "$bad" ] || die "compiled files in the kit: $bad"

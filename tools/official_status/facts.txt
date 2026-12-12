@@ -4,9 +4,6 @@
 #     When the text is gone, the check fails: then the problem is probably solved, and the line goes.
 # who <library> <text in the translator's message> <who or what removes it>
 #     For a problem that tools/translate reports. One that has no line here is shown as "nobody yet". The check fails for a line that matches nothing.
-fact	sqlite	known	orm/filter.jai	P%1 := (#insert,scope(call) %2);	ORM only: code it builds as text has `#insert,scope(call) "name"` with no semicolon in the text, which is an error there (round 6). With one it works (round 7)	ci/orm-official
-who	sqlite	Extensions/Json	ci/orm-json
-who	sqlite	ifx between	a look at the place: by reading, orm/dynamic.jai wants an s64 there, so it's harmless
 who	git2	ifx between	a look at the place: by reading, module.jai wants an s64 there, so it's harmless
 who	shell	Extensions/Regex	ci/uniform
 who	shell	Extensions/Io	ci/shell-cmd
@@ -14,11 +11,14 @@ who	shell	delete_directory_tree	ci/shell-cmd
 who	audio-plugin	@Module_Asm	ci/plugin-official
 who	audio-plugin	delete_directory_tree	ci/plugin-official
 who	testkit	Extensions/Testing	ci/build-port-2
-fact	onnxruntime	unknown	module.jai	T == float16	`float16` doesn't exist there. The code now uses it only where it does, and hasn't run there since	the next round
-fact	zstd	unknown	c/module.jai	 _continue :: cast(u32)	the name that stopped it in round 9 is another now, and nobody has seen what comes after it	the next round
-fact	kbtextshape	unknown	c/module.jai	 _case :: cast(u32)	the name that stopped it in round 9 is another now, and nobody has seen what comes after it	the next round
-fact	miniaudio	unknown	c/module.jai	context_close :: (audio_context: *_context)	the parameters that stopped it in round 9 have other names now, and nobody has seen what comes after them	the next round
-fact	dsp	unknown	complex.jai	Complex :: struct(T: Type) #modify {	`Complex` is also in that compiler's Math module, and its `#modify` refused a type it got. The type has another name and the operators are written differently now, and that hasn't run there	the next round
-fact	realtime	unknown	pool.jai	    allocator: Allocator;	`Allocator`, `Allocator_Mode` and `Type` weren't found there, we think because of an `#import` inside an `#if`. It has moved, and that hasn't run there	the next round
 fact	blake3	known	jai-libs.toml	version = "1.8.9-2"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now
 fact	box2d	known	jai-libs.toml	version = "3.2.0-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now
+fact	kbtextshape	known	jai-libs.toml	version = "2.33-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link (inferred from the archive: blake3's and box2d's failed there for it)	a new package: building the archive adds the procedure now
+fact	zstd	known	c/module.jai	ZSTD_HASHLOG_MAX :: cast(s32) (ifx ZSTD_WINDOWLOG_MAX	a constant made with an `ifx`, with a cast around it, isn't taken for a constant there. Which of the two it is isn't known, and nobody has seen what comes after it	ci/round10-fixes, to be tried in round 11
+fact	dsp	known	spectral.jai	return inverse_of_frames(frames, options, length, float64);	`istft` doesn't compile: `Dsp_Frames(Complex64)` isn't taken where a parameter is `Dsp_Frames(Dsp_Complex(T))`	ci/round10-fixes, to be tried in round 11
+fact	dsp	known	levels.jai	return cast(T) pow(10.0, cast(float64) db / 20.0);	`pow` is off by about 6e-13 of the result there, and filters and decibels use it (inferred from one number in round 10)	ci/dsp-pow, to be tried in round 11
+fact	dsp	known	filter_design.jai	return cabs(h), atan2(h.im, h.re);	`atan2` is off by more than 1e-9 there where its second number is negative, and phases use it (inferred from which checks failed in round 10)	ci/dsp-pow, to be tried in round 11
+fact	staffpad-timestretch	known	time_and_pitch.jai	TWO_PI_ROUNDED_TO_F32 :: cast(float64) (cast(float32) 6.28318530717958647692);	a `float32` constant made into a `float64` isn't rounded there, which changes the output slightly (inferred: with that, Jacket gives the same 19 outputs that the report shows)	ci/round10-fixes, to be tried in round 11
+fact	audio-plugin	known	vst3/module.jai	return cast(u32) F.kNeedContinousTimeSamples | cast(u32)	a line that combines flags, each cast to `u32`, doesn't compile, so there's no VST3 (the report shows only the place, and that it's the form is inferred)	a change for round 11, not merged yet
+fact	audio-plugin	unknown	host/module.jai	clap_transport ::	5 of 6 tests of a CLAP plugin ended without a result in round 10, and the report doesn't show why	nobody knows yet: round 11 asks
+fact	audio-plugin	known	host/module.jai	flags := cast(u32) C.clap_transport_flags.CLAP_TRANSPORT_HAS_TEMPO | cast(u32)	the test host, which plugins don't need, has such a line too	a change for round 11, not merged yet

@@ -255,12 +255,13 @@ add_values_of :: (values: *[..] *Code_Node, node: *Code_Node) {
 
 // What's left of `a.b.c` once the members are gone.
 member_root :: (node: *Code_Node) -> *Code_Node {
-    while node && node.kind == .BINARY_OPERATOR {
-        member := cast(*Code_Binary_Operator) node;
+    root := node;
+    while root && root.kind == .BINARY_OPERATOR {
+        member := cast(*Code_Binary_Operator) root;
         if member.operator_type != xx #char "." break;
-        node = member.left;
+        root = member.left;
     }
-    return node;
+    return root;
 }
 
 // `_ = e;` and `_ = e.kind;` aren't looks at `e`.
