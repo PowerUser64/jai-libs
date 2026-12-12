@@ -18,7 +18,7 @@
 // itself and run, and what it printed is compared. Those that must not compile are for `rejections`. What only the old build's `jacket test` does is listed as LATER.
 
 // Several run at once, as many as there are processors, or as `jobs=<n>` says. Each has its own process, folder, process group and mark. They're started by test_runner.jai, a small program that the build
-// compiles for that: a thread for each test that runs, as #run on the official compiler isn't known to be able to look at several programs (probes run_parallel and thread_run_command).
+// compiles for that: a thread for each test that runs. The same code has run on the official compiler too (round 12, test_runner_process).
 // Results are told in name order, so that two runs say the same, and only when all in a folder have ended.
 
 test_library :: (l: Library) {
