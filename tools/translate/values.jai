@@ -330,7 +330,10 @@ own_type :: (node: *Compiler.Code_Node) -> *Type_Info {
     }
     if node.kind == .IDENT {
         declaration := (cast(*Compiler.Code_Ident) node).resolved_declaration;
-        if declaration && !(declaration.flags & .IS_CONSTANT) {
+        if !declaration {
+            type := type_without_declaration(cast(*Compiler.Code_Ident) node);
+            if type return type;
+        } else if !(declaration.flags & .IS_CONSTANT) {
             if declaration.type_inst && declaration.type_inst.result return declaration.type_inst.result;
             if declaration.type return declaration.type;
         }

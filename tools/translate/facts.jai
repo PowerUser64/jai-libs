@@ -676,6 +676,7 @@ note_default :: (facts: *Facts, node: *Compiler.Code_Node, wanted: *Type_Info, s
             if look(wanted).type == .ARRAY && !arguments.count && (cast(*Type_Info_Array) look(wanted)).array_type != .VIEW table_set(*f.array_literals, key, true);
             if look(wanted).type != .STRUCT return;
             info := cast(*Type_Info_Struct) look(wanted);
+            if info.textual_flags & .UNION note(*f.values, *f.values.union_literals, key, true);
             for arguments {
                 if it.kind == .BINARY_OPERATOR && cast(s32) (cast(*Compiler.Code_Binary_Operator) it).operator_type == #char "=" {
                     named := cast(*Compiler.Code_Binary_Operator) it;

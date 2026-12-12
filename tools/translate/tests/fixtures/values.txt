@@ -142,6 +142,7 @@ built :: () -> bool {
 
 // ffmpeg/module.jai:815, sqlite/orm/tests/extras.jai:746 and sqlite/orm/transaction_check.jai:471: what round 12 showed
 Number_Or_Text :: union { n: int; text: string; }
+With_Union :: struct { live: union { a: int; b: string; } = .{b = "text"}; plain: Base = .{n = 1}; }   // problem: REJECTED UNION_LITERAL
 Base :: struct { n: int; }
 Derived :: struct { using #as base: Base; m: int; }
 round_12 :: (margin: float64, n: int, b: *Base, d: *Derived) -> bool {
@@ -153,6 +154,7 @@ round_12 :: (margin: float64, n: int, b: *Base, d: *Derived) -> bool {
     w.n = 5;
     s: Base = .{n = 5};
     if d == b return true;   // problem: REJECTED OTHER_POINTER
+    for one: (*Derived).[d] if one == b return true;   // problem: REJECTED OTHER_POINTER
     if b == b || d == null || (cast(*Base) d) == b return true;
     return x > 100;   // problem: SOME_VALUES NAN_COMPARISON
 }
@@ -312,6 +314,7 @@ built :: () -> bool {
 
 // ffmpeg/module.jai:815, sqlite/orm/tests/extras.jai:746 and sqlite/orm/transaction_check.jai:471: what round 12 showed
 Number_Or_Text :: union { n: int; text: string; }
+With_Union :: struct { live: union { a: int; b: string; } = .{b = "text"}; plain: Base = .{n = 1}; }   // problem: REJECTED UNION_LITERAL
 Base :: struct { n: int; }
 Derived :: struct { using #as base: Base; m: int; }
 round_12 :: (margin: float64, n: int, b: *Base, d: *Derived) -> bool {
@@ -323,6 +326,7 @@ round_12 :: (margin: float64, n: int, b: *Base, d: *Derived) -> bool {
     w.n = 5;
     s: Base = .{n = 5};
     if d == b return true;   // problem: REJECTED OTHER_POINTER
+    for one: (*Derived).[d] if one == b return true;   // problem: REJECTED OTHER_POINTER
     if b == b || d == null || (cast(*Base) d) == b return true;
     return x > 100;   // problem: SOME_VALUES NAN_COMPARISON
 }
