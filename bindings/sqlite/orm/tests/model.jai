@@ -296,7 +296,11 @@ Initial :: struct @table(initial) {
     mail:   Email = "a b";         @default
     org:    Orm_Id(Org, s64) = .{7};  @references(orgs.id) @default
     bits:   u64 = 0xffff_ffff_ffff_fffe; @u64_bits @default
+    top:    Initial_Top = .TOP;       @default
+    top2:   Initial_Top = .TOP;       @default(-9223372036854775808)
+    bits2:  u64 = 0xffff_ffff_ffff_fffe; @u64_bits @default(-2)
 }
+Initial_Top :: enum u64 { ONE; TOP :: 0x8000_0000_0000_0000; }
 
 // `@default` alone is the initializer, as `insert` stores it, spaces and all.
 a_default_without_a_value_is_the_initializer :: (t: *Test) {

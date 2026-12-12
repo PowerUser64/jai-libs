@@ -9,11 +9,9 @@ Orm_Nullable :: struct(T: Type) {
 }
 
 // An [Orm_Nullable] holding this value.
-some :: (value: $T) -> Orm_Nullable(T) {
-    out: Orm_Nullable(T);
-    out.value = value;
-    out.has_value = true;
-    return out;
+some :: (value: $T, $call := #caller_code) -> Orm_Nullable(T) #expand {
+    #insert #run Json.constant_check_code(type_info(T), call, "some", "value", 0);
+    return nullable_of(value);
 } @UseResult
 
 // The value inside, or `fallback` if it holds none.
@@ -35,7 +33,8 @@ operator == :: (a: Orm_Id($T, $K), b: Orm_Id(T, K)) -> bool { return a.value == 
 id_of :: (row: $T) -> Orm_Id(T, Orm_Key_Of(T).Key) #modify { ok, message := orm_id_modify(T); return ok, message; } {
     out: Orm_Id(T, Orm_Key_Of(T).Key);
     key := #insert #run tprint("row.%;", single_key_member(T));
-    out.value = cast(type_of(out.value)) key;
+    #if type_of(out.value) == s64 out.value = cast,no_check(s64) key;    // Of a u64, its bits, as they're stored.
+    else                          out.value = cast(string) key;
     return out;
 } @UseResult
 
@@ -408,6 +407,13 @@ schema_sql :: (schema: [] Type, call: Code = #code,null) -> string {
 } @UseResult
 
 #scope_module
+
+nullable_of :: (value: $T) -> Orm_Nullable(T) {
+    out: Orm_Nullable(T);
+    out.value = value;
+    out.has_value = true;
+    return out;
+}
 
 orm_table_name :: (T: Type) -> string { return table_name(T); }
 

@@ -33,9 +33,8 @@
 #load "raw.jai";
 
 // The raw C API. The handles of this module pass straight to it.
-// It's the module used here, imported again under a name for users. Importing it from outside, by another path, gives other
-// types on the official compiler.
-Sqlite_C :: #import,file "c/module.jai";
+// The same module as `#import "sqlite/c"`, where that can be found: see raw.jai.
+Sqlite_C :: C;
 
 // ---- Errors -------------------------------------------------------------------------------------------------------
 

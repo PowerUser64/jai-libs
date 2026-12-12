@@ -240,6 +240,9 @@ orm_error :: (code: Sqlite_Error_Kind, message: string) -> Sqlite_Error {
 // Adds the SQL to a message, for failures to prepare or run a generated statement.
 with_sql :: (err: Sqlite_Error, sql: string) -> Sqlite_Error {
     if !err.kind || err.kind == .DONE return err;
+    // What the ORM's own SQL found: see checked_for_member.
+    OWN :: "bad JSON path: 'orm: ";
+    if begins_with(err.message, OWN) return orm_error(.MISMATCH, replace(slice(err.message, OWN.count, err.message.count - OWN.count - 1), "''", "'",, temp));
     out := err;
     out.message = tprint("% (in: %)", err.message, sql);
     return out;

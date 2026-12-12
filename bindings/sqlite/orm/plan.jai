@@ -522,6 +522,7 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
         }
     }
 
+    old_checks := 0;    // The ORM's own by mistake, which nobody misses.
     if model.json_arrays.count {
         table_sql: string;
         table_sql, err = query_value(db, string, "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", table,, temp);
@@ -529,7 +530,9 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
         for model.json_arrays {
             from := it;
             for rename: renames if rename.to == it from = rename.from;
-            if has_blob_check(table_sql, from) array_add(*rebuild_reasons, tprint("% has a check for the size of a blob, and it's JSON", it));
+            if !has_blob_check(table_sql, from) continue;
+            old_checks += 1;
+            array_add(*rebuild_reasons, tprint("% has a check for the size of a blob, and it's JSON", it));
         }
     }
 
@@ -560,7 +563,7 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
     if rebuild_reasons.count {
         if live.autoincrement && !is_rowid_key(want) array_add(*rebuild_reasons, "it loses AUTOINCREMENT, which needs an integer key");
         // What a model can't say goes with the old table.
-        if live.checks > want.checks         array_add(*rebuild_reasons, "it loses a CHECK that the model doesn't have");
+        if live.checks - old_checks > want.checks       array_add(*rebuild_reasons, "it loses a CHECK that the model doesn't have");
         if live.collations > want.collations array_add(*rebuild_reasons, "it loses a COLLATE");
         if live.generated                    array_add(*rebuild_reasons, tprint("it loses the generated columns %", live.generated));
         script := rebuild_script(db, model, live, want, renames);

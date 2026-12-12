@@ -227,18 +227,18 @@ find :: (db: $D, $T: Type, key: $K, $call := #caller_code) -> T, found: bool, Sq
 }
 #expand {
     #insert #run key_constant_check(T, K, call, "find");
-    row, found, last := find_row(orm_conn(db), T, key);
+    row, found, last := find_row(orm_conn(db), T, key, KEY_HAS_ITS_BITS);
     return row, found, last;
 } @UseResult
 
 #scope_module
 
-find_row :: (conn: Orm_Conn, $T: Type, key: $K) -> T, found: bool, Sqlite_Error {
+find_row :: (conn: Orm_Conn, $T: Type, key: $K, $has_its_bits: bool) -> T, found: bool, Sqlite_Error {
     SQL :: #run find_sql(T);
     s, err := orm_prepare(conn, SQL);
     if err.kind return no_row(T), false, err;
     defer orm_release(*s);
-    err = bind_number(s, 1, key, #run key_use(T), S64_MIN, S64_MAX, "");
+    err = bind_lookup_key(s, key, #run key_use(T), has_its_bits);
     if err.kind return no_row(T), false, err;
     has_row:, err = step(s.stmt);
     if err.kind return no_row(T), false, with_sql(err, SQL);
@@ -250,10 +250,23 @@ find_row :: (conn: Orm_Conn, $T: Type, key: $K) -> T, found: bool, Sqlite_Error 
     return out, true, .{};
 }
 
-// An untyped constant of 2^63 or more is a negative s64 by the time it gets to a procedure, and so another row's key. A key that is bits has it right.
+bind_lookup_key :: (s: Orm_Stmt, key: $K, $use: Integer_Use, $has_its_bits: bool) -> Sqlite_Error {
+    #if use == .BITS return bind_for_bits(s, 1, key, false, has_its_bits, "");
+    else             return bind_number(s, 1, key, use, S64_MIN, S64_MAX, "");
+}
+
+// An untyped constant of 2^63 or more is a negative s64 by the time it gets to a procedure, and so another row's key. For a u64 key its bits are
+// right, and one below zero isn't. Declares KEY_HAS_ITS_BITS, whether a negative s64 is such a constant.
 key_constant_check :: (T: Type, K: Type, call: Code, procedure: string) -> string {
-    if key_use(T) == .BITS return "";
-    return Json.constant_check_code(cast(*Type_Info) K, call, procedure, "key", 2);
+    NO :: "KEY_HAS_ITS_BITS :: false;\n";
+    if key_use(T) != .BITS return join(NO, Json.constant_check_code(cast(*Type_Info) K, call, procedure, "key", 2));
+    argument := Json.argument_of(call, "key", 2);
+    if K != s64 || !argument return NO;
+    b: String_Builder;
+    location := make_location(argument);
+    print_to_builder(*b, "KEY_HAS_ITS_BITS :: is_constant(#insert,scope(call) %1);\n#if KEY_HAS_ITS_BITS { #run check_not_below_zero((#insert,scope(call) %1) < 0, ", quoted(tprint("%;", expression_text(argument))));
+    print_to_builder(*b, "%, %, %, %); }\n", quoted(location.fully_pathed_filename), location.line_number, location.character_number, quoted(display_text(argument)));
+    return builder_to_string(*b);
 }
 
 #scope_export
@@ -261,7 +274,7 @@ key_constant_check :: (T: Type, K: Type, call: Code, procedure: string) -> strin
 // The row an Orm_Id points at: `org, found, err := find(db, user.org);`.
 find :: (db: $D, id: Orm_Id($T, $K)) -> T, found: bool, Sqlite_Error
 #modify { ok, message := orm_model_modify(T, D); return ok, message; } {
-    a, b, c := find_row(orm_conn(db), T, id.value);
+    a, b, c := find_row(orm_conn(db), T, id.value, true);    // An Orm_Id has the bits of a u64.
     return a, b, c;
 } @UseResult
 
@@ -327,17 +340,17 @@ delete_by_id :: (db: $D, $T: Type, key: $K, $call := #caller_code) -> Sqlite_Err
 }
 #expand {
     #insert #run key_constant_check(T, K, call, "delete_by_id");
-    return delete_row(orm_conn(db), T, key);
+    return delete_row(orm_conn(db), T, key, KEY_HAS_ITS_BITS);
 }
 
 #scope_module
 
-delete_row :: (conn: Orm_Conn, $T: Type, key: $K) -> Sqlite_Error {
+delete_row :: (conn: Orm_Conn, $T: Type, key: $K, $has_its_bits: bool) -> Sqlite_Error {
     SQL :: #run delete_sql(T);
     s, err := orm_prepare(conn, SQL);
     if err.kind return err;
     defer orm_release(*s);
-    err = bind_number(s, 1, key, #run key_use(T), S64_MIN, S64_MAX, "");
+    err = bind_lookup_key(s, key, #run key_use(T), has_its_bits);
     if err.kind return err;
     return orm_run(*s);
 }
@@ -440,7 +453,7 @@ select :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER
 #modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 6);
     rows, last := collect_rows(*s, T, err);
     return rows, last;
 } @UseResult
@@ -451,7 +464,7 @@ find_where :: (db: $D, $T: Type, $where: Code, $order_by: Code = NO_ORDER, $desc
 #expand {
     conn := orm_conn(db);
     limit := 1;
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 5);
     row, found, last := first_row(*s, T, err);
     return row, found, last;
 } @UseResult
@@ -514,7 +527,7 @@ for_expansion :: (e: *$E/Each_Row, body: Code, flags: For_Flags, iterators: Scop
     conn := e.conn;
     limit := e.limit;
     offset := e.offset;
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 7);
     defer orm_release(*s);
     it_index := -1;
     it: T;
@@ -1172,7 +1185,14 @@ select_sql_parts :: (w: *Filter_Walk, T: Type, where: Code, order_by: Code, desc
     return builder_to_string(*b);
 }
 
-select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Code, paged: bool) -> string {
+page_check_code :: (call: Code, offset_at: int) -> string {
+    return join(Json.constant_check_code(type_info(s64), call, "offset", "offset", offset_at),
+                Json.constant_check_code(type_info(s64), call, "limit", "limit", offset_at - 1));
+}
+
+// `offset_at` is where the call has its offset, with the limit before it, for what is given without a name.
+select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Code, offset_at: int) -> string {
+    paged := offset_at > 0;
     w := new_table_walk(T);
     sql := select_sql_parts(*w, T, where, order_by, descending, paged);
     if w.problem {
@@ -1181,6 +1201,7 @@ select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Co
     }
     b: String_Builder;
     append(*b, statement_code(*w, sql));
+    if paged append(*b, page_check_code(call, offset_at));
     if paged print_to_builder(*b, "if !err.kind err = bind(s, %, limit);\nif !err.kind err = bind(s, %, offset);\n", w.parameters.count + 1, w.parameters.count + 2);
     return builder_to_string(*b);
 }
@@ -1241,6 +1262,7 @@ select_values_code :: (T: Type, expression: Code, where: Code, order_by: Code, d
     sql = tprint("% LIMIT ? OFFSET ?", sql);
     b: String_Builder;
     append(*b, statement_code(*w, sql));
+    append(*b, page_check_code(call, 8));
     print_to_builder(*b, "if !err.kind err = bind(s, %, limit);\nif !err.kind err = bind(s, %, offset);\n", w.parameters.count + 1, w.parameters.count + 2);
     return builder_to_string(*b);
 }
