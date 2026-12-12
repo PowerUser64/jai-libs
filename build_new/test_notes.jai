@@ -1,7 +1,5 @@
 // What a test's notes ask for. Decides, and runs nothing. What each note means is at the top of tests.jai.
 
-DEFAULT_TIMEOUT_S :: 120;
-
 Test_Plan :: struct {
     timeout_s := DEFAULT_TIMEOUT_S;    // 0 is none
     alone: bool;
