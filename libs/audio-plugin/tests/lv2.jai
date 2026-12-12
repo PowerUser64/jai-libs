@@ -164,7 +164,8 @@ lv2_state_is_the_core_bytes :: () {
     expect_equal(key, tprint("%#state", GAIN_URI));
     expect_equal(type, Lv2.ATOM__Chunk);
     // "JAPS", format 1, state_version 1, one value: id 0x046C1BF5 and the port's float as a double.
-    v: float64 = cast(float32) -6.0206;
+    // Written out, as a float32 constant converted to float64 may keep its literal's own value on the official compiler.
+    v: float64 = -6.020599842071533203125;
     want: [28] u8 = .[#char "J", #char "A", #char "P", #char "S", 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0xF5, 0x1B, 0x6C, 0x04, 0, 0, 0, 0, 0, 0, 0, 0];
     memcpy(want.data + 20, *v, 8);
     expect_equal(bytes.count, 28);
