@@ -115,7 +115,7 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | chromaprint | **LGPL-2.1-or-later** as built, for its FFmpeg-derived resampler; its own code MIT; KissFFT BSD-3-Clause | yes |
 | clap | MIT | |
 | ebur128 | MIT; `queue.h` BSD-3-Clause; R128Scan notice | |
-| faust | **LGPL-2.1-or-later**; LLVM Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; compiler parts Apache-2.0 and MIT; libstdc++ on Linux (GCC Runtime Library Exception); Faust library files under their own terms, some functions GPL or AGPL ([details](bindings/faust/README.md#license)) | yes |
+| faust | **LGPL-2.1-or-later**; LLVM Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; compiler parts Apache-2.0 and MIT; libstdc++ on Linux (GCC Runtime Library Exception); Faust library files under their own terms, some functions GPL or AGPL, and some files and functions state no license ([details](bindings/faust/README.md#license)) | yes |
 | ffmpeg | **LGPL-2.1-or-later**; zlib under the zlib License; dav1d BSD-2-Clause, its x86inc.asm ISC; AV1 patents under the AOM Patent License 1.0 | yes |
 | ggml | MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | git2 | GPL-2.0 with a linking exception; parts under LGPL, BSD, zlib and MIT; mbedTLS on Linux Apache-2.0 | yes |
