@@ -366,6 +366,7 @@ list_probes :: (here: string) {
     add("table_type_info");
     add("polymorph_alias");
     add("constant_too_large");
+    add("constant_too_large_ways");
     // Round 11: what uniform relies on.
     add("cast_before_shift");
     add("custom_allocator_modes");

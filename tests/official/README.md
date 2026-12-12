@@ -687,6 +687,7 @@ Prepared, not yet run on the official compiler: round 9 went without them. No ro
 | `table_type_info` | can a program tell from type info that a type is a `Table(string, T)`, and what T is? | PASS |  |
 | `polymorph_alias` | can a polymorphic procedure of a named import be given a name of one's own, and be called by it? | PASS |  |
 | `constant_too_large` | can a macro tell that what it was given is a constant of 2^63 or more? | PASS |  |
+| `constant_too_large_ways` | what does each way of asking give for a constant of 2^63 or more: its type, `< 0`, `> 2^63-1`, its half, and as an s64? | INFO: `> 2^63-1` and "not below 0, but below 0 as an s64" both tell it apart |  |
 
 ## Reading the results
 
