@@ -170,4 +170,12 @@ jaic tools/generate.jai -interp       # regenerate c/module.jai from vendor/incl
 
 `-- libstdcxx=<file>` picks the `libstdc++.a` to embed, which sets the glibc floor: publish from ubuntu-22.04 (GCC 11). `-- platform=linux-arm64` merges the other Linux platform from a Linux host. `vendor/include` is copied from upstream's release, and the `llvm-c` headers there are identical on all five platforms. To publish, run the `publish-prebuilts` workflow with `lib=llvm-faust`, `version=23.1.3-1` and `mode=release`.
 
-LLVM is under the Apache License 2.0 with LLVM Exceptions. libstdc++ is under the GPL with the GCC Runtime Library Exception, which allows this use.
+## License
+
+| Part | License | Text, in [vendor/licenses/](vendor/licenses/) |
+|---|---|---|
+| LLVM | Apache-2.0 with LLVM Exceptions | `LLVM-LICENSE.TXT` |
+| Code from other projects in LLVM: regular expressions, xxHash, Unicode conversions, MD5, and on Windows a header for finding Visual Studio | BSD-3-Clause and Henry Spencer's terms, BSD-2-Clause, Unicode, public domain, MIT | `LLVM-third-party.txt` |
+| libstdc++, in the Linux archives | GPL-3.0 with the GCC Runtime Library Exception, which lets programs built with GCC carry it under terms of their choice | `libstdc++-COPYING3`, `libstdc++-COPYING.RUNTIME` |
+
+A program you distribute should carry LLVM's license and the notices in `LLVM-third-party.txt`. Packages up to 23.1.3-3 don't have the last three files.
