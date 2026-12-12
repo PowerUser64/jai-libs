@@ -593,12 +593,17 @@ csqrt :: (z: Zc) -> Zc {
     return .{ abs(z.im) / (2 * t), im };
 }
 
-// The nearest float64 to the square root, which the official compiler's Math misses by one unit for some numbers (2 and 0.5 among them, round 11).
-// Not in `#run`, where the intrinsic can't be called on Jacket: there it's Math's. So use it only for a result that needn't be the same in both.
+// The nearest float64 to the square root. Math's is that on Jacket, and works wherever Jacket runs code: compiled, in `#run` and with -interp. On the official
+// compiler Math's misses it by one unit for some numbers (2 and 0.5 among them, round 11), so this takes the processor's, but not in `#run`, where nobody has tried it.
+// So use it only for a result that needn't be the same in `#run` and at run time.
 exact_sqrt :: (x: float64) -> float64 {
-    root :: (x: float64) -> float64 #intrinsic "llvm.sqrt.f64";
-    if #compile_time return sqrt(x);
-    return root(x);
+    #if #exists(BUILD_OS) {
+        return sqrt(x);
+    } else {
+        root :: (x: float64) -> float64 #intrinsic "llvm.sqrt.f64";
+        if #compile_time return sqrt(x);
+        return root(x);
+    }
 }
 
 // By the bits, through a pointer: on the official compiler `cast,force(u64) x` converts the value.
