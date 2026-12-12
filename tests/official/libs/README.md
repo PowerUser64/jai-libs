@@ -156,6 +156,41 @@ ebur128. With them in place of ours, both libraries pass all their tests on Jack
 gets the command line, with its folders, at the top of the file. (The lines `PASS generator option` for options that only leave something out could not
 fail in that kit: a second attempt with an empty program counted. The files brought back are the evidence.)
 
+### Jacket, round 10's kit
+
+0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 2 minutes: 934 PASS, 0 FAIL, 22 SKIP, 0 UNASKED. 13 of the skips want a model for llama, and the others
+a shared library, a recording, test vectors or a real audio device. On Jacket, what's said above about NaN and about the raw module's two ways makes no difference, so this shows only that the kit works.
+A plugin that hangs in every test takes 162 seconds.
+
+| | PASS | FAIL | SKIP |
+| --- | --- | --- | --- |
+| base | 23 | 0 | 0 |
+| onnxruntime | 36 | 0 | 1 |
+| blake3 | 30 | 0 | 0 |
+| ggml | 15 | 0 | 0 |
+| whisper | 22 | 0 | 0 |
+| llama | 19 | 0 | 13 |
+| zstd | 34 | 0 | 1 |
+| sodium | 44 | 0 | 1 |
+| opus | 34 | 0 | 1 |
+| soxr | 37 | 0 | 0 |
+| rnnoise | 17 | 0 | 1 |
+| miniaudio | 27 | 0 | 1 |
+| soloud | 74 | 0 | 1 |
+| taglib | 31 | 0 | 0 |
+| box2d | 55 | 0 | 0 |
+| chromaprint | 45 | 0 | 1 |
+| kbtextshape | 23 | 0 | 0 |
+| dsp | 146 | 0 | 0 |
+| font | 24 | 0 | 0 |
+| realtime | 33 | 0 | 0 |
+| lv2 | 11 | 0 | 0 |
+| vst3 | 22 | 0 | 0 |
+| clap | 10 | 0 | 0 |
+| audio-plugin | 53 | 0 | 0 |
+| staffpad-timestretch | 26 | 0 | 0 |
+| ebur128 | 43 | 0 | 1 |
+
 ### Jacket, round 8's kit
 
 0.45.0, Linux x64, 2026-12-11, in a sandbox without network, in about 30 s: 193 PASS, 0 FAIL, 11 SKIP, 0 UNASKED. (It was 216 with the questions
