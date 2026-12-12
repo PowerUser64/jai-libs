@@ -5,7 +5,7 @@ Jai bindings for [libfaust](https://github.com/grame-cncm/faust) 2.95.5, the com
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | **LGPL-2.1-or-later, and some of Faust's library functions are GPL or AGPL**: [details](#license) |
-| **At run time** | On Linux the C library (glibc 2.33 or later), and up to 2.95.5-4 also `libgcc_s`, on macOS 12 the system's libc++, on Windows the Visual C++ runtime |
+| **At run time** | On Linux the C library (glibc 2.32 or later), and up to 2.95.5-4 also `libgcc_s`, on macOS 12 the system's libc++, on Windows the Visual C++ runtime |
 | **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 **Programs grow by 80 to 105 MB,** as they hold nearly all of libfaust and LLVM. The download has about 70 MB. On Linux, `-link_arg -Wl,--gc-sections -link_arg -s` makes that 80 MB in place of 105 MB for a small program on x64. It's safe here.
