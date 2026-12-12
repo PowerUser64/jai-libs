@@ -1,0 +1,1 @@
+Anchor for release index-12 of jai-libs. It holds no source: the release's assets are the point.
