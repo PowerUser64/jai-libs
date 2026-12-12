@@ -22,5 +22,5 @@ fact	miniaudio	unknown	c/module.jai	context_close :: (audio_context: *_context)	
 fact	dsp	unknown	complex.jai	Complex :: struct(T: Type) #modify {	`Complex` is also in that compiler's Math module, and its `#modify` refused a type it got. The type has another name and the operators are written differently now, and that hasn't run there	the next round
 fact	realtime	unknown	pool.jai	    allocator: Allocator;	`Allocator`, `Allocator_Mode` and `Type` weren't found there, we think because of an `#import` inside an `#if`. It has moved, and that hasn't run there	the next round
 fact	tree-sitter	known	module.jai	Regex.is_match(*p.regex, node_text)	queries: `Regex.is_match` is given a pointer, where that compiler's Regex module wants the value	ci/uniform
-fact	blake3	known	jai-libs.toml	version = "1.8.9-2"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now
-fact	box2d	known	jai-libs.toml	version = "3.2.0-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now
+fact	blake3	unknown	jai-libs.toml	version = "1.8.9-3"	the archive needed `__popcountdi2` in round 9 and now has it, and nobody has linked the new one there	the next round
+fact	box2d	unknown	jai-libs.toml	version = "3.2.0-2"	the archive needed `__popcountdi2` in round 9 and now has it, and nobody has linked the new one there	the next round
