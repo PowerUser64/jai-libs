@@ -95,6 +95,7 @@ The opened `Miniaudio_Device` says what it settled on, such as `sample_rate`, `p
 - **Without a sound card:** the backend `.NULL` plays into nothing and records silence, in real time. `.NULL_LOOPBACK` gives what a `.DUPLEX` device plays back as its input, for one device at a time. So programs and tests can run their audio code anywhere.
 - **Errors** are a `Miniaudio_Error`, with a `kind` to branch on and a message that names the procedure.
 - **Memory:** lists of devices and decoded audio come from `context.allocator`. miniaudio's own state comes from `malloc`, and `close` frees it. The names in a `Miniaudio_Device` are good until `close`. Closing twice is safe.
+- **Converting rates costs treble.** miniaudio draws straight lines between samples. Between 44.1 and 48 kHz, a tone of 1 kHz keeps 99.8% of its level, one of 5 kHz 96%, and one of 10 kHz about 85%, which is 1.5 dB less. Leave `sample_rate` at 0 to get the device's own rate, or convert with [soxr](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/soxr).
 - **Unplugging a device on PulseAudio:** a device that you chose from the list stops calling your callback then, but `is_started` stays true, as miniaudio doesn't notice. If it matters, watch whether the callback still runs. A default device moves to another by itself.
 - **Messages:** on Linux, the ALSA library may print `ALSA lib ...` while devices are looked for. That's harmless. miniaudio's own log isn't passed on.
 

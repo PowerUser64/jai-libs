@@ -197,7 +197,9 @@ wait_for :: (counter: *s64, at_least: s64) -> bool {
 // Plays into `sink` while recording from `source` until there's a second of it, and checks each channel of what came back.
 check_round_trip :: (t: *Test, p: *Devices, sink: string, source: string, play_rate: int, play_s16: bool, capture_rate: int, capture_s16: bool) {
     tone: Tone;
-    tone.frequencies = .[1000, 1500];
+    // Low, as each conversion of the rate by straight lines costs level, by the square of the pitch: see converting_the_rate_costs_level in
+    // decode.jai. With WinMM at these rates, several in a row took 1.1% off 1500 Hz. At half the pitch that's a quarter of it.
+    tone.frequencies = .[500, 750];
     tone.levels = .[0.5, 0.25];
     tone.rate = cast(float64) play_rate;
     tape: Tape;
