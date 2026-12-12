@@ -846,7 +846,7 @@ unify :: (w: *Filter_Walk, a: *Operand, b: *Operand, node: *Code_Node) -> bool {
     for side: 0..1 {
         one   := ifx side == 0 then a else b;
         other := ifx side == 0 then b else a;
-        if one.single == .NO || other.kind == .PARAMETER || other.kind == .NULL continue;
+        if one.single == .NO || other.kind == .PARAMETER continue;
         if other.is_number {
             if !make_single(w, other, one.single) return false;
         } else if one.single == .JSON && other.kind == .VALUE && other.class != .TEXT && other.single != .JSON {

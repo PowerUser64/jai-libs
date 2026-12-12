@@ -360,6 +360,9 @@ functions_of_json_columns_take_their_values :: (t: *Test) {
     { v, e := select_value(db, bool, Agree, #code sum(it.js_f) > wide && avg(it.v.f) > wide, #code it.f > 1); expect(v, e.message); }
     { v, e := select_value(db, float32, Agree, #code max(it.js_f));    expect_equal(v, 3.4e38, e.message); }
     { v, e := select_value(db, bool, Agree, #code it.js_on, #code it.id == 1);      expect_equal(v, true, e.message); }
+    bytes := u8.[1, 0, 2];
+    view: [] u8 = bytes;
+    { n, e := count(db, Agree, #code length(it.js_text) == length(view)); texts := 0; for rows if it.js_text.count == 3 texts += 1; expect_equal(n, texts, e.message); }
     { v, e := select_value(db, string, Agree, #code it.js_size, #code it.id == 1);  defer free(v); expect_equal(v, "SMALL", e.message); }
     { v, e := select_value(db, string, Agree, #code it.v, #code it.id == 1);        defer free(v); expect(begins_with(v, "{\"f\":0.0,"), v); }    // Its JSON, as it's no single value.
     values, err := select_values(db, string, Agree, #code it.js_text, #code it.id <= 12, order_by = #code it.id); defer free_values(values);
