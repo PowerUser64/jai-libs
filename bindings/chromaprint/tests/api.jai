@@ -272,7 +272,7 @@ similarity_does_the_arithmetic :: (t: *Test) {
 
     // Out of reach of the search.
     far := similarity(a, shifted_later, max_offset = 1);
-    expect(far < 1.0);
+    assert_that(far, less_than(1.0));
 
     // A tie goes to the smallest shift: all alignments of a constant are perfect.
     constant := u32.[5, 5, 5, 5];

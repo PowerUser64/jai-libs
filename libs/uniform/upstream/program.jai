@@ -13,7 +13,7 @@ InstOp :: enum u32 {
 }
 
 // Bit flags for empty-width specials
-EmptyOp :: enum_flags {
+EmptyOp :: enum_flags u32 {	// jai-libs: had no type. It's in Inst, which has 8 bytes with it, and 16 with a flag type of 8, as the official compiler seems to make it
 	kEmptyBeginLine        :: 1<<0;      // ^ - beginning of line
 	kEmptyEndLine          :: 1<<1;      // $ - end of line
 	kEmptyBeginText        :: 1<<2;      // \A - beginning of text

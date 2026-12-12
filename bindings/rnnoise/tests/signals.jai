@@ -106,7 +106,7 @@ speech_like :: (count: int) -> [] float64 {
         result[i] = out * envelope;
     }
     peak: float64 = 0;
-    for result peak = max(peak, abs(it));
+    for result peak = max(peak, abs(it)); // no NaN: made above
     for *result it.* *= 0.3 / peak;
     return result;
 }
