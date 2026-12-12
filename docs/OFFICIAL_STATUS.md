@@ -12,8 +12,8 @@ Where the answers come from:
 
 | Standing | Libraries | Means |
 | --- | --- | --- |
-| Works | 4 | The official compiler ran its examples and tests, on the platform named, with this code. See the counts: a test may have failed or been skipped |
-| Worked, changed since | 0 | The same, but the code that users import has changed since |
+| Works | 1 | The official compiler ran its examples and tests, on the platform named, with this code. See the counts: a test may have failed or been skipped |
+| Worked, changed since | 3 | The same, but the code that users import has changed since |
 | Nothing found | 25 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
 | Unknown | 2 | Something in it may not work there, and nothing has shown either way |
 | Known not to work | 5 | Something in it, or in a library it uses, is known not to compile there. The rest of it may work |
@@ -23,11 +23,11 @@ Where the answers come from:
 | Library | Standing | What ran there | What stands in the way | Who or what removes it |
 | --- | --- | --- | --- | --- |
 | audio-unit | Nothing found | Nothing has run there | handles don't pass to `#import "audio-unit/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
-| blake3 | Works | Round 8, linux-x64: 30 passed, 0 failed, 0 skipped. Archive: built there from C source without SIMD, not the published one | — | — |
+| blake3 | Worked, changed since | Round 8, linux-x64: 30 passed, 0 failed, 0 skipped. **The code has changed since**. Archive: built there from C source without SIMD, not the published one | — | — |
 | box2d | Nothing found | Nothing has run there | handles don't pass to `#import "box2d/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | chromaprint | Nothing found | Nothing has run there | handles don't pass to `#import "chromaprint/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | clap | Nothing found | Nothing has run there | handles don't pass to `#import "clap/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
-| ebur128 | Works | Round 8, linux-x64: 42 passed, 1 failed, 1 skipped. Archive: built there from C source, not the published one | one test failed in round 8, because a NaN there isn't unequal to itself. The test is written differently now, and hasn't run there since | the next round |
+| ebur128 | Worked, changed since | Round 8, linux-x64: 42 passed, 1 failed, 1 skipped. **The code has changed since**. Archive: built there from C source, not the published one | one test failed in round 8, because a NaN there isn't unequal to itself. The test is written differently now, and hasn't run there since | the next round |
 | faust | Nothing found | Nothing has run there | handles don't pass to `#import "faust/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | ffmpeg | Nothing found | Nothing has run there | handles don't pass to `#import "ffmpeg/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | ggml | Nothing found | Nothing has run there | handles don't pass to `#import "ggml/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
@@ -40,7 +40,7 @@ Where the answers come from:
 | onnxruntime | Nothing found | Nothing has run there | handles don't pass to `#import "onnxruntime/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | opus | Nothing found | Nothing has run there | handles don't pass to `#import "opus/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | rnnoise | Nothing found | Nothing has run there | handles don't pass to `#import "rnnoise/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
-| sherpa-onnx | Works | Round 8, linux-x64: 50 passed, 0 failed, 10 skipped. Archive: the published one, with one byte changed | — | — |
+| sherpa-onnx | Worked, changed since | Round 8, linux-x64: 50 passed, 0 failed, 10 skipped. **The code has changed since**. Archive: the published one, with one byte changed | — | — |
 | sodium | Nothing found | Nothing has run there | handles don't pass to `#import "sodium/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | soloud | Nothing found | Nothing has run there | handles don't pass to `#import "soloud/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |
 | soxr | Nothing found | Nothing has run there | handles don't pass to `#import "soxr/c"` | the decision in [RAW_MODULES.md](RAW_MODULES.md) |

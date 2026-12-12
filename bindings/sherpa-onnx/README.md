@@ -6,58 +6,7 @@ No audio device code is included: you give it samples and it gives you samples. 
 
 ## Quick start
 
-The archive for your platform is too big to commit (74-110 MB), so there is one extra step: get it once, from this folder. On Windows this also gets the onnxruntime binding's archive (about 840 MB), which programs link there; sherpa-onnx's own Windows download is 17 MB.
-
-```sh
-jaic tools/fetch.jai -exe .build/fetch && .build/fetch      # download the prebuilt archive
-```
-
-To build yours instead, run the command below. This downloads upstream's static release (20-95 MB) and merges it; it takes a minute, and it needs the tools listed under [Maintainers](#maintainers), which `fetch` does not:
-
-```sh
-jaic tools/build_libs.jai -interp
-```
-
-Then get a small model. Models are not in the repo, and this needs nothing else:
-
-```sh
-jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model offline
-```
-
-And use it:
-
-```jai
-#import "Basic";
-#import "sherpa-onnx";
-
-main :: () {
-    config, error := offline_config_from_folder("models/sherpa-onnx-zipformer-small-en-2023-06-26");
-    assert(!error, error);
-
-    recognizer:, error = open_recognizer(config);
-    assert(!error, error);
-    defer close(*recognizer);
-
-    wave:, error = read_wave("models/sherpa-onnx-zipformer-small-en-2023-06-26/test_wavs/0.wav");
-    assert(!error, error);
-    defer close(*wave);
-
-    text:, error = transcribe(recognizer, wave);
-    assert(!error, error);
-    defer free(text);
-    print("%\n", text);
-}
-```
-
-```sh
-jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
-```
-
-`-import_dir` names the folder that contains the `sherpa-onnx/` module: `bindings/` in a clone of this repo. Without the archive, the compile stops and says how to get it.
-
-## With the official Jai compiler
-
-From an empty folder to a transcribed file, on linux-x64. It needs `curl`, `tar`, `bzip2` and `sha256sum`, and whatever the compiler itself needs to link a program. Nothing here needs Jacket or the rest of this repository.
+From an empty folder to a transcribed file, on linux-x64. You need `curl`, `tar`, `bzip2`, `sha256sum`, and a Jai compiler that can link a program. `jai` is the official one. With Jacket, write `jaic`.
 
 <!-- official: these blocks are run as they are by .github/official-release/try.sh -->
 
@@ -90,17 +39,61 @@ From an empty folder to a transcribed file, on linux-x64. It needs `curl`, `tar`
 
 <!-- official: end -->
 
-`jai` is whatever your compiler is called. Use 2.0.3-6 or later: earlier packages don't compile or link with it.
+On another platform, take its file from [the release](https://github.com/PowerUser64/jai-libs/releases/tag/sherpa-onnx-2.0.3-6) instead: a package holds one platform's archive. On Windows the onnxruntime package has to be in `modules` too (see [ONNX Runtime on Windows](#onnx-runtime-on-windows)), and its download is about 840 MB.
 
-**What was tested.** On 2026-12-11, linux-x64, with the official compiler (its report gave no version): this example gave that text, and 50 checks passed, none failed and 10 were skipped for want of a model ([the table](https://github.com/PowerUser64/jai-libs/blob/trunk/docs/OFFICIAL_STATUS.md)). That was with this module and the archive of 2.0.3-5 with one byte changed, not with the package above. These steps themselves have been run with Jacket 0.45.0 in the compiler's place. Nothing has been run with the official compiler on Windows, macOS or ARM64.
+The same in your own program:
 
-## Getting it into a project
+```jai
+#import "Basic";
+#import "sherpa-onnx";
 
-1. Copy this folder, `bindings/sherpa-onnx/`, into `modules/` beside your program, with its archive fetched into `lib/`. It needs nothing else.
-2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. Or with Jacket: `jacket dep add <this repository> --name sherpa-onnx --module bindings/sherpa-onnx`, then `jacket run`.
+main :: () {
+    config, error := offline_config_from_folder("sherpa-onnx-zipformer-small-en-2023-06-26");
+    assert(!error, error);
+
+    recognizer:, error = open_recognizer(config);
+    assert(!error, error);
+    defer close(*recognizer);
+
+    wave:, error = read_wave("sherpa-onnx-zipformer-small-en-2023-06-26/test_wavs/0.wav");
+    assert(!error, error);
+    defer close(*wave);
+
+    text:, error = transcribe(recognizer, wave);
+    assert(!error, error);
+    defer free(text);
+    print("%\n", text);
+}
+```
+
+## With the official Jai compiler
+
+The steps above are the whole of it. Use 2.0.3-6 or later: earlier packages don't compile or link with it.
+
+**What was tested.** On 2026-12-11, linux-x64, with the official compiler (its report gave no version): this example gave that text, and 50 checks passed, none failed and 10 were skipped for want of a model ([the table](https://github.com/PowerUser64/jai-libs/blob/trunk/docs/OFFICIAL_STATUS.md)). That was with the module as it was at commit 5e15280 (one error message and one comment have changed since) and the archive of 2.0.3-5 with one byte changed, not with the package above. These steps themselves have been run with Jacket 0.45.0 in the compiler's place. Nothing has been run with the official compiler on Windows, macOS or ARM64.
+
+## From a clone of this repository
+
+`tools/` is only in [the repository](https://github.com/PowerUser64/jai-libs), not in a package, and needs Jacket. The archives (74-110 MB) aren't in git, so get yours once, from `bindings/sherpa-onnx`. On Windows this also gets the onnxruntime binding's archive:
+
+```sh
+jaic tools/fetch.jai -exe .build/fetch && .build/fetch                                        # the prebuilt archive
+jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model offline              # a small model, into models/
+```
+
+Then, from your program's folder:
+
+```sh
+jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
+```
+
+The program above then opens `path/to/jai-libs/bindings/sherpa-onnx/models/sherpa-onnx-zipformer-small-en-2023-06-26`. `-import_dir` names the folder that contains `sherpa-onnx/`. Without the archive, the compile stops and says how to get it. To build the archive yourself, see [Maintainers](#maintainers): `jaic tools/build_libs.jai -interp` downloads upstream's static release (20-95 MB) and merges it, which takes a minute.
+
+With Jacket's project tool: `jacket dep add <this repository> --name sherpa-onnx --module bindings/sherpa-onnx`, then `jacket run`.
 
 ## Run from here
+
+In a clone, from this folder:
 
 ```sh
 jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && examples/hello.bin     # needs no model
@@ -111,7 +104,7 @@ jacket test
 
 ## What you need
 
-Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need CMake, Python, a C++ compiler, onnxruntime or any system package.
+A Jai compiler and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need CMake, Python, a C++ compiler, onnxruntime or any system package.
 
 Prebuilt targets are `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a clear compile error. Programs come out at about 37 MB on Linux, since onnxruntime is inside them.
 
