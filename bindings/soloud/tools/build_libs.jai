@@ -22,8 +22,11 @@
 //   Doppler. `doppler` is given the vector from the listener to the source, but its formula is for the one from the source to
 //     the listener, so a source that came nearer sounded lower. Both speeds are negated. What it did at the speed of sound
 //     and above is written anew too: with the source and the listener both that fast, in the same direction, it gave 0 / 0,
-//     and the mixer crashed. Negating alone would only have moved that to the opposite direction. Such a voice is now silent,
-//     as it was before with only one of them that fast.
+//     and the mixer crashed. Negating alone would only have moved that to the opposite direction. Such a voice is now silent.
+//   Voices at no speed, or too fast. `mixBus_internal` plays nothing of a voice whose step through its samples is 0, or too
+//     large for an int. But it mixed what the buffer still held, so the voice before it was heard twice, and uninitialized
+//     memory if there was none. It's cleared now. The limit on the step was twice what an int holds, and let NaN through,
+//     and either could leave the mixer in an endless loop.
 //   Distance delay. `play3dClocked` measured it from the origin. It's from the listener now, as in `play3d`.
 //   NaN and infinity. Whatever they come from, they played at full level. In `panAndExpand`, a voice whose volume is one is
 //     silent, and the others go on. In `mix_internal`, just before the clipper, a sample that is one becomes 0, which covers
@@ -288,6 +291,32 @@ END;
 			pan[k] = aVoice->mCurrentChannelVolume[k];
 			pand[k] = finite_or_zero(aVoice->mChannelVolume[k] * aVoice->mOverallVolume);
 END;
+    STEP :: #string END
+				if (step > (1 << (32 - FIXPOINT_FRAC_BITS)))
+					step = 0;
+END;
+    STEP_FIXED :: #string END
+				if (!(step >= 0 && step < (1 << (31 - FIXPOINT_FRAC_BITS)))) // jai-libs: 31, as it becomes an int, and NaN is caught too
+					step = 0;
+END;
+    TICK_STEP :: "				int step_fixed = (int)floor(step * FIXPOINT_FRAC_MUL);\n";
+    TICK_STEP_FIXED :: #string END
+				if (!(step >= 0 && step < (1 << (31 - FIXPOINT_FRAC_BITS)))) // jai-libs: as above
+					step = 0;
+				int step_fixed = (int)floor(step * FIXPOINT_FRAC_MUL);
+END;
+    // With a step of 0, the loop before this writes nothing.
+    REST :: "				// Handle panning and channel expansion (and/or shrinking)\n";
+    REST_FIXED :: #string END
+				// jai-libs: clear what wasn't written, or the voice before this one is heard again, or uninitialized memory.
+				if (outofs < aSamplesToRead)
+				{
+					for (j = 0; j < voice->mChannels; j++)
+						memset(aScratch + j * aBufferSize + outofs, 0, sizeof(float) * (aSamplesToRead - outofs));
+				}
+
+				// Handle panning and channel expansion (and/or shrinking)
+END;
     OUTPUT :: "		clip_internal(mOutputScratch, mScratch, aStride, globalVolume[0], globalVolume[1]);\n";
     OUTPUT_FIXED :: #string END
 		// jai-libs: the clipper makes full level of NaN and infinity, so none may get there.
@@ -299,6 +328,9 @@ END;
     changes := Change.[
         .{ FINITE, trim_right(FINITE_FIXED, "\n") },
         .{ VOICE, VOICE_FIXED },
+        .{ STEP, STEP_FIXED },
+        .{ TICK_STEP, TICK_STEP_FIXED },
+        .{ REST, REST_FIXED },
         .{ OUTPUT, OUTPUT_FIXED },
     ];
     return changed_copy(source, "soloud", changes);

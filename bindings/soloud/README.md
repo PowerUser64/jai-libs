@@ -150,6 +150,7 @@ SoLoud at this commit has mistakes in its 3D audio, and plays NaN at full level.
 | **Doppler at the speed of sound and above** | A listener and a source both that fast, one behind the other, crashed the mixer or left it in an endless loop | Silent when the source comes nearer that fast, or the listener goes away that fast, as such a sound can't arrive as it was made |
 | **`LINEAR` with equal limits, or a minimum of 0 and a source at the listener's own place** | The gain was 0 / 0, which came out at full level | 1 |
 | **`set_3d_distance_delay` with `play_3d_clocked`** | The delay was measured from the origin | From the listener, as with `play_3d` |
+| **A voice too fast to play**, by its play speed or Doppler, or at no speed | The voice before it was heard once more in its place, or uninitialized memory. From 2048 times the output's sample rate, or with a speed of NaN, the mixer could go on forever | Silent |
 | **NaN and infinity**, from a volume, a position, a source's samples or a filter | Came out at full level | A voice with such a volume is silent, and the others go on. Any other such sample is 0 |
 
 **Your program will sound different** if it uses `play_3d` with a distance model or with velocities. Distant sounds are louder. If you turned a sound up, set a smaller rolloff or negated velocities to make up for the mistakes, take that out. Sources that come nearer faster than `set_3d_sound_speed`, 343 units a second, are now silent, where before it was those that went away: set the speed to suit your units.

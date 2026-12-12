@@ -1244,6 +1244,45 @@ doppler_is_silent_at_the_speed_of_sound_and_above :: (t: *Test) {
     expect(near(speed, 1, 0.0001));
 } @test @timeout(20) // a mistake here can leave the mixer in an endless loop
 
+// Upstream mixes what the buffer still holds for such a voice: the voice before it, once more, or uninitialized memory.
+a_voice_silenced_by_doppler_adds_nothing_to_the_others :: (t: *Test) {
+    for channels: int.[1, 2] {
+        engine := exact_engine(channels);
+        defer close(*engine);
+        samples := sine(1000, 0.5, 0.5);
+        defer array_free(samples);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        play(engine, wav);
+        set_3d_listener(engine, .{ 0, 0, 0 }, .{ 0, 0, -1 }, .{ 0, 1, 0 });
+        play_3d(engine, wav, .{ 0, 0, -5 }, velocity = .{ 0, 0, 400 });
+        out := render(engine, 0.2);
+        defer array_free(out);
+        expect(near(rms(out, channels, 0), 0.5 / sqrt(2.0) * CENTER, 0.002));
+    }
+} @test
+
+// 2048 is where the step through the samples no longer fits. NaN isn't refused, as it's neither zero nor below.
+a_play_speed_too_high_or_not_a_number_is_silent :: (t: *Test) {
+    for speed: float32.[2048, 3000, 4096, 5000, not_a_number(), infinity()] for tick: bool.[false, true] {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := sine(1000, 0.5, 0.5);
+        defer array_free(samples);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        play(engine, wav);
+        // An inaudible voice that keeps its place has a loop of its own in the mixer, and only 3D voices become inaudible.
+        fast := play_3d(engine, wav, .{ 0, 0, -5 }, volume = ifx tick then 0 else 1);
+        set_looping(fast);
+        set_inaudible_behavior(fast, must_tick = tick, kill = false);
+        expect(set_relative_play_speed(fast, speed).kind == .NONE);
+        out := render(engine, 0.2);
+        defer array_free(out);
+        expect(near(rms(out, 2, 0), 0.5 / sqrt(2.0) * CENTER, 0.002));
+    }
+} @test @timeout(20) // upstream's mixer never returns
+
 // What the README says to do for the direction before it was fixed.
 a_doppler_factor_of_minus_one_turns_it_around :: (t: *Test) {
     _, fast := doppler_of(-400, 0);
