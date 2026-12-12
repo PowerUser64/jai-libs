@@ -118,7 +118,7 @@ activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) 
 // activating. 0 for a plugin with no `latency` procedure. On the main thread.
 plugin_latency :: (instance: *Plugin_Instance, sample_rate: float64) -> int {
     if instance.active return current_latency(instance);
-    if !instance.class.latency || sample_rate <= 0 return 0;
+    if !instance.class.latency || !is_sample_rate(sample_rate) return 0;
     return max(0, instance.class.latency(instance.user, sample_rate));
 } @UseResult
 
@@ -305,16 +305,22 @@ finish_block :: (runner: *Block_Runner) {
 // Applies an event, within a block or, as CLAP's flush does when the host isn't processing, outside of one. `block` is
 // what the author's hook may send events through: with no block, it gets one that takes none.
 deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Process_Block = null) {
+    value := event.value;
     if event.kind == .PARAM {
         if event.param_index < 0 || event.param_index >= instance.class.params.count return;
         param := instance.class.params[event.param_index];
-        v := clamp_param(param, event.value);
-        write_param(instance.user, param, v);
-        atomic_store(*instance.values[event.param_index].current, to_bits(v));
+        value = clamp_param(param, value);
+        write_param(instance.user, param, value);
+        atomic_store(*instance.values[event.param_index].current, to_bits(value));
     }
     if instance.class.handle_event {
         e := event.*;
         e.time = 0;
+        // A host's NaN or infinity stops here: a note comes with velocity 0, since losing a note off would leave it sounding,
+        // an expression is dropped, and a parameter's value is the clamped one that was just written.
+        if !is_number(e.note.velocity) e.note.velocity = 0;
+        if e.kind == .NOTE_EXPRESSION && !is_number(e.value) return;
+        e.value = value;
         none: Process_Block;
         none.sample_rate = instance.sample_rate;
         none.instance = instance;

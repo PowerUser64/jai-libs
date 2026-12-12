@@ -654,7 +654,7 @@ processor_methods :: () -> Vst3_Methods(Vst3.IAudioProcessorVtbl, Vst3.IAudioPro
     };
     m.setupProcessing = (this: *Vst3.IAudioProcessor, setup: *Vst3.ProcessSetup) -> Vst3.tresult #c_call {
         p := owner_of(this, Vst3_Plugin, "processor");
-        if !setup || setup.sampleRate <= 0 || setup.maxSamplesPerBlock <= 0 return Vst3.kInvalidArgument;
+        if !setup || !is_sample_rate(setup.sampleRate) || setup.maxSamplesPerBlock <= 0 return Vst3.kInvalidArgument;
         if setup.symbolicSampleSize != cast(s32) Vst3.SymbolicSampleSizes.kSample32 return Vst3.kResultFalse;
         p.sample_rate = setup.sampleRate;
         p.max_frames = setup.maxSamplesPerBlock;
@@ -703,7 +703,7 @@ plugin_process :: (this: *Vst3.IAudioProcessor, data: *Vst3.ProcessData) -> Vst3
                     for 0..points - 1 {
                         offset: s32;
                         value: float64;
-                        if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk continue;
+                        if queue.lpVtbl.getPoint(queue, it, *offset, *value) != Vst3.kResultOk || !is_number(value) continue;
                         set_midi_value(p, id, value);
                         add_pending(p, *count, .{kind = .MIDI, time = offset, midi = midi_from_param(id, value)});
                     }
@@ -771,19 +771,19 @@ transport_from_vst3 :: (c: *Vst3.ProcessContext) -> Plugin_Transport {
     result.playing = has(c.state, .kPlaying);
     result.recording = has(c.state, .kRecording);
     result.looping = has(c.state, .kCycleActive);
-    result.has_tempo = has(c.state, .kTempoValid);
-    result.has_beats = has(c.state, .kProjectTimeMusicValid);
+    result.has_tempo = has(c.state, .kTempoValid) && is_number(c.tempo);
+    result.has_beats = has(c.state, .kProjectTimeMusicValid) && is_number(c.projectTimeMusic);
     result.has_time_signature = has(c.state, .kTimeSigValid);
     if result.has_tempo result.tempo = c.tempo;
     if result.has_beats result.beats = c.projectTimeMusic;
-    result.has_bar = has(c.state, .kBarPositionValid);
+    result.has_bar = has(c.state, .kBarPositionValid) && is_number(c.barPositionMusic);
     if result.has_bar result.bar_start = c.barPositionMusic;
-    result.has_loop = has(c.state, .kCycleValid);
+    result.has_loop = has(c.state, .kCycleValid) && is_number(c.cycleStartMusic) && is_number(c.cycleEndMusic);
     if result.has_loop {
         result.loop_start = c.cycleStartMusic;
         result.loop_end = c.cycleEndMusic;
     }
-    if c.sampleRate > 0 {
+    if is_sample_rate(c.sampleRate) {
         result.has_seconds = true;
         result.seconds = c.projectTimeSamples / c.sampleRate;
     }
@@ -961,7 +961,7 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
             ok := false;
             with_main_context(#code {
                 value, parsed := string_to_float64(read_utf16(text,, temp));
-                if parsed { normalized.* = clamp(value, 0, 1); ok = true; }
+                if parsed && is_number(value) { normalized.* = clamp(value, 0, 1); ok = true; }
             });
             return ifx ok then Vst3.kResultOk else Vst3.kResultFalse;
         }
@@ -1000,6 +1000,7 @@ controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditCon
     m.setParamNormalized = (this: *Vst3.IEditController, id: Vst3.ParamID, normalized: float64) -> Vst3.tresult #c_call {
         p := owner_of(this, Vst3_Plugin, "controller");
         if class.info.midi_controllers && is_midi_param(id) {
+            if !is_number(normalized) return Vst3.kInvalidArgument;
             set_midi_value(p, id, normalized);
             return Vst3.kResultOk;
         }

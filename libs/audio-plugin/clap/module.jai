@@ -190,7 +190,7 @@ plugin_destroy :: (plugin: *C.clap_plugin) #c_call {
 
 plugin_activate :: (plugin: *C.clap_plugin, sample_rate: float64, min_frames: u32, max_frames: u32) -> bool #c_call {
     p := from(plugin);
-    if sample_rate <= 0 || max_frames == 0 return false;
+    if !is_sample_rate(sample_rate) || max_frames == 0 return false;
     with_main_context(#code { activate(p.instance, sample_rate, max_frames); });
     p.restart_requested = false;
     // CLAP's host_latency.changed is for here, while activating, and only if it did change.
@@ -315,7 +315,7 @@ transport_from_clap :: (t: *C.clap_event_transport) -> Plugin_Transport {
     result.playing = has(t.flags, .CLAP_TRANSPORT_IS_PLAYING);
     result.recording = has(t.flags, .CLAP_TRANSPORT_IS_RECORDING);
     result.looping = has(t.flags, .CLAP_TRANSPORT_IS_LOOP_ACTIVE);
-    result.has_tempo = has(t.flags, .CLAP_TRANSPORT_HAS_TEMPO);
+    result.has_tempo = has(t.flags, .CLAP_TRANSPORT_HAS_TEMPO) && is_number(t.tempo);     // the other times are whole numbers
     result.has_beats = has(t.flags, .CLAP_TRANSPORT_HAS_BEATS_TIMELINE);
     result.has_seconds = has(t.flags, .CLAP_TRANSPORT_HAS_SECONDS_TIMELINE);
     result.has_time_signature = has(t.flags, .CLAP_TRANSPORT_HAS_TIME_SIGNATURE);

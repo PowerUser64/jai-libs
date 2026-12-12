@@ -221,6 +221,13 @@ au_properties_refuse_what_they_should :: () {
     big := NewArray(256, float,, temp);
     kAudioUnitErr_TooManyFramesToProcess :: -10874;
     expect_equal(process(unit, .[big, big], .[big, big]), kAudioUnitErr_TooManyFramesToProcess);
+    // A sample rate that isn't a number, in the stream format or as the property.
+    for 0..NOT_NUMBERS.count - 1 {
+        rate := not_a_number(it);
+        refused, refusal := open_au(au_gain_path(), rate);
+        close(*refused);
+        expect(contains(refusal, "setting the stream format failed"), tprint("a sample rate of %: \"%\"", rate, refusal));
+    }
     kAudioUnitErr_InvalidParameter :: -10878;
     expect_equal(set_param_now(unit, 12345, 1), kAudioUnitErr_InvalidParameter);
 }
