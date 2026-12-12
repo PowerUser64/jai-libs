@@ -765,10 +765,40 @@ copy_input :: (limit: int) {
                 took := to_milliseconds(current_time_monotonic() - began);
                 check(tprint("the end comes when the writer goes (after % ms):", took), n == 0 && took >= 200 && took < 5000);
                 thread_is_done(*thread, -1);
+                // Also if another reader has had it before: select says nothing then on macOS.
+                writing, write_error, nobody = os_open_for_reader(rest[0]);
+                os_close(*writing);
+                first := os_read_stoppable(reading, buffer.data, 16, *never_stop);
+                second := os_read_stoppable(reading, buffer.data, 16, *never_stop);
+                check("the end can be read twice:", first == 0 && second == 0);
+                // One that writes to a full one, and would wait in the write, isn't let in for a single byte of room: there's none for two.
+                writing, write_error, nobody = os_open_for_reader(rest[0]);
+                filling := talloc_string(4096);
+                memset(filling.data, #char "x", filling.count);
+                held := 0;
+                while true { m := child_write(writing, filling.data, 4096); if m <= 0 break; held += m; }
+                while child_write(writing, filling.data, 1) > 0 held += 1;
+                os_give_away(writing);
+                child_read(reading, filling.data, 1);
+                stopper: Thread;
+                stop := false;
+                stop_it :: (thread: *Thread) -> s64 { sleep_milliseconds(300); (cast(*bool) thread.data).* = true; return 0; }
+                thread_init(*stopper, stop_it);
+                stopper.data = *stop;
+                thread_start(*stopper);
+                into_full := os_write_all_stoppable(writing, "ab".data, 2, *stop);
+                thread_is_done(*stopper, -1);
+                check(tprint("a full one, % bytes, has no room (%):", held, into_full), into_full == .STOPPED);
+                for 1..3 child_read(reading, filling.data, 4096);
+                into_room := os_write_all_stoppable(writing, "ab".data, 2, *never_stop);
+                check(tprint("with some read, it has (%):", into_room), into_room == .ALL);
+                os_close(*writing);
+                while os_read_stoppable(reading, filling.data, 4096, *never_stop) > 0 {}
                 // And one that writes sees its reader go.
                 writing, write_error, nobody = os_open_for_reader(rest[0]);
+                // As the library's threads do it: on macOS the pipe's end is told not to send SIGPIPE, which would end this program here.
                 os_no_sigpipe(writing);
-                child_signal(13, cast(*void) 1);
+                #if OS == .LINUX os_block_sigpipe_on_this_thread();
                 os_close(*reading);
                 written := os_write_all_stoppable(writing, "x".data, 1, *never_stop);
                 check(tprint("the reader has gone (%):", written), written == .READER_GONE);

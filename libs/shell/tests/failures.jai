@@ -450,14 +450,18 @@ a_forked_process_leaves_its_parents_jobs_alone :: (t: *Test) {
 
 what_somebody_else_collected :: (t: *Test) {
     child := build_child(t);
-    text, error := output(cmd(child, "collected-elsewhere"));
+    c := cmd(child, "collected-elsewhere");
+    c.timeout_ms = 15_000;
+    text, error := output(c);
     expect_equal(error, "");
     // Ours before, and not after: no group either, and how it ended isn't known, whatever `check` says.
     expect_equal(text, "true false false 0 UNKNOWN [said]\ntrue false false 0 UNKNOWN [said]");
     free(text);
     // A stage that's started afterwards, as its named pipe had nobody at the other end, can't join the group, and gets one of its own.
     pipe := make_pipe(scratch(t), "pipe");
-    text, error = output(cmd(child, "started-after-the-first-was-collected", pipe));
+    c = cmd(child, "started-after-the-first-was-collected", pipe);
+    c.timeout_ms = 15_000;
+    text, error = output(c);
     expect_equal(error, "");
     expect_equal(text, "UNKNOWN EXITED [late\n]");
     free(text);

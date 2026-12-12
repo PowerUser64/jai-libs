@@ -78,7 +78,7 @@ os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int, erro
         if stop {
             if stop.* return -1, "";
             // A poll that fails, for whatever it says is the reason, is tried again: one that was interrupted has nothing to say.
-            if wait_for(*item, POLL_TICK_MS) <= 0 continue;
+            if wait_for(*item, POLL_TICK_MS) <= 0 && !may_miss_the_end(fd) continue;
         }
         n := c_read(fd, buffer, cast(u64) count);
         if n >= 0 return n, "";
@@ -129,7 +129,7 @@ os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Wri
         if n >= 0 { done += n; was_ready = false; continue; }
         code := errno();
         if code == EINTR continue;
-        if code == EPIPE return .READER_GONE, "";
+        if code == EPIPE && was_ready return .READER_GONE, "";
         if code != EAGAIN && was_ready return .FAILED, os_error_text(code);
         if stop && stop.* return .STOPPED, "";
         item.revents = 0;
@@ -160,6 +160,15 @@ room_when_ready :: (fd: Fd) -> int {
 wait_for :: (item: *Poll_Fd, timeout_ms: s32) -> s32 {
     #if OS == .MACOS { if item.fd < 1024 && is_named_pipe(item.fd) return wait_by_select(item, timeout_ms); }
     return c_poll(item, 1, timeout_ms);
+}
+
+// On macOS the end of a named pipe is told once, to whoever reads it first: after that, or if the last writer went during a look in os_has_writer,
+// select says nothing more (fifo_read clears SS_CANTRCVMORE). But a read gives 0 if nobody has the pipe open for writing. It can be tried where it doesn't wait.
+may_miss_the_end :: (fd: Fd) -> bool {
+    #if OS == .MACOS {
+        flags := c_fcntl(fd, F_GETFL);
+        return flags >= 0 && (flags & O_NONBLOCK) != 0 && is_named_pipe(fd);
+    } else return false;
 }
 
 #if OS == .MACOS {
