@@ -55,3 +55,14 @@ a_filter_runs_its_jobs_through_execute :: (t: *Test) {
     for y: 0..HEIGHT - 1 for x: 0..WIDTH - 1 if output.data[0][y * output.linesize[0] + x] != WIDTH - 1 - x + y wrong += 1;
     expect_equal(wrong, 0);
 } @test
+
+// Constants as variables, with the types they have in C.
+raw_constants_have_cs_types :: (t: *Test) {
+    mask := Raw.AV_CH_FRONT_LEFT | Raw.AV_CH_FRONT_RIGHT;
+    layout: Raw.AVChannelLayout;
+    expect_equal(Raw.av_channel_layout_from_mask(*layout, mask), 0);
+    expect_equal(layout.nb_channels, 2);
+    expect(Raw.avcodec_find_decoder(Raw.AV_CODEC_ID_H265) != null);
+    none := Raw.AV_NOPTS_VALUE;
+    expect(type_of(none) == s64 && none < 0 && none - 1 > 0, "the lowest s64");
+} @test
