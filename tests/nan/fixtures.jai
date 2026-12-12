@@ -4,6 +4,7 @@
 #import "Extensions/Testing";
 
 measured :: () -> float64 { return 1; }
+NOT_A_NUMBER : float64 : 0h7ff80000_00000000;
 measured32 :: () -> float32 { return 1; }
 
 blind_argument :: (t: *Test)         { expect(measured() < 2); } @test
@@ -21,6 +22,15 @@ blind_local :: (t: *Test) {
     expect(small(measured()));
 } @test
 blind_guard_of_another :: (t: *Test) { x := measured(); y := x + 1; expect(x == x && y < 2); } @test
+blind_guard_of_one_side :: (t: *Test) { x := measured(); y := x + 1; expect(x == x && x < y); } @test
+blind_guard_of_one_in_abs :: (t: *Test) { x := measured(); y := x + 1; expect(x == x && abs(x - y) < 2); } @test
+blind_infinities :: (t: *Test)       { x := measured(); y := x + 1; expect(x == x && y == y && abs(x - y) < 2); } @test      // infinity less infinity
+blind_unguarded_in_abs :: (t: *Test) { x := measured(); expect(x != 3 && abs(x - 1) < 2); } @test
+blind_guard_after :: (t: *Test)      { x := measured(); expect(abs(x - 1) < 2 && x == x); } @test
+blind_guard_in_an_or :: (t: *Test)   { x := measured(); expect((x == x || t != null) && abs(x - 1) < 2); } @test
+blind_nan_limit :: (t: *Test)        { x := measured(); expect(x == x && abs(x - 1) < NOT_A_NUMBER); } @test
+blind_nan_written_out :: (t: *Test) { x := measured(); expect(x == x && x < 0h7ff80000_00000000); } @test
+blind_other_call :: (t: *Test)       { x := measured(); expect(x == x && sqrt(x - 2) < 2); } @test
 blind_required :: (t: *Test)         { require(measured() < 2); } @test
 
 sees_assert_that :: (t: *Test)       { assert_that(measured(), less_than(2)); } @test
@@ -29,6 +39,9 @@ sees_equal :: (t: *Test)             { expect(measured() == 1); } @test
 sees_whole_if :: (t: *Test)          { if measured() < 2 return; expect(false); } @test
 sees_ifx :: (t: *Test)               { expect(ifx measured() < 2 then true else false); } @test
 sees_guarded :: (t: *Test)           { x := measured(); expect(x == x && x > 0 && x < 2); } @test
+sees_guarded_in_abs :: (t: *Test)    { x := measured(); expect(x == x && abs(x - 1) <= 0.5); } @test
+sees_guarded_turned_round :: (t: *Test) { x := measured(); expect(x == x && abs(1.5 - x) <= 0.5 && -x < 1); } @test
+sees_guarded_whole_number :: (t: *Test) { x := measured(); n := 3; expect(x == x && x < n); } @test
 sees_whole_numbers :: (t: *Test)     { n := 1; expect(n < 2 && n >= 0); } @test
 sees_helper :: (t: *Test)            { expect(is_small_or_fails(measured())); } @test
 sees_choice_of_signal :: (t: *Test)  { sum := 0.0; for 1..9 if measured() * it < 4 && it != 3 sum += 1; assert_that(sum, at_least(0)); } @test

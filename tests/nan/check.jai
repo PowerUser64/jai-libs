@@ -6,7 +6,7 @@
 //     jaic tests/nan/check.jai - dsp soxr       these
 //
 // It asks the compiler for the type of each comparison, and names each place in the tests, or in testkit, where one of floats is true with a NaN
-// and a test gets there. The whole condition of an `if`, `while` or `ifx` is right there. So is `x == x && x < 1`. What's part of a longer condition of an `if` or `while` isn't
+// and a test gets there. The whole condition of an `if`, `while` or `ifx` is right there. So is `x == x && x < 1`, and `x == x && abs(x - 2) < 1`. What's part of a longer condition of an `if` or `while` isn't
 // taken for a check, as tests choose their signals so. It doesn't see a NaN that's lost before a check, as `max` may lose one.
 #import "Basic";
 #import "Compiler";
@@ -189,7 +189,7 @@ add_parts :: (parts: *[..] *Code_Node, n: *Code_Node) {
     if n.kind == .BINARY_OPERATOR { b := cast(*Code_Binary_Operator) n; add_parts(parts, b.left); add_parts(parts, b.right); }
 }
 
-// In `x == x && x < 1`, with a name for x, a NaN doesn't get to the second part.
+// In `x == x && x < 1`, with a name for x, a NaN doesn't get to the second part. It may still get there as another operand, as y does in `x == x && x < y`.
 add_guarded :: (parts: *[..] *Code_Node, n: *Code_Binary_Operator) {
     if operator_to_string(n.operator_type) != "&&" return;
     guarded: [..] string;
@@ -199,8 +199,48 @@ add_guarded :: (parts: *[..] *Code_Node, n: *Code_Binary_Operator) {
     add_parts(*terms, n.right);
     for terms if is_ordered_float(it) {
         b := cast(*Code_Binary_Operator) it;
-        if array_find(guarded, name_of(b.left)) || array_find(guarded, name_of(b.right)) array_add(parts, it);
+        if !can_be_nan(b.left, guarded) && !can_be_nan(b.right, guarded) array_add(parts, it);
     }
+}
+
+// Whether a number can be a NaN where each of `guarded` isn't one. Where it isn't known, yes. Of two numbers that aren't constants, neither a NaN, the difference can be one: infinity less infinity.
+can_be_nan :: (n: *Code_Node, guarded: [] string) -> bool {
+    if !n || !n.type return true;
+    if n.type.type == .INTEGER return false;
+    if is_constant_number(n) return false;
+    if n.kind == .IDENT {
+        d := (cast(*Code_Ident) n).resolved_declaration;
+        if d && d.type && d.type.type == .INTEGER return false;     // the name itself has the type that it's turned into
+        return !array_find(guarded, name_of(n));
+    }
+    if n.kind == .CAST return can_be_nan((cast(*Code_Cast) n).expression, guarded);
+    if n.kind == .UNARY_OPERATOR return can_be_nan((cast(*Code_Unary_Operator) n).subexpression, guarded);
+    if n.kind == .BINARY_OPERATOR {
+        b := cast(*Code_Binary_Operator) n;
+        op := operator_to_string(b.operator_type);
+        if op != "+" && op != "-" return true;
+        if !is_constant_number(b.left) && !is_constant_number(b.right) return true;
+        return can_be_nan(b.left, guarded) || can_be_nan(b.right, guarded);
+    }
+    if n.kind == .PROCEDURE_CALL {
+        call := cast(*Code_Procedure_Call) n;
+        if name_of(call.procedure_expression) != "abs" || call.arguments_unsorted.count != 1 return true;
+        return can_be_nan(call.arguments_unsorted[0].expression, guarded);
+    }
+    return true;
+}
+
+// A finite number, written out. Of a constant's name the compiler doesn't tell the value here, and it could be a NaN.
+is_constant_number :: (n: *Code_Node) -> bool {
+    if !n return false;
+    if n.kind == .LITERAL {
+        l := cast(*Code_Literal) n;
+        if l.value_type != .NUMBER return false;
+        if !is_float(n) return true;
+        return l._float64 - l._float64 == 0;        // not of a NaN or an infinity
+    }
+    if n.kind == .UNARY_OPERATOR return is_constant_number((cast(*Code_Unary_Operator) n).subexpression);
+    return false;
 }
 
 add_guards :: (names: *[..] string, n: *Code_Node) {
