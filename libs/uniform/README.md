@@ -97,9 +97,9 @@ any of these, the error is `TOO_LARGE`:
 
 - **What's kept** is the program, 8 bytes for an instruction, and the names of the groups: a few hundred bytes for an ordinary pattern, and under 1 MB for the largest.
 - **In the tests** the worst patterns we and an independent check found stay under 100 MB while they compile and search, and take under 0.1 s to compile, optimized.
-  The check generated some 440 more shapes, nested and repeated up to 100 KB: the worst took 68 MB, and 94 ms.
+  Of 940 more shapes, generated, nested and repeated up to 100 KB, the worst took 68 MB, and 94 ms.
 - **A search** takes at most the number of instructions times the length of the text. That's linear in the text, but the largest patterns are slow:
-  with 100,000 instructions all in use, 10 to 30 ms per byte, which is hours for a megabyte. If others choose the pattern and the text is long,
+  with nearly 100,000 instructions all in use, about 2 ms per byte, and up to 10 ms when groups are asked for. That's half an hour or more for a megabyte. If others choose the pattern and the text is long,
   lower `max_instructions`: the time falls with it. `re.instructions` says how large a compiled pattern is.
 
 ## Speed
@@ -165,8 +165,8 @@ for whether there's a match stops at the first sign of one.
 ## How it was checked
 
 - **RE2's exhaustive tests**, as recorded in Go's repository: 107,012 patterns and 11,433,768 searches, all the same. They aren't in this repository.
-- **RE2 itself** (google-re2 1.1.20261208): 250,000 random patterns over three texts each: 90,000 well-formed ones, and 160,000 of junk, of which RE2 refuses most. The
-  answers are the same, groups included, but for 43 patterns: those over our smaller limit on size, such as `\pN{1000}`, and groups named with letters beyond ASCII. 2,195 classes over every
+- **RE2 itself** (google-re2 1.1.20261208): 260,000 random patterns over three or six texts each, 1.1 million pairs: 60,000 well-formed ones, 120,000 small ones about groups in
+  repetitions, and 80,000 of junk, of which RE2 refuses most. The answers are the same, groups included, but for 24 patterns: those over our smaller limit on size, such as `\pN{1000}`, and groups named with letters beyond ASCII. 2,195 classes over every
   Unicode character, all the same, with the tables of RE2's Unicode version in place of ours. Ours are the same as RE2's at Unicode 13.0, entry by entry.
 - **`Extensions/Regex`**, whose rules are Rust's: 95,720 replacements, all the same.
 - **In this repository**, `jacket test` compares 8,185 patterns and 383 classes with RE2's answers, recorded in `tests/data/`, and needs no RE2.
