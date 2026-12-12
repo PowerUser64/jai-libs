@@ -4,9 +4,9 @@ name: names
 on:
   push:
     branches: [trunk, "ci/name-clashes"]
-    paths: ["tests/names/**", "bindings/*/*.jai", "libs/*/*.jai", "*/*/jai-libs.toml", ".github/workflows/names.yml", ".github/actions/**"]
+    paths: ["tests/names/**", "bindings/*/*.jai", "libs/*/*.jai", "*/*/jai-libs.toml", ".github/workflows/names.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["tests/names/**", "bindings/*/*.jai", "libs/*/*.jai", "*/*/jai-libs.toml", ".github/workflows/names.yml", ".github/actions/**"]
+    paths: ["tests/names/**", "bindings/*/*.jai", "libs/*/*.jai", "*/*/jai-libs.toml", ".github/workflows/names.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

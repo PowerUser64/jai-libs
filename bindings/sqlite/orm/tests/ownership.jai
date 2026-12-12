@@ -186,7 +186,7 @@ select_value_keeps_its_string_past_the_statement :: (t: *Test) {
 
 Defaulted :: struct @table(defaulted) {
     id:   s64;    @primary_key
-    name: string = "a default"; @default('a default')
+    name: string = "a_default"; @default('a_default')
 }
 
 a_row_not_found_is_safe_to_free :: (t: *Test) {

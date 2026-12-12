@@ -1,0 +1,16 @@
+Copyright lines in ONNX Runtime 1.28.2's source that LICENSE-onnxruntime and ThirdPartyNotices.txt leave out or name only for other code
+
+The files they're in say "Licensed under the MIT License" or "SPDX-License-Identifier: MIT". Those terms are in LICENSE-onnxruntime. Some are for one processor only.
+
+Copyright 2023 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+Copyright 2024 Arm Limited and/or its affiliates <open-source-office@arm.com>
+Copyright 2025-2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+Copyright 2026 Arm Limited and/or its affiliates <open-source-office@arm.com>
+Copyright 2025 FUJITSU LIMITED
+Copyright (c) Intel Corporation. All rights reserved.
+Copyright (c) 2020 Intel Corporation. All rights reserved.
+Copyright (c) 2023 Intel Corporation. All rights reserved.
+Copyright (c) 2023 NVIDIA Corporation.
+Copyright (c) 2019, 2022, Oracle and/or its affiliates. All rights reserved.
+
+The thread pool is from Eigen, under the Mozilla Public License 2.0, whose text is in ThirdPartyNotices.txt: Copyright (C) 2016 Dmitry Vyukov <dvyukov@google.com>.

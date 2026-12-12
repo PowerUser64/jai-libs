@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs a command beside a sound server of its own, with two virtual sinks and no hardware. Linux only.
+# Runs a command beside a sound server of its own, with virtual sinks and no hardware. Linux only.
 #   tests/virtual/run.sh jacket test        (from bindings/miniaudio)
 #
 # It starts PulseAudio if that's installed, else PipeWire with WirePlumber and its PulseAudio service. Either gets a folder of its own for
@@ -42,6 +42,7 @@ if command -v pulseaudio >/dev/null && [ "${MINIAUDIO_SERVER:-}" != pipewire ]; 
 load-module module-native-protocol-unix socket=$dir/run/pulse/native auth-anonymous=1
 load-module module-null-sink sink_name=jai_libs_test format=float32le rate=48000 channels=2 sink_properties=device.description=jai-libs-test
 load-module module-null-sink sink_name=jai_libs_other format=s16le rate=44100 channels=2 sink_properties=device.description=jai-libs-other
+load-module module-null-sink sink_name=jai_libs_cable format=float32le rate=48000 channels=2 sink_properties=device.description=jai-libs-cable
 load-module module-null-sink sink_name=jai_libs_proof sink_properties=device.description=jai-libs-proof-$secret
 load-module module-null-source source_name=jai_libs_silence description=jai-libs-silence rate=48000
 set-default-sink jai_libs_test
@@ -88,4 +89,5 @@ pcm.jai_libs_file {
 END
 export ALSA_CONFIG_PATH="$dir/alsa.conf"
 export MINIAUDIO_VIRTUAL="$dir"
+export MINIAUDIO_CABLE=yes
 "$@"

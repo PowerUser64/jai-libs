@@ -7,9 +7,9 @@ name: audio-unit
 on:
   push:
     branches: [trunk, "ci/audio-plugin", "ci/au", "ci/plugin-gui"]
-    paths: ["bindings/audio-unit/**", ".github/workflows/audio-unit.yml", ".github/actions/**"]
+    paths: ["bindings/audio-unit/**", ".github/workflows/audio-unit.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["bindings/audio-unit/**", ".github/workflows/audio-unit.yml", ".github/actions/**"]
+    paths: ["bindings/audio-unit/**", ".github/workflows/audio-unit.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

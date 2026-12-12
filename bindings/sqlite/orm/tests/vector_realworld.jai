@@ -1,4 +1,4 @@
-// The tests of realworld.jai that need vec1, apart so that the rest can do without it. They use its helpers.
+// The tests of realworld.jai that need vec1, apart so that the rest can do without it. They use helpers.jai and vector_helpers.jai.
 
 Busy_Vector :: struct @table(busy_vectors) { id: s64; @primary_key shade: [3] float32; @vector(3,cos) }
 

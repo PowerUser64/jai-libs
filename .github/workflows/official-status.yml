@@ -4,9 +4,9 @@ name: official-status
 on:
   push:
     branches: [trunk, "ci/translate-release", "ci/status-round9", "ci/generators"]
-    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", "docs/OFFICIAL_STATUS.md", ".github/workflows/official-status.yml", ".github/actions/**"]
+    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", ".github/workflows/official-status.yml", ".github/actions/**", "!**.md", "docs/OFFICIAL_STATUS.md"]
   pull_request:
-    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", "docs/OFFICIAL_STATUS.md", ".github/workflows/official-status.yml", ".github/actions/**"]
+    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", ".github/workflows/official-status.yml", ".github/actions/**", "!**.md", "docs/OFFICIAL_STATUS.md"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

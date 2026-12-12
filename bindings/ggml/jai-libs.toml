@@ -2,6 +2,6 @@
 archive = "ggml"
 run = ["hello"]
 compile = []
-version = "1.0.0"
-license = "MIT; libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception"
-license_files = ["vendor/licenses/LICENSE-ggml", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/NOTICE-ggml.txt"]
+version = "1.0.0-1"
+license = "MIT; libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception; in them parts under LGPL-2.1-or-later (linux-arm64) and GPL-2.0-or-later, each with a permission to link"
+license_files = ["vendor/licenses/LICENSE-ggml", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/NOTICE-ggml.txt", "vendor/licenses/libstdc++-more-notices.txt", "vendor/licenses/libgcc-soft-fp.txt", "vendor/licenses/LGPL-2.1.txt"]
