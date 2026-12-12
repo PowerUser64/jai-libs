@@ -7,22 +7,28 @@
 #   push with [all platforms]         all five, on any branch
 #   workflow_dispatch                 all five, or its `platforms` input: all, no-macos, or linux
 #   pull_request                      all five
+#   schedule                          the two Macs, or nothing: once a day, for a workflow that has a schedule and names itself in `daily`. They run if trunk has changed
+#                                     something that counts for that workflow since the commit that they tested last: .github/macs-daily/decide.py
 #
-# integration.yml, consumer.yml, publish-prebuilts.yml and index.yml list their own platforms and always run all five.
+# integration.yml and consumer.yml have such a schedule. A job with this matrix needs `if: needs.plan.outputs.any == 'true'` there, as it can be empty.
+# publish-prebuilts.yml and index.yml list their own platforms.
 name: platforms
 on:
   workflow_call:
     inputs:
+      daily: {description: "With a schedule: the calling workflow's file name", type: string, default: ""}
       # Only platforms-check.yml passes these, to try each case without that event happening.
       test_event: {type: string, default: ""}
       test_ref: {type: string, default: ""}
       test_message: {type: string, default: ""}
       test_platforms: {type: string, default: ""}
       test_full: {type: string, default: ""}
-      test_expect: {type: string, default: ""}
+      test_macs: {type: string, default: ""}
+      test_expect: {description: "The platforms, or none", type: string, default: ""}
     outputs:
       matrix: {description: "The platforms, for matrix.include", value: "${{ jobs.choose.outputs.matrix }}"}
       all: {description: "false when this is Linux only", value: "${{ jobs.choose.outputs.all }}"}
+      any: {description: "false when the matrix is empty", value: "${{ jobs.choose.outputs.any }}"}
 
 jobs:
   choose:
@@ -31,7 +37,17 @@ jobs:
     outputs:
       matrix: ${{ steps.choose.outputs.matrix }}
       all: ${{ steps.choose.outputs.all }}
+      any: ${{ steps.choose.outputs.any }}
     steps:
+      # With all of the history, to compare with the commit that was tested last, but files only as they're needed.
+      - if: github.event_name == 'schedule'
+        uses: actions/checkout@v4
+        with: {fetch-depth: 0, filter: "blob:none"}
+      # Fails, and starts no Mac, if they were red and nothing has changed since.
+      - if: github.event_name == 'schedule'
+        id: daily
+        env: {GH_TOKEN: "${{ github.token }}", WORKFLOW: "${{ inputs.daily }}"}
+        run: python3 -I .github/macs-daily/decide.py "$WORKFLOW"
       - id: choose
         env:
           REF: ${{ inputs.test_ref || github.ref_name }}
@@ -39,6 +55,7 @@ jobs:
           MESSAGE: ${{ inputs.test_message || github.event.head_commit.message }}
           PLATFORMS: ${{ inputs.test_platforms || github.event.inputs.platforms }}
           FULL: ${{ inputs.test_full || vars.TRUNK_MACOS_FULL }}
+          MACS: ${{ inputs.test_macs || steps.daily.outputs.macs }}
           EXPECT: ${{ inputs.test_expect }}
         run: |
           linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
@@ -47,7 +64,13 @@ jobs:
           matrix="[$linux,$macos,$windows]"
           all=true
           say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
-          if [ "$EVENT" = workflow_dispatch ]; then
+          if [ "$EVENT" = schedule ]; then
+            case "$MACS" in
+              true) matrix="[$macos]" ;;
+              false) matrix="[]" ;;
+              *) echo "::error::Nobody decided whether the Macs run: '$MACS'"; exit 1 ;;
+            esac
+          elif [ "$EVENT" = workflow_dispatch ]; then
             case "$PLATFORMS" in
               ""|all) ;;
               no-macos) matrix="[$linux,$windows]"; say "Dispatched with platforms=no-macos: macOS doesn't run." ;;
@@ -66,7 +89,8 @@ jobs:
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           echo "all=$all" >> "$GITHUB_OUTPUT"
-          got="$(printf '%s' "$matrix" | jq -r '[.[].plat] | join(" ")')"
+          got="$(printf '%s' "$matrix" | jq -r 'if length == 0 then "none" else [.[].plat] | join(" ") end')"
+          if [ "$got" = none ]; then echo "any=false"; else echo "any=true"; fi >> "$GITHUB_OUTPUT"
           echo "Platforms: $got"
           if [ -n "$EXPECT" ] && [ "$got" != "$EXPECT" ]; then
             echo "::error::Expected '$EXPECT' but chose '$got'"; exit 1

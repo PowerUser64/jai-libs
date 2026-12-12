@@ -153,6 +153,7 @@ jaic tools/make_shared.jai -interp             # the .so for compile-time use, o
 | Chromaprint's own code | MIT | Yes |
 | KissFFT, bundled by Chromaprint (`src/3rdparty/kissfft`) | BSD-3-Clause | Yes, as the FFT on every platform |
 | `src/avresample/resample2.c`, a copy of FFmpeg's resampler | LGPL 2.1 or later | Yes, needed for any rate other than 11025 Hz |
+| Functions that the compiler made from the headers of GCC's libstdc++, such as `std::vector`'s | GPL-3.0 with the GCC Runtime Library Exception. Those headers also have notices of Hewlett-Packard and Silicon Graphics: [libstdc++-more-notices.txt](vendor/licenses/libstdc++-more-notices.txt) | On Linux |
 
 Upstream's `LICENSE.md` says the same: its own code is MIT, but as a whole it should be considered LGPL 2.1 because of that file. GitHub reports `NOASSERTION` for this reason. No FFmpeg, FFTW or Accelerate code is linked otherwise, so the FFT adds only KissFFT's terms.
 

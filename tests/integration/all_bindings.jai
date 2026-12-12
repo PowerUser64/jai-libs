@@ -13,8 +13,7 @@
 // so a library that isn't in this program, or whose test isn't called, fails it.
 //
 // Not here: the format bindings lv2, vst3, clap and audio-unit, which are types for building plugins; audio-plugin's
-// GUI; ports/staffpad-timestretch, which is GPL (see the root README); and libs/shell.
-// TODO: add libs/shell once its work resumes.
+// GUI; and ports/staffpad-timestretch, which is GPL (see the root README).
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -56,6 +55,7 @@ Font   :: #import "font";
 Midi   :: #import "midi";
 Uniform :: #import "uniform";
 Realtime :: #import "realtime";
+Shell  :: #import "shell";
 Testkit :: #import "testkit";
 #import "ffmpeg"; // imported plainly: `for frame: video_frames(*media)` needs it
 #load "../../bindings/ffmpeg/examples/sample.jai";
@@ -966,8 +966,35 @@ test_midi :: () {
     check(read_error.kind == .NONE && found.count == 3 && found[0] == 69 && found[1] == 72 && found[2] == 76, "midi: the notes read back at their ticks, half a second apart at 120 bpm");
 }
 
+// shell: text through a real child process, which is this program again (see shell_child), then through text stages. Then
+// the platform's own shell, for an exit code that has to come back.
+test_shell :: () {
+    c := Shell.cmd(get_path_of_running_executable(), SHELL_CHILD, "a b; echo \"injected\"");
+    p := Shell.to_pipeline(c);
+    vowel_first :: (line: string) -> bool { return contains("AEIOU", slice(line, 0, 1)); }
+    Shell.add_stage(*p, Shell.filter_lines(vowel_first));
+    Shell.add_stage(*p, Shell.sort());
+    Shell.add_stage(*p, Shell.uniq(count = true));
+    p.stdin = Shell.from_text("pear\nelder\napple\nelder\nfig\n");
+    p.timeout_ms = 60_000;
+    text, error := Shell.output(p);
+    defer free(text);
+    check(!error && text == "1 A B; ECHO \"INJECTED\"\n1 APPLE\n2 ELDER", tprint("shell: text through a child process and three Jai stages (%)", ifx error then error else replace(text, "\n", ", ",, temp)));
+
+    result, exit_error := Shell.run(Shell.system_shell("exit 3"));
+    check(result.exit_code == 3 && contains(exit_error, "exited with code 3"), tprint("shell: the platform's shell's exit code comes back (%)", exit_error));
+}
+
+// This program as test_shell's child: its argument and then its standard input, in capitals.
+SHELL_CHILD :: "--shell-child";
+shell_child :: (argument: string) {
+    shout :: (line: string) -> string { return to_upper_copy(line,, temp); }
+    print("%\n", shout(argument));
+    result, error := Shell.run(Shell.to_pipeline(Shell.map_lines(shout)));
+    if error exit(1);
+}
+
 // Every library with an archive, and every one in libs/, is tested above. The rest of bindings/ is types only.
-NOT_HERE :: string.["libs/shell"];
 PARTS :: string.["sqlite/vector", "sherpa-onnx/vad", "sherpa-onnx/vad-last"];
 
 test_every_library :: () {
@@ -979,7 +1006,7 @@ test_every_library :: () {
         }, visit_files = false, visit_directories = true);
         for name: names {
             manifest, ok := read_entire_file(tprint("%1%2/%3/jai-libs.toml", REPO, kind, name), log_errors = false);
-            if !ok || array_find(NOT_HERE, tprint("%/%", kind, name)) continue;
+            if !ok continue;
             has_archive := false;
             for split(manifest, "\n") if begins_with(it, "archive") has_archive = true;
             if kind == "bindings" && !has_archive continue;
@@ -988,10 +1015,12 @@ test_every_library :: () {
         }
     }
     for PARTS if !array_find(covered, it) check(false, tprint("% isn't tested: its run() is missing from main", it));
-    check(found > 0, tprint("every library in bindings/ with an archive, and in libs/ but shell, is in this program (%)", found));
+    check(found > 0, tprint("every library in bindings/ with an archive, and in libs/, is in this program (%)", found));
 }
 
 main :: () {
+    args := get_command_line_arguments();
+    if args.count == 3 && args[1] == SHELL_CHILD { shell_child(args[2]); return; }
     HERE = copy_string(path_strip_filename(get_path_of_running_executable()));
     REPO = sprint("%../../", HERE);
     run("blake3", test_blake3);
@@ -1021,6 +1050,7 @@ main :: () {
     run("whisper", test_whisper);
     run("llama", test_llama);
     run("audio-plugin", test_audio_plugin);
+    run("shell", test_shell);
     run("dsp", test_dsp);
     run("midi", test_midi);
     run("uniform", test_uniform);

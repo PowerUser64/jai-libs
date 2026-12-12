@@ -6,9 +6,9 @@ name: audio-plugin-dsp
 on:
   push:
     branches: [trunk, "ci/dsp-synth"]
-    paths: ["libs/dsp/**", ".github/workflows/audio-plugin-dsp.yml"]
+    paths: ["libs/dsp/**", ".github/workflows/audio-plugin-dsp.yml", "!**.md"]
   pull_request:
-    paths: ["libs/dsp/**", ".github/workflows/audio-plugin-dsp.yml"]
+    paths: ["libs/dsp/**", ".github/workflows/audio-plugin-dsp.yml", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

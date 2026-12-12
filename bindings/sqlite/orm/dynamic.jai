@@ -38,12 +38,13 @@ every_row :: ($T: Type) -> Orm_Expr(T) {
     return out;
 } @UseResult
 
-operator == :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) #symmetric { return compare(a, "=", b); }
-operator != :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) #symmetric { return compare(a, "<>", b); }
-operator <  :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, "<", b); }
-operator <= :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, "<=", b); }
-operator >  :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, ">", b); }
-operator >= :: (a: Orm_Col($T, $V), b: V) -> Orm_Expr(T) { return compare(a, ">=", b); }
+// A constant on the right is seen as one, since an untyped one of 2^63 or more is about to become a negative s64.
+operator == :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) #symmetric { #if is_constant(b) { #run check_dynamic_constant(b, "=="); } return compare(a, "=", b); }
+operator != :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) #symmetric { #if is_constant(b) { #run check_dynamic_constant(b, "!="); } return compare(a, "<>", b); }
+operator <  :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) { #if is_constant(b) { #run check_dynamic_constant(b, "<"); } return compare(a, "<", b); }
+operator <= :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) { #if is_constant(b) { #run check_dynamic_constant(b, "<="); } return compare(a, "<=", b); }
+operator >  :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) { #if is_constant(b) { #run check_dynamic_constant(b, ">"); } return compare(a, ">", b); }
+operator >= :: (a: Orm_Col($T, $V), $$b: V) -> Orm_Expr(T) { #if is_constant(b) { #run check_dynamic_constant(b, ">="); } return compare(a, ">=", b); }
 
 operator & :: (a: Orm_Expr($T), b: Orm_Expr(T)) -> Orm_Expr(T) { return combine(a, "AND", b); }
 operator | :: (a: Orm_Expr($T), b: Orm_Expr(T)) -> Orm_Expr(T) { return combine(a, "OR", b); }
@@ -58,17 +59,18 @@ not_of :: (a: Orm_Expr($T)) -> Orm_Expr(T) {
     return out;
 }
 
-// All of them, or any of them. With none, the result is no condition, which `select_dynamic` refuses: an empty list of
-// conditions shouldn't quietly match every row.
+// True when all of `conditions` are. With none, the result is no condition. It adds nothing to others, and alone `select_dynamic`
+// refuses it: an empty list of conditions shouldn't quietly match every row.
 all_of :: (conditions: ..Orm_Expr($T)) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     for conditions out = ifx it_index then out & it else it;
     return out;
 } @UseResult
 
-// True when any of `conditions` is. With none, no rows.
+// True when any of `conditions` is. With none, no row matches, alone or joined to others, as with an empty list in [is_in].
 any_of :: (conditions: ..Orm_Expr($T)) -> Orm_Expr(T) {
     out: Orm_Expr(T);
+    if !conditions.count out.sql = "(0)";
     for conditions out = ifx it_index then out | it else it;
     return out;
 } @UseResult
@@ -125,7 +127,14 @@ is_in :: (a: Orm_Col($T, $V), list: [] V) -> Orm_Expr(T) {
 //     assert(err.kind == .NONE && rows.count == 1);
 // }
 // ```
-sql_condition :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
+sql_condition :: ($T: Type, text: string, args: ..Any, $call := #caller_code) -> Orm_Expr(T) #expand {
+    #insert #run Json.constants_check_code(call, "sql_condition", 2);
+    return condition_of_sql(T, text, ..args);
+} @UseResult
+
+#scope_module
+
+condition_of_sql :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     out.sql = tprint("(%)", text);
     named := named_parameter_in(text);
@@ -143,9 +152,41 @@ sql_condition :: ($T: Type, text: string, args: ..Any) -> Orm_Expr(T) {
         out.values[it_index] = value;
     }
     return out;
+}
+
+#scope_export
+
+// True for a row whose text has `part` somewhere in it, as typed: `%` and `_` in it are just characters, unlike in [matches].
+// Upper and lower case are the same for ASCII letters, as in `LIKE`. Every text contains "".
+//
+// ```jai
+// #import "Basic";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// Doc :: struct @table(docs) { id: s64; @primary_key title: string; }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_table(db, Doc);
+//     insert_id(db, Doc.{title = "100% sure"});
+//     insert_id(db, Doc.{title = "1000 ways"});
+//     Docs: Orm_Columns(Doc);
+//     typed := "100%";
+//     n, err := count_dynamic(db, Doc, contains_text(Docs.title, typed));
+//     assert(err.kind == .NONE && n == 1);
+//     n, err = count(db, Doc, #code contains_text(it.title, typed));    // The same in a #code filter.
+//     assert(err.kind == .NONE && n == 1);
+// }
+// ```
+contains_text :: (a: Orm_Col($T, string), part: string) -> Orm_Expr(T) {
+    out := compare(a, "LIKE", part);
+    out.sql = contains_text_sql(sql_name(a.name), "?");
+    return out;
 } @UseResult
 
-// SQL `LIKE`: `%` matches any text and `_` any one character.
+// SQL `LIKE`: `%` matches any text and `_` any one character. For text that a user typed, see [contains_text].
 matches :: (a: Orm_Col($T, string), pattern: string) -> Orm_Expr(T) {
     return compare(a, "LIKE", pattern);
 } @UseResult
@@ -153,13 +194,19 @@ matches :: (a: Orm_Col($T, string), pattern: string) -> Orm_Expr(T) {
 // The same condition, with its rows in this order.
 sorted :: (q: Orm_Expr($T), by: Orm_Col(T, $V), direction := Orm_Sort_Direction.ASC) -> Orm_Expr(T) {
     out := q;
+    if !out.problem {
+        if by.as_json out.problem = tprint("\"%\" is a @json column, and its text has another order than its value. Set `order` yourself, as in `q.order = \"% ->> '$'\"`", by.name, by.name);
+        else out.problem = no_order_problem(by);
+    }
     term := tprint("%1%2", sql_name(by.name), ifx direction == .DESC then " DESC" else "");
     out.order = ifx q.order then tprint("%, %", q.order, term) else term;
     return out;
 } @UseResult
 
 // The same condition, taking at most `limit` rows after skipping `offset`.
-limited :: (q: Orm_Expr($T), limit: int, offset := 0) -> Orm_Expr(T) {
+limited :: (q: Orm_Expr($T), limit: int, offset := 0, $call := #caller_code) -> Orm_Expr(T) #expand {
+    #insert #run Json.constant_check_code(type_info(int), call, "limited", "limit", 1);
+    #insert #run Json.constant_check_code(type_info(int), call, "limited", "offset", 2);
     out := q;
     out.limit = limit;
     out.offset = offset;
@@ -277,6 +324,17 @@ value_type_name :: (T: Type, c: Model_Column) -> string {
     return tprint("type_of(%.%)", owner, path);
 }
 
+// Only an s64 can have got such a constant. It isn't below zero yet, though its bits are.
+check_dynamic_constant :: ($value: $V, operator_name: string) {
+    #if V == s64 {
+        bits := cast,no_check(s64) value;
+        // On the official compiler 2^63 is below zero here: see check_constant in filter.jai. There a negative constant has to come in a variable.
+        #if #exists(BUILD_OS) { #if value < 0 return; }
+        as_written := cast,no_check(u64) bits;
+        if bits < 0 compiler_report(tprint("sqlite/orm: a column % a constant of 2^63 or more, %. No s64 is that large, and here it would be %. The comparison is in the program's code that this was made for", operator_name, as_written, bits));
+    }
+}
+
 json_column_compared :: (name: string) -> string {
     return tprint("\"%\" is a @json column, and its text isn't its value. Use sql_condition with ->>, as in sql_condition(T, \"% ->> '$' = ?\", value)", name, name);
 }
@@ -284,6 +342,8 @@ json_column_compared :: (name: string) -> string {
 compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
     out: Orm_Expr(T);
     if a.as_json out.problem = json_column_compared(a.name);
+    else if op[0] == #char ">" || (op[0] == #char "<" && op != "<>") out.problem = no_order_problem(a);
+    if is_not_a_number(b) out.problem = nan_error(tprint("what % is compared with", a.name)).message;
     out.sql = tprint("(% % ?)", sql_name(a.name), op);
     out.values = NewArray(1, Sqlite_Value,, temp);
     out.values[0] = to_sqlite_value(b);
@@ -295,6 +355,24 @@ compare :: (a: Orm_Col($T, $V), op: string, b: V) -> Orm_Expr(T) {
         }
     }
     return out;
+}
+
+// Why SQLite's order isn't the values' own, or "".
+no_order_problem :: (a: Orm_Col($T, $V)) -> string {
+    #if #run is_integer_of_bits(type_info(V)) return tprint("\"%\" is a u64 stored as its bits, which are a negative number in SQLite from 2^63 on, so its order would be wrong. Use sql_condition, or for an order set `order` yourself, as in `q.order = \"% < 0, %\"`", a.name, a.name, a.name);
+    #if #run is_enum_type(type_info(V)) {
+        if a.as_text return tprint("\"%\" is an enum stored by its name, so SQLite would order it by the alphabet. Store it as a number, or use sql_condition", a.name);
+        #if #run has_top_bit(type_info(V)) return tprint("\"%\" has a value of 2^63 or more, which SQLite has as a negative number, so its order would be wrong. Use sql_condition", a.name);
+    }
+    return "";
+}
+
+// [is_u64] takes anything, and this only an integer: an enum has its own problem.
+is_integer_of_bits :: (t: *Type_Info) -> bool {
+    if is_poly(t, type_info(Orm_Id(Orm_Nullable(int)))) return is_id_of_bits(t);
+    base := t;
+    while base.type == .VARIANT base = (cast(*Type_Info_Variant) base).variant_of;
+    return base.type == .INTEGER && is_u64(base);
 }
 
 combine :: (a: Orm_Expr($T), op: string, b: Orm_Expr(T)) -> Orm_Expr(T) {
@@ -470,7 +548,7 @@ append_dynamic_value :: (b: *String_Builder, a: Orm_Col($T, $V), value: V) {
             return;
         }
     }
-    append_json_value(b, value);
+    append_json_value(b, value, by_bits = true);    // It has the column's own type.
 }
 
 is_enum_type :: (t: *Type_Info) -> bool {

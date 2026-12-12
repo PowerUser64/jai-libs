@@ -166,9 +166,11 @@ checked_members :: (info: *Type_Info_Struct) -> Json_Members {
 // Memoized, since the check and both directions ask.
 stored_members :: (info: *Type_Info_Struct) -> Json_Members {
     for stored_members_known if it.info == info return it;
+    push_allocator(context.default_allocator);    // Kept for the whole compile, so not in what the caller may release, such as `temp`.
     out: Json_Members;
     out.info = info;
     work_out_members(*out);
+    out.problem = copy_string(out.problem);       // It was in temporary storage.
     array_add(*stored_members_known, out);
     return out;
 }
@@ -537,7 +539,7 @@ same_enum_names :: (type: *Type_Info, enums: Json_Enums) -> string {
         stored := json_enum_name(name, enums);
         for j: 0..i - 1 {
             if info.values[i] == info.values[j] || json_enum_name(info.names[j], enums) != stored continue;
-            return tprint("@json(rename_all=%1) gives %2.%3 and %2.%4 the same name, \"%5\", so one would be read as the other", RULE_OF_STYLE[cast(int) enums], type_name(info), info.names[j], name, stored);
+            return tprint("@json(rename_all=%1) gives %2.%3 and %2.%4 the same name, \"%5\", so one would be read as the other", RULE_OF_STYLE[cast(int) enums], ifx is_anonymous(info) then "" else type_name(info), info.names[j], name, stored);
         }
     }
     return "";
@@ -582,6 +584,12 @@ type_of_info :: (t: *Type_Info) -> Type {
 
 type_name :: (t: *Type_Info) -> string {
     return tprint("%", type_of_info(t));
+}
+
+// Printed, such a type is nothing on Jacket, and "(anonymous enum)" on the official compiler (official compiler trial report, round 13, 2026-12-12, linux-x64).
+is_anonymous :: (t: *Type_Info) -> bool {
+    name := type_name(t);
+    return !name || begins_with(name, "(anonymous");
 }
 
 struct_name :: (info: *Type_Info_Struct) -> string {
