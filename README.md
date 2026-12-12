@@ -123,7 +123,7 @@ Bindings, in [bindings/](bindings/):
 | [sodium](bindings/sodium/) | 🟢 | ✅ | - | libsodium encryption, signatures, key exchange and password hashing |
 | [soloud](bindings/soloud/) | 🟡 | ✅ | 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). Both are SoLoud's own bugs. | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | ✅ | - | libsoxr sample-rate conversion |
-| [sqlite](bindings/sqlite/) | 🟡 | ⚠️ | SQLite itself is solid. **Don't use the ORM yet for data you can't lose:** [known problems](bindings/sqlite/README.md#known-problems). | SQLite, with an ORM, full-text search and user functions |
+| [sqlite](bindings/sqlite/) | 🟡 | ⚠️ | SQLite itself is solid. **Don't use the published ORM (3.54.1-1) for data you can't lose.** [Its bugs](bindings/sqlite/README.md#breaking-changes) are fixed here, for the next release. | SQLite, with an ORM, full-text search and user functions |
 | [taglib](bindings/taglib/) | 🔴 | ✅ | **Saving can destroy a file's audio**, so [work on copies](bindings/taglib/README.md#quick-start). Only MP3, WAV and FLAC are tested. | TagLib audio metadata reading and writing |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | ✅ | - | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
 | [vst3](bindings/vst3/) | 🟢 | ✅ | - | VST3 C API, as Jai types |
@@ -192,7 +192,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The package is too old. |
-| [sqlite](bindings/sqlite/) | ⚠️ | Needs unmerged changes to compile. With them, SQLite, vector search and nearly all of the ORM work. Constants below zero need a variable in some filters, and one of the ORM's test files doesn't compile. |
+| [sqlite](bindings/sqlite/) | ⚠️ | SQLite, vector search and nearly all of the ORM work. One of the ORM's test files didn't compile and has been rewritten. That and the latest changes are untested. Constants below zero need a variable in some filters. |
 | [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit. The package is too old. |
 | [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
 | [testkit](libs/testkit/) | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. |

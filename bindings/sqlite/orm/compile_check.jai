@@ -53,7 +53,8 @@ check_sql :: (schema: [] Type, sql: string, loc := #caller_location) {
 }
 
 // Replays migrations on an empty database while compiling, and reports where the result differs from the models, so a
-// model and its migrations can't drift apart unnoticed.
+// model and its migrations can't drift apart unnoticed. It compares columns, keys, foreign keys, unique constraints and indexes. An
+// index that a model can't declare, with a WHERE or on an expression, may be in the migrations alone.
 //
 // ```jai
 // #import "Basic";
@@ -236,7 +237,11 @@ load_check_library :: () -> bool, reason: string {
         sqlite.column_decltype_ = cast(Ct_Name) symbol(lib, "sqlite3_column_decltype");
         sqlite.column_text_ = cast(Ct_Name) symbol(lib, "sqlite3_column_text");
         sqlite.parameter_count_ = cast(Ct_Int) symbol(lib, "sqlite3_bind_parameter_count");
-        if !sqlite.open_ || !sqlite.prepare_ || !sqlite.parameter_count_ return false, tprint("% is not a SQLite library", path);
+        if !sqlite.open_ || !sqlite.prepare_ || !sqlite.parameter_count_ {
+            missing := ifx !sqlite.open_ then "sqlite3_open" else ifx !sqlite.prepare_ then "sqlite3_prepare_v2" else "sqlite3_bind_parameter_count";
+            why := Dl.dlerror();
+            return false, tprint("% has no % (%)", path, missing, ifx why then to_string(why) else "and nothing says why");
+        }
         // vec1 is in the same archive. Registering it is C calling C, so it works while compiling.
         vec1_init := symbol(lib, "sqlite3_vec1_init");
         auto_extension := cast(Ct_Auto) symbol(lib, "sqlite3_auto_extension");
@@ -254,16 +259,36 @@ c_string_to_text :: (p: *u8) -> string {
     return to_string(p);
 }
 
+// The SQL of a schema, worked out once: each checked call asks for it, and for 200 models that's most of what the check takes.
+kept_schema_sql :: (schema: [] Type) -> string {
+    for known: compile_time_schemas {
+        if known.types.count != schema.count continue;
+        same := true;
+        for schema if it != known.types[it_index] { same = false; break; }
+        if same return known.sql;
+    }
+    push_allocator(context.default_allocator);    // Kept: see columns_for_checks.
+    entry: Compile_Time_Schema;
+    entry.types = array_copy(schema);
+    entry.sql = schema_sql(schema);
+    array_add(*compile_time_schemas, entry);
+    return entry.sql;
+}
+
+Compile_Time_Schema :: struct { types: [] Type; sql: string; }
+compile_time_schemas: [..] Compile_Time_Schema;
+
 // The DDL of a schema in a connection of its own. "" and no problem means a new one; a broken schema is a problem.
 schema_connection :: (ddl: string) -> db: *void, problem: string {
     for compile_time_connections if it.ddl == ddl return it.db, it.problem;
+    push_allocator(context.default_allocator);    // Kept: see columns_for_checks.
     sqlite := *compile_time_sqlite;
     entry: Compile_Time_Connection;
     entry.ddl = copy_string(ddl);
     name := ":memory:";
     sqlite.open_(temp_c_string(name), *entry.db);
     if sqlite.exec_(entry.db, temp_c_string(ddl), null, null, null) != 0 {
-        entry.problem = tprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(entry.db)));
+        entry.problem = sprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(entry.db)));
     }
     array_add(*compile_time_connections, entry);
     return entry.db, entry.problem;
@@ -277,7 +302,7 @@ compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, a
         return "", false;
     }
     if vectors_unavailable(schema, loc) return "", false;
-    ddl := schema_sql(schema);
+    ddl := kept_schema_sql(schema);
     db, schema_problem := schema_connection(ddl);
     if schema_problem return schema_problem, true;
 
@@ -337,22 +362,43 @@ storage_matches :: (column: Model_Column, declared: string) -> bool {
     return upper != "INTEGER" && upper != "REAL" && upper != "TEXT" && upper != "BLOB";
 }
 
-// How many arguments a call passes after the SQL, if that can be told from its syntax: a spread can't.
-arguments_after_sql :: (call: Code, sql: string) -> int {
+// How many arguments a call of [fetch_checked] passes for the SQL, or -1 if that can't be told from its syntax, where a spread is one
+// argument and a constant only a name. `fetch` then counts them when it runs.
+arguments_after_sql :: (call: Code, sql: string, T: Type) -> int {
     root := compiler_get_nodes(call);
     if !root || root.kind != .PROCEDURE_CALL return -1;
-    node := cast(*Code_Procedure_Call) root;
-    after := -1;
-    for node.arguments_unsorted {
-        if it.name continue;
+    unnamed: [..] *Code_Node;
+    has_db, has_schema, has_sql := false;    // By name.
+    for (cast(*Code_Procedure_Call) root).arguments_unsorted {
         if it.expression.node_flags & .EXPRESSION_IS_SPREAD return -1;
-        if after >= 0 {
-            after += 1;
+        if !it.name {
+            array_add(*unnamed, it.expression);
             continue;
         }
-        if it.expression.kind == .LITERAL && (cast(*Code_Literal) it.expression).value_type == .STRING after = 0;
+        name := it.name.name;
+        if name == "T" || name == "args" return -1;
+        if name == "db"     has_db = true;
+        if name == "schema" has_schema = true;
+        if name == "sql"    has_sql = true;
     }
-    return after;
+    for unnamed {
+        if it.kind == .LITERAL && (cast(*Code_Literal) it).value_type == .STRING && (cast(*Code_Literal) it)._string == sql return unnamed.count - it_index - 1;
+    }
+    // Otherwise by the row's type, which comes before the SQL. The schema isn't there if it was baked.
+    first := ifx has_db then 0 else 1;
+    last := ifx has_schema then first else first + 1;
+    for i: first..last {
+        if i >= unnamed.count || last_name(expression_text(unnamed[i])) != last_name(tprint("%", T)) continue;
+        after := unnamed.count - i - 1;
+        return ifx has_sql then after else after - 1;
+    }
+    return -1;
+}
+
+// `Row` from `Models.Row`.
+last_name :: (path: string) -> string {
+    at := find_index_from_right(path, #char ".");
+    return slice(path, at + 1, path.count - at - 1);
 }
 
 check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: Code, count_arguments := true) {
@@ -362,7 +408,7 @@ check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: 
         skip_note(reason, loc);
         return;
     }
-    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql) else -1, loc);
+    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql, T) else -1, loc);
     if problem compiler_report(problem, loc);
 }
 
@@ -386,19 +432,22 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
     models: *void;
     sqlite.open_(temp_c_string(name), *models);
     defer sqlite.close_(models);
-    ddl := schema_sql(schema);
+    ddl := kept_schema_sql(schema);
     if sqlite.exec_(models, temp_c_string(ddl), null, null, null) != 0 {
         return tprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(models)));
     }
     for ordered_schema(schema, #code,null) {
         table := table_name(it);
+        quoted_table := replace(table, "'", "''",, temp);
+        indexes := single_text(models, tprint("SELECT group_concat(quote(name)) FROM pragma_index_list('%') WHERE origin = 'c'", quoted_table));
         for query: DESCRIBE_TABLE {
-            sql := replace(query, "%TABLE%", replace(table, "'", "''",, temp),, temp);
+            sql := replace(query, "%TABLE%", quoted_table,, temp);
+            sql = replace(sql, "%INDEXES%", indexes,, temp);
             want := single_text(models, sql);
             have := single_text(replayed, sql);
             if want != have {
-                if !have return tprint("the models have a table % that the migrations never create", table);
-                return tprint("the migrations and the model disagree about table %: the migrations give [%], and the model wants [%]", table, have, want);
+                if !have && it_index == 0 return tprint("the models have a table % that the migrations never create", table);
+                return tprint("the migrations and the model disagree about table %: the migrations give %, and the model wants %", table, ifx have then tprint("[%]", have) else "nothing like it", ifx want then tprint("[%]", want) else "none");
             }
         }
         for vector: vector_members(cast(*Type_Info_Struct) it) {
@@ -418,9 +467,20 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
 }
 
 DESCRIBE_TABLE :: string.[
-    "SELECT group_concat(name || ' ' || upper(type) || ' ' || \"notnull\" || ' ' || coalesce(dflt_value, '-') || ' ' || pk, ', ') FROM (SELECT * FROM pragma_table_info('%TABLE%') ORDER BY name)",
+    "SELECT group_concat(name || ' ' || upper(type) || ' ' || CASE WHEN pk AND NOT EXISTS (SELECT 1 FROM pragma_index_list('%TABLE%') WHERE origin = 'pk') THEN 0 ELSE \"notnull\" END || ' ' || coalesce(dflt_value, '-') || ' ' || pk, ', ') FROM (SELECT * FROM pragma_table_info('%TABLE%') ORDER BY name)",
     "SELECT group_concat(\"from\" || '>' || \"table\" || '.' || coalesce(\"to\", '') || ' ' || on_update || ' ' || on_delete, ', ') FROM (SELECT * FROM pragma_foreign_key_list('%TABLE%') ORDER BY \"from\")",
-    "SELECT group_concat(name, ', ') FROM (SELECT name FROM pragma_index_list('%TABLE%') WHERE origin = 'c' ORDER BY name)",
+    // Unique constraints. The columns in order, as the planner compares them.
+    "SELECT group_concat(columns, ', ') FROM (SELECT 'UNIQUE(' || (SELECT group_concat(name, ', ') FROM (SELECT name FROM pragma_index_info(il.name) ORDER BY seqno)) || ')' AS columns FROM pragma_index_list('%TABLE%') AS il WHERE origin = 'u' ORDER BY columns)",
+    // Indexes. A model can't say one with a WHERE, or on an expression, so those are the migrations' own unless the model has that name.
+    #string SQL
+        SELECT group_concat(definition, ', ') FROM (
+            SELECT il.name || ' ' || CASE il."unique" WHEN 1 THEN 'UNIQUE' ELSE '' END || '('
+                || (SELECT group_concat(coalesce(name, 'an expression'), ', ') FROM (SELECT name FROM pragma_index_info(il.name) ORDER BY seqno))
+                || ')' || CASE il.partial WHEN 1 THEN ' WHERE ...' ELSE '' END AS definition
+            FROM pragma_index_list('%TABLE%') AS il
+            WHERE il.origin = 'c' AND (il.name IN (%INDEXES%) OR il."unique" OR NOT (il.partial OR EXISTS (SELECT 1 FROM pragma_index_info(il.name) WHERE cid = -2)))
+            ORDER BY il.name)
+SQL,
     "SELECT 'strict=' || strict || ' without_rowid=' || wr FROM pragma_table_list('%TABLE%')",
 ];
 

@@ -29,7 +29,7 @@ Cached_Statement :: struct {
 }
 
 // Opens a connection for ORM use: foreign keys on, a busy timeout, and a statement cache of `cache_capacity` entries
-// (0 for none). `wal` turns on write-ahead logging, for a file on a local disk. Check the error, then
+// (0 for none). `wal` turns on write-ahead logging, for a file on a local disk: use it when several connections share one. Check the error, then
 // `defer close(*db);`, which is safe to call twice.
 open_database :: (path: string, flags: Sqlite_Open_Flags = Sqlite_Open_Flags.READWRITE | .CREATE, cache_capacity := 128, foreign_keys := true, wal := false, busy_milliseconds := 5000) -> Orm_Database, Sqlite_Error {
     d: Orm_Database;
@@ -58,11 +58,34 @@ configure :: (db: Sqlite_Db, foreign_keys := true, wal := false, busy_millisecon
     err = busy_timeout(db, busy_milliseconds);
     if err.kind return err;
     if wal {
-        err = exec(db, "PRAGMA journal_mode = WAL");
+        err = turn_on_wal(db, busy_milliseconds);
         if err.kind return err;
     }
     return .{};
 }
+
+#scope_module
+
+// SQLite doesn't wait for the lock that this takes, whatever the busy timeout is, as it goes from reading to writing in one transaction: see
+// sqlite3BtreeSetVersion and sqlite3BtreeBeginTrans in 3.54.1. So of several programs that opened a new file together, some failed at once.
+turn_on_wal :: (db: Sqlite_Db, busy_milliseconds: int) -> Sqlite_Error {
+    start := current_time_monotonic();
+    pause := 1;
+    while true {
+        err := exec(db, "PRAGMA journal_mode = WAL");
+        if err.kind != .BUSY return err;
+        waited := to_milliseconds(current_time_monotonic() - start);
+        if waited >= busy_milliseconds {
+            err.message = tprint("% by another connection for longer than the busy timeout, % ms, while turning on write-ahead logging. Try again, or give more busy_milliseconds", err.message, busy_milliseconds);
+            return err;
+        }
+        sleep_milliseconds(cast(s32) min(pause, cast(int) (busy_milliseconds - waited)));
+        pause = min(pause * 2, 25);
+    }
+    return .{};
+}
+
+#scope_export
 
 // Finalizes the cached statements, frees the cache, closes the connection and zeroes it. Safe twice, and on a zero or
 // failed value. A copy made earlier must not be used after this.
