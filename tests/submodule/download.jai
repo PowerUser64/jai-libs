@@ -77,7 +77,7 @@ serve :: (thread: *Thread) -> s64 {
 
 send_text :: (client: Net.Socket, text: string) { Net.send(client, text.data, xx text.count, cast(Net.MSG) 0); }
 
-// A server whose certificate nobody signed. It counts the connections, and would shake hands.
+// A server whose certificate nobody signed. It counts the connections, and has the file for whoever trusts the certificate.
 serve_tls :: (thread: *Thread) -> s64 {
     Io.io_run((server: *Server) {
         config: Tls.Tls_Config;
@@ -93,7 +93,20 @@ serve_tls :: (thread: *Thread) -> s64 {
             Io.with_deadline(20, #code { stream, error = Io.accept(listener); });
             if error != .NONE continue;
             atomic_add(*server.connections, 1);
-            Io.with_deadline(5000, #code { Tls.tls_accept(*config, Io.reader_of(stream), Io.writer_of(stream)); });
+            Io.with_deadline(5000, #code {
+                secure, refused := Tls.tls_accept(*config, Io.reader_of(stream), Io.writer_of(stream));
+                if refused.kind == .NONE {
+                    request: [4096] u8;
+                    have := 0;
+                    while have < request.count && !contains(string.{have, request.data}, "\r\n\r\n") {
+                        got, failed := Tls.read(secure, array_view(request, have));
+                        if failed != .NONE || got <= 0 break;
+                        have += got;
+                    }
+                    Tls.write(secure, tprint("HTTP/1.1 200 OK\r\nContent-Length: %\r\nConnection: close\r\n\r\n%", BODY.count, BODY));
+                    Tls.close(secure);
+                }
+            });
             Io.close(stream);
         }
         Io.close(listener);
@@ -283,9 +296,19 @@ main :: () {
     // A certificate that nobody signed.
     clear();
     code, output, connections = run_tls_case(dest);
-    check(code == 1 && contains(output, "TLS with 127.0.0.1"), "a certificate that doesn't check out is a failure", output);
+    check(code == 1 && contains(output, "TLS with 127.0.0.1") && contains(output, "certificate verification failed"), "a certificate that doesn't check out is a failure", output);
     check(connections == 1, tprint("connections: %, want 1", connections), output);
     check(!file_exists(dest), "no file");
+    // That server is fine but for that. Windows and macOS ask the system instead of this file.
+    #if OS == .LINUX {
+        clear();
+        Posix.setenv("SSL_CERT_FILE", temp_c_string(tprint("%self_signed/certificate.pem", #filepath)), 1);
+        code, output, connections = run_tls_case(dest);
+        Posix.unsetenv("SSL_CERT_FILE");
+        body, read_ok = read_entire_file(dest, log_errors = false);
+        check(code == 0 && read_ok && body == BODY, "the same server, once its certificate is trusted", output);
+        check(connections == 1, tprint("connections: %, want 1", connections), output);
+    }
 
     // A retry can't hide a checksum failure: after one failed connection the file arrives, doesn't match, and that ends it.
     clear();
