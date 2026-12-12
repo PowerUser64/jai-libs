@@ -130,7 +130,9 @@ Names drop the `b2` prefix: `b2Body_GetPosition` is `C.Body_GetPosition`, and `b
 - Code that passed `*my_callback_variable` has to pass `my_callback_variable`.
 - Code that passed `xx my_callback` still compiles. Drop the `xx`, so that the compiler checks the procedure's type: with it, an `enqueueTask` procedure of the old type isn't noticed.
 
-Code that uses only this module's own procedures doesn't change.
+Code that uses only this module's own procedures doesn't change for this.
+
+**Changed after 3.2.0-1: one name.** `use_context_logger` is `use_box2d_context_logger`, because sqlite's and onnxruntime's modules had a procedure of that name too.
 
 ### Compile time
 
@@ -174,7 +176,7 @@ Linked with every other binding in this repository in one program, on linux-x64:
 | macOS | Xcode Command Line Tools |
 | Windows | A Visual Studio prompt (`cl`, `lib`), for `/std:c17` |
 
-The published archives were built by the `publish-prebuilts` workflow: the Linux ones on Ubuntu 22.04, which sets their glibc floor. `tools/build_libs.jai` has a cross-build mode; see the top of that file.
+The published archives were built by the `publish-prebuilts` workflow: the Linux ones on Ubuntu 22.04, which sets their glibc floor. On linux-x64, packages after 3.2.0-1 also link without libgcc, as the official Jai compiler links: that archive has its own `__popcountdi2`. `tools/build_libs.jai` has a cross-build mode; see the top of that file.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive
