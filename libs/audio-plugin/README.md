@@ -73,9 +73,11 @@ Inside the struct:
 | `PRESETS :: Plugin_Preset(T).[.{"Warm", .{cutoff = 800}}, ...]` | Optional. Factory presets, listed for the host and in the generic editor. See [Presets](#presets) |
 | `runtime_params :: () -> [] Param_Info` | Optional. Parameters known only at run time, such as a program's controls loaded from a file, after the `@Param` ones. Called once per loaded library on the main thread, before any instance; each names a place in the struct by `offset`, which the core treats as a field. Bad entries are left out with a message. See `join_runtime_params` in [params.jai](params.jai) and [examples/faust_jit](examples/faust_jit/README.md) |
 
+**Upgrading: floats can be modulated.** CLAP hosts offer modulation for every float parameter of a plugin that's built anew, with no change to its source. A field that's read outside of `process` and `event` can then have a host's offset in it: see [Modulation](#modulation), or turn it off with `@Param(no_modulation)`.
+
 **Upgrading: events were renamed.** `Event`, `Event_Kind` and `Note` are now `Plugin_Event`, `Plugin_Event_Kind` and `Plugin_Note`, so a plugin's `event :: (p: *T, e: *Event)` stops compiling until it says `*Plugin_Event`. The old names clashed with the stdlib: `Input` exports an `Event`, and `Extensions/Http` an `Event` and an `Event_Kind`, so with both imported, which one a plain name meant depended on import order. `Note` was as generic, so it took the prefix too. The fields and enum members are unchanged.
 
-Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, `group=Filter`, and the words `hidden`, `readonly`, `bypass` and `no_automation`. A `float` field's `min` and `max` are taken as the floats it can hold (`min=0.7` is 0.6999999881), and that is the range every format advertises, so a default or preset at either end is in range and a host reads it back within the range, at exactly 0 or 1 normalized. An end or default no float can hold (`max=1e39`, infinite as a float) stops the build, and leaves a run-time parameter out. A bad note stops the build with a message naming the field.
+Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, `group=Filter`, and the words `hidden`, `readonly`, `bypass`, `no_automation`, `no_modulation` and `per_voice` (see [Modulation](#modulation) for the last two). A `float` field's `min` and `max` are taken as the floats it can hold (`min=0.7` is 0.6999999881), and that is the range every format advertises, so a default or preset at either end is in range and a host reads it back within the range, at exactly 0 or 1 normalized. An end or default no float can hold (`max=1e39`, infinite as a float) stops the build, and leaves a run-time parameter out. A bad note stops the build with a message naming the field.
 
 **Groups and arrays.** A field that's a struct with `@Param` fields, or a fixed array of one, takes `@Param_Group`, or `@Param_Group(name=Band)`: `bands: [8] Band; @Param_Group(name=Band)` is an 8-band equalizer's parameters, written once. In the array, `gain` of `bands[2]` has the name "Band 3 Gain", the group "Band 3", and the field name `bands_2_gain`, which is what `knob` takes, what its id hashes and its LV2 symbol, so a band's parameters stay put as long as the array and field names do. A struct field with `@Param` fields inside and no `@Param_Group` stops the build, rather than leaving them out. `group=` on a single parameter does the same for one. Where it shows: CLAP's `module` path, which hosts draw as folders, and headings in the generic editor. VST3's units, LV2's port groups and AU's clumps aren't written yet, which is why the name carries the group.
 
@@ -107,6 +109,45 @@ What each format does with it:
 **A procedure in the struct hides one of the same name elsewhere.** Inside the struct, `process(*filter, input, output)` finds the plugin's own `process`, not dsp's, and the compiler says "too many arguments". Likewise `reset`. Import with a name (`Dsp :: #import "dsp"; Dsp.process(...)`), or call them from a procedure outside the struct, as examples/synth does. The lifetime hooks are `setup` and `teardown`, not `init` and `deinit`, so dsp's and realtime's `init` stay reachable. And `cast` binds looser than `<<`: write `(cast(int) e.midi[2]) << 7` for a pitch bend, or the byte is shifted first and lost.
 
 **Transport.** `block.transport` says where the host's timeline is at the stretch's first sample: a `Plugin_Transport`: `known`, `playing`, `recording`, `looping`, `tempo`, `beats` (quarter notes from the song's start), `seconds`, `bar_start`, `loop_start`, `loop_end`, `numerator` and `denominator`, each with what `has_tempo`, `has_beats`, `has_seconds` and `has_time_signature` say the host gave. `beats` and `seconds` move with the stretches while playing, in the `event` hook's block as well, and `beat_at(block, i)` gives a sample's beat: a synced LFO or arpeggiator needs no more. `has_bar` and `has_loop` say whether `bar_start` and the loop's ends are known. CLAP gives it through `clap_process.transport`, with transport events within a block honoured from their own sample; VST3 through `ProcessContext`, whose parts the plugin asks for in `getProcessContextRequirements`. LV2 and Audio Units don't yet: `known` stays false there (LV2's needs an atom port on every plugin that wants it, and AU's the host callbacks).
+
+### Modulation
+
+A CLAP host can add an offset to a parameter while it plays, such as an LFO's, and leave the parameter's value alone. Every float can be modulated, unless it says `@Param(no_modulation)`, `no_automation` or `readonly`. Integers, bools and enums can't.
+
+**For the whole plugin there's nothing to do.** In `process` and `event`, a parameter's field holds what should be heard: the value plus the offset, within the parameter's range, from the sample where it changed. An `event` hook gets a `PARAM` with it. The value itself stays: it's what a state saves, what the host reads back and what an editor sets, and `param_value(block.instance, index)` gives it. So:
+
+- **A field read outside of `process` and `event`** can have the offset in it. In an editor, ask the widgets or `ui.host.value`. `modulated_value(ui, "gain_db")` is the value with the offset.
+- **The offset is in the parameter's own unit**, whatever its `scale`. For a cutoff in Hz, an offset of 1000 is a lot at 200 Hz and little at 10,000. A cutoff in semitones, as in [the synth](#the-synth), moves by as much everywhere.
+- **It isn't saved,** and it ends when processing is reset or stopped. `reset` already sees the plain values.
+
+**For one note:** a plugin that takes notes can mark a parameter `@Param(per_voice)`. Hosts may then send offsets for single notes, keys and channels, which the `event` hook gets as `PARAM_MOD` events. Keep a `Voice_Modulation` in each voice:
+
+```jai,ignore
+cutoff: float = 100; @Param(min=24,max=136,per_voice)
+
+voice_count :: (s: *Synth) -> count: int, capacity: int { return s.voices, MAX_VOICES; }     // used now, and at most: hosts keep voices of their own by it
+
+event :: (using s: *Synth, e: *Plugin_Event) {
+    if e.kind == {
+        case .NOTE_ON;   start_voice(s, e.note);        // with a new Voice_Modulation
+        case .PARAM_MOD; for * v: voices if v.active && matches(v, e.note) set_voice_offset(*v.modulation, e);
+        ...
+    }
+}
+// In process:
+key := voice_value(block, *v.modulation, "cutoff");
+```
+
+- **A voice's own offset takes the place of the one for all voices.** The host has already added that one to it, as CLAP's `events.h` says. `voice_value` does this, and keeps to the parameter's range.
+- **It goes with its voice.** A note that starts, or takes another's voice, needs a new `Voice_Modulation`.
+- **Send `NOTE_END` when a voice has ended,** and not for a note whose key has started again with the same note id: the host would end the new one's modulation.
+- It's for notes that sound. An offset for a key or channel doesn't wait for a note that comes later.
+
+[modulation.jai](modulation.jai) has the details. **In an editor,** a knob's pointer and text stay at the value, and an outer arc goes from there to the value with the offset. A slider has a line under it. An offset for one voice isn't shown.
+
+**Other formats have no such offset.** VST3, LV2 and Audio Unit hosts send the changed value itself, as before. VST3's own way to change one note, note expression, isn't supported.
+
+**What a real host sends hasn't been looked at yet.** This follows CLAP 1.2.11's headers, and was tested with the test host: the gain and the synth through CLAP, and the core by itself ([tests/modulation.jai](tests/modulation.jai)). No DAW has been tried.
 
 ### Sidechain
 
@@ -155,7 +196,7 @@ It's called only for a state from an earlier `state_version`, before the values 
 
 **Denormals.** Each audio-thread block runs with the CPU flushing denormals to zero (MXCSR FTZ and DAZ on x64, FPCR FZ on arm64, set through LLVM intrinsics in [dsp's float_mode.jai](../dsp/float_mode.jai)), and the host's own mode is put back afterwards.
 
-**Limits now:** one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; no note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
+**Limits now:** one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; no note names yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
 
 **Numbers from a host that aren't usable** stop before the plugin, in the same way in every format. A NaN for a parameter is no change: it keeps its value, and the `event` hook isn't called; an infinity is the range's end. Typed text follows: "nan" isn't a value, and "inf" is the range's end. A note's velocity is kept within 0 to 1, and is 0 if it's a NaN or infinite, so its note off isn't lost. A note expression is kept within the range [events.jai](events.jai) gives, and it or a mapped VST3 controller is dropped if it's a NaN or infinite. A beat, bar or loop that's a NaN or infinite, or a tempo outside 0 to 100,000 beats a minute, counts as not given (`has_tempo` and the others are false). A sample rate outside 1 Hz to 10 MHz is refused, and so is an editor scale that's a NaN or infinite. Audio isn't checked: what's in `inputs` is what the host sent.
 
@@ -515,9 +556,9 @@ Building the plugin then needs nothing but Jacket and a linker, like any other: 
 
 ### The synth
 
-`Voices` (1 to 16) limits polyphony: a note with no free voice takes the oldest one, which is reported with a NOTE_END at the same sample. Notes come as note events or MIDI (note on with velocity 0 is a note off) at their own samples; each voice's end is reported with NOTE_END where the format has one. Its parameters: Gain (dB), Attack and Release (ms, linear), Voices, Waveform (sine or naive saw, which aliases).
+`Voices` (1 to 16) limits polyphony: a note with no free voice takes the oldest one, which is reported with a NOTE_END at the same sample. Notes come as note events or MIDI (note on with velocity 0 is a note off) at their own samples; each voice's end is reported with NOTE_END where the format has one. Its parameters: Gain (dB), Attack and Release (ms, linear), Voices, Waveform (sine or band-limited saw), and Cutoff, of a two-pole lowpass in each voice. Cutoff is in keys (69 is 440 Hz), so modulation moves it by as many semitones everywhere. At its highest, 136, the filter is open and changes nothing. A CLAP host can modulate Gain and Cutoff for each note: see [Modulation](#modulation).
 
-**Checked:** A4, A5 and C4 at 440, 880 and 261.6256 Hz within 0.01 Hz, from interpolated zero crossings over a second (equal temperament, A4 = 440 Hz); a note on at sample 100 silent before it, at sin(2 pi 440/48000) on sample 101, and silent again from a note off at sample 300, with NOTE_END there; a 100 ms release ending 4800 samples after its note off and half way down in the middle; with two voices, a third note stealing the first, whose 261.6 Hz component then measures under 0.001 while the other two stay at 0.5; and A4 at 440 Hz through the VST3 and AU hosts.
+**Checked:** A4, A5 and C4 at 440, 880 and 261.6256 Hz within 0.01 Hz, from interpolated zero crossings over a second (equal temperament, A4 = 440 Hz); a note on at sample 100 silent before it, at sin(2 pi 440/48000) on sample 101, and silent again from a note off at sample 300, with NOTE_END there; a 100 ms release ending 4800 samples after its note off and half way down in the middle; with two voices, a third note stealing the first, whose 261.6 Hz component then measures under 0.001 while the other two stay at 0.5; and A4 at 440 Hz through the VST3 and AU hosts. Through CLAP: offsets for a note id, a key, a channel and all voices, on the level of two notes at once, with the saved state and the host's reading of the values unchanged; a filter two octaves below one of two notes takes 24.1 dB of it and nothing of the other; a note in a stolen voice, and one of the same key that starts again, have none of the earlier note's offset.
 
 ## Testing in a DAW
 
