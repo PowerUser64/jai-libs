@@ -227,7 +227,7 @@ parse_scale :: (text: string) -> float64, bool {
     t := trim(text);
     if !t return 0, false;
     value, ok, rest := string_to_float64(t);
-    if !ok || rest.count || !(value > 0) || value > 1000 return 0, false;
+    if !ok || rest.count || !(value == value && value > 0 && value <= 1000) return 0, false;
     return value, true;
 }
 

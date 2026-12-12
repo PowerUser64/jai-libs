@@ -1,6 +1,6 @@
 // For maintainers: writes tests/data/classes.txt. Prints, for each pattern on stdin, how many matches RE2 finds in a text of Unicode
 // characters in order, each once, and a hash of where they are. The characters are the first 12,288, plane 14's first 512, and those beside
-// each multiple of 64 up to U+1FFFF and of 4096 from there. See README.md, "Maintainers".
+// each multiple of 64 up to U+1FFFF and of 4096 from there. See MAINTAINING.md.
 //
 // Build it against RE2 at commit ca93436, whose Unicode tables (13.0) are the ones in upstream/:
 //     g++ -O2 -std=c++11 -I re2 classes_oracle.cc re2/obj/libre2.a -pthread -o oracle

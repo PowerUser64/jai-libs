@@ -4,9 +4,9 @@ name: clap
 on:
   push:
     branches: [trunk, "ci/audio-plugin"]
-    paths: ["bindings/clap/**", ".github/workflows/clap.yml", ".github/actions/**"]
+    paths: ["bindings/clap/**", ".github/workflows/clap.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["bindings/clap/**", ".github/workflows/clap.yml", ".github/actions/**"]
+    paths: ["bindings/clap/**", ".github/workflows/clap.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

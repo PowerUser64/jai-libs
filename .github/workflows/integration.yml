@@ -1,39 +1,28 @@
 # Everything in build.jai on every platform: tests, examples, one program using every binding and library, and the demo.
-# A trunk push runs all five platforms. A dispatch runs all five too, unless its `platforms` input is no-macos or linux,
-# which lets a branch show its Linux and Windows results before its one macOS run.
+# A trunk push runs Linux and Windows. Once a day the two Macs run, if trunk has changed a library or something in `paths` below since they ran last: see
+# .github/macs-daily/decide.py.
+# A dispatch runs all five, unless its `platforms` input is no-macos or linux, which lets a branch show its Linux and Windows results before its one macOS run.
 name: integration
 on:
   push:
     branches: [trunk]
-    paths: ["build.jai", "*/*/jai-libs.toml", "tests/**", "tools/**", ".github/workflows/integration.yml", ".github/actions/**"]
+    paths: ["build.jai", "*/*/jai-libs.toml", "tests/integration/**", "tests/demo/**", "tests/*.jai", "tools/**", ".github/workflows/integration.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
+  schedule:
+    - cron: "17 11 * * *"   # UTC
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # The daily run isn't cancelled by a push: what was cancelled after it began counts as red.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 jobs:
   plan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      matrix: ${{ steps.choose.outputs.matrix }}
-    steps:
-      - id: choose
-        env:
-          PLATFORMS: ${{ github.event.inputs.platforms }}
-        run: |
-          linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          macos='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
-          windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          case "$PLATFORMS" in
-            ""|all) matrix="[$linux,$macos,$windows]" ;;
-            no-macos) matrix="[$linux,$windows]"; echo "Dispatched with platforms=no-macos: macOS doesn't run." >> "$GITHUB_STEP_SUMMARY" ;;
-            linux) matrix="[$linux]"; echo "Dispatched with platforms=linux: Linux only." >> "$GITHUB_STEP_SUMMARY" ;;
-            *) echo "::error::platforms must be all, no-macos or linux, not '$PLATFORMS'"; exit 1 ;;
-          esac
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+    permissions: {contents: read, actions: read}   # to look at the daily runs before
+    uses: ./.github/workflows/_platforms.yml
+    with: {daily: integration.yml}
 
   all:
     needs: plan
+    if: needs.plan.outputs.any == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -74,12 +63,10 @@ jobs:
             bindings/llama/models
           key: ${{ steps.models.outputs.cache-primary-key }}
           enableCrossOsArchive: true
-      # Silero's voice detector (MIT), 2 MB from upstream's GitHub release, so not worth a cache.
-      - name: Fetch sherpa-onnx's voice detection model
-        working-directory: bindings/sherpa-onnx
-        run: jaic tools/fetch_model.jai -exe .build/fetch_model.exe && ./.build/fetch_model.exe vad
+      # For the integration test, the demo, and sherpa-onnx's own tests. The keyword model isn't here, so its tests skip.
+      - uses: ./.github/sherpa-models
       - name: Run everything
-        env: {JAI_LIBS_REQUIRE_MODELS: 1}   # the integration test fails, rather than skips, if a model isn't there
+        env: {JAI_LIBS_REQUIRE_MODELS: 1}   # the integration test and the demo fail, rather than skip, if a model isn't there
         # audio-plugin's editor tests open real windows: on Linux they need a display, so everything runs under Xvfb there.
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic build.jai -interp
       # After that run every library's archive is here. lld refuses one that asks for an executable stack.

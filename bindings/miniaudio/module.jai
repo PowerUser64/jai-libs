@@ -107,7 +107,7 @@ Miniaudio_Error_Kind :: enum u8 {
     DEVICE_KIND_NOT_SUPPORTED;  // such as `.LOOPBACK` anywhere but WASAPI, or a non-duplex `.NULL_LOOPBACK` device
     SHARE_MODE_NOT_SUPPORTED;   // exclusive mode refused
     DEVICE_IN_USE;
-    DEVICE_FAILED;              // the backend couldn't open, start or stop the device
+    DEVICE_FAILED;              // the backend couldn't open, start or stop the device, or the system doesn't let this program use it
     FILE;                       // a file that isn't there, can't be read, or isn't audio this decodes
     OTHER;
 }
@@ -245,7 +245,7 @@ native_formats :: (audio: *Miniaudio_Context, kind: Miniaudio_Device_Kind, devic
     info := New(C.device_info,, temp);
     id: *C.device_id = ifx device then cast(*C.device_id) device.id else null;
     code := C.context_device_info(audio.handle, cast(s32) kind, id, info);
-    if code != 0 return .[], from_result(code, "miniaudio.native_formats");
+    if code != 0 return .[], from_device_result(code, "miniaudio.native_formats");
     result := NewArray(info.native_format_count, Miniaudio_Native_Format);
     for * result {
         n := info.native_formats[it_index];
@@ -334,7 +334,7 @@ open_device :: (config: Miniaudio_Device_Config, user: *$T, callback: (user: *T,
 start :: (device: *Miniaudio_Device) -> Miniaudio_Error {
     if !device.handle return not_open("miniaudio.start", "Miniaudio_Device");
     code := C.device_start(device.handle);
-    if code != 0 return from_result(code, "miniaudio.start");
+    if code != 0 return from_device_result(code, "miniaudio.start", device.kind == .CAPTURE || device.kind == .DUPLEX);
     return .{};
 }
 
@@ -342,11 +342,12 @@ start :: (device: *Miniaudio_Device) -> Miniaudio_Error {
 stop :: (device: *Miniaudio_Device) -> Miniaudio_Error {
     if !device.handle return not_open("miniaudio.stop", "Miniaudio_Device");
     code := C.device_stop(device.handle);
-    if code != 0 return from_result(code, "miniaudio.stop");
+    if code != 0 return from_device_result(code, "miniaudio.stop");
     return .{};
 }
 
-// Whether the device is running. False after the backend stops it by itself, as when a device is unplugged.
+// Whether the device is running. False after the backend stops it by itself, as when a device is unplugged. PulseAudio's doesn't notice:
+// with a device you chose, the callback is no longer called after that, and this stays true. (It moves a default device to another.)
 is_started :: (device: Miniaudio_Device) -> bool {
     if !device.handle return false;
     return C.device_state(device.handle) == 2;
@@ -355,6 +356,9 @@ is_started :: (device: Miniaudio_Device) -> bool {
 // Stops and closes the device, then its own context if it has one, and zeroes it. Safe twice, and on a zero value.
 close :: (device: *Miniaudio_Device) {
     if !device.handle { device.* = .{}; return; }
+    // miniaudio 0.11.26 closes a running device without waking its thread, and waits for that thread. On PulseAudio the thread sleeps
+    // until the server has something for it, which is never if the device was unplugged. Stopping wakes it.
+    if device.backend == .PULSEAUDIO && is_started(device.*) C.device_stop(device.handle);
     C.device_close(device.handle);
     close(*device.own_context);
     push_allocator(device.allocator);
@@ -506,7 +510,7 @@ open_with :: (handle: *C._context, config: Miniaudio_Device_Config, user: *$T, c
     code := C.device_open(handle, *c, *raw);
     if code != 0 {
         free(box);
-        return .{}, from_result(code, PROCEDURE);
+        return .{}, from_device_result(code, PROCEDURE, config.kind == .CAPTURE || config.kind == .DUPLEX);
     }
 
     // The callback doesn't run until the device is started, so these are in place before it first reads them.
@@ -541,7 +545,7 @@ list_devices :: (audio: *Miniaudio_Context, kind: Miniaudio_Device_Kind, procedu
     while true {
         infos = NewArray(capacity, C.device_info, false,, temp);
         code := C.context_devices(audio.handle, cast(s32) kind, infos.data, capacity, *count);
-        if code != 0 return .[], from_result(code, procedure);
+        if code != 0 return .[], from_device_result(code, procedure);
         if count <= capacity break;
         capacity = count;
     }
@@ -606,6 +610,18 @@ from_result :: (code: s32, procedure: string) -> Miniaudio_Error {
         case;       kind = .OTHER;
     }
     return make_error(kind, code, procedure, tprint("% (ma_result %)", to_string(C.result_text(code)), code));
+}
+
+// The same for what a device did. "Access denied" isn't about a file then. On Windows it's what recording gives if the privacy settings don't
+// allow it, so the message says where they are.
+from_device_result :: (code: s32, procedure: string, records := false) -> Miniaudio_Error {
+    error := from_result(code, procedure);
+    if code != -6 return error; // MA_ACCESS_DENIED
+    error.kind = .DEVICE_FAILED;
+    #if OS == .WINDOWS {
+        if records error.message = tprint("%. Windows' settings may not allow programs to record: see Privacy & security, Microphone, \"Let desktop apps access your microphone\"", error.message);
+    }
+    return error;
 }
 
 flag :: (b: bool) -> s32 { return cast(s32) ifx b then 1 else 0; }

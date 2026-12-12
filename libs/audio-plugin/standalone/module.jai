@@ -125,7 +125,7 @@ parse_options :: (args: [] string, class: *Plugin_Class) -> Standalone_Options, 
                 array_add(*o.sets, value);
             case "--seconds";
                 v, ok, rest := string_to_float64(value);
-                if !ok || rest || v <= 0 return o, tprint("--seconds takes a positive number, not \"%\"", value);
+                if !ok || rest || !is_number(v) || v <= 0 return o, tprint("--seconds takes a positive number, not \"%\"", value);
                 o.seconds = v;
             case;
                 return o, tprint("unknown option \"%\"", a);

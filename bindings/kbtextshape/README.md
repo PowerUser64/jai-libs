@@ -2,6 +2,8 @@
 
 Bindings for [kb_text_shape](https://github.com/JimmyLefevre/kb) 2.33 by Jimmy Lefevre, a single-header C library for Unicode text segmentation and OpenType shaping: it turns a UTF-8 string and your fonts into glyph IDs and positions, the job HarfBuzz does, including ligatures, kerning, Arabic joining, Indic reordering, mark positioning, emoji sequences, bidirectional runs and font fallback. It reads the fonts' OpenType tables itself. It doesn't rasterize, and it doesn't lay out paragraphs. Linked statically, with nothing but libc.
 
+**Don't use packages before 2.33-2:** they can write outside their memory with some texts.
+
 ## Quick start
 
 The archive isn't in git. From the root of this repository, `jaic build.jai -interp -- libs kbtextshape` downloads and checks it, into `lib/`. A [package](../../README.md#packages) already has it.
@@ -140,7 +142,7 @@ None of these are listed in upstream's documented limitations.
 | linux-x64 | Ran: all tests and examples, locally on Jacket 0.44.0 and a source checkout of that time, and in CI, on Jacket 0.45.0 too (integration run 48505388574) |
 | linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI: all tests and examples, against the published archives, which CI built (publish-prebuilts run 47655126377) |
 
-The archives are 560 KB to 800 KB each. The Linux ones were built on Ubuntu 22.04 and need nothing newer than its glibc.
+The archives are 560 KB to 800 KB each. The Linux ones were built on Ubuntu 22.04 and need nothing newer than its glibc. On linux-x64, packages after 2.33-1 also link without libgcc, as the official Jai compiler links: that archive has its own `__popcountdi2`.
 
 ### Using it at compile time
 

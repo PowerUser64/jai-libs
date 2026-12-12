@@ -21,7 +21,7 @@ library_db :: () -> Sqlite_Db {
             (10, 1, 'A1', 2, 5), (11, 1, 'A2', null, 3), (12, 2, 'B1', 1, 4), (13, 1, 'A3', null, 1);
         insert into chapters(id, book, words) values (100, 10, 7), (101, 12, 8), (102, 10, 9);
         insert into reviews(id, book, text) values (1, 10, 'good'), (2, null, 'stray');
-    SQL);
+SQL);
     return db;
 }
 

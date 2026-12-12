@@ -185,6 +185,25 @@ write_param :: (user: *void, param: Param_Info, value: float64) {
     }
 }
 
+// Whether `x` is a number: neither a NaN nor infinite. What a host sends goes through this, or through [clamp_param], before it's
+// used. Written without `<` on purpose: on the official compiler an ordered comparison with a NaN is true beside && and || and after
+// !, and only `x == x` is right everywhere. No context: safe on the audio thread.
+is_number :: inline (x: float64) -> bool #no_context {
+    d := x - x;             // 0, or a NaN for both
+    return d == d;
+}
+
+// Whether a plugin can run at this sample rate: 1 Hz to 10 MHz, far beyond what any host uses. A rate near 0, though a number, gives
+// infinite times.
+is_sample_rate :: inline (rate: float64) -> bool #no_context {
+    return is_number(rate) && rate >= 1 && rate <= 1.0e7;
+}
+
+// Whether a host's tempo is one to pass on, in beats per minute: 0 to 100,000. Hosts stop near 1000.
+is_tempo :: inline (tempo: float64) -> bool #no_context {
+    return is_number(tempo) && tempo >= 0 && tempo <= 1.0e5;
+}
+
 // `value` within the parameter's range, and rounded to a whole number if it's stepped. NaN gives the default.
 clamp_param :: (param: Param_Info, value: float64) -> float64 {
     v := value;
@@ -193,6 +212,21 @@ clamp_param :: (param: Param_Info, value: float64) -> float64 {
     if v > param.max v = param.max;
     if param.flags & .STEPPED v = floor(v + 0.5);
     return v;
+} @UseResult
+
+// A host's ramp for the parameter, from `start` to `end`, at `fraction` of its way. At 0 and 1 it's exactly what the host gave. Between
+// them an infinity counts as the range's end, since a way from or to infinity has no points. With a NaN for an end they're NaNs, so no change.
+// An Audio Unit's ends are float32. They're subtracted as float64 here: in float32 the difference is rounded, which moves some points by a
+// few millionths and makes some ramps miss their end.
+ramp_value :: (param: Param_Info, start: float64, end: float64, fraction: float64) -> float64 #no_context {
+    if fraction <= 0 return start;
+    if fraction >= 1 return end;
+    if !(start == start) return start;
+    if !(end == end) return end;
+    a, b := start, end;
+    if !is_number(a) a = ifx a > 0 then param.max else param.min;
+    if !is_number(b) b = ifx b > 0 then param.max else param.min;
+    return a + (b - a) * fraction;
 } @UseResult
 
 // The value as hosts show it, in temporary storage: "-6.02 dB", "On", an enum's name.
@@ -221,7 +255,7 @@ param_to_text :: (param: Param_Info, value: float64) -> string {
     return number;
 }
 
-// Reads what [param_to_text] writes, or a plain number, with or without the unit. Returns false for text it can't read.
+// Reads what [param_to_text] writes, or a plain number, with or without the unit. Returns false for text it can't read, and for a NaN.
 text_to_param :: (param: Param_Info, text: string) -> float64, ok: bool {
     t := trim(text);
     if param.unit && ends_with(t, param.unit) t = trim(slice(t, 0, t.count - param.unit.count));
@@ -234,6 +268,7 @@ text_to_param :: (param: Param_Info, text: string) -> float64, ok: bool {
     }
     value, ok, rest := string_to_float64(t);
     if !ok || trim(rest) != "" return 0, false;
+    if !(value == value) return 0, false;       // "nan": a NaN is no change, and no text for a value
     return clamp_param(param, value), true;
 }
 
@@ -291,7 +326,7 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
 // Outside the range clamps; NaN gives 0. min gives exactly 0 and max exactly 1. A stepped parameter's value k steps
 // up gives k / steps. Exact inverse of [param_from_normalized], to rounding. No context: safe on the audio thread.
 param_to_normalized :: (p: Param_Info, plain: float64) -> float64 #no_context {
-    if !(p.max > p.min) return 0;
+    if !(p.min == p.min && p.max == p.max && p.min < p.max) return 0;
     v := plain;
     if !(v == v) || v <= p.min return 0;
     if v >= p.max return 1;
@@ -333,8 +368,8 @@ param_scale_error :: (p: Param_Info) -> string {
     if p.scale == .LINEAR return "";
     if p.flags & .STEPPED || p.kind == .INT || p.kind == .BOOL || p.kind == .ENUM
         return tprint("scale=% is for continuous (float) parameters; a stepped one is always linear", to_lower_copy(tprint("%", p.scale)));
-    if p.scale == .LOG && !(p.min > 0) return tprint("scale=log needs min above 0, and min is %", preset_number(p.min));
-    if p.scale == .SKEW && !(p.centre > p.min && p.centre < p.max) return tprint("scale=skew needs centre= strictly between min % and max %, and centre is %", preset_number(p.min), preset_number(p.max), preset_number(p.centre));
+    if p.scale == .LOG && !(p.min == p.min && p.min > 0) return tprint("scale=log needs min above 0, and min is %", preset_number(p.min));
+    if p.scale == .SKEW && (!(p.centre == p.centre) || p.centre <= p.min || p.centre >= p.max) return tprint("scale=skew needs centre= strictly between min % and max %, and centre is %", preset_number(p.min), preset_number(p.max), preset_number(p.centre));
     return "";
 }
 
@@ -348,7 +383,7 @@ nc_pow :: (x: float64, y: float64) -> float64 #no_context { if x <= 0 return 0; 
 
 // Natural log and e^x without a context, for the audio thread: x = m 2^e, atanh series on m.
 nc_log :: (x: float64) -> float64 #no_context {
-    if !(x > 0) return -1.0e308;
+    if !(x == x && x > 0) return -1.0e308;
     bits := (cast(*u64) *x).*;
     e := cast(s64) ((bits >> 52) & 0x7FF) - 1023;
     mb := (bits & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000;
@@ -462,8 +497,8 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
     noted_min, noted_max := param.min, param.max;
     round_to_the_field(*param);
     holder := ifx param.kind == .FLOAT32 then "a float" else "a parameter";
-    assert(is_finite(param.min), "audio-plugin: % has min %, which % can't hold", member.name, preset_number(noted_min), holder);
-    assert(is_finite(param.max), "audio-plugin: % has max %, which % can't hold", member.name, preset_number(noted_max), holder);
+    assert(is_number(param.min), "audio-plugin: % has min %, which % can't hold", member.name, preset_number(noted_min), holder);
+    assert(is_number(param.max), "audio-plugin: % has max %, which % can't hold", member.name, preset_number(noted_max), holder);
     assert(param.min < param.max, "audio-plugin: % has min % and max %; min must be smaller", member.name, preset_number(param.min), preset_number(param.max));
     assert(param.id != 0xFFFF_FFFF, "audio-plugin: % has id 0xFFFFFFFF, which formats reserve to mean none", member.name);
     if has_centre && !has_scale param.scale = .SKEW;
@@ -478,7 +513,7 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
         case .BOOL;    param.default_value = ifx (cast(*bool) default_pointer).* then 1.0 else 0.0;
         case;          param.default_value = cast(float64) read_integer(default_pointer, param.size, param.signed);
     }
-    assert(is_finite(param.default_value), "audio-plugin: % starts at %, which isn't a number a parameter can hold", member.name, preset_number(param.default_value));
+    assert(is_number(param.default_value), "audio-plugin: % starts at %, which isn't a number a parameter can hold", member.name, preset_number(param.default_value));
     assert(param.default_value >= param.min && param.default_value <= param.max, "audio-plugin: % starts at %, outside its range % to %", member.name, preset_number(param.default_value), preset_number(param.min), preset_number(param.max));
     return param;
 }
@@ -500,11 +535,11 @@ check_runtime_param :: (p: Param_Info, struct_size: s64) -> error: string {
         if p.size != 1 && p.size != 2 && p.size != 4 && p.size != 8 return tprint("its size is %; integers are 1, 2, 4 or 8 bytes", p.size);
     }
     if p.offset < 0 || p.offset + p.size > struct_size return tprint("bytes % to % are outside the struct, which is % bytes", p.offset, p.offset + p.size, struct_size);
-    if !is_finite(p.min) || !is_finite(p.max) || !is_finite(p.default_value) {
+    if !is_number(p.min) || !is_number(p.max) || !is_number(p.default_value) {
         return tprint("its min %, max % or default % isn't a number % can hold", preset_number(p.min), preset_number(p.max), preset_number(p.default_value), ifx p.kind == .FLOAT32 then "a float" else "a parameter");
     }
-    if !(p.min < p.max) return tprint("its range % to % is empty", preset_number(p.min), preset_number(p.max));
-    if !(p.default_value >= p.min && p.default_value <= p.max) return tprint("its default % is outside % to %", preset_number(p.default_value), preset_number(p.min), preset_number(p.max));
+    if p.min >= p.max return tprint("its range % to % is empty", preset_number(p.min), preset_number(p.max));
+    if p.default_value < p.min || p.default_value > p.max return tprint("its default % is outside % to %", preset_number(p.default_value), preset_number(p.min), preset_number(p.max));
     if p.kind == .BOOL && (p.min != 0 || p.max != 1) return "a bool's range is 0 to 1";
     if p.kind == .ENUM && p.enum_names.count != cast(int) (p.max - p.min) + 1 return tprint("it has % names for % values", p.enum_names.count, cast(int) (p.max - p.min) + 1);
     if p.flags & .BYPASS && p.kind != .BOOL return "only a bool can be the bypass";

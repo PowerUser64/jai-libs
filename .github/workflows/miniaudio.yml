@@ -2,14 +2,138 @@ name: miniaudio
 on:
   push:
     branches: [trunk, "ci/audio-io"]
-    paths: ["bindings/miniaudio/**", "libs/testkit/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/miniaudio/**", "libs/testkit/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   pull_request:
-    paths: ["bindings/miniaudio/**", "libs/testkit/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
-  workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
+    paths: ["bindings/miniaudio/**", "libs/testkit/**", "tools/**", ".github/workflows/miniaudio.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
+  workflow_dispatch:
+    inputs:
+      platforms: {description: "all, no-macos or linux", default: all}
+      cable: {description: "Only the test with a virtual cable, which needs its maker's page: windows or macos. Off: none", default: none, type: choice, options: [none, windows, macos]}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.cable || 'none' }} # so that an ordinary run and one with a cable don't cancel each other
   cancel-in-progress: true
 jobs:
+  # `cable` is empty for a push or a pull request, and "none" unless it's asked for. Asked for, it's all that runs.
   binding:
+    if: inputs.cable != 'windows' && inputs.cable != 'macos'
     uses: ./.github/workflows/_binding.yml
     with: {lib: miniaudio}
+
+  # The real PulseAudio and ALSA backends, with virtual devices: runners have no others. See bindings/miniaudio/tests/virtual/run.sh.
+  virtual-devices:
+    if: inputs.cable != 'windows' && inputs.cable != 'macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: sudo apt-get update && sudo apt-get install -y pulseaudio pulseaudio-utils libasound2
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs miniaudio
+      - name: Play and record on virtual devices
+        working-directory: bindings/miniaudio
+        shell: bash
+        run: |
+          tests/virtual/run.sh jacket test -E "file(tests/virtual_devices.jai)" 2>&1 | tee out.txt
+          # Outside run.sh these tests are skipped, so a run that skips them must not pass here.
+          if grep -qi skipped out.txt; then echo "::error::tests were skipped"; exit 1; fi
+          for name in $(sed -n 's/^\([a-z_]*\) :: (t: \*Test) {$/\1/p' tests/virtual_devices.jai); do
+            grep -qE "PASS .* $name\$" out.txt || { echo "::error::$name didn't pass"; exit 1; }
+          done
+
+  # WASAPI, DirectSound and WinMM through VB-CABLE by VB-Audio Software, which is donationware: https://vb-audio.com/Cable/. Nothing of it is kept.
+  cable-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.cable == 'windows'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions: {contents: read}
+    defaults: {run: {shell: pwsh}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs miniaudio
+      - name: Install VB-CABLE
+        timeout-minutes: 8
+        run: .github/virtual-cable/install_cable.ps1
+      # The machine starts without permission to record, and that has to be a clear error.
+      - name: Recording is refused
+        timeout-minutes: 5
+        working-directory: bindings/miniaudio
+        env: {MINIAUDIO_CABLE: "refused"}
+        run: |
+          jacket test --no-capture --exact recording_without_permission_is_a_clear_error 2>&1 | Tee-Object refused.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Quiet -Pattern 'PASS .* recording_without_permission_is_a_clear_error' refused.txt)) { Write-Host "::error::the test didn't run"; exit 1 }
+      - name: Let this user's programs record
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: .github/virtual-cable/allow_recording.ps1
+      - name: Play and record through the cable
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        working-directory: bindings/miniaudio
+        env: {MINIAUDIO_CABLE: "yes"}
+        run: |
+          jacket test --no-capture --exact a_cable_gives_back_what_is_played 2>&1 | Tee-Object out.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Select-String -Quiet -Pattern 'PASS .* a_cable_gives_back_what_is_played' out.txt)) { Write-Host "::error::the test didn't run"; exit 1 }
+
+  # Core Audio through BlackHole by Existential Audio, built from its GPL-3.0 source: https://github.com/ExistentialAudio/BlackHole. Nothing of it
+  # is kept. Later steps run after a failure, as each says something by itself.
+  cable-macos:
+    if: github.event_name == 'workflow_dispatch' && inputs.cable == 'macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions: {contents: read}
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs miniaudio
+      - name: Which audio devices are there, and who may record
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          sw_vers
+          csrutil status || true
+          system_profiler SPAudioDataType || true
+          # 2 is yes. Only looked at, not changed.
+          for db in "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "/Library/Application Support/com.apple.TCC/TCC.db"; do
+            echo "$db"
+            sudo sqlite3 -readonly "$db" "select client, auth_value from access where service = 'kTCCServiceMicrophone'" || true
+          done
+      - name: Build and install the cable
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: .github/virtual-cable/build_cable.sh
+      - name: The devices as miniaudio lists them
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        working-directory: bindings/miniaudio
+        run: |
+          system_profiler SPAudioDataType || true
+          jaic examples/list_devices.jai -import_dir .. -exe examples/list_devices.bin && examples/list_devices.bin
+      - name: Play and record through the cable
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        working-directory: bindings/miniaudio
+        env: {MINIAUDIO_CABLE: "yes"}
+        run: |
+          jacket test --no-capture --exact a_cable_gives_back_what_is_played 2>&1 | tee out.txt
+          grep -qE 'PASS .* a_cable_gives_back_what_is_played' out.txt || { echo "::error::the test didn't pass"; exit 1; }
+      - name: What the system says about it
+        if: ${{ failure() }}
+        timeout-minutes: 4
+        run: |
+          ls -l /Library/Audio/Plug-Ins/HAL || true
+          log show --last 15m --style compact --predicate 'process == "coreaudiod" || process == "tccd"' | grep -iE 'jai|cable|microphone|plug-?in|denied' | tail -n 80 || true

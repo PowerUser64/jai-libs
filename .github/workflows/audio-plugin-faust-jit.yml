@@ -5,9 +5,9 @@ name: audio-plugin-faust-jit
 on:
   push:
     branches: [trunk, "ci/demo-faust-jit"]
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -145,3 +145,26 @@ jobs:
       - name: Validate FaustJit.vst3 with Steinberg's validator
         if: ${{ !cancelled() }}
         run: jaic examples/faust_jit/tools/validate.jai -interp -- vst3-validator
+      # What was built and validated above, for trying in a DAW. Only when somebody starts this workflow, so that pushes don't fill the storage. In a tar, as an
+      # artifact's own zip loses the files' permissions.
+      - name: Put together the plugins to try by hand
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        run: |
+          mkdir -p plugins/licenses
+          for p in examples/faust_jit/FaustJit; do
+            for format in clap vst3 component lv2; do
+              if [ -e "$p.$format" ]; then mkdir -p plugins/$format; cp -R "$p.$format" plugins/$format/; fi
+            done
+            test -e "plugins/clap/$(basename "$p").clap"
+            cp -R "$p-licenses" plugins/licenses/
+          done
+          cp ../../LICENSE plugins/licenses/jai-libs-LICENSE
+          cp ../../NOTICE plugins/licenses/jai-libs-NOTICE
+          cp ../../bindings/faust/vendor/LICENSE-faust.txt ../../bindings/faust/vendor/licenses/* plugins/licenses/
+          echo "https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA" > plugins/licenses/source.txt
+          tar -czf plugins.tar.gz plugins
+      - name: Keep them for two weeks
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v4
+        with: {name: "plugins-faust-jit-${{ matrix.plat }}", path: libs/audio-plugin/plugins.tar.gz, if-no-files-found: error, retention-days: 14, compression-level: 0}

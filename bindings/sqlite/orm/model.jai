@@ -9,11 +9,9 @@ Orm_Nullable :: struct(T: Type) {
 }
 
 // An [Orm_Nullable] holding this value.
-some :: (value: $T) -> Orm_Nullable(T) {
-    out: Orm_Nullable(T);
-    out.value = value;
-    out.has_value = true;
-    return out;
+some :: (value: $T, $call := #caller_code) -> Orm_Nullable(T) #expand {
+    #insert #run Json.constant_check_code(type_info(T), call, "some", "value", 0);
+    return nullable_of(value);
 } @UseResult
 
 // The value inside, or `fallback` if it holds none.
@@ -32,10 +30,11 @@ Orm_Id :: struct(Target: Type, Key: Type = s64) {
 operator == :: (a: Orm_Id($T, $K), b: Orm_Id(T, K)) -> bool { return a.value == b.value; }
 
 // The `Orm_Id` of a stored row. With a text key it shares the row's string.
-id_of :: (row: $T) -> Orm_Id(T, #run orm_key_type(T)) #modify { ok, message := orm_id_modify(T); return ok, message; } {
-    out: Orm_Id(T, #run orm_key_type(T));
+id_of :: (row: $T) -> Orm_Id(T, Orm_Key_Of(T).Key) #modify { ok, message := orm_id_modify(T); return ok, message; } {
+    out: Orm_Id(T, Orm_Key_Of(T).Key);
     key := #insert #run tprint("row.%;", single_key_member(T));
-    out.value = cast(type_of(out.value)) key;
+    #if type_of(out.value) == s64 out.value = cast,no_check(s64) key;    // Of a u64, its bits, as they're stored.
+    else                          out.value = cast(string) key;
     return out;
 } @UseResult
 
@@ -53,6 +52,7 @@ Model_Column :: struct {
     auto_key: bool;          // An integer rowid key: 0 means "assign one".
     unique: bool;
     default_sql: string;     // From @default, or empty.
+    default_problem: string; // Why an @default without a value has none.
     db_default: string;      // From @db_default, or empty.
     target: *Type_Info_Struct;    // For Orm_Id(T).
     reference_table: string;
@@ -76,6 +76,7 @@ Value_Class :: enum u8 { NONE; BOOL; INT; FLOAT; TEXT; BLOB; ENUM; FLAGS; ID; SP
 model_columns :: (T: Type) -> [] Model_Column {
     out: [..] Model_Column;
     add_columns(*out, cast(*Type_Info_Struct) T, "", "", 0, false);
+    take_defaults_from_initializers(cast(*Type_Info_Struct) T, out);
     return out;
 } @UseResult
 
@@ -156,8 +157,8 @@ model_problem :: (T: Type) -> string {
                 return tprint("%.% and %.% are both named \"%\" in SQL", info.name, it.member, info.name, other.member, it.name);
             }
         }
-        if it.value_type == type_info(u64) && !note_present(it.notes, "u64_bits") {
-            return tprint("%.%: SQLite integers are signed, so a u64 is stored as its bit pattern and compares wrongly in SQL. Add @u64_bits to accept that, or use s64", info.name, it.member);
+        if it.class == .INT && is_u64(it.value_type) && !note_present(it.notes, "u64_bits") {
+            return tprint("%.%: SQLite integers are signed, so a u64 is stored as its bit pattern, and one of 2^63 or more is a negative number there. Use s64, or add @u64_bits to have it compared with == and != but not ordered or added up", info.name, it.member);
         }
         if note_present(it.notes, "as_text") && it.class != .ENUM && it.class != .FLAGS {
             return tprint("%.%: @as_text needs an enum member", info.name, it.member);
@@ -165,6 +166,7 @@ model_problem :: (T: Type) -> string {
         if note_present(it.notes, "as_text") && it.class == .FLAGS {
             return tprint("%.%: @as_text needs a plain enum, and this is an enum_flags", info.name, it.member);
         }
+        if it.default_problem return tprint("%.%: @default takes the initializer, and %", info.name, it.member, it.default_problem);
         if it.default_sql && it.db_default {
             return tprint("%.%: use @default or @db_default, not both", info.name, it.member);
         }
@@ -407,6 +409,13 @@ schema_sql :: (schema: [] Type, call: Code = #code,null) -> string {
 
 #scope_module
 
+nullable_of :: (value: $T) -> Orm_Nullable(T) {
+    out: Orm_Nullable(T);
+    out.value = value;
+    out.has_value = true;
+    return out;
+}
+
 orm_table_name :: (T: Type) -> string { return table_name(T); }
 
 STRUCT_NOTES :: string.["table", "primary_key", "unique", "index", "without_rowid", "not_strict"];
@@ -450,6 +459,11 @@ orm_key_type :: (T: Type) -> Type {
     return s64;
 }
 
+// The same for a return list, where the official compiler takes no #run.
+Orm_Key_Of :: struct(T: Type) {
+    Key :: #run orm_key_type(T);
+}
+
 single_key_member :: (T: Type) -> string {
     key := single_key(cast(*Type_Info_Struct) T);
     if key.class == .ID return tprint("%.value", key.member);
@@ -460,8 +474,10 @@ single_key_member :: (T: Type) -> string {
 columns_for_checks :: (info: *Type_Info_Struct) -> [] Model_Column {
     if #compile_time {
         for compile_time_columns if it.info == info return it.columns;
+        push_allocator(context.default_allocator);    // Kept for the whole compile, so not in what the caller may release, such as `temp`.
         out: [..] Model_Column;
         add_columns(*out, info, "", "", 0, false);
+        take_defaults_from_initializers(info, out);
         entry: type_of(compile_time_columns[0]);
         entry.info = info;
         entry.columns = out;
@@ -471,6 +487,7 @@ columns_for_checks :: (info: *Type_Info_Struct) -> [] Model_Column {
         out: [..] Model_Column;
         out.allocator = temp;
         add_columns(*out, info, "", "", 0, false,, temp);
+        take_defaults_from_initializers(info, out,, temp);
         return out;
     }
 }
@@ -783,6 +800,90 @@ check_member_notes :: (info: *Type_Info_Struct) -> string {
     return "";
 }
 
+// `@default` with nothing after it: the initializer, as `insert` stores it.
+take_defaults_from_initializers :: (info: *Type_Info_Struct, columns: [] Model_Column) {
+    initial: *u8;
+    for * columns {
+        if !note_present(it.notes, "default") || it.default_sql continue;
+        if !initial {
+            initial = NewArray(info.runtime_size, u8).data;    // No initializer at all means a zeroed struct.
+            if info.initializer info.initializer(initial);
+        }
+        sql, problem := initializer_sql(it, initial + it.offset);    // In temporary storage.
+        it.default_sql     = copy_string(sql);
+        it.default_problem = copy_string(problem);
+    }
+    if initial free(initial);
+}
+
+initializer_sql :: (c: *Model_Column, member: *u8) -> sql: string, problem: string {
+    if c.as_json return "", "what that is as JSON can't be worked out here. Write it, as in @default('[]')";
+    p := member;    // An Orm_Nullable starts with its value.
+    if c.nullable {
+        for (cast(*Type_Info_Struct) c.type).members {
+            if it.name == "value" p = member + it.offset_in_bytes;
+            if it.name == "has_value" && !(cast(*bool) (member + it.offset_in_bytes)).* return "", "this one is empty. A column that may be NULL is NULL without a default";
+        }
+    }
+    t := c.value_type;
+    if t == type_info(Apollo_Time) return tprint("%", to_milliseconds((cast(*Apollo_Time) p).* - APOLLO_TIME_FOR_JAN_1_1970)), "";
+    if c.class == .SPECIAL return "", "what a codec makes of it can't be worked out here. Write it, as in @default('x')";
+    if c.class == .ID t = id_key_type(t);
+    while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
+    if t.type == {
+        case .BOOL;    return ifx (cast(*bool) p).* then "1" else "0", "";
+        case .INTEGER; return tprint("%", stored_integer(p, cast(*Type_Info_Integer) t)), "";
+        case .ENUM;
+            enum_type := cast(*Type_Info_Enum) t;
+            raw := stored_integer(p, enum_type.internal_type);
+            if !c.as_text return tprint("%", raw), "";
+            for enum_type.values if it == raw return tprint("'%'", enum_type.names[it_index]), "";
+            return "", tprint("% is not a value of %, so it has no name to store", raw, type_text(c.value_type));
+        case .FLOAT;
+            value := ifx t.runtime_size == 4 then cast(float64) (cast(*float32) p).* else (cast(*float64) p).*;
+            text, problem := Json.json_text(*value);
+            if problem || text == "null" return "", "SQL has no literal for infinity or NaN";
+            return text, "";
+        case .STRING;
+            text := (cast(*string) p).*;
+            if find_index_from_left(text, 0) >= 0 return "", "SQL has no literal for text with a zero byte";
+            return tprint("'%'", replace(text, "'", "''",, temp)), "";
+        case .ARRAY;
+            bytes: [] u8;
+            array := cast(*Type_Info_Array) t;
+            if array.array_type == .FIXED {
+                bytes.data = p;
+                bytes.count = t.runtime_size;
+            } else {
+                bytes = (cast(*[] u8) p).*;
+            }
+            b: String_Builder;
+            append(*b, "x'");
+            for bytes print_to_builder(*b, "%", formatInt(it, base = 16, minimum_digits = 2));
+            append(*b, "'");
+            return builder_to_string(*b), "";
+    }
+    return "", tprint("a % has no SQL literal", type_text(c.value_type));
+}
+
+// An integer as a column has it: one of 2^63 or more as the s64 of the same bits.
+stored_integer :: (p: *void, t: *Type_Info_Integer) -> s64 {
+    if t.signed {
+        if t.runtime_size == {
+            case 1; return (cast(*s8) p).*;
+            case 2; return (cast(*s16) p).*;
+            case 4; return (cast(*s32) p).*;
+        }
+    } else {
+        if t.runtime_size == {
+            case 1; return (cast(*u8) p).*;
+            case 2; return (cast(*u16) p).*;
+            case 4; return (cast(*u32) p).*;
+        }
+    }
+    return (cast(*s64) p).*;
+}
+
 // Compares a literal @default with the Jai initializer, so the two can't silently disagree.
 default_mismatch :: (info: *Type_Info_Struct, c: Model_Column) -> string {
     if !c.default_sql || c.nullable return "";
@@ -794,10 +895,24 @@ default_mismatch :: (info: *Type_Info_Struct, c: Model_Column) -> string {
     a.type = c.value_type;
     a.value_pointer = buffer.data + c.offset;
     t := c.value_type;
+    if t == type_info(Apollo_Time) {
+        time := (cast(*Apollo_Time) a.value_pointer).*;
+        text := tprint("%", to_milliseconds(time - APOLLO_TIME_FOR_JAN_1_1970));
+        if text == c.default_sql return "";
+        hint := ifx c.default_sql == "0" then ". For 1970, write `= APOLLO_TIME_FOR_JAN_1_1970` in the struct. An Apollo_Time without an initializer is the moon landing" else "";
+        return tprint("%.%: initializer is % in milliseconds since 1970, as `insert` stores it, but @default says %", info.name, c.member, text, tprint("%1%2", c.default_sql, hint));
+    }
     while t.type == .VARIANT t = (cast(*Type_Info_Variant) t).variant_of;
     if t.type == {
+        case .ENUM;
+            enum_type := cast(*Type_Info_Enum) t;
+            expected := tprint("%", stored_integer(a.value_pointer, enum_type.internal_type));
+            if c.as_text {
+                for enum_type.values if tprint("%", it) == expected { expected = tprint("'%'", enum_type.names[it_index]); break; }
+            }
+            if expected != c.default_sql return tprint("%.%: initializer is stored as % but @default says %", info.name, c.member, expected, c.default_sql);
         case .INTEGER;
-            text := tprint("%", a);
+            text := tprint("%", stored_integer(a.value_pointer, cast(*Type_Info_Integer) t));
             if text != c.default_sql return tprint("%.%: initializer is % but @default says %", info.name, c.member, text, c.default_sql);
         case .BOOL;
             value := (cast(*bool) a.value_pointer).*;
@@ -807,7 +922,11 @@ default_mismatch :: (info: *Type_Info_Struct, c: Model_Column) -> string {
         case .FLOAT;
             expected := ifx t.runtime_size == 4 then cast(float64) (cast(*float32) a.value_pointer).* else (cast(*float64) a.value_pointer).*;
             parsed, ok := string_to_float64(c.default_sql);
-            if !ok || !(parsed == expected) return tprint("%.%: initializer is % but @default says %", info.name, c.member, expected, c.default_sql);
+            // Two conditions, as either may be a NaN: on the official compiler `a != b` beside `||` is false with one (official compiler probe report, round 12,
+            // 2026-12-12, linux-x64), and `!(a == b)` as the whole condition is right (round 11).
+            DIFFERS :: "%.%: initializer is % but @default says %";
+            if !ok                   return tprint(DIFFERS, info.name, c.member, expected, c.default_sql);
+            if !(parsed == expected) return tprint(DIFFERS, info.name, c.member, expected, c.default_sql);
         case .STRING;
             value := (cast(*string) a.value_pointer).*;
             quoted := tprint("'%'", replace(value, "'", "''",, temp));

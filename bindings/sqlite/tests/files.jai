@@ -172,9 +172,14 @@ unicode_round_trips :: (t: *Test) {
     expect_equal(exec(db, "insert into 表 values (?)", "こんにちは").kind, Sqlite_Error_Kind.NONE);
     expect_equal(query_value(db, string, "select 名前 from 表",, temp), "こんにちは");
 
-    Row :: struct { 名前: string; }
-    row := query_row(db, Row, "select 名前 from 表",, temp);
-    expect_equal(row.名前, "こんにちは");
+    // A member with such a name only exists with Jacket: the official compiler has ASCII names, so it mustn't see this.
+    #if #exists(BUILD_OS) {
+        #insert #string JAI
+            Row :: struct { 名前: string; }
+            row := query_row(db, Row, "select 名前 from 表",, temp);
+            expect_equal(row.名前, "こんにちは");
+JAI;
+    }
 
     // Error messages carry it too.
     err := exec(db, "select * from 無い");

@@ -413,12 +413,12 @@ bind :: (s: Sqlite_Stmt, index: int, value: float64) -> Sqlite_Error {
 
 // Binds a copy of a string, as TEXT.
 bind :: (s: Sqlite_Stmt, index: int, value: string) -> Sqlite_Error {
-    return bind_text(s, index, value, C.TRANSIENT);
+    return bind_text(s, index, value, C.TRANSIENT());
 }
 
 // Binds a copy of some bytes, as a BLOB.
 bind :: (s: Sqlite_Stmt, index: int, value: [] u8) -> Sqlite_Error {
-    return bind_blob(s, index, value, C.TRANSIENT);
+    return bind_blob(s, index, value, C.TRANSIENT());
 }
 
 // Binds true as 1 and false as 0.
@@ -491,18 +491,18 @@ bind :: (s: Sqlite_Stmt, name: string, value: float64) -> Sqlite_Error {
 
 // Binds text without copying. `value` must stay valid until that parameter is rebound or the statement is closed.
 bind_static :: (s: Sqlite_Stmt, index: int, value: string) -> Sqlite_Error {
-    return bind_text(s, index, value, C.STATIC);
+    return bind_text(s, index, value, C.STATIC());
 }
 
 // Binds a blob without copying. `value` must stay valid until that parameter is rebound or the statement is closed.
 bind_static :: (s: Sqlite_Stmt, index: int, value: [] u8) -> Sqlite_Error {
-    return bind_blob(s, index, value, C.STATIC);
+    return bind_blob(s, index, value, C.STATIC());
 }
 
 // Binds a vector without copying, for bulk inserts. `value` must stay valid until that parameter is rebound or the
 // statement is closed.
 bind_static :: (s: Sqlite_Stmt, index: int, value: [] float32) -> Sqlite_Error {
-    return bind_blob(s, index, vector_bytes(value), C.STATIC);
+    return bind_blob(s, index, vector_bytes(value), C.STATIC());
 }
 
 // Binds a blob of `count` zero bytes, to be filled in later with [blob_open].
@@ -671,6 +671,7 @@ is_null :: (s: Sqlite_Stmt, index: int) -> bool {
 // A string or [] u8 is borrowed from SQLite, valid until the next step, reset or close. `copy_string` to keep it.
 column :: (s: Sqlite_Stmt, index: int, $T: Type) -> T
 #modify { ok, message := column_modify(T, "column"); return ok, message; } {
+    KIND :: #run type_info(T).type;
     i := cast(s32) index;
     #if T == string {
         p := C.column_text(s.handle, i);
@@ -692,7 +693,7 @@ column :: (s: Sqlite_Stmt, index: int, $T: Type) -> T
         return out;
     } else #if T == bool {
         return C.column_int64(s.handle, i) != 0;
-    } else #if type_info(T).type == .FLOAT {
+    } else #if KIND == .FLOAT {
         return cast(T) C.column_double(s.handle, i);
     } else {
         return cast,no_check(T) C.column_int64(s.handle, i);
@@ -1388,7 +1389,8 @@ free_owned :: (type: *Type_Info, p: *void) {
 // a table is laid out is the Hash_Table module's business, so these go through its procedures, which takes the type while
 // compiling. Anything without a table goes to the two above.
 own_any :: (p: *$T) {
-    #if #run !has_table(type_info(T)) {
+    HAS_TABLE :: #run has_table(type_info(T));
+    #if !HAS_TABLE {
         own(type_info(T), p);
     } else #if #run is_string_table(type_info(T)) {
         owned: T;
@@ -1428,7 +1430,8 @@ own_any :: (p: *$T) {
 }
 
 free_any :: (p: *$T) {
-    #if #run !has_table(type_info(T)) {
+    HAS_TABLE :: #run has_table(type_info(T));
+    #if !HAS_TABLE {
         free_owned(type_info(T), p);
     } else #if #run is_string_table(type_info(T)) {
         for * value, key: p {
@@ -1600,7 +1603,7 @@ bind_any :: (s: Sqlite_Stmt, index: int, a: Any) -> Sqlite_Error {
                 }
                 if info.element_type == type_info(u8) return bind(s, index, view);
                 view.count *= size_of(float32);    // Each float is four bytes of the blob.
-                return bind_blob(s, index, view, C.TRANSIENT);
+                return bind_blob(s, index, view, C.TRANSIENT());
             }
         case .POINTER;
             if !(cast(**void) p).* return bind(s, index, SQL_NULL);
@@ -1761,6 +1764,7 @@ function_type_name :: (type: *Type_Info) -> string {
 }
 
 argument :: (v: *C.value, $T: Type) -> T {
+    KIND :: #run type_info(T).type;
     #if T == string {
         p := C.value_text(v);
         return to_string(p, C.value_bytes(v));
@@ -1781,7 +1785,7 @@ argument :: (v: *C.value, $T: Type) -> T {
         return out;
     } else #if T == bool {
         return C.value_int64(v) != 0;
-    } else #if type_info(T).type == .FLOAT {
+    } else #if KIND == .FLOAT {
         return cast(T) C.value_double(v);
     } else {
         return cast,no_check(T) C.value_int64(v);
@@ -1794,11 +1798,11 @@ set_result :: (ctx: *C._context, value: bool)    { C.result_int64(ctx, ifx value
 set_result :: (ctx: *C._context, value: Sql_Null) { C.result_null(ctx); }
 set_result :: (ctx: *C._context, value: string) {
     data := ifx value.count then value.data else *EMPTY_BYTE;
-    C.result_text64(ctx, data, cast(u64) value.count, C.TRANSIENT, C.UTF8);
+    C.result_text64(ctx, data, cast(u64) value.count, C.TRANSIENT(), C.UTF8);
 }
 set_result :: (ctx: *C._context, value: [] u8) {
     data := ifx value.count then value.data else *EMPTY_BYTE;
-    C.result_blob64(ctx, data, cast(u64) value.count, C.TRANSIENT);
+    C.result_blob64(ctx, data, cast(u64) value.count, C.TRANSIENT());
 }
 set_result :: (ctx: *C._context, value: Sqlite_Value) {
     if value.type == {
@@ -1920,7 +1924,7 @@ log_trampoline :: (user: *void, code: s32, message: *u8) #c_call {
         context.logger_data = log_target_data;
         info: Log_Info;
         kind := code & 0xff;
-        info.common_flags = ifx kind == C.NOTICE then Log_Flags.VERBOSE_ONLY else ifx kind == C.WARNING then Log_Flags.WARNING else .ERROR;
+        info.common_flags = ifx kind == C.NOTICE then Log_Flags.VERBOSE_ONLY else ifx kind == C.WARNING then Log_Flags.WARNING else Log_Flags.ERROR;
         log_target(to_string(message), log_target_data, info);
     });
 }
