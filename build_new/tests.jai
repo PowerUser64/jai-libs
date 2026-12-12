@@ -34,7 +34,7 @@ test_library :: (l: Library) {
     found := 0;
     for folders_with_tests(l) found += test_folder(l, it);
     if !found fail(what, "no tests were found");
-    not_yet(tprint("examples in the doc comments of %", l.name), "only `jacket test` compiles and runs those", 0);
+    test_doc_examples(l);
 }
 
 // The library's folder, and those of modules inside it that have tests of their own, such as bindings/sqlite/orm.
@@ -141,6 +141,8 @@ test_folder :: (l: Library, folder: string) -> int {
     }
     return found;
 }
+
+#scope_export
 
 // A test that's ready to run.
 Planned :: struct {

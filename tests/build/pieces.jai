@@ -1,4 +1,5 @@
-// Checks what build_new/ reads and decides about tests: the first line of a program that is one, a test's notes, and what the build and its test runner tell each other:
+// Checks what build_new/ reads and decides about tests: the first line of a program that is one, a test's notes, the examples in doc comments, and what the build and its test
+// runner tell each other:
 //     jaic tests/build/pieces.jai
 //
 // It works at compile time, as the build does, and the compile fails if a check does. Nothing is started, stopped or written.
@@ -10,6 +11,7 @@
 #load "../../build_new/program_header.jai";
 #load "../../build_new/test_notes.jai";
 #load "../../build_new/test_jobs.jai";
+#load "../../build_new/doc_examples.jai";
 
 #run {
     set_build_options_dc(.{do_output = false});
@@ -17,6 +19,7 @@
     notes();
     job_texts();
     ended_texts();
+    examples();
     print("DONE pieces: % checks, % failed\n", checks, failures);
     if failures compiler_report("checks failed");
 }
@@ -108,6 +111,74 @@ ended_texts :: () {
     results, told = .{}, .{};
     first := text_of_ended(1, two);
     check(!read_ended(cut(text, 0, first.count + 20), results, told) && told[1] && !told[0], "a runner that was stopped: what it had told counts");
+}
+
+EXAMPLES :: #string END
+// A module.
+//
+// ```jai
+// a := one();
+//
+//     indented := 2;
+// ```
+//
+// ```
+// not Jai
+// ```
+#import "Basic";
+
+// ```jai,no_run
+// b();
+// ```
+// ```c
+// int c;
+// ```
+// ```jai, ignore
+// d();
+// ```
+f :: () { x := "// ```jai"; }
+    // ```jai
+    // not at the start of a line
+    // ```
+// ```jai,frobnicate
+// e();
+// ```
+// ```jai
+// cut off
+g :: () {}
+// ```jai
+// never ends
+END
+
+examples :: () {
+    all := doc_examples_in(EXAMPLES);
+    lines: [..] int;
+    for all array_add(*lines, it.line);
+    wanted := int.[3, 14, 20, 27, 30, 33];
+    same := lines.count == wanted.count;
+    if same for wanted if lines[it_index] != it same = false;
+    check(same, "where the examples are: %", lines);
+    if !same return;
+    check(all[0].code.count == 3 && all[0].code[0] == "a := one();" && all[0].code[1] == "" && all[0].code[2] == "    indented := 2;" && !all[0].options.count && !all[0].problem.count, "the first: %", all[0]);
+    check(all[1].options.count == 1 && all[1].options[0] == "no_run" && all[2].options[0] == "ignore" && !all[1].problem.count && !all[2].problem.count, "what comes after jai");
+    check(holds(all[3].problem, "`frobnicate`") && holds(all[4].problem, "its comment ends") && holds(all[5].problem, "the file ends"), "what's wrong with the others: %, %, %", all[3].problem, all[4].problem, all[5].problem);
+    check(doc_examples_in("").count == 0 && doc_examples_in("// ```jai\r\n// x();\r\n// ```\r\n")[0].code[0] == "x();", "no text, and Windows' line ends");
+
+    // Each line stays where it was, so that the compiler's messages name it.
+    e: Doc_Example;
+    e.line = 4;
+    for string.["#import \"Math\";  // why", "x := sqrt(4.0);", "assert(x == 2);"] array_add(*e.code, it);
+    text := lines_of(text_of_doc_example(e, "lib/part"));
+    check(text[0] == "" && text[1] == "" && text[2] == "" && text[4] == "" && text[5] == "x := sqrt(4.0);" && text[6] == "assert(x == 2);" && text[7] == "}" && text[8] == "#import \"Math\";  // why", "a body: %", text);
+    check(holds(text[3], "#import \"Basic\"; #import \"lib/part\";") && ends(text[3], "jai_libs_example :: (t: *Jai_Libs_Testing.Test) {"), "what comes before it: %", text[3]);
+    e.code.count = 0;
+    for string.["#import \"lib/part\";", "main :: () {", "    f();", "}"] array_add(*e.code, it);
+    text = lines_of(text_of_doc_example(e, "lib/part"));
+    check(holds(text[3], "#import \"Basic\";") && !holds(text[3], "lib/part") && text[4] == e.code[0] && text[5] == "main :: () {" && text[7] == "}" && holds(text[8], "{ main(); }"), "one with a main, which imports the library itself: %", text);
+
+    program := text_of_doc_program(string.["a.jai", "", "c.jai"], bool.[true, true, false]);
+    check(holds(program, "Doc_0 :: #import,file \"a.jai\";") && holds(program, "if name == \"0\" Jai_Libs_Testing.testing_example(Doc_0.jai_libs_example);") && !holds(program, "Doc_1"), "the program with them: %", program);
+    check(holds(program, "if name == \"not run\" Doc_2.jai_libs_example(null);") && !holds(program, "name == \"2\""), "one that's only type-checked is named in it, and never run: %", program);
 }
 
 main :: () {}

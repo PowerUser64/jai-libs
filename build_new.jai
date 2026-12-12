@@ -26,7 +26,7 @@
 // How it went is in .build/results/<command>-<library>.txt too, whose last line starts with DONE if the run got to its end. Check for that as well
 // as the exit code: build_new/results.jai says why.
 //
-// Not here yet, and said plainly when asked for: building archives from source, examples in doc comments, tests that start a compiler (all of libs/audio-plugin's), and the combined programs.
+// Not here yet, and said plainly when asked for: building archives from source, tests that start a compiler (all of libs/audio-plugin's), and the combined programs.
 // libs/shell is paused by the user, and refused.
 #import "Basic";
 #import "Compiler";
@@ -53,6 +53,8 @@ else               #load "build_new/owned_posix.jai";
 #load "build_new/tests.jai";
 #load "build_new/program_header.jai";
 #load "build_new/programs.jai";
+#load "build_new/doc_examples.jai";
+#load "build_new/doc_tests.jai";
 #load "build_new/rejections.jai";
 #load "build_new/generator.jai";
 #load "build_new/generate.jai";

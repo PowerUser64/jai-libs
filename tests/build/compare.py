@@ -6,7 +6,8 @@ For each library: `libs` (which downloads), `imports`, `examples` and `test`, ea
 A binding with a generator also does `generate <library> check`.
 `rejections` follows for a library with programs that must not compile, in parts, each part's reasons checked by check_rejections.
 Then `jacket test`, as the old build runs it. Every @test procedure and every such program must be in both, with the same result, but for those the new
-build says it can't run yet (LATER). Only examples in doc comments aren't compared. It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
+build says it can't run yet (LATER). Examples in doc comments are compared by file and line. The new build also runs those
+in comments that document nothing, such as the one at the top of a file that module.jai loads. They're counted, and must pass. It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter
@@ -92,6 +93,8 @@ def compare(library):
     for line in lines:
         m = re.match(r"(PASS|FAIL|SKIP) program (\S+)\.jai(:|$)", line)
         if m: new[program_key(library, folder, m[2])] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
+        m = re.match(r"(PASS|FAIL|SKIP) doc example (\S+:\d+)(:|$)", line)
+        if m: new["doc", m[2]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
     new.update(rejections(library, folder))
     # On linux-x64 what comes out has to be what's in git. Elsewhere, it has to compile.
     if (folder / "tools" / "generate.jai").exists(): new_build("generate", library, "check")
@@ -105,11 +108,14 @@ def compare(library):
         if e.get("type") != "test" or e["event"] in ("started", "slow"): continue
         kinds[e["kind"]] += 1
         if e["kind"] in ("test", "golden", "compile_fail"): old[key(library, e["name"])] = e["event"]
+        if e["kind"] == "doc": old["doc", f"{Path(e['file']).resolve().relative_to(REPO).as_posix()}:{e['line']}"] = "skipped" if e["event"] == "ignored" else e["event"]
+    more = [k for k, v in new.items() if k[0] == "doc" and k not in old and v == "passed"]
+    for k in more: del new[k]
     differ = {k: (old.get(k), new.get(k)) for k in old.keys() | new.keys() if old.get(k) != new.get(k) and new.get(k) != "later"}
     later = sorted(k[1] for k, v in new.items() if v == "later")
     same = sum(1 for k in old if old[k] == new.get(k))
     ok = old and not differ
-    print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same; only the old build ran {kinds['doc']} doc examples; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
+    print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same, {kinds['doc']} of them doc examples; {len(more)} more doc examples that only the new build runs; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
     if not ok:
         wrong.append(f"{library} compared")
         print(f"old, new: {differ}\n{p.stderr.decode(errors='replace')[-3000:]}", flush=True)

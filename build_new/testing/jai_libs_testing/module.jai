@@ -172,6 +172,16 @@ testing_run :: (body: (t: *Test)) {
     exit(0);
 }
 
+// The same for an example of a doc comment. It may leak memory, as an example shows what it's about and not all that a program would do.
+testing_example :: (body: (t: *Test)) {
+    inner := context;
+    push_context inner { body(*top); }
+    run_cleanups(*top);
+    print("\n%1%2\n", mark, result_text());
+    if failures exit(1);
+    exit(0);
+}
+
 // Runs a @compile_time test, in #run, and gives its result as text for [testing_replay]. It ends nothing: that would end the compiler.
 testing_at_compile_time :: (name: string, body: (t: *Test)) -> string {
     own_allocator = context.allocator;
