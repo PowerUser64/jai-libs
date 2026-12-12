@@ -292,7 +292,6 @@ list_probes :: (here: string) {
     // Round 10: what the new build (build_new.jai) depends on.
     add("run_parallel");
     add("run_openat");
-    add("ws_intermediate_path");
     add("header_filename");
     add("thread_run_command");
     add("ws_output_to_open_folder");

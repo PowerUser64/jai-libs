@@ -54,13 +54,13 @@ exact_number :: (text: string) -> s64 {
     return value;
 }
 
-// The group to signal, and why not if it may not be. `member_group` is the group that the shell, which the child started, is in now, or -1.
+// The group to signal, and why not if it may not be. `member_group` is the group that the second shell is in now, or -1.
 group_to_signal :: (text: string, member_group: s64, own: Own) -> id: s64, reason: string {
     id := exact_number(text);
     if id < 0 return 0, "the file isn't exactly a process ID";
     reason := refusal(id, own);
     if reason.count return 0, reason;
-    if member_group != id return 0, "the shell that the child started isn't running in that group";
+    if member_group != id return 0, "the shell that was started there isn't running in that group";
     return id, "";
 }
 
@@ -89,8 +89,9 @@ main :: () {
             me := our_getpid();
             if our_setpgid(0, 0) != 0 || our_getpgid(0) != me return;
             write_entire_file(args[2], tprint("%", formatInt(me)));
-            // A shell that says its ID, and would leave a file behind after 3 seconds. This program waits for it.
-            run_command("sh", "-c", tprint("echo $$ > '%1.shell'; sleep 3; echo late > '%1.late'", args[2]));
+            // A shell that starts another and waits. The second says its ID, and would leave a file behind after 3 seconds. Whatever ends this program or the first
+            // shell, as Jacket's run_command does, doesn't reach the second: only the group's signal does.
+            run_command("sh", "-c", tprint("sh -c 'echo $$ > \"%1.shell\"; sleep 3; echo late > \"%1.late\"' & wait", args[2]));
             return;
         }
         print("FAIL %: the program stopped before reporting (a later line replaces this one)\n", ID);

@@ -503,7 +503,6 @@ Prepared, not yet run on the official compiler. `ROUND.txt` names the probes thi
 | --- | --- | --- | --- | --- |
 | `ws_nested` | A workspace inside a workspace, with its object folders made first. | build.jai calls `build_plugin` itself. | PASS |  |
 | `ws_memory` | Resident memory of one compiler run before and after 1, 10, 20 and 40 small programs. | It sets how many programs one run may compile. | INFO: 250, 537, 727, 764, 810 MB |  |
-| `ws_intermediate_path` | `options.intermediate_path` names the object files' folder for a workspace. | The folders are made beside the sources. | PASS: built; 0 files left in the folder |  |
 | `insert_scope_call_semicolon` | `HOLE := #insert,scope(call) "least;";` | The next form. | PASS |  |
 | `insert_scope_call_semicolon_parens` | `HOLE := (#insert,scope(call) "least;");` | The next form. | PASS |  |
 | `insert_scope_call_parens_inside` | `HOLE := #insert,scope(call) "(least)";` | The next form. | PASS |  |
