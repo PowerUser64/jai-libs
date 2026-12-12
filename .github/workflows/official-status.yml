@@ -3,7 +3,7 @@
 name: official-status
 on:
   push:
-    branches: [trunk, "ci/translate-release"]
+    branches: [trunk, "ci/translate-release", "ci/status-round9", "ci/generators"]
     paths: ["bindings/**", "libs/**", "ports/**", "tools/**", "docs/OFFICIAL_STATUS.md", ".github/workflows/official-status.yml", ".github/actions/**"]
   pull_request:
     paths: ["bindings/**", "libs/**", "ports/**", "tools/**", "docs/OFFICIAL_STATUS.md", ".github/workflows/official-status.yml", ".github/actions/**"]
