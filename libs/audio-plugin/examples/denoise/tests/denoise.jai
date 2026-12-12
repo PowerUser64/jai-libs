@@ -19,6 +19,7 @@
 #import "vst3";
 #import "rnnoise";
 #load "../../../tests/helper/near.jai";
+#load "../../../tests/helper/built.jai";
 
 ID :: "org.jai-libs.audio-plugin.denoise";
 MIX :: 1;
@@ -39,6 +40,7 @@ here :: () -> string {
 }
 
 build :: () {
+    if built_by_the_build("build", tprint("%/Denoise", here())) return;
     root := tprint("%/../..", here()); // libs/audio-plugin
     result, out, err := run_command("jaic", "examples/denoise/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
     assert(result.exit_code == 0, "building the example failed:\n%\n%", out, err);

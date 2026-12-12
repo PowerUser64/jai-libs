@@ -2,5 +2,6 @@
 run = []
 compile = []
 needs = ["audio-unit", "clap", "dsp", "font", "lv2", "miniaudio", "vst3"]
+tests_need = ["examples/gain/build", "tests/probe/build", "examples/faust_lowpass/build", "examples/synth/build", "tests/param_scales/build", "examples/faust_reverb/build", "tests/latency/build", "tests/lv2_runtime/build", "tests/features/build", "tests/features/storm/build", "tests/features/clash/build", "tests/features/resizing/build", "tests/features/presets/build", "tests/features/presets/many/build", "tests/features/presets/names/build", "tests/probe/allocates", "tests/probe/allocates_vst3", "standalone/tests/gain/build", "standalone/tests/keys/build"]
 version = "0.1.0-3"
 license = "MIT"

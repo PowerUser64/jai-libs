@@ -244,7 +244,7 @@ nothing_asked :: (here: string) -> string {
 }
 
 // Libraries whose own code starts a compiler, so this can't build them yet.
-BUILT_WITH_A_COMPILER :: string.["libs/audio-plugin"];
+BUILT_WITH_A_COMPILER :: string.[];
 
 // The libraries that a command is for, when these were named, or why it's refused. `libs` takes any number, and none means all that aren't paused. Everything else takes one.
 which_libraries :: (command: string, names: [] string) -> these: [..] Library, refusal: string {
