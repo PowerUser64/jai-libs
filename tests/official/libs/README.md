@@ -21,7 +21,7 @@ itself fails if one is neither tried nor in `left_out.txt`. The report has a SKI
 ## Put the kit together
 
 ```sh
-bash tests/official/libs/assemble.sh [--rebuilt <folder>] <commit> <new folder>     # about @SIZE@
+bash tests/official/libs/assemble.sh [--rebuilt <folder>] <commit> <new folder>     # about 366 MB: 154 MB of it models, 135 MB the archives of faust and llvm-faust
 bash tests/official/assemble_round.sh <commit> <new folder>    # the probes in ROUND.txt
 ```
 
