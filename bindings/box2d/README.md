@@ -123,6 +123,14 @@ C.Body_UpdateMassFromShapes((cast(*C.BodyId) *body).*);
 
 Names drop the `b2` prefix: `b2Body_GetPosition` is `C.Body_GetPosition`, and `b2Vec2` is `Vector2`.
 
+**Changed after 3.2.0-1: callbacks.** The raw module declared every callback parameter, and the four callback fields of `WorldDef`, as a pointer to a procedure variable (`*C.OverlapResultCallbackFcn`), where C has a function pointer. Passing a pointer to a variable, as that asked for, crashed. They're now `C.OverlapResultCallbackFcn` and so on, and the task given to `enqueueTask` is a `C.TaskCallbackFcn` to call as it is. If you use `C`:
+
+- Code that passed `xx my_callback` still works. Drop the `xx`, so that the compiler checks the procedure's type.
+- Code that passed `*my_callback_variable` has to pass `my_callback_variable`.
+- Code that cast `task` before calling it can drop the cast.
+
+Code that uses only this module's own procedures doesn't change.
+
 ### Compile time
 
 The archive is linked `,no_dll`, and no shared build is provided, so `#run` can't call Box2D. It can never silently load a system `libbox2d` instead.
