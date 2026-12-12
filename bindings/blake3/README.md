@@ -94,7 +94,7 @@ Without that file, `#run` gives a clear error, and can't silently load a system 
 
 ## Platforms
 
-Archives for all five platforms are published in this repository's release `blake3-1.8.9-2`. The tests and the example ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574. Linux packages after 1.8.9-2 also link without libgcc, as the official Jai compiler links: the archive has its own `__popcountdi2`.
+Archives for all five platforms are published in this repository's release `blake3-1.8.9-3`. The tests and the example ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574. Linux packages after 1.8.9-2 also link without libgcc, as the official Jai compiler links: the archive has its own `__popcountdi2`.
 
 ## Maintainers
 
