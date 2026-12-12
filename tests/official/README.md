@@ -552,14 +552,31 @@ In `#run` every one was right, and the NaN's bits were right everywhere. So `!(x
 
 ### Round 9: comparisons with a NaN as conditions
 
-Prepared, not yet run on the official compiler. Round 8 tried `!=` as an `if` condition, and the ordered comparisons only as values.
+Official compiler, round 9, 2026-12-12, linux-x64. Round 8 tried `!=` as an `if` condition, and the ordered comparisons only as values.
 
 | Probe | Asks | Jacket 0.45.0 | Official |
 | --- | --- | --- | --- |
-| `nan_condition_and_or` | are ordered comparisons with a NaN false on each side of && and || in an `if`? | PASS |  |
-| `nan_condition_if` | is an ordered comparison with a NaN false as an `if` condition? (As a value, round 8 found it true.) | PASS |  |
-| `nan_condition_ifx_while` | is an ordered comparison with a NaN false as the condition of ifx and of while? | PASS |  |
-| `nan_condition_not` | is `if !(x > 0)` taken for a NaN? This is how the libraries refuse one in a setting. | PASS |  |
+| `nan_condition_and_or` | are ordered comparisons with a NaN false on each side of && and || in an `if`? | PASS | FAIL: true in all four places |
+| `nan_condition_if` | is an ordered comparison with a NaN false as an `if` condition? (As a value, round 8 found it true.) | PASS | PASS |
+| `nan_condition_ifx_while` | is an ordered comparison with a NaN false as the condition of ifx and of while? | PASS | PASS |
+| `nan_condition_not` | is `if !(x > 0)` taken for a NaN? This is how the libraries refuse one in a setting. | PASS | FAIL: `!(x > 0)` is false |
+
+### Round 10: what the new build depends on
+
+Prepared, not yet run on the official compiler. They come from the author of `build_new.jai`. Each stands alone.
+
+| Probe | Asks | Jacket 0.45.0 | Official |
+| --- | --- | --- | --- |
+| `run_parallel` | can `#run` start several programs with `create_process` and look at each in turn? Decides whether tests run in parallel from `#run`, or from a compiled runner. | PASS |  |
+| `run_openat` | do `openat`, `mkdirat`, `renameat`, `unlinkat`, `readdir` and `flock`, by `#foreign`, work in `#run`? The build writes, moves and deletes through open folders with them. | PASS |  |
+| `ws_intermediate_path` | do a workspace's object files go to `intermediate_path`, if that folder exists? | PASS |  |
+| `header_filename` | does `get_filename` name the file of a procedure header in `Message_Typechecked`? The build tells its own `@test` procedures by it. | PASS |  |
+| `thread_run_command` | can a compiled program call `run_command` from several threads at once? Only needed if `run_parallel` fails. | PASS |  |
+| `ws_output_to_open_folder` | can a workspace write to `/proc/<pid>/fd/<n>`? | PASS |  |
+| `run_links` | do `readlink`, `realpath`, `symlink` and `unlink`, by `#foreign`, work in `#run`? | PASS |  |
+| `process_group` | can a program lead a process group, and be ended with all that it started? | PASS |  |
+| `tracking_allocator` | does an allocator of ours in the context see a test's allocations, and does `context.stack_trace` name the line? | PASS |  |
+| `return_invoker_nested` | does `return,invoker` through two macros end the right procedure, with its defers? | PASS |  |
 
 ## Reading the results
 

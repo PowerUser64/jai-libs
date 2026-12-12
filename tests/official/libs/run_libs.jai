@@ -417,6 +417,14 @@ ask_questions :: () {
             setup := cut(it, 10, it.count - 10);
             if setup == {
                 case "another version on the import path"; import_path = tprint("%/other", folder);
+                case "an identical copy on the import path"; import_path = tprint("%/modules", folder);
+                case "a file c.jai on the import path";      import_path = tprint("%/single", folder);
+                case "its own folder on the import path";    import_path = tprint("%/deps", own);
+                case "a link on the import path";
+                    make_folder(tprint("%/links", own));
+                    import_path = tprint("%/links", own);
+                    linked := run_command("ln", "-s", tprint("%/modules/trial_raw", folder), tprint("%/trial_raw", import_path));
+                    if linked.exit_code != 0 fail("kit: couldn't make a link for question %", id);
                 // From .out/work/<label>/, where the compiler is started.
                 case "relative import path"; import_path = "../../../questions/modules";
                 case "modules beside";

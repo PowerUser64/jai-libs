@@ -117,7 +117,7 @@ chebyshev_edges_have_the_designed_gain :: (t: *Test) {
         // The stopband never rises above -45 dB.
         for i: 0..99 {
             f := fc * i / 100;
-            if !assert_that(magnitude_db(c2, f, rate), at_most(-45 + 1.0e-9)) print("order %: % dB at % Hz\n", order, magnitude_db(c2, f, rate), f);
+            if !assert_that(magnitude_db(c2, f, rate), at_most(cast(float64) -45 + 1.0e-9)) print("order %: % dB at % Hz\n", order, magnitude_db(c2, f, rate), f);
         }
     }
 } @test

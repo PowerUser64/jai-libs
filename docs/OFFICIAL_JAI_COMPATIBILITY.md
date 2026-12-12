@@ -817,6 +817,17 @@ All **verified (official compiler library trial report, round 9, 2026-12-12, lin
   one that `#exists` asks about. An import under a name, in the same place, is fine (question `raw_compiler_passes_type`).
 - **59.** With `sodium_lib :: C.sodium_lib;`, data declared `#elsewhere sodium_lib "symbol"`: "Internal compiler error: library_ident on this procedure did not resolve to a library!" **Inferred:** it's the second name. With a library declared in the same file it works (round 2, `diff_elsewhere_data`).
 - **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named.
+  blake3, box2d and kbtextshape now hold their own (`tools/compat_popcount.c`). That isn't in a published package yet. Four libraries are left, each a task of its own. This is what their published linux-x64 archives
+  take from libgcc and its unwinder, by their undefined symbols that neither libc nor libm has:
+
+  | Library | From libgcc | From the unwinder |
+  | --- | --- | --- |
+  | git2 | `__udivti3` | |
+  | ffmpeg | `__divmodti4` `__divti3` `__modti3` `__udivti3` `__umodti3` | |
+  | faust | `__muldc3` `__popcountdi2` `__udivmodti4` `__udivti3` | `__register_frame` `__deregister_frame`, and `_Unwind_` with `Backtrace` `DeleteException` `GetDataRelBase` `GetIP` `GetIPInfo` `GetLanguageSpecificData` `GetRegionStart` `GetTextRelBase` `RaiseException` `Resume` `Resume_or_Rethrow` `SetGR` `SetIP` |
+  | llvm-faust | as faust, without `__muldc3` | as faust |
+
+  The first two want a few procedures of 128-bit arithmetic. The other two throw C++ exceptions, so they want a whole unwinder, such as libgcc_eh or LLVM's libunwind, in the archive or named for the linker.
 
 ### 61. Module assembly: AVOID
 

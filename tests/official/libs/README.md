@@ -4,13 +4,13 @@ The probes in `tests/official/` ask one question each. This kit takes the projec
 compiler that runs it: whether its module type-checks, whether its examples compile, link and run, and whether each of its tests passes. It
 needs no network and no Jacket.
 
-`libraries.txt` names the libraries of the present round, round 9, the most wanted first. Rounds 6 to 8 had sherpa-onnx, midi, ebur128 and blake3, and
-the bindings generator: see their commits, below.
+`libraries.txt` names the libraries of the present round, round 10, the most wanted first. Round 9 had the same ones without audio-plugin, and tree-sitter, which now waits
+for a regex library of our own. Rounds 6 to 8 had sherpa-onnx, midi, ebur128 and blake3, and the bindings generator: see their commits, below.
 
 ## Put the kit together
 
 ```sh
-bash tests/official/libs/assemble.sh <commit> <new folder>     # about 122 MB: 75 MB of it Whisper's model, 34 MB archives
+bash tests/official/libs/assemble.sh [--rebuilt <folder>] <commit> <new folder>     # about 122 MB: 75 MB of it Whisper's model, 34 MB archives
 bash tests/official/assemble_round.sh <commit> <new folder>    # the probes in ROUND.txt
 ```
 
@@ -18,13 +18,15 @@ The same commit gives the same files. What isn't in the repository is downloaded
 model out. `licenses/NOTICE.txt`, which the script writes, says where each part comes from and under which terms.
 
 The compiled files are the static archives this project publishes, each packed on its own with neutral headers. The script stops if one asks for an
-executable stack.
+executable stack. `rebuilt_archives.txt` names those that aren't published yet, with their checksums and how they were built. They come from the folder given with
+`--rebuilt`, and `archives/FROM.txt` and `licenses/NOTICE.txt` say NOT PUBLISHED beside each. Empty that file when they're published.
 
 ## Run it
 
 ```sh
 jai run_libs.jai - base         # the questions and the kit's check of itself; Jacket's compiler is called jaic
 jai run_libs.jai - zstd         # one library
+jai run_libs.jai - audio-plugin # the plugin stage
 ```
 
 It works at compile time, starts the running compiler again for each thing it compiles, and starts each test in a process of its own. It writes only
@@ -41,8 +43,12 @@ project's own text: names and places in its own files, names of C symbols, exit 
 `.out/messages/`, one file per failure, and may quote the official library: redact them before showing them to anyone who may not see it.
 
 **kit.** The tests use Jacket's `Extensions/Testing`. `testing/module.jai` is a small module of our own with the procedures they call, put on the import path under that
-name, which the official compiler finds (rounds 7 and 8). `stubs/` does the same for `Extensions/Environment`, and for `Extensions/Regex`, which tree-sitter's module imports: that
-one refuses every pattern, so what uses `#match?` fails. The kit then checks itself, with 15 tests that end in each way a test can.
+name, which the official compiler finds (rounds 7 and 8). `stubs/` does the same for `Extensions/Environment`. The kit then checks itself, with tests that end in each way a test can.
+
+**NaN.** On the official compiler an ordered comparison with a NaN is true, except as the whole condition of an `if`, `while` or `ifx` (rounds 8 and 9). So `expect(error < 0.01)` can't fail with a NaN there, and until round 10
+`expect_near` couldn't either: 57 passes of round 9 rested on it. Now `expect_near` does, and so does `assert_that(error, less_than(0.01))`, which Jacket's module has too, with `at_most`, `greater_than` and `at_least`. The
+libraries' tests use that for floats. `nan_blind.jai` finds tests that a NaN would pass by the old way: there are none in this kit, so no pass needs to be counted apart. It can't see a NaN that's lost before
+it gets to a check, as in `max`. The kit's check of itself has 11 tests of NaNs that must fail, and says how `expect(a < b)` behaves.
 
 **Each library**, in this order:
 
@@ -54,10 +60,12 @@ one refuses every pattern, so what uses `#match?` fails. The kit then checks its
 | `x tests` | The files of `tests/` are one program, as Jacket has them. If that doesn't compile, each file is tried with only the ones it needs. |
 | `x tests: name` | That test failed: the place and the first failed check, or how its process ended. |
 
-**The raw module.** A binding imports its raw module by file, and tells users to write `#import "zstd/c"`, which the official compiler takes for another module with other types (round 6).
-The kit's copies are written with `C :: #import "zstd/c";` in the library too. Where a program that uses the raw module then doesn't compile, it's tried with a public name for it. The line `raw module` at the end of each
-library says what worked. blake3 and ggml are also tried with `#import,dir "c"`, and with a search of the import path. The questions `raw_*` ask the same of libraries of a few lines, and whether each form still works where the library is imported
-by its folder: `file`, `name`, `dir`, `dot` (`./c`), `absolute`, `find` and `compiler` are the forms. No library's committed code was changed for this.
+**The raw module.** A program that writes `#import "zstd/c"` has to get the module that the library uses, or their types differ on the official compiler. Each binding's `raw.jai` imports it by name if the import path has the same file,
+and by file otherwise. The kit runs that as committed. The line `raw module` at the end of each library counts the programs that use it. The questions `raw_*` use the same file in a library of a few lines, which `assemble.sh` compares with the
+bindings' own: whether a handle passes to the program's import; with a relative import path; with a folder `modules` beside the program; imported by its folder; and that with another version on the import path. On Jacket the import path
+that a program can read lacks what `-import_dir` gave, so there it goes by file, and by file and by name are one module. Round 9 tried other forms, and one like this, which compared no files.
+
+**Time.** A test gets 60 seconds, and 15 in the plugin stage. After two tests of a program that don't end, the rest of that program is skipped. A request's `run_libs.sh` limits each library as a whole.
 
 Not run: examples in doc comments, tests that must end by an assertion (`@should_fail`), checks for leaks, and tests that need more than one library of the project's.
 

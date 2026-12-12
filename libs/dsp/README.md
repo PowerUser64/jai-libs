@@ -203,6 +203,7 @@ procedures (`fft`, `convolve_fft`, `stft`, `welch_psd`, `mfcc`, ...) allocate th
 
 **`Dsp_Complex`.** Jacket 0.45's `Math` has no complex type, and the official compiler's has one called `Complex`, so a library's own needs another name
 there. `Complex(T)` still works on Jacket, as another name for `Dsp_Complex(T)`. `Complex32` and `Complex64` are the two types it makes.
+**Code for both compilers should write `Dsp_Complex(T)`, `Complex32` or `Complex64`.** On the official compiler `Complex` isn't this library's.
 
 **Oversampling, measured.** What's asked for is delivered: each stage's design is measured and
 redone until its stopband meets `attenuation_db`, because Kaiser's formulas alone fall up to 10 dB short on the
