@@ -336,7 +336,7 @@ A compile-check proves little about linking or ABI. A platform only counts as wo
   ```
 - **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` takes this input too, and so does `consumer`, for its `submodule` job: anything but `all`, or `-f submodule_only=true`, also skips its long `consumer` job. With `-f platforms=no-macos -f long=true` that one runs too, as a release starts it.
 
-A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
+A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. A job that needs one by itself, and starts only where `_platforms.yml` chose macOS or by hand, has its line allowed in [check.py](../.github/mac-names/check.py), with the reason. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
 
 ## Conventions
 
