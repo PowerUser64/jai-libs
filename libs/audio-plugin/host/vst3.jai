@@ -467,6 +467,7 @@ process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [
         if t.recording context_.state |= cast(u32) F.kRecording;
         if t.looping context_.state |= cast(u32) F.kCycleActive;
         if t.looping && !t.no_cycle context_.state |= cast(u32) F.kCycleValid;
+        if !(t.context_rate == 0) context_.sampleRate = t.context_rate;
         context_.tempo = t.tempo;
         context_.projectTimeMusic = t.beats;
         context_.projectTimeSamples = cast(s64) (t.seconds * s.sample_rate + 0.5);

@@ -136,6 +136,7 @@ deactivate :: (instance: *Plugin_Instance) {
 // Asks for parameter `index` to become `value`. The audio thread applies it at its next block, or at once if the
 // instance isn't active. [param_value] gives the new value straight away.
 request_param :: (instance: *Plugin_Instance, index: int, value: float64) {
+    if !(value == value) return;        // a NaN is no change, as in deliver_event
     v := clamp_param(instance.class.params[index], value);
     slot := *instance.values[index];
     atomic_store(*slot.requested, to_bits(v));
@@ -308,6 +309,7 @@ deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Proc
     value := event.value;
     if event.kind == .PARAM {
         if event.param_index < 0 || event.param_index >= instance.class.params.count return;
+        if !(value == value) return;    // a NaN is no change, in every format
         param := instance.class.params[event.param_index];
         value = clamp_param(param, value);
         write_param(instance.user, param, value);
@@ -316,10 +318,17 @@ deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Proc
     if instance.class.handle_event {
         e := event.*;
         e.time = 0;
-        // A host's NaN or infinity stops here: a note comes with velocity 0, since losing a note off would leave it sounding,
-        // an expression is dropped, and a parameter's value is the clamped one that was just written.
-        if !is_number(e.note.velocity) e.note.velocity = 0;
-        if e.kind == .NOTE_EXPRESSION && !is_number(e.value) return;
+        // What a host sends stays in the ranges events.jai gives. Without a number for its velocity a note comes with 0, since
+        // losing a note off would leave it sounding; an expression without one is dropped. A parameter's value is the clamped one
+        // that was just written.
+        e.note.velocity = ifx is_number(e.note.velocity) then clamp(e.note.velocity, 0, 1) else 0.0;
+        if e.kind == .NOTE_EXPRESSION {
+            if !is_number(value) return;
+            low, high := 0.0, 1.0;
+            if e.expression == .VOLUME high = 4;
+            if e.expression == .TUNING { low = -120; high = 120; }
+            value = clamp(value, low, high);
+        }
         e.value = value;
         none: Process_Block;
         none.sample_rate = instance.sample_rate;
