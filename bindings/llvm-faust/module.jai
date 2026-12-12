@@ -1026,7 +1026,8 @@ llvm_jit_create :: () -> Llvm_Jit, error: string {
     jit.llvm_context = C.ContextCreate();
     C.ContextSetDiagnosticHandler(jit.llvm_context, null, *jit_context_tag);
     jit.safe_context = C.OrcCreateNewThreadSafeContextFromLLVMContext(jit.llvm_context);
-    add_runtime_helpers(jit);
+    error = add_runtime_helpers(jit);
+    if error { close(*jit); return .{}, error; }
     return jit, "";
 } @Opens
 

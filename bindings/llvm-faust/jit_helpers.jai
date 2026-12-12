@@ -1,83 +1,76 @@
 // What code that the JIT compiles can call of GCC's runtime. On Linux only: elsewhere the JIT finds the system's. Loaded by module.jai. See c/runtime_helpers.jai.
 #scope_file
 #import "Basic";
-#import "String";
 
 #scope_module
 
-// Asked when compiled code needs a name that the program's own modules and jit_define_symbol don't have. It's asked before the JIT looks into the running program.
-add_runtime_helpers :: (jit: Llvm_Jit) {
+// What compiled code can't find anywhere else. A name is looked for in the program's own modules and what jit_define_symbol was given first, at any time, as this all goes into
+// the library of the JIT that's searched after those, where it also looks into the running program.
+add_runtime_helpers :: (jit: Llvm_Jit) -> error: string {
     #if OS == .LINUX {
-        generator := C.OrcCreateCustomCAPIDefinitionGenerator(find_runtime_helpers, jit.handle, null);
-        C.OrcJITDylibAddGenerator(C.OrcLLJITGetMainJITDylib(jit.handle), generator);
+        library := C.OrcExecutionSessionGetJITDylibByName(C.OrcLLJITGetExecutionSession(jit.handle), "<Process Symbols>");
+        if !library return "llvm-faust.llvm_jit_create: this LLVM's JIT has no library for the running program's symbols";
+        C.OrcJITDylibAddGenerator(library, C.OrcCreateCustomCAPIDefinitionGenerator(find_runtime_helpers, null, null));
+        // The unwinder has to be the archive's, also in a program that has the system's: only the archive's is told about compiled code.
+        for name: string.["_Unwind_Resume", "__gcc_personality_v0"] {
+            error := llvm_take_error(define_address(library, C.OrcLLJITMangleAndIntern(jit.handle, name.data), C.runtime_helper(name)));
+            if error return error;
+        }
+        #if CPU == .X64 {
+            // In the JIT's own context, whose lock keeps two threads from compiling at the same time. It's compiled when something asks for one of them.
+            m, error := parse_ir(jit.llvm_context, HELPERS_IR);
+            if error return error;
+            error = llvm_take_error(C.OrcLLJITAddLLVMIRModule(jit.handle, library, C.OrcCreateNewThreadSafeModule(m, jit.safe_context)));
+            if error return error;
+        }
     }
+    return "";
 }
 
 #if OS == .LINUX {
 
 #scope_file
 
-// LLVM calls this, from whichever thread looks something up, and for one lookup of a JIT at a time.
-find_runtime_helpers :: (generator: C.OrcDefinitionGeneratorRef, handle: *void, state: *C.OrcLookupStateRef, kind: C.OrcLookupKind, library: C.OrcJITDylibRef,
+// LLVM calls this for names that it hasn't found, from whichever thread looks something up, and for one lookup of a JIT at a time.
+find_runtime_helpers :: (generator: C.OrcDefinitionGeneratorRef, data: *void, state: *C.OrcLookupStateRef, kind: C.OrcLookupKind, library: C.OrcJITDylibRef,
                          flags: C.OrcJITDylibLookupFlags, names: C.OrcCLookupSet, count: u64) -> C.ErrorRef #c_call {
     error: C.ErrorRef;
     new_context: #Context;
     push_context new_context {
-        in_ir := false;
         for 0..cast(int) count - 1 {
             entry := names[it].Name;
             name := to_string(C.OrcSymbolStringPoolEntryStr(entry));
             if name.count < 2 || name[0] != #char "_" continue;
             address := C.runtime_helper(name);
-            if address {
-                pair: C.OrcCSymbolMapPair;
-                pair.Name = entry;
-                C.OrcRetainSymbolStringPoolEntry(entry);   // OrcAbsoluteSymbols takes a reference over
-                pair.Sym.Address = cast(u64) address;
-                pair.Sym.Flags.GenericFlags = xx (C.JITSymbolGenericFlags.JITSymbolGenericFlagsExported | .JITSymbolGenericFlagsCallable);
-                unit := C.OrcAbsoluteSymbols(*pair, 1);
-                error = C.OrcJITDylibDefine(library, unit);
-                if error { C.OrcDisposeMaterializationUnit(unit); break; }
-            } else if is_in_ir(name) in_ir = true;
+            if !address continue;
+            C.OrcRetainSymbolStringPoolEntry(entry);   // define_address takes a reference over
+            error = define_address(library, entry, address);
+            if error break;
         }
-        if !error && in_ir error = add_ir_helpers(cast(C.OrcLLJITRef) handle, library);
     }
     return error;
 }
 
-// Compiled with the program that needs one of them. Weak, so that a program's own procedure of the same name stays.
-add_ir_helpers :: (jit: C.OrcLLJITRef, library: C.OrcJITDylibRef) -> C.ErrorRef {
-    llvm := C.ContextCreate();
-    safe := C.OrcCreateNewThreadSafeContextFromLLVMContext(llvm);   // `llvm` is its now
-    defer C.OrcDisposeThreadSafeContext(safe);                      // the module keeps what it needs
-    buffer := C.CreateMemoryBufferWithMemoryRangeCopy(HELPERS_IR.data, cast(u64) HELPERS_IR.count, "jai runtime helpers");
-    m: C.ModuleRef;
-    message: *u8;
-    if C.ParseIRInContext(llvm, buffer, *m, *message) {
-        defer C.DisposeMessage(message);
-        return C.CreateStringError(message);
-    }
-    return C.OrcLLJITAddLLVMIRModule(jit, library, C.OrcCreateNewThreadSafeModule(m, safe));
+define_address :: (library: C.OrcJITDylibRef, name: C.OrcSymbolStringPoolEntryRef, address: *void) -> C.ErrorRef {
+    pair: C.OrcCSymbolMapPair;
+    pair.Name = name;
+    pair.Sym.Address = cast(u64) address;
+    pair.Sym.Flags.GenericFlags = xx (C.JITSymbolGenericFlags.JITSymbolGenericFlagsExported | .JITSymbolGenericFlagsCallable);
+    unit := C.OrcAbsoluteSymbols(*pair, 1);
+    error := C.OrcJITDylibDefine(library, unit);
+    if error C.OrcDisposeMaterializationUnit(unit);
+    return error;
 }
 
-is_in_ir :: (name: string) -> bool {
-    for IR_NAMES if it == name return true;
-    return false;
-}
-
-// Conversions of 16-bit floating point numbers that LLVM can call and GCC 11's libgcc.a doesn't have. The half ones are x64's: arm64 has instructions for them, or the
-// archive has them. They're in LLVM's own language because Jai has no type for half, bfloat, x86_fp80 and fp128, so it can't take or return one.
+// Conversions of 16-bit floating point numbers that LLVM can call and GCC 11's libgcc.a doesn't have. They're for x64: arm64 has instructions for them, or
+// the archive has them. They're in LLVM's own language because Jai has no type for half, bfloat, x86_fp80 and fp128, so it can't take or return one.
 // From a longer format they go through a float that's rounded to odd: the exact value, or its neighbour whose last bit is set. Rounding that to 16 bits is as good as
 // rounding once, as the float has more than two bits to spare.
 #if CPU == .X64 {
-    IR_NAMES :: string.["__truncsfbf2", "__truncdfbf2", "__trunctfbf2", "__extendhfsf2", "__truncsfhf2", "__truncxfbf2", "__truncdfhf2", "__trunctfhf2", "__truncxfhf2", "__extendhftf2", "__extendhfxf2", "__fixhfti", "__fixunshfti", "__floattihf", "__floatuntihf"];
-} else {
-    IR_NAMES :: string.["__truncsfbf2", "__truncdfbf2", "__trunctfbf2"];
-}
 
-HELPERS_FOR_ALL :: #string END
+HELPERS_IR :: #string END
 declare float @llvm.fabs.f32(float)
-define weak bfloat @__truncsfbf2(float %x) {
+define bfloat @__truncsfbf2(float %x) {
   %b = bitcast float %x to i32
   %nan = fcmp uno float %x, %x
   %high = lshr i32 %b, 16
@@ -127,21 +120,17 @@ define internal float @odd_tf(fp128 %x) {
   %o = bitcast i32 %r to float
   ret float %o
 }
-define weak bfloat @__truncdfbf2(double %x) {
+define bfloat @__truncdfbf2(double %x) {
   %f = call float @odd_df(double %x)
   %r = call bfloat @__truncsfbf2(float %f)
   ret bfloat %r
 }
-define weak bfloat @__trunctfbf2(fp128 %x) {
+define bfloat @__trunctfbf2(fp128 %x) {
   %f = call float @odd_tf(fp128 %x)
   %r = call bfloat @__truncsfbf2(float %f)
   ret bfloat %r
 }
-END
-
-#if CPU == .X64 {
-    HELPERS_FOR_X64 :: #string END
-define weak float @__extendhfsf2(half %x) {
+define float @__extendhfsf2(half %x) {
   %h = bitcast half %x to i16
   %b = zext i16 %h to i32
   %s1 = and i32 %b, 32768
@@ -164,7 +153,7 @@ define weak float @__extendhfsf2(half %x) {
   %o = bitcast i32 %v3 to float
   ret float %o
 }
-define weak half @__truncsfhf2(float %x) {
+define half @__truncsfhf2(float %x) {
   %b = bitcast float %x to i32
   %s1 = lshr i32 %b, 16
   %sign = and i32 %s1, 32768
@@ -216,47 +205,47 @@ define internal float @odd_xf(x86_fp80 %x) {
   %o = bitcast i32 %r to float
   ret float %o
 }
-define weak bfloat @__truncxfbf2(x86_fp80 %x) {
+define bfloat @__truncxfbf2(x86_fp80 %x) {
   %f = call float @odd_xf(x86_fp80 %x)
   %r = call bfloat @__truncsfbf2(float %f)
   ret bfloat %r
 }
-define weak half @__truncdfhf2(double %x) {
+define half @__truncdfhf2(double %x) {
   %f = call float @odd_df(double %x)
   %r = call half @__truncsfhf2(float %f)
   ret half %r
 }
-define weak half @__trunctfhf2(fp128 %x) {
+define half @__trunctfhf2(fp128 %x) {
   %f = call float @odd_tf(fp128 %x)
   %r = call half @__truncsfhf2(float %f)
   ret half %r
 }
-define weak half @__truncxfhf2(x86_fp80 %x) {
+define half @__truncxfhf2(x86_fp80 %x) {
   %f = call float @odd_xf(x86_fp80 %x)
   %r = call half @__truncsfhf2(float %f)
   ret half %r
 }
-define weak fp128 @__extendhftf2(half %x) {
+define fp128 @__extendhftf2(half %x) {
   %f = call float @__extendhfsf2(half %x)
   %r = fpext float %f to fp128
   ret fp128 %r
 }
-define weak x86_fp80 @__extendhfxf2(half %x) {
+define x86_fp80 @__extendhfxf2(half %x) {
   %f = call float @__extendhfsf2(half %x)
   %r = fpext float %f to x86_fp80
   ret x86_fp80 %r
 }
-define weak i128 @__fixhfti(half %x) {
+define i128 @__fixhfti(half %x) {
   %f = call float @__extendhfsf2(half %x)
   %r = fptosi float %f to i128
   ret i128 %r
 }
-define weak i128 @__fixunshfti(half %x) {
+define i128 @__fixunshfti(half %x) {
   %f = call float @__extendhfsf2(half %x)
   %r = fptoui float %f to i128
   ret i128 %r
 }
-define weak half @__floattihf(i128 %x) {
+define half @__floattihf(i128 %x) {
   %big = icmp sgt i128 %x, 131072
   %small = icmp slt i128 %x, -131072
   %v1 = select i1 %big, i128 131072, i128 %x
@@ -266,7 +255,7 @@ define weak half @__floattihf(i128 %x) {
   %r = call half @__truncsfhf2(float %f)
   ret half %r
 }
-define weak half @__floatuntihf(i128 %x) {
+define half @__floatuntihf(i128 %x) {
   %big = icmp ugt i128 %x, 131072
   %v = select i1 %big, i128 131072, i128 %x
   %i = trunc i128 %v to i32
@@ -275,9 +264,7 @@ define weak half @__floatuntihf(i128 %x) {
   ret half %r
 }
 END
-    HELPERS_IR :: #run join(HELPERS_FOR_ALL, HELPERS_FOR_X64);
-} else {
-    HELPERS_IR :: HELPERS_FOR_ALL;
-}
+
+} // x64
 
 } // Linux
