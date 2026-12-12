@@ -524,7 +524,7 @@ copy_input :: (limit: int) {
     WriteFile :: (h: *void, buffer: *void, count: u32, wrote: *u32, overlapped: *void) -> s32 #foreign kernel32;
     TerminateProcess :: (h: *void, code: u32) -> s32 #foreign kernel32;
 
-    write_nothing :: () { wrote: u32; WriteFile(GetStdHandle(cast,no_check(u32) -11), "".data, 0, *wrote, null); }
+    write_nothing :: () { wrote: u32; if !WriteFile(GetStdHandle(cast,no_check(u32) -11), "x".data, 0, *wrote, null) fail("a write of no bytes failed"); }
 
     read_input :: (buffer: *u8, count: int) -> int {
         got: u32;
