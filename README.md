@@ -56,9 +56,11 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 
 For the libraries in `libs/`, add `-import_dir jai-libs/libs`. Leave out `ports/` unless you want the GPL port. Your program holds only what it imports.
 
+Each library's page has an example, its API, and its limits. You can also use a [package](#packages) without cloning, or a [submodule](#the-repository-in-your-project).
+
 ### With only the official compiler
 
-`build.jai` needs Jacket, so download the compiled part yourself, into the place where `build.jai` would put it. On Linux x64:
+`build.jai` needs Jacket, so download the compiled part yourself, check it, and unpack it into the place where `build.jai` would put it. On Linux x64:
 
 ```sh
 git clone https://github.com/PowerUser64/jai-libs.git
@@ -67,7 +69,9 @@ git clone https://github.com/PowerUser64/jai-libs.git
 ```sh
 library=zstd
 version=$(grep '^version' jai-libs/bindings/$library/jai-libs.toml | cut -d'"' -f2)
-curl -fL https://github.com/PowerUser64/jai-libs/releases/download/$library-$version/$library-linux-x64.tar.gz | tar -xz -C jai-libs/bindings $library/lib
+file=$library-linux-x64.tar.gz
+curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/$library-$version/$file
+grep $file jai-libs/bindings/$library/tools/prebuilts.sha256 | sha256sum -c && tar -xzf $file -C jai-libs/bindings $library/lib
 ```
 
 Save the same `main.jai` beside `jai-libs/`, and compile it with `jai`:
@@ -79,8 +83,6 @@ jai main.jai -import_dir jai-libs/bindings -exe main && ./main
 - **These steps are tested with Jacket in the official compiler's place,** and not with that compiler itself. What works there [differs by library](#official-compiler).
 - **Libraries written in Jai alone** need only the repository: everything in `libs/` but audio-plugin, which needs miniaudio, and staffpad-timestretch, clap, lv2, vst3 and audio-unit.
 - **If a library needs others,** `needs` in its `jai-libs.toml` names them. Do the same for each that has a compiled part.
-
-Each library's page has an example, its API, and its limits. You can also use a [package](#packages) without cloning, or a [submodule](#the-repository-in-your-project).
 
 ## Libraries
 
@@ -269,7 +271,7 @@ The submodule's commit fixes each library's version. `git submodule add` takes t
 
 If the compiler doesn't find a module such as `blake3`, the folder `jai-libs/` may be empty: run `git submodule update --init`.
 
-**After each change of commit, get the compiled parts again,** with `libs` below, or as [with only the official compiler](#with-only-the-official-compiler). Nothing tells you when they're too old. Read the `CHANGELOG.md` of the libraries that you use, if they have one.
+**After each change of commit, get the compiled parts again,** with `libs` below, or as [with only the official compiler](#with-only-the-official-compiler). Nothing tells you when they're too old. **`libs` doesn't replace a part that you downloaded by hand or built yourself.** Delete the library's `lib/` folder first, such as `jai-libs/bindings/zstd/lib`. Read the `CHANGELOG.md` of the libraries that you use, if they have one.
 
 ```sh
 jaic jai-libs/build.jai -interp -- <command> [library...] [option...]
