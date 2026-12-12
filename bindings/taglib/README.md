@@ -33,7 +33,7 @@ main :: () {
 }
 ```
 
-**Saving can destroy a file's audio in this version, while `save` reports success:** when the tags grow and the disk has no room for that; in fragmented MP4/M4A files that store absolute positions, with any amount of room; and in some files whose extension is wrong, such as an M4A named .mp3. Don't call `save` twice on one open MP4 or Matroska file. Close it and open it again. Work on copies until the next version.
+**Versions up to 2.3.2-2 could destroy a file's audio while `save` reported success.** Use a later one. What can still go wrong is under [Writing to people's files](#writing-to-peoples-files).
 
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
@@ -84,7 +84,7 @@ Everything from `#import "taglib"`. The doc comments in [module.jai](module.jai)
 | `pictures(file)` | Embedded pictures: `data`, `mime_type`, `description`, `picture_type`; `array_free` releases them |
 | `add_picture`, `set_pictures`, `remove_pictures(*file)`, `remove_pictures(*file, .FRONT_COVER)` | Change them |
 | `audio_properties(file)` | `length_ms`, `bitrate_kbps`, `sample_rate`, `channels`, `bits_per_sample` |
-| `save(*file)` | Writes the changes. **It can destroy the audio and report success:** see the warning below the first example |
+| `save(*file)` | Writes the changes, or fails and leaves the file as it was |
 | `bytes(file)` | The bytes of a file opened from memory, with what `save` wrote |
 | `taglib_version()` | "2.3.2" |
 
@@ -140,15 +140,25 @@ All of them have the basic tag, the property map, pictures and audio properties,
 
 TagLib's own file stream doesn't check whether a write worked: on a full disk, a tag that grew could push the audio along and lose its end, and the save still reported success. Here TagLib writes through a stream of ours, [tools/edit_stream.h](tools/edit_stream.h), which notes the changes and puts them into the file once TagLib has finished:
 
-- **No room:** the room that the file grows by is written first. If there isn't enough, `save` fails with `.IO`, and the file is as it was. Once there's room, the same `save` works.
-- **A write that fails later,** for any reason: everything already done is undone, and `save` fails. Should undoing fail as well, the error says that the file is damaged.
-- **What TagLib got wrong:** what it's about to write is opened again first. If that isn't the same format with the same texts, nothing is written.
+- **No room:** the room that the file grows by is written first. If there isn't enough, `save` fails with `.IO`, and the file is as it was.
+- **A write that fails later,** for any reason: everything already done is undone, and `save` fails. Should undoing fail as well, the error says that the file may be damaged.
+- **What TagLib got wrong:** before anything is written, the result is opened again and has to hold the same texts and pictures. [tools/layout_check.h](tools/layout_check.h) then looks at it without TagLib: all of the audio has to be there, byte for byte, and where the file says it is, and the structure around it has to be sound, in every format.
+- **What's too large for a format,** such as a picture over 16 MB in a FLAC or a title of 40,000 letters in a WMA, is `.REJECTED`, with nothing written.
 - **The wrong extension:** the contents decide. An M4A called `.mp3` is an MP4, and a picture called `.mp3` is `.UNSUPPORTED_FORMAT`.
-- **A file that something else has changed** since it was opened isn't written to.
+- **A file that something else has changed, replaced or deleted** since it was opened isn't written to. Open it again then.
 
-The file is changed in place, so its links, owner, permissions and attributes stay. The price is that a crash or a power cut in the middle of a save can still break the file. Full disks were tried on tmpfs. On file systems that write changed data to a new place (btrfs, ZFS, APFS), a full disk was not tried.
+After a failure the changes are still set, so `save` can be called again, once there's room or with something smaller.
 
-Some faults of TagLib 2.3.2 are worked around in [tools/taglib_shim.cpp](tools/taglib_shim.cpp), where each is described. The worst: saving an MP4 twice through one handle broke it, fragmented MP4s with absolute positions lost their audio, and tags were put into the middle of a Matroska file with FLAC in it.
+The file is changed in place, so its links, owner, permissions and attributes stay. The price is that **a crash or a power cut in the middle of a save can still break the file.**
+
+Other limits:
+
+- **Full disks** were tried on tmpfs. On file systems that write changed data to a new place (btrfs, ZFS, APFS), a full disk was not tried.
+- **MP4 files of nearly 4 GB** whose tables have 32 bits are refused if the tags would move the audio past 4 GB.
+- **WAV and AIFF files** are refused with `.INVALID_FILE` if they don't say how long their audio is, as when a recorder has crashed, or if they end with something that isn't a chunk, such as an ID3v1 tag.
+- **An Ogg file that's already damaged,** with something else between its pages, can play worse after a save. All of its audio is kept, but TagLib numbers only the pages before the damage anew.
+
+Some faults of TagLib 2.3.2 are worked around in [tools/taglib_shim.cpp](tools/taglib_shim.cpp), where each is described. The worst: saving an MP4 twice through one handle broke it, fragmented MP4s with absolute positions lost their audio, and tags were put into the middle of a Matroska file with FLAC in it. Some titles and pictures gave Matroska files a size that means "unknown".
 
 ## Platforms
 
@@ -165,8 +175,8 @@ Some faults of TagLib 2.3.2 are worked around in [tools/taglib_shim.cpp](tools/t
 
 - **Reading:** the tags, the picture and the audio properties, against what went in.
 - **Writing:** a long title with letters from everywhere, several artists, a small and a 70 KB picture, then short tags, then none, and again, on disk, through a new handle each time and through one that stays open. [tests/containers.jai](tests/containers.jai) reads the result without TagLib. It checks sizes, Ogg's checksums and page numbers, and the places that MP4 and Matroska files store of their own parts, and that the audio is the same bytes as before.
-- **What must not happen:** wrong names, files cut off at 19 places, read-only files, no room to grow (a limit on file sizes, on Linux and macOS), and two handles on one file.
-- **The stream,** whenever the archive is built, on every platform: [tools/edit_stream_test.cpp](tools/edit_stream_test.cpp) makes every write of 800 saves fail in turn, and then the undo's writes too.
+- **What must not happen:** wrong names, files cut off at 19 places, read-only files, no room to grow and other tags after that (a limit on file sizes, on Linux and macOS), things that are too large, broken WAVs, positions past 4 GB, a second stream in an Ogg file, and a file that something else changes or replaces.
+- **The stream and the check,** whenever the archive is built, on every platform: [tools/edit_stream_test.cpp](tools/edit_stream_test.cpp) makes every write of 800 saves fail in turn, and then the undo's writes too. [tools/layout_check_test.cpp](tools/layout_check_test.cpp) changes, takes out and puts in a byte of audio in 18 files.
 - **By other programs,** by hand on linux-x64: `test_files.py check` had FFmpeg 9.1 and mutagen 1.48.1 read 54 files that this binding wrote. FFmpeg found the same audio packets at the same times, or for Monkey's Audio and Musepack, the bytes before the tag were the same, and the texts and pictures were what was written.
 - **A full disk,** by hand: a 1 MB tmpfs without room, with 19 files of 13 formats.
 
@@ -183,7 +193,7 @@ By hand, on linux-x64, the test files were also given to other tools: `flac -t` 
 
 ## Maintainers
 
-`tools/build_libs.jai` replaces TagLib's CMake: it downloads the release tarball and utfcpp 4.2.0 (header-only, needed to compile TagLib's `tstring.cpp`, and nowhere else) with pinned SHA-256s, writes the two configuration headers CMake would generate, and compiles TagLib's sources with the shim, eight at a time. It also builds and runs the test of the stream. It does nothing if the archive exists, unless given `-- force`.
+`tools/build_libs.jai` replaces TagLib's CMake: it downloads the release tarball and utfcpp 4.2.0 (header-only, needed to compile TagLib's `tstring.cpp`, and nowhere else) with pinned SHA-256s, writes the two configuration headers CMake would generate, and compiles TagLib's sources with the shim, eight at a time. One function of TagLib's, `EBML::renderVINT`, is compiled under another name, and the shim has a corrected one in its place. The script also builds and runs the tests of the stream and the check. It does nothing if the archive exists, unless given `-- force`.
 
 | Platform | Needs | Then |
 |---|---|---|
@@ -202,20 +212,22 @@ jaic tools/generate.jai -interp                # c/module.jai, from vendor/inclu
 
 ## License
 
-TagLib is **dual-licensed: LGPL 2.1 (`COPYING.LGPL`) or MPL 1.1 (`COPYING.MPL`), at your option.** Each of its source files says so in its header, except three: `it/itfile.h` and `mod/modfileprivate.h` are LGPL 2.1 only, and `mpeg/id3v2/id3v2.h`, a documentation header, has no license header of its own. The first two belong to the tracker formats, which this build leaves out, so that everything in the archive offers both licenses.
+TagLib is **dual-licensed: LGPL 2.1 (`COPYING.LGPL`) or MPL 1.1 (`COPYING.MPL`), at your option.** Each of its source files says so in its header, except three: `it/itfile.h` and `mod/modfileprivate.h` are LGPL 2.1 only, and `mpeg/id3v2/id3v2.h`, a documentation header, has no license header of its own. The first two belong to the tracker formats, which this build leaves out.
 
 | Part | License | In the archive |
 |---|---|---|
 | TagLib 2.3.2, less the tracker formats | LGPL 2.1 or MPL 1.1, your choice | Yes |
-| utfcpp 4.2.0 | Boost Software License 1.0 | Yes, inlined into TagLib's string code. The BSL asks for its notice with source copies only, not with binaries |
-| libstdc++ and libgcc, on Linux | GPL 3 with the GCC Runtime Library Exception | Yes, on Linux. The exception lets programs built with GCC carry these under terms of their choice |
+| utfcpp 4.2.0 | Boost Software License 1.0 | Yes, inlined into TagLib's string code. The BSL asks for its notice in all copies "unless such copies or derivative works are solely in the form of machine-executable object code generated by a source language processor" |
+| libstdc++ and libgcc, on Linux | GPL 3 with the GCC Runtime Library Exception | Yes, on Linux. Section 1 of the exception says: "You have permission to propagate a work of Target Code formed by combining the Runtime Library with Independent Modules, even if such propagation would otherwise violate the terms of GPLv3, provided that all Target Code was generated by Eligible Compilation Processes. You may then convey such a combination under terms of your choice, consistent with the licensing of the Independent Modules" ([vendor/licenses/libstdc++-COPYING3](vendor/licenses/libstdc++-COPYING3), [libstdc++-COPYING.RUNTIME](vendor/licenses/libstdc++-COPYING.RUNTIME), and older notices in [libstdc++-more-notices.txt](vendor/licenses/libstdc++-more-notices.txt)) |
+| In libstdc++: its name demangler | GPL 2 or later, with "unlimited permission to link the compiled version of this file into combinations with other programs", and not the exception above. The whole notice is in [libstdc++-more-notices.txt](vendor/licenses/libstdc++-more-notices.txt) | Yes, on Linux |
+| In libgcc: arithmetic for 128-bit floating point numbers, from the GNU C Library | LGPL 2.1 or later, with the same permission. The whole notice is in [libgcc-soft-fp.txt](vendor/licenses/libgcc-soft-fp.txt) | Yes, on linux-arm64 |
 | This binding's shim and Jai code | MIT, as the repository | Yes |
 
 **Which to rely on, for a program you distribute.** This binding links TagLib statically, so the program contains TagLib's code.
 
-- Under the **LGPL 2.1**, you must let recipients relink your program against a modified TagLib, for example by providing your program's object files or source, along with TagLib's source and license.
-- Under the **MPL 1.1**, the obligations attach to TagLib's own files rather than to the program. Sections 3.2 and 3.6 ask you to make the source of TagLib as used available, with any changes you made to its files, and to say in your program's notices that TagLib's source is available under the MPL and where. The rest of the program may be under any terms, with no relinking requirement. This binding doesn't change TagLib's files, so the source is upstream's 2.3.2 release, which `tools/build_libs.jai` names and checks by SHA-256.
+- Under the **LGPL 2.1**, section 6 gives as one way to comply that you provide TagLib's source and your program "as object code and/or source code, so that the user can modify the Library and then relink to produce a modified executable containing the modified Library".
+- Under the **MPL 1.1**, the license covers TagLib's own files and changes to them. Its section 3.7 is about putting them into a "Larger Work". Sections 3.2 and 3.6 ask you to make the source of TagLib as used available, with any changes you made to its files, and to say in your program's notices that TagLib's source is available under the MPL and where. This binding doesn't change TagLib's files, so the source is upstream's 2.3.2 release, which `tools/build_libs.jai` names and checks by SHA-256.
 
-**We rely on the MPL 1.1 option** for the archives here, as the simpler fit for static linking, and you may choose either. This is our reading rather than legal advice, so check what it means for your project. A program you don't distribute isn't affected.
+**We rely on the MPL 1.1 option** for the archives here, as the simpler fit for static linking, and you may choose either. This is our reading rather than legal advice, so check what it means for your project. Section 0 of the LGPL says: "Activities other than copying, distribution and modification are not covered by this License; they are outside its scope."
 
 The texts are in [vendor/licenses/](vendor/licenses/). The shim and the rest of this folder are under the repository's MIT License.

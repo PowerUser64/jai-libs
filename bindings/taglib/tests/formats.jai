@@ -565,6 +565,7 @@ no_room_to_grow_leaves_the_file_as_it_was :: (t: *Test) {
             defer close(*file);
             if !expect(error.kind == .NONE, describe(f, error_text(error))) continue;
             expect_ok(set_title(*file, "Longer than what is there"));
+            expect_ok(set_property(*file, "COMPOSER", "Clara"));
             expect_ok(set_pictures(*file, .[.{data = fake_png(20_000), mime_type = "image/png"}]));
 
             limit := old;
@@ -581,6 +582,8 @@ no_room_to_grow_leaves_the_file_as_it_was :: (t: *Test) {
             after, after_ok := read_contents(t, f.format, read_bytes(path));
             expect(after_ok && same(after.audio, before.audio), describe(f, "the audio changed"));
             expect_equal(texts_named(after, "TITLE"), string.["Longer than what is there"], f.name);
+            expect_equal(texts_named(after, "COMPOSER"), string.["Clara"], f.name);
+            expect(after.pictures.count == 1 && same(after.pictures[0], fake_png(20_000)), describe(f, "the picture"));
         }
     }
 } @test
