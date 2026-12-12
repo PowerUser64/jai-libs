@@ -132,7 +132,7 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | soloud | zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL | |
 | soxr | **LGPL-2.1-or-later**; PFFFT BSD-style; Ooura notice | yes |
 | sqlite | Public domain | |
-| taglib | MPL-1.1, chosen from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | yes |
+| taglib | MPL-1.1, chosen from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0; libstdc++ and libgcc on Linux (GCC Runtime Library Exception), with parts under GPL-2.0-or-later and LGPL-2.1-or-later ([details](bindings/taglib/README.md#license)) | yes |
 | tree-sitter | MIT; ICU's UTF macros under the ICU license; uniform and its parts as below | |
 | vst3 | BSD-3-Clause; no right to the VST name or logo | |
 | whisper | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
