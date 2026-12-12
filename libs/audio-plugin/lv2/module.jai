@@ -303,7 +303,7 @@ run :: (handle: Lv2.Handle, frames: u32) #c_call {
             value := cast(*float32) p.connections[index];
             if !value continue;
             v := value.*;
-            if v == p.seen[port.param] || v != v || p.pending_count >= MAX_EVENTS continue;
+            if v == p.seen[port.param] || !(v == v) || p.pending_count >= MAX_EVENTS continue;
             p.seen[port.param] = v;
             p.pending[p.pending_count] = .{kind = .PARAM, param_index = cast(s32) port.param, value = v};
             p.pending_count += 1;

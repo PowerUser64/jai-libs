@@ -1268,13 +1268,22 @@ layout_matches_c :: (t: *Test) {
 } @test
 
 #scope_file
+// The official compiler has no align_of or offset_of.
+After_A_Byte :: struct (T: Type) { byte: u8; value: T; }
+alignment_of :: ($T: Type) -> int { return type_info(After_A_Byte(T)).members[1].offset_in_bytes; }
+
+start_of :: ($T: Type, field: string) -> int {
+    for (cast(*Type_Info_Struct) type_info(T)).members if it.name == field return it.offset_in_bytes;
+    return -1;
+}
+
 check_size :: ($T: Type, size: int, alignment: int) {
     expect(size_of(T) == size, tprint("size_of(%) is %, C says %", T, size_of(T), size));
-    expect(align_of(T) == alignment, tprint("align_of(%) is %, C says %", T, align_of(T), alignment));
+    expect(alignment_of(T) == alignment, tprint("align_of(%) is %, C says %", T, alignment_of(T), alignment));
 }
 
 check_offset :: ($T: Type, $field: string, offset: int) {
-    expect(offset_of(T, field) == offset, tprint("offset_of(%, \"%\") is %, C says %", T, field, offset_of(T, field), offset));
+    expect(start_of(T, field) == offset, tprint("offset_of(%, \"%\") is %, C says %", T, field, start_of(T, field), offset));
 }
 
 check_constant :: (value: s64, expected: s64, call := #caller_location) {

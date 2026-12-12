@@ -82,3 +82,7 @@ jobs:
         env: {JAI_LIBS_REQUIRE_MODELS: 1}   # the integration test fails, rather than skips, if a model isn't there
         # audio-plugin's editor tests open real windows: on Linux they need a display, so everything runs under Xvfb there.
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic build.jai -interp
+      # After that run every library's archive is here. lld refuses one that asks for an executable stack.
+      - name: Check that no archive asks for an executable stack
+        if: runner.os == 'Linux'
+        run: find bindings ports libs -path '*/lib/linux-*' -name '*.a' -print0 | xargs -0 python3 .github/exec-stack/check.py

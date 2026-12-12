@@ -5,8 +5,12 @@
 C :: #import "lv2/c";
 
 #scope_file
+// The official compiler has no align_of or offset_of.
+After_A_Byte :: struct (T: Type) { byte: u8; value: T; }
+alignment_of :: ($T: Type) -> int { return type_info(After_A_Byte(T)).members[1].offset_in_bytes; }
+
 dump_struct :: (b: *String_Builder, $T: Type, name: string) {
-    print_to_builder(b, "struct % size % align %\n", name, size_of(T), align_of(T));
+    print_to_builder(b, "struct % size % align %\n", name, size_of(T), alignment_of(T));
     info := type_info(T);
     for m: info.members {
         if m.flags & .CONSTANT continue;

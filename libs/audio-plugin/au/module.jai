@@ -52,7 +52,7 @@ au_codes :: (info: Plugin_Info) -> Au_Codes {
         n += 1;
         if n == 4 break;
     }
-    while n < 4 { m[n] = ifx n == 0 then #char "X" else #char "x"; n += 1; }
+    while n < 4 { m[n] = cast(u8) (ifx n == 0 then #char "X" else #char "x"); n += 1; }
     c.manufacturer = m;
 
     DIGITS :: "0123456789abcdefghijklmnopqrstuvwxyz";

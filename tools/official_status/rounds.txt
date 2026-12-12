@@ -1,0 +1,42 @@
+# What the official compiler ran, from the generated sections of its reports. Fields are separated by tabs. Read by status.jai.
+#
+# round <library> <number> <date> <platform> <kit's commit> <tests passed> <failed> <skipped> <digest> <standing> <archive> <what else ran, and what didn't>
+#     A library's last line counts. A test file that didn't compile has no tests in the counts.
+#     standing: `works` (all of it type-checks, and its tests and examples ran without a failure), `partly`, or `not` (it can't be imported, or most of it doesn't compile).
+#     digest: of the code users import, at the kit's commit: `jaic tools/official_status/status.jai - -digest <the library's folder at that commit, as an absolute path>`.
+# since <library> <digest now> <what differs from the round's code>
+#     For code whose digest is another now. The check fails when that's no longer the code here.
+# No report of a whole library gave the compiler's version.
+round	sherpa-onnx	8	2026-12-11	linux-x64	5e15280	38	0	10	e4802719e021cc35	works	the published one of 2.0.3-5, with one byte changed	`hello`, `transcribe_file` and `vad` ran, and the clip's text was right. The other four examples were only linked. Skipped: what needs models that weren't there
+round	midi	8	2026-12-11	linux-x64	5e15280	38	0	0	ed62521275aa3f09	works	none	`hello`, `dump_smf` and `write_melody` ran
+round	whisper	9	2026-12-12	linux-x64	5a58778	16	0	0	1e3884e53495050a	works	the published one	`hello` and `transcribe_file` ran, and the clip's text was right
+round	llama	9	2026-12-12	linux-x64	5a58778	11	0	13	3e8ffc1351db6d70	partly	the published one	`hello` ran. **No model was loaded:** the 13 tests that need one were skipped, and `generate`, `chat` and `embed` were only linked
+round	ggml	9	2026-12-12	linux-x64	5a58778	11	0	0	fd3baada658c1ca0	works	the published one	`hello` ran
+round	opus	9	2026-12-12	linux-x64	5a58778	26	0	1	a2c25057cf59da57	works	the published one	`hello`, `encode_wav` and `decode_file` ran. Skipped: the RFC 8251 test vectors, which weren't there
+round	rnnoise	9	2026-12-12	linux-x64	5a58778	13	0	1	522f12d0672cd5e1	works	the published one	`hello` ran. Skipped: real speech, for want of a recording
+round	taglib	9	2026-12-12	linux-x64	5a58778	26	0	0	fe27acb4505b0ddd	works	the published one	`hello` ran, and `show_tags` was only linked
+round	font	9	2026-12-12	linux-x64	5a58778	21	0	0	1195c1f63d57634a	works	none	`hello` and `render_text` ran
+round	lv2	9	2026-12-12	linux-x64	5a58778	8	0	0	c08c6dd2deada2fd	works	none	`hello` ran
+round	clap	9	2026-12-12	linux-x64	5a58778	7	0	0	8a81f39b30a7a0fe	works	none	`hello` ran
+round	ebur128	9	2026-12-12	linux-x64	5a58778	38	0	1	2fc3015748cb00ca	works	the published one	`hello` and `normalize` ran. Skipped: measuring at compile time, which needs a shared library
+round	blake3	9	2026-12-12	linux-x64	5a58778	26	0	0	88184c75f1b4b371	partly	the published one **doesn't link there**. The rest ran with a C runtime procedure added to it	`hello` ran
+round	box2d	9	2026-12-12	linux-x64	5a58778	25	0	0	826d9eab9eea4bf0	partly	the published one **doesn't link there**. The rest ran with a C runtime procedure added to it	`hello` and `queries` ran. `tests/api.jai` didn't compile
+round	sodium	9	2026-12-12	linux-x64	5a58778	34	0	1	29236e2e3b393a2a	partly	the published one	`hello`, `encrypt_file` and `public_key` ran. `tests/dispatch.jai` didn't compile. Skipped: hashing at compile time, which needs a shared library
+round	soxr	9	2026-12-12	linux-x64	5a58778	31	1	0	9bb7b4e04bf21182	partly	the published one	`hello` and `realtime` ran
+round	soloud	9	2026-12-12	linux-x64	5a58778	23	0	0	385376155d649c10	partly	the published one	`hello` and `render_to_wav` ran, and `play_tone` was only linked. `tests/render.jai` didn't compile
+round	tree-sitter	9	2026-12-12	linux-x64	5a58778	17	0	1	efe5fa38390acc88	partly	the published one	`incremental` ran. `hello`, `queries` and `tests/queries.jai` didn't compile. Skipped: parsing at compile time, which needs a shared library
+round	vst3	9	2026-12-12	linux-x64	5a58778	12	0	0	3ae588ee7a847689	partly	none	`hello` ran. `tests/ids.jai` didn't compile
+round	onnxruntime	9	2026-12-12	linux-x64	5a58778	0	0	0	750c2b94747b83fb	not	the published one	The raw module type-checks. The library can't be imported
+round	zstd	9	2026-12-12	linux-x64	5a58778	0	0	0	8b73a18e55dc95dc	not	the published one	The raw module can't be imported
+round	miniaudio	9	2026-12-12	linux-x64	5a58778	0	0	0	9667a882d6114a18	not	the published one	The raw module can't be imported
+round	chromaprint	9	2026-12-12	linux-x64	5a58778	0	0	0	d0034a51c8ee901b	not	the published one	The raw module type-checks. The library can't be imported
+round	kbtextshape	9	2026-12-12	linux-x64	5a58778	0	0	0	28f02928c3e945fe	not	the published one	The raw module can't be imported
+round	dsp	9	2026-12-12	linux-x64	5a58778	0	0	0	fa3b2090d925ffc0	not	none	`hello` ran. No test file and no other example compiled
+round	realtime	9	2026-12-12	linux-x64	5a58778	0	0	0	3ee6ef48f08ffb86	not	none	The library can't be imported
+round	staffpad-timestretch	9	2026-12-12	linux-x64	5a58778	0	0	0	0efb26b57d10b562	not	none	No example or test file compiled
+since	ggml	b81f618ab8e73888	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
+since	whisper	52a012c3817bf0f3	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
+since	llama	83cc14af40a64d59	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
+since	soloud	35571bd65a3fe2a3	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
+since	onnxruntime	a948ded6393664af	The round's code also named `libm` for the linker. That line is on ci/round-9 and not here, and linking without it hasn't been tried there
+since	zstd	1797fcfff536fab8	Since then only an import has moved

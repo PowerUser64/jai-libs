@@ -210,7 +210,7 @@ lv2_unit :: (unit: string) -> string {
 // float (a fixed 9 places after the point lost 0.00012345678): always with a point, never in exponent form unless it's
 // tiny or huge.
 ttl_number :: (v: float64) -> string {
-    if v != v return "0.0";
+    if !(v == v) return "0.0";
     a := ifx v < 0 then -v else v;
     if a != 0 && (a < 1.0e-6 || a >= 1.0e15) return trim(tprint("%", formatFloat(v, mode = .SCIENTIFIC, trailing_width = 8)));
     // The power of ten of the first digit, so 9 digits in all are written. Next to a power of ten it may come out one
