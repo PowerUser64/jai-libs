@@ -101,6 +101,11 @@ values_are_clamped_rounded_and_printed :: (t: *Test) {
     expect(!ok);
     v, ok = text_to_param(PARAMS[4], "Off");
     expect(ok && v == 0);
+    for string.["nan", "-nan", "NaN", "nan x"] { _, ok = text_to_param(drive, it); expect(!ok, it); }
+    v, ok = text_to_param(drive, "inf");
+    expect(ok && v == drive.max, "an infinity is the range's end");
+    v, ok = text_to_param(drive, "-inf");
+    expect(ok && v == drive.min, "an infinity is the range's end");
     _, ok = text_to_param(drive, "1.5 x and more");
     expect(!ok);
 } @test

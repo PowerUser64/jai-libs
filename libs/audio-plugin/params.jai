@@ -240,7 +240,7 @@ param_to_text :: (param: Param_Info, value: float64) -> string {
     return number;
 }
 
-// Reads what [param_to_text] writes, or a plain number, with or without the unit. Returns false for text it can't read.
+// Reads what [param_to_text] writes, or a plain number, with or without the unit. Returns false for text it can't read, and for a NaN.
 text_to_param :: (param: Param_Info, text: string) -> float64, ok: bool {
     t := trim(text);
     if param.unit && ends_with(t, param.unit) t = trim(slice(t, 0, t.count - param.unit.count));
@@ -253,6 +253,7 @@ text_to_param :: (param: Param_Info, text: string) -> float64, ok: bool {
     }
     value, ok, rest := string_to_float64(t);
     if !ok || trim(rest) != "" return 0, false;
+    if !(value == value) return 0, false;       // "nan": a NaN is no change, and no text for a value
     return clamp_param(param, value), true;
 }
 
