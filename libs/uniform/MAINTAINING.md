@@ -33,7 +33,7 @@ git diff $(git log --format=%h --diff-filter=A -- libs/uniform/upstream/nfa.jai)
 
 Wrong at `9059cd1`, each with its test in `tests/fixes.jai` by this number, unless another file is named:
 
-1. `make_rune_cache_key` shifted two bytes before widening them. The first lost all its bits, so classes of characters beyond ASCII could match others: `[\x{800}-\x{81f}\x{850}-\x{85f}]` matched U+0840. This is Jacket's reading of `cast(u64)lo << 9`. If the official compiler casts first, it never had this, and the parentheses change nothing there.
+1. `make_rune_cache_key` shifted two bytes before widening them. The first lost all its bits, so classes of characters beyond ASCII could match others: `[\x{800}-\x{81f}\x{850}-\x{85f}]` matched U+0840. In `cast(u64)lo << 9`, the shift comes before the cast, on Jacket and on the official compiler.
 2. `^` searched in `x` failed an assertion, which ended the program.
 3. Compiling took memory quadratic in the number of instructions, within the limit of 100,000: over 4 GB for `{{99}{1000}*` (tests/safety.jai).
 4. Counts within counts weren't limited: `((a{100}){100}){100}`.
