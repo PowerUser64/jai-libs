@@ -121,24 +121,24 @@ After a failure the changes are still set, so `save` can be called again, once t
 |---|---|
 | There's no room on the disk | `.IO`. The room that the file grows by is written first |
 | A later write fails, for any reason | `.IO`. Everything already done is undone |
-| TagLib would break the file | `.IO`. Before anything is written, the result is opened again and has to hold the same texts and pictures. Then a check without TagLib looks at it: all of the audio has to be there, byte for byte, where the file says it is, in a sound structure |
-| Something is too large for the format, such as a picture over 16 MB in a FLAC or a title of 40,000 letters in a WMA | `.REJECTED` |
+| TagLib would break the file | `.IO`. Before anything is written, the result is opened again, and a check without TagLib looks at it: all of the audio has to be there, byte for byte, where the file says it is, in a sound structure |
+| A text or picture isn't in the result as it was set, for example because it's too large for the format: a picture over 16 MB in a FLAC, or a title of 40,000 letters in a WMA | `.REJECTED`. Nothing is written |
 | Something else has changed, replaced or deleted the file since it was opened | `.IO`. Open it again |
 | The file can only be read | `.READ_ONLY` |
 
-- **Tags that were there before** stay as they were, such as a track "A1" in an MP3, and the order of several composers in a WMA. A file that has only an ID3v1 tag gets its format's main one, with what was in the old one.
+- **Tags that were there before** stay as they were, such as a track "A1" in an MP3, and the order of several composers in a WMA. A file that has only an ID3v1 tag gets its format's main one, with what was in the old one, and so does an MP3 with an APE tag and no ID3v2 tag.
 - **What it writes** is TagLib's default for the format. An MP3 gets an ID3v2.4 tag, with text in Latin-1 where it fits and UTF-8 otherwise, and an ID3v1 tag for older players. A WAV gets RIFF INFO, in UTF-8, and an ID3v2 chunk. A tag left empty is removed.
 - **A save that moves the audio waits for the disk,** so it can take a while for a large file.
 - **Links, owner, permissions and attributes** of the file stay.
 
-These files have limits:
+With these files, `save` can be refused, with nothing written, or do less well:
 
 | File | What happens |
 |---|---|
-| WAV and AIFF that don't say how long their audio is, as when a recorder has crashed, or that end with something that isn't a chunk, such as an ID3v1 tag | Refused with `.INVALID_FILE` |
+| WAV and AIFF that don't say how long their audio is, as when a recorder has crashed, or that end with something that isn't a chunk, such as an ID3v1 tag | `.INVALID_FILE` |
 | M4A with a tag whose own name has a colon in it, such as `PERFORMER:GUITAR` | `.REJECTED` until that tag is removed, as TagLib can't write it |
-| MP3, WAV, AIFF, DSDIFF or TrueAudio that's given an empty text as the first of several values | Refused |
-| MP4 of nearly 4 GB, whose tables have 32 bits | Refused if the tags would move the audio past 4 GB |
+| MP3, WAV, AIFF, DSDIFF or TrueAudio that's given an empty text as the first of several values | `.REJECTED` |
+| MP4 of nearly 4 GB, whose tables have 32 bits | `.IO` if the tags would move the audio past 4 GB |
 | Ogg that's already damaged, with something else between its pages | Can play worse after a save. All of its audio is kept, but TagLib numbers only the pages before the damage anew |
 | Any, on a full disk with btrfs, ZFS or APFS, which write changed data to a new place | Untested. A full disk was only tried on tmpfs |
 
@@ -155,6 +155,7 @@ These files have limits:
 | `.READ_ONLY` | `save` on a file that this program may only read, or on a Shorten file |
 | `.IO` | The path is a folder, or reading or writing failed: see [what `save` does](#writing-to-peoples-files) |
 | `.NOT_OPEN` | The `Taglib_File` is zero or closed |
+| `.INVALID_ARGUMENT`, `.NOT_AVAILABLE`, `.OUT_OF_MEMORY`, `.OTHER` | See [module.jai](module.jai) |
 
 - **A wrong extension doesn't matter:** the contents decide. An M4A called `.mp3` is an MP4, and a picture called `.mp3` is `.UNSUPPORTED_FORMAT`.
 - **Damaged files:** TagLib reads what it can. A WAV that's cut short still opens, with what its header says, and saving it corrects the size that its audio claims to have.
@@ -193,7 +194,7 @@ C :: #import "taglib/c";
 print("%\n", C.taglib_shim_read_only(file.handle));
 ```
 
-On Linux and macOS, only those 32 functions are visible outside the library, so it can't clash with another C++ library in the same program. On Linux, it has its own C++ runtime inside.
+On Linux, only those 32 functions are visible outside the library, and its C++ runtime is inside, so it can't clash with another C++ library in the same program.
 
 ## Testing
 
