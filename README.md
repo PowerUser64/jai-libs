@@ -168,9 +168,9 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [blake3](bindings/blake3/) | ✅ | Hashes match the published test vectors. Packages up to 1.8.9-2 don't link. |
 | [box2d](bindings/box2d/) | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
-| [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |
-| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. |
-| [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases pass. The package is too old. |
+| [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. Packages up to 1.2.11 don't compile. |
+| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. Packages up to 0.2.0 don't compile. |
+| [ebur128](bindings/ebur128/) | ✅ | 19 of the EBU's test cases pass. The others need the EBU's files or a meter's display. Packages up to 1.2.6-1 don't compile. |
 | [faust](bindings/faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
 | [ffmpeg](bindings/ffmpeg/) | ⚠️ | Works with an unpublished package. |
 | [font](libs/font/) | ✅ | Draws the same pixels as FreeType and the stored images. |
@@ -179,27 +179,27 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [kbtextshape](bindings/kbtextshape/) | ⚠️ | Works with an unpublished package. The published one probably doesn't link. |
 | [llama](bindings/llama/) | ✅ | Text, tokens and embeddings are upstream's, with small models. Chat runs. |
 | [llvm-faust](bindings/llvm-faust/) | ⚠️ | Works with unmerged code and the package that belongs to it. |
-| [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. The package is too old. |
-| [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The package is too old. |
+| [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. Packages up to 1.18.10 don't compile. |
+| [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. Packages up to 0.1.0 don't compile. |
 | [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so are the newest changes, to closing a PulseAudio device and to errors. The package is too old. |
 | [onnxruntime](bindings/onnxruntime/) | ✅ | Runs ONNX's own operator tests, but for one that needs `float16`. |
 | [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it works with an unpublished ffmpeg package. |
-| [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
+| [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. Packages up to 0.1.0 don't compile. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
 | [shell](libs/shell/) | ✅ | Commands, pipes, redirection, timeouts and the text commands work. Ending whole process trees, named pipes, `fork`, an ignored SIGCHLD, and several threads with one job are untested. |
 | [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models. **The 32-bit models, which are the default here, are untested,** and so are text to speech, keywords and speaker identification, which compile. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
-| [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The package is too old. |
+| [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. Packages up to 0.1.3-1 don't compile. |
 | [sqlite](bindings/sqlite/) | ⚠️ | SQLite, vector search and nearly all of the ORM work. One of the ORM's test files didn't compile and has been rewritten. That and the latest changes are untested. Constants below zero need a variable in some filters. |
-| [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit. The package is too old. |
+| [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit, if Audacity's code uses the same math functions. Packages up to 0.1.0 don't compile. |
 | [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
 | [testkit](libs/testkit/) | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. |
 | [tree-sitter](bindings/tree-sitter/) | ✅ | Parses as the grammars' own test files say. |
-| [uniform](libs/uniform/) | ✅ | Its answers are RE2's. |
-| [vst3](bindings/vst3/) | ✅ | Sizes, offsets and IDs are C's. The package is too old. |
+| [uniform](libs/uniform/) | ✅ | Its answers are RE2's. Packages up to 0.1.0 use twice the memory for a pattern. |
+| [vst3](bindings/vst3/) | ✅ | Sizes, offsets and IDs are C's. Packages up to 3.8.1 don't compile. |
 | [whisper](bindings/whisper/) | ✅ | Transcribes as whisper-cli does. |
-| [zstd](bindings/zstd/) | ✅ | Its output is the zstd program's, byte for byte. The package is too old. |
+| [zstd](bindings/zstd/) | ✅ | Its output is the zstd program's, byte for byte. Packages up to 1.6.0-1 don't compile. |
 
 ## Licenses
 
