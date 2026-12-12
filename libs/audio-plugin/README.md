@@ -118,7 +118,7 @@ A CLAP host can add an offset to a parameter while it plays, such as an LFO's, a
 
 - **A field read outside of `process` and `event`** can have the offset in it. In an editor, ask the widgets or `ui.host.value`. `modulated_value(ui, "gain_db")` is the value with the offset.
 - **The offset is in the parameter's own unit**, whatever its `scale`. For a cutoff in Hz, an offset of 1000 is a lot at 200 Hz and little at 10,000. A cutoff in semitones, as in [the synth](#the-synth), moves by as much everywhere.
-- **It isn't saved,** and it ends when the host deactivates the plugin. A reset leaves it, as it leaves the values.
+- **It isn't saved,** and it ends when the host deactivates the plugin. A reset leaves it, as it leaves the values. The `event` hook isn't told when it ends. So a plugin that works out coefficients in `event` has to do it in `activate` too, as it does for values that a host changes while the plugin isn't active.
 
 **For one note:** a plugin that takes notes can mark a parameter `@Param(per_voice)`. Hosts may then send offsets for single notes, keys and channels, which the `event` hook gets as `PARAM_MOD` events. Keep a `Voice_Modulation` in each voice:
 
