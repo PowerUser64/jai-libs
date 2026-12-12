@@ -73,21 +73,21 @@ backend_name :: (backend: s32) -> *u8 #c_call #foreign miniaudio_lib "jma_backen
 backend_enabled :: (backend: s32) -> s32 #c_call #foreign miniaudio_lib "jma_backend_enabled";
 // `backends` in order of preference, or null and 0 for miniaudio's default order.
 context_open :: (backends: *s32, count: u32, out: **_context) -> s32 #c_call #foreign miniaudio_lib "jma_context_open";
-context_close :: (_context: *_context) -> void #c_call #foreign miniaudio_lib "jma_context_close";
-context_backend :: (_context: *_context) -> s32 #c_call #foreign miniaudio_lib "jma_context_backend";
+context_close :: (audio_context: *_context) -> void #c_call #foreign miniaudio_lib "jma_context_close";
+context_backend :: (audio_context: *_context) -> s32 #c_call #foreign miniaudio_lib "jma_context_backend";
 // Fills up to `capacity` entries of `out` with `kind`'s devices (1 playback, 2 capture), and sets
 // `count` to how many there are, which may be more.
-context_devices :: (_context: *_context, kind: s32, out: *device_info, capacity: u32, count: *u32) -> s32 #c_call #foreign miniaudio_lib "jma_context_devices";
+context_devices :: (audio_context: *_context, kind: s32, out: *device_info, capacity: u32, count: *u32) -> s32 #c_call #foreign miniaudio_lib "jma_context_devices";
 // Everything the backend knows of one device, native formats included. `id` null for the default.
-context_device_info :: (_context: *_context, kind: s32, id: *device_id, out: *device_info) -> s32 #c_call #foreign miniaudio_lib "jma_context_device_info";
+context_device_info :: (audio_context: *_context, kind: s32, id: *device_id, out: *device_info) -> s32 #c_call #foreign miniaudio_lib "jma_context_device_info";
 // `context` may be null, for a context of the device's own with the default backends.
-device_open :: (_context: *_context, config: *device_config, out: **device) -> s32 #c_call #foreign miniaudio_lib "jma_device_open";
-device_close :: (device: *device) -> void #c_call #foreign miniaudio_lib "jma_device_close";
-device_start :: (device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_start";
-device_stop :: (device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_stop";
+device_open :: (audio_context: *_context, config: *device_config, out: **device) -> s32 #c_call #foreign miniaudio_lib "jma_device_open";
+device_close :: (audio_device: *device) -> void #c_call #foreign miniaudio_lib "jma_device_close";
+device_start :: (audio_device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_start";
+device_stop :: (audio_device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_stop";
 // ma_device_state: 0 uninitialized, 1 stopped, 2 started, 3 starting, 4 stopping
-device_state :: (device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_state";
-device_get_props :: (device: *device, out: *device_props) -> void #c_call #foreign miniaudio_lib "jma_device_get_props";
+device_state :: (audio_device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_state";
+device_get_props :: (audio_device: *device, out: *device_props) -> void #c_call #foreign miniaudio_lib "jma_device_get_props";
 // Decodes WAV, FLAC or MP3 to interleaved float32, at `channels` and `sample_rate` (0 for the
 // file's own). The frames come from malloc: free them with jma_free.
 decode_memory :: (data: *void, size: u64, channels: u32, sample_rate: u32, frames: **float32, frame_count: *u64, out_channels: *u32, out_sample_rate: *u32) -> s32 #c_call #foreign miniaudio_lib "jma_decode_memory";

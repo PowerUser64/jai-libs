@@ -66,6 +66,8 @@ Everything from `#import "vst3"`. The doc comments in [module.jai](module.jai) h
 | `owner_of(this, Object, "field")` | From one interface of an object with several back to the object |
 | `VST3_AUDIO_EFFECT_CLASS`, `VST3_COMPONENT_CONTROLLER_CLASS` | The SDK's `kVstAudioEffectClass` and `kVstComponentControllerClass`, which the C header leaves out |
 
+**Changed after 3.8.1:** in `Vst3`, the parameters `context_` and `string_` of the interfaces' procedures are `_context` and `_string`. Only calls that name them have to change.
+
 Implementing an interface:
 
 ```jai

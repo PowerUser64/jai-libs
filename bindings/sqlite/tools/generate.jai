@@ -59,6 +59,17 @@ main :: () {
     {
         text, ok := read_entire_file("c/module.jai");
         if !ok exit(1);
+        // C's `((sqlite3_destructor_type)0)` and `((sqlite3_destructor_type)-1)`: addresses, so they're written as ones.
+        text = expect_replace(text, "STATIC :: cast(destructor_type) 0x0;", "STATIC :: cast(destructor_type) null;");
+        text = expect_replace(text, "TRANSIENT :: cast,trunc(destructor_type) -1;", "TRANSIENT :: cast(destructor_type) cast(*void) -1;");
         if !write_entire_file("c/module.jai", Translate.translate_generated(text, "c/module.jai")) exit(1);
     }
+}
+
+expect_replace :: (text: string, old: string, new: string) -> string {
+    if !contains(text, old) {
+        print("generate.jai: expected to find: %\n", old);
+        exit(1);
+    }
+    return replace(text, old, new);
 }

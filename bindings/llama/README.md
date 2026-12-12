@@ -89,6 +89,8 @@ Jacket and a platform linker, as for [ggml](../ggml/README.md#what-you-need).
 
 **The raw C API**: `C :: #import "llama/c";`, llama.h plus a few `llama_jai_*` calls that take pointers where llama.h passes big structs by value, and one that fills a batch.
 
+**Changed after b12359:** `C.ggml_tensor.ggml_backend_buffer` is `C.ggml_backend_buffer`, as in C. `C.LLAMA_DEFAULT_SEED` is a `u32`, as in C, and was a plain number. Arithmetic with it wraps at 32 bits, so `C.LLAMA_DEFAULT_SEED + 1` is 0: write `(cast(int) C.LLAMA_DEFAULT_SEED) + 1`.
+
 ## How it was checked
 
 Against upstream, built in a scratch folder from the same release tarball with its bundled ggml (identical to ggml 1.0.0) and `GGML_CPU_ALL_VARIANTS`, with the default 4 threads ([tests/golden.jai](tests/golden.jai); the two oracle programs are in [tools/oracle](tools/oracle)):
