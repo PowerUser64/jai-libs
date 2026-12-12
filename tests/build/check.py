@@ -987,6 +987,36 @@ hangs_though_it_should_fail :: () { while true sleep_milliseconds(50); } @test @
 far :: () { expect_near(1.0, 1.2, 0.1); } @test
 near_nothing :: () { expect_near(cast(float64) FLOAT32_NAN, 1.0, 1.0); } @test
 near :: () { expect_near(1.0, 1.05, 0.1); } @test
+zero: float64;
+not_a_number :: () -> float64 { return zero / zero; }   // made while the test runs
+nan_near_a_nan :: () { expect_near(not_a_number(), not_a_number(), 1000); } @test
+near_a_nan :: () { expect_near(1, not_a_number(), 1000); } @test
+within_a_nan :: () { expect_near(1, 2, not_a_number()); } @test
+negative_nan_near :: () { expect_near(-not_a_number(), 1, 1000); } @test
+nan_equal_to_a_nan :: () { expect_equal(not_a_number(), not_a_number()); } @test
+nan_equal_to_a_number :: () { expect_equal(not_a_number(), 1.0); } @test
+number_equal_to_a_small_nan :: () { expect_equal(1.0, cast(float32) not_a_number()); } @test
+infinity_near_itself :: () { infinity := 1 / zero; expect_near(infinity, infinity, 1000); } @test
+infinities :: () { infinity := 1 / zero; expect_equal(infinity, infinity); expect_equal(-infinity, -infinity); } @test
+another_float :: () { expect_equal(1.5, 1.25); } @test
+another_float32 :: () { x: float32 = 1.5; expect_equal(x, cast(float32) 1.25); } @test
+nan_in_an_array :: () { expect_equal(float64.[1, not_a_number()], float64.[1, 2]); } @test
+infinity_near_a_number :: () { infinity := 1 / zero; expect_near(infinity, 1, 1000); } @test
+infinity_near_its_negative :: () { infinity := 1 / zero; expect_near(infinity, -infinity, 1000); } @test
+nan_less_than :: () { assert_that(not_a_number(), less_than(1)); } @test
+nan_at_most :: () { assert_that(not_a_number(), at_most(1)); } @test
+nan_greater_than :: () { assert_that(not_a_number(), greater_than(1)); } @test
+nan_at_least :: () { assert_that(not_a_number(), at_least(1)); } @test
+at_most_a_nan :: () { assert_that(1, at_most(not_a_number())); } @test
+small_nan_less_than :: () { assert_that(cast(float32) not_a_number(), less_than(1)); } @test
+equal_less_than :: () { assert_that(1.0, less_than(1)); } @test
+above_at_most :: () { assert_that(1.5, at_most(1)); } @test
+equal_greater_than :: () { assert_that(1.0, greater_than(1)); } @test
+below_at_least :: () { assert_that(0.5, at_least(1)); } @test
+numbers_as_wanted :: () {
+    assert_that(0.5, less_than(1)); assert_that(1.0, at_most(1)); assert_that(2, greater_than(1.5)); assert_that(cast(u8) 200, at_least(200)); assert_that(-3, less_than(-2));
+    expect(assert_that(1, at_least(1)), "it says so");
+} @test
 isnt_null :: () { a: int; expect_null(*a); } @test
 is_null :: () { p: *int; expect_not_null(p); } @test
 requires_a_pointer :: () { p: *int; require_not_null(p); } @test
@@ -1019,7 +1049,7 @@ leaves_something_running :: (t: *Test) {
 
 PASSED = ("passes takes_a_test is_quick_enough should_and_does should_and_crashes subtests cleans_up_in_order has_its_own_new_folder has_its_own_new_folder_too "
           "told_by_the_compiler not_by_the_compiler keeps_nothing leaves_anothers_alone has_one_of_its_own frees_in_a_cleanup subtests_keep_nothing threads_share_it keeps_track_of_thousands "
-          "near the_same leaves_something_running").split()
+          "near the_same infinities numbers_as_wanted leaves_something_running").split()
 SKIPPED = {"skips": "on purpose", "told_by_the_compiler_to_skip": "there", "frees_in_a_defer_after_a_skip": "with memory"}
 FAILED = {
     "fails": "one: got 1, expected 2 (the first of 2 failed checks)", "fails_by_name": "said so", "requires": "stops here", "fails_then_skips": "first",
@@ -1031,7 +1061,9 @@ FAILED = {
     "frees_twice": "freed memory that isn't the test's", "frees_anothers": "freed memory that isn't the test's", "resizes_anothers": "resized memory that isn't the test's",
     "leaks_and_skips": "leaked 10 bytes", "leaks_in_a_subtest": "leaked 77 bytes", "checks_that_fail_keep_nothing": "number 1 (the first of 3 failed checks)",
     "hangs_with_children": "timed out after 2 s", "a_cleanup_fails_after_a_skip": "in the cleanup",
-    "cleanup_runs_after_require": "stops", "a_cleanup_fails": "in the cleanup", "hangs_though_it_should_fail": "timed out after 1 s", "far": "within 0.1", "near_nothing": "within 1", "isnt_null": "expected null", "is_null": "expected a pointer",
+    "cleanup_runs_after_require": "stops", "a_cleanup_fails": "in the cleanup", "hangs_though_it_should_fail": "timed out after 1 s", "far": "within 0.1", 
+    "nan_near_a_nan": "within 1000", "near_a_nan": "within 1000", "within_a_nan": "expected 2 within", "negative_nan_near": "within 1000", "nan_equal_to_a_nan": "got", "nan_equal_to_a_number": "expected 1", "number_equal_to_a_small_nan": "got 1", "infinity_near_its_negative": "within 1000", "infinity_near_itself": "within 1000", "infinity_near_a_number": "expected 1 within", "another_float": "expected 1.25", "another_float32": "expected 1.25", "nan_in_an_array": "got", "nan_less_than": "expected less than 1", "nan_at_most": "expected at most 1", "nan_greater_than": "expected greater than 1", "nan_at_least": "expected at least 1", "at_most_a_nan": "got 1, expected at most", "small_nan_less_than": "expected less than 1", "equal_less_than": "got 1, expected less than 1", "above_at_most": "got 1.5, expected at most 1", "equal_greater_than": "got 1, expected greater than 1", "below_at_least": "got 0.5, expected at least 1",
+    "near_nothing": "within 1", "isnt_null": "expected null", "is_null": "expected a pointer",
     "requires_a_pointer": "expected a pointer", "another_text": "got abc, expected abd", "a_longer_text": "expected abcd", "a_longer_array": "got", "a_shorter_array": "got", "another_element": "got",
     "another_member": "got", "another_sign": "got", "almost_the_same_number": "got", "almost_the_same_number_the_other_way": "got", "a_fraction": "got 1, expected 1.5", "a_whole_number_and_a_float": "got 3, expected 3", "a_cleanup_fails_after_a_skip": "in the cleanup",
 }

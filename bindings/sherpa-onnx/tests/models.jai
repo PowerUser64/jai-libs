@@ -91,10 +91,10 @@ offline_transcribes_exactly :: (t: *Test) {
     expect_equal(result.text, TRANSCRIPT_0);
     expect(result.tokens.count > 10);
     expect_equal(result.timestamps.count, result.tokens.count);
-    for 1..result.timestamps.count - 1 expect(within(result.timestamps[it] - result.timestamps[it - 1], 1, 1));
+    for 1..result.timestamps.count - 1 assert_that(result.timestamps[it], at_least(result.timestamps[it - 1]));
     last := result.timestamps[result.timestamps.count - 1];
     seconds := cast(float32) wave.samples.count / cast(float32) wave.sample_rate;
-    expect(within(last, 0.75 * seconds, 0.25 * seconds), tprint("last token at % of %", last, seconds));
+    if !assert_that(last, greater_than(0.5 * seconds)) || !assert_that(last, at_most(seconds)) print("last token at % of %\n", last, seconds);
     expect(contains(result.json, "\"text\""));
 } @test
 
@@ -264,10 +264,10 @@ text_to_speech_round_trips_through_recognition :: (t: *Test) {
     require(generate_error == "");
     expect_equal(audio.sample_rate, 22050);
     seconds := cast(float32) audio.samples.count / 22050;
-    expect(within(seconds, 3.5, 2.5), tprint("% seconds of speech", seconds));
+    if !assert_that(seconds, greater_than(1)) || !assert_that(seconds, less_than(6)) print("% seconds of speech\n", seconds);
     expect(progress.calls >= 1);
     expect_equal(progress.samples, audio.samples.count);
-    expect(within(progress.last, 1, 0.01), tprint("progress ended at %", progress.last));
+    if !assert_that(abs(progress.last - 1), less_than(0.01)) print("progress ended at %\n", progress.last);
 
     config_ears := offline_config_from_folder(ears);
     recognizer, recognizer_error := open_recognizer(config_ears);

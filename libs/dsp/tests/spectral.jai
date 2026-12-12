@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "String";
 #import "dsp";
 #import,dir "fft_golden";
@@ -68,8 +69,8 @@ istft_reconstructs_the_signal :: (t: *Test) {
         y := istft(s, options, length = n);
         defer array_free(y);
         worst: float64;
-        for y worst = max(worst, abs(cast(float64) it - x[it_index]));
-        expect(worst < 1.0e-5, tprint("% hop %: error %", options.n_fft, options.hop, worst));
+        for y worst = max_or_nan(worst, abs(cast(float64) it - x[it_index]));
+        if !assert_that(worst, less_than(1.0e-5)) print("% hop %: error %\n", options.n_fft, options.hop, worst);
     }
 } @test
 
@@ -97,8 +98,8 @@ spectrogram_is_power_of_stft :: (t: *Test) {
     m := spectrogram(x, options, power = 1);
     defer free_frames(*m);
     for s.data {
-        expect(abs(p.data[it_index] - abs_squared(it)) <= 1.0e-12 * max(cast(float64) 1, p.data[it_index]));
-        expect(abs(m.data[it_index] - abs(it)) <= 1.0e-12 * max(cast(float64) 1, m.data[it_index]));
+        assert_that(abs(p.data[it_index] - abs_squared(it)), at_most(1.0e-12 * max(cast(float64) 1, p.data[it_index])));
+        assert_that(abs(m.data[it_index] - abs(it)), at_most(1.0e-12 * max(cast(float64) 1, m.data[it_index])));
     }
 } @test
 
@@ -148,7 +149,7 @@ welch_of_a_sine_integrates_to_its_power :: (t: *Test) {
     }
     total: float64;
     for p total += it * (rate / 512);
-    expect(abs(total - 4.5) < 1.0e-3 * 4.5, tprint("total power %", total));
+    if !assert_that(abs(total - 4.5), less_than(1.0e-3 * 4.5)) print("total power %\n", total);
     peak := 0;
     for p if it > p[peak] peak = it_index;
     expect(f[peak] == 1000);
@@ -180,10 +181,10 @@ stream_identity_is_a_delay :: (t: *Test) {
             }
             late := stream_latency(s);
             expect_equal(late, c.n - 1);
-            for k: 2 * c.n..x.count - 1 expect(abs(y[k] - x[k - late]) < 1.0e-10, tprint("%: sample %: % not %", c, k, y[k], x[k - late]));
+            for k: 2 * c.n..x.count - 1 { if !assert_that(abs(y[k] - x[k - late]), less_than(1.0e-10)) print("%: sample %: % not %\n", c, k, y[k], x[k - late]); }
             // Before the first frame, nothing has come out; until the first input sample is due, only rounding.
             for 0..c.hop - 2 expect_equal(y[it], 0.0);
-            for 0..late - 1 expect(abs(y[it]) < 1.0e-10, tprint("%: sample % should be silent, is %", c, it, y[it]));
+            for 0..late - 1 { if !assert_that(abs(y[it]), less_than(1.0e-10)) print("%: sample % should be silent, is %\n", c, it, y[it]); }
         }
     }
 } @test
@@ -207,7 +208,7 @@ stream_analyze_matches_stft :: (t: *Test) {
             first_sample := (frame + 1) * 64 - (256 - 64);
             if first_sample >= 0 {
                 row := want[first_sample / 64];
-                for s.bins if abs(row[it_index] - it) > 1.0e-3 expect(false, tprint("frame %, bin %", frame, it_index));
+                for s.bins if !assert_that(abs(row[it_index] - it), at_most(1.0e-3)) print("frame %, bin %\n", frame, it_index);
                 checked += 1;
             }
             frame += 1;
@@ -234,17 +235,17 @@ stream_filters :: (t: *Test) {
     worst: float32;
     for 4096..x.count - 1 {
         want := cast(float32) sin(TAU64 * 40.0 / N * (it - late));
-        worst = max(worst, abs(y[it] - want));
+        worst = max_or_nan(worst, abs(y[it] - want));
     }
-    expect(worst < 1.0e-4, tprint("the tone left behind is off by %", worst));
+    if !assert_that(worst, less_than(1.0e-4)) print("the tone left behind is off by %\n", worst);
 
     reset(*s);
     process(*s, x, y, #code {
         for *s.bins it.* = it.* * 0.5;
     });
     worst = 0;
-    for 4096..x.count - 1 worst = max(worst, abs(y[it] - 0.5 * x[it - late]));
-    expect(worst < 1.0e-4, tprint("half the signal is off by %", worst));
+    for 4096..x.count - 1 worst = max_or_nan(worst, abs(y[it] - 0.5 * x[it - late]));
+    if !assert_that(worst, less_than(1.0e-4)) print("half the signal is off by %\n", worst);
 
     // No allocation, once made
     before := stream_allocations;
@@ -295,16 +296,16 @@ capture_assertion :: (loc: Source_Code_Location, message: string) -> bool {
 // Hamming is 0.08 at its ends, at a hop of n; Hann at a hop of n - 1 has sin^2(pi / n) to cover its first sample, so its
 // square root's inverse is 1 / sin^2(pi / n). Hann, Blackman and Tukey are 0 at their ends, in effect.
 stream_refuses_what_cant_reconstruct :: (t: *Test) {
-    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 512 }) - sqrt(cast(float64) 2)) < 1.0e-9);
-    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 256 }) - sqrt(2.0 / cast(float64) 3)) < 1.0e-9);
-    expect(abs(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .HAMMING }) - 1 / 0.08) < 1.0e-9);
+    assert_that(abs(stream_noise_gain(.{ n_fft = 1024, hop = 512 }) - sqrt(cast(float64) 2)), less_than(1.0e-9));
+    assert_that(abs(stream_noise_gain(.{ n_fft = 1024, hop = 256 }) - sqrt(2.0 / cast(float64) 3)), less_than(1.0e-9));
+    assert_that(abs(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .HAMMING }) - 1 / 0.08), less_than(1.0e-9));
     expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .RECTANGULAR }), 1.0);
     expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024 }), FLOAT64_INFINITY);
     expect_equal(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .TUKEY }), FLOAT64_INFINITY);
-    expect(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .BLACKMAN }) > 1.0e15);
+    assert_that(stream_noise_gain(.{ n_fft = 1024, hop = 1024, window = .BLACKMAN }), greater_than(1.0e15));
     for n: int.[64, 128, 2048, 4096] {
         s := sin(PI64 / n);
-        expect(abs(stream_noise_gain(.{ n_fft = n, hop = n - 1 }) * s * s - 1) < 1.0e-6, tprint("n %", n));
+        if !assert_that(abs(stream_noise_gain(.{ n_fft = n, hop = n - 1 }) * s * s - 1), less_than(1.0e-6)) print("n %\n", n);
     }
     // A shorter window leaves samples uncovered if the hop is longer than it.
     expect_equal(stream_noise_gain(.{ n_fft = 1024, window_length = 400, hop = 512 }), FLOAT64_INFINITY);
@@ -331,8 +332,8 @@ stream_refuses_what_cant_reconstruct :: (t: *Test) {
     expect(accepted(float32, 64, was));
     b := Stft_Options.{ n_fft = 1024, hop = 768, window = .BLACKMAN_HARRIS };
     h := Stft_Options.{ n_fft = 1024, hop = 921, window = .HANN };
-    expect(stream_noise_gain(b) < STREAM_NOISE_LIMIT_FLOAT32);
-    expect(stream_noise_gain(h) < STREAM_NOISE_LIMIT_FLOAT32);
+    assert_that(stream_noise_gain(b), less_than(STREAM_NOISE_LIMIT_FLOAT32));
+    assert_that(stream_noise_gain(h), less_than(STREAM_NOISE_LIMIT_FLOAT32));
 
     previous := context.assertion_failed;
     defer context.assertion_failed = previous;
@@ -407,11 +408,11 @@ stream_accepts_only_what_reconstructs :: (t: *Test) {
                     process(*s, x, y, #code {});
                     late := stream_latency(s);
                     worst: T;
-                    for k: late..x.count - 1 worst = max(worst, abs(y[k] - x[k - late]));
+                    for k: late..x.count - 1 worst = max_or_nan(worst, abs(y[k] - x[k - late]));
                     close(*s);
                     // Input peak is 1. Rounding is a few epsilon, times the gain, and it builds up over overlapping frames.
                     bound := cast(T) (epsilon * (4 * (gain + 1) + 16 * sqrt(cast(float64) n / hop)));
-                    expect(worst <= bound, tprint("% % n_fft % hop %, gain %: off by %, limit %", T, window, n, hop, gain, worst, bound));
+                    if !assert_that(worst, at_most(bound)) print("% % n_fft % hop %, gain %: off by %, limit %\n", T, window, n, hop, gain, worst, bound);
                     if gain > largest {
                         largest = gain;
                         its_error = worst;
@@ -433,7 +434,7 @@ stream_accepts_only_what_reconstructs :: (t: *Test) {
     // What comes out is about the gain times the input, not its square.
     gain := stream_noise_gain(.{ n_fft = 1024, hop = 921 });
     edge := sin(PI64 * 51.5 / 1024);
-    expect(abs(gain - 1 / (sqrt(cast(float64) 2) * edge * edge)) < 0.1, tprint("gain %", gain));
+    if !assert_that(abs(gain - 1 / (sqrt(cast(float64) 2) * edge * edge)), less_than(0.1)) print("gain %\n", gain);
     noise: White_Noise;
     init(*noise, seed = 43);
     x: [20000] float;
@@ -446,8 +447,8 @@ stream_accepts_only_what_reconstructs :: (t: *Test) {
         for *s.bins if it_index % 2 it.* = .{};
     });
     peak: float;
-    for y peak = max(peak, abs(it));
+    for y peak = max_or_nan(peak, abs(it));
     log("gated peak %, gain %", peak, gain);
-    expect(peak < 2 * gain, tprint("gated peak %, gain %", peak, gain));
-    expect(peak > 0.5 * gain, tprint("gated peak %, gain %: the gain isn't saying much", peak, gain));
+    if !assert_that(peak, less_than(2 * gain)) print("gated peak %, gain %\n", peak, gain);
+    if !assert_that(peak, greater_than(0.5 * gain)) print("gated peak %, gain %: the gain isn't saying much\n", peak, gain);
 } @test

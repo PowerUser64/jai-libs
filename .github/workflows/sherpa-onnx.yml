@@ -6,9 +6,9 @@ name: sherpa-onnx
 on:
   push:
     branches: [trunk, "ci/ort-windows"]
-    paths: ["bindings/sherpa-onnx/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**"]
+    paths: ["bindings/sherpa-onnx/**", "libs/testkit/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/sherpa-onnx/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**"]
+    paths: ["bindings/sherpa-onnx/**", "libs/testkit/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
