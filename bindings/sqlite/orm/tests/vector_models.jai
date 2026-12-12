@@ -359,7 +359,7 @@ expect_copies_in_step :: (db: Sqlite_Db, what: string, loc := #caller_location) 
         where v.rowid is null or v.category is not i.category or v.lang is not i.lang or v.price is not i.price
            or v.rating is not i.rating or v.kind is not i.kind
            or typeof(v.category) <> typeof(i.category) or typeof(v.price) <> typeof(i.price) or typeof(v.lang) <> typeof(i.lang)
-    SQL);
+SQL);
     expect_equal(stale, 0, tprint("%: rows whose copies differ", what), loc = loc);
 }
 
@@ -552,7 +552,7 @@ the_planner_blocks_a_change_of_vector_filters :: (t: *Test) {
         DROP TRIGGER vec_items_embedding_key;
         DROP TABLE vec_items_embedding;
         ALTER TABLE vec_items_embedding_new RENAME TO vec_items_embedding;
-    SQL
+SQL
     recipe_err := exec(db, recipe);
     expect_equal(recipe_err.kind, Sqlite_Error_Kind.NONE, error_text(recipe_err));
     expect_equal(create_table(db, Vec_Item).kind, Sqlite_Error_Kind.NONE);    // Makes the new trigger.

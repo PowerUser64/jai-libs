@@ -164,7 +164,7 @@ rebuild_family :: (db: Sqlite_Db) {
         create table child(id integer primary key, parent integer not null references parent(id) on delete cascade);
         insert into parent values (1, 'p');
         insert into child values (1, 1), (2, 1);
-    SQL);
+SQL);
 }
 
 REBUILD_STEPS :: #string SQL

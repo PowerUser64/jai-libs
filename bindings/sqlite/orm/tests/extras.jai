@@ -18,7 +18,7 @@ users_db :: () -> Sqlite_Db {
     exec(db, #string SQL
         insert into plain_users(id, full_name, age, nick, state, bio) values
             (1, 'Ada', 36, 'A', 0, 'long text'), (2, 'Bob', 25, null, 5, 'more'), (3, 'Cleo', 10, null, 0, 'text');
-    SQL);
+SQL);
     return db;
 }
 
@@ -196,7 +196,7 @@ json_paths_in_filters :: (t: *Test) {
     exec(db, #string SQL
         insert into profiles(id, prefs) values
             (1, '{"theme":"dark","font_size":12,"tags":[]}'), (2, '{"theme":"light","font_size":9,"tags":[]}');
-    SQL);
+SQL);
     expect_equal(filter_sql(Profile, #code it.prefs.font_size > 10), "((\"prefs\" ->> '$.font_size') > 10)");
     size := 10;
     rows, err := select(db, Profile, #code it.prefs.font_size > size); defer free_rows(rows);

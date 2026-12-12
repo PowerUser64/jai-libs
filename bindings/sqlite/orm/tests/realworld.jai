@@ -208,7 +208,7 @@ text_key_relations_with_many_parents_hit_the_right_ones :: (t: *Test) {
         with recursive n(i) as (select 1 union all select i + 1 from n where i < 500)
         insert into vault_users(uuid, email) select 'user-' || i, 'mail-' || i from n;
         insert into vault_folders(uuid, name, owner) select 'f-' || rowid, 'folder of ' || uuid, uuid from vault_users;
-    SQL);
+SQL);
     users := select(db, Vault_User); defer free_rows(users);
     expect_equal(users.count, 500);
     folders, e1 := load_many(db, users, Vault_Folder);
@@ -336,7 +336,7 @@ list_db :: () -> Sqlite_Db {
         insert into orgs(id, name) values (1, 'o');
         insert into people(id, email_address, age, nick, state, perm, org, score) values
             (1, 'a@x', 30, 'A', 0, 0, 1, 0), (2, 'b@x', 40, null, 0, 0, null, 0), (3, 'c@x', 50, 'C', 5, 0, 1, 0);
-    SQL);
+SQL);
     return db;
 }
 
@@ -434,7 +434,7 @@ form_db :: () -> Sqlite_Db {
         insert into form_docs(id, title, state, level, deleted) values
             (1, 'alpha', 'DONE', 5, null), (2, 'beta', 'OPEN', 0, null), (3, 'gamma', 'DONE', 0, 9), (4, 'delta', 'OPEN', 5, null);
         insert into form_tags values (1, 7), (2, 7), (3, 7), (4, 8);
-    SQL);
+SQL);
     return db;
 }
 
@@ -688,7 +688,7 @@ playlist_db :: () -> Sqlite_Db {
         insert into playlists(id, name) values (10, 'p'), (11, 'q'), (12, 'empty');
         insert into playlist_songs(playlist, position, song) values (10, 2, 1), (10, 1, 3), (11, 1, 1), (10, 3, null);
         insert into song_links(from_song, to_song) values (1, 3), (1, 2), (3, 1);
-    SQL);
+SQL);
     return db;
 }
 
