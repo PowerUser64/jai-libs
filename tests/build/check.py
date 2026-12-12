@@ -1104,7 +1104,7 @@ def tests():
             check("PASS test outcomes.a" not in ran.results, "neither passes")
     (folder / "tests" / "another.jai").unlink()
     write(folder / "tests" / "outcomes.jai", '#import "File";\n#import "Basic";\n#import "jai_libs_testing";\na :: () { file_delete(get_command_line_arguments()[0]); } @test\nb :: () { } @test @should_fail\n')
-    if not WINDOWS: check("FAIL test outcomes.b: its program couldn't be started" in build("test", name).results, "a program that can't be started isn't the failure that @should_fail wants")
+    if not WINDOWS: check("FAIL test outcomes.b: its program couldn't be started" in build("test", name, "jobs=1").results, "a program that can't be started isn't the failure that @should_fail wants")
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\na :: () { expect(true); } @test\n')
     both = [subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "test", name], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for _ in range(3)]
     said = [p.communicate()[0].decode(errors="replace") for p in both]
@@ -1195,7 +1195,7 @@ def signals():
     text = real.read_text()
     sends = "send_kill :: (target: s32) { c_kill(target, 9); }"
     if not check(text.count(sends) == 1, "there's one call that sends a signal", text): return
-    recorder = '#scope_export\nSIGNALS_ARE_RECORDED :: true;\nrecorded_signals: [..] s32;\n#scope_file\nsend_kill :: (target: s32) { array_add(*recorded_signals, target); print("\\n@@signal %\\n", target); }'
+    recorder = '#scope_export\nSIGNALS_ARE_RECORDED :: true;\nrecorded_signals: [..] s32;\n#scope_file\nsend_kill :: (target: s32) { array_add(*recorded_signals, target); print("\\n@@signal %\\n", target, to_standard_error = true); }'
     name, told = "wrong_numbers", scratch / "told ids"
     folder = repo / "libs" / name
     try:
@@ -1208,18 +1208,19 @@ def signals():
         told.mkdir()
         write(folder / "jai-libs.toml", 'version = "1"\n'); write(folder / "module.jai", "WRONG :: 1;\n")
         write(folder / "tests" / "t.jai", WRONG_NUMBERS.replace("@TOLD@", told.as_posix()))
-        ran = build("test", name)
+        ran = build("test", name, "jobs=1")
         recorded = [int(n) for n in re.findall(r"(?m)^@@signal (-?\d+)$", ran.out)]
         ids = {p.name: [int(n) for n in p.read_text().split()] for p in told.iterdir()}
         names = re.findall(r"(?m)^(\w+) +:: \(t: \*Test\) \{ spoil", WRONG_NUMBERS)
         check(len(names) == 7 and set(ids) == set(names), "each test ran", (ids, ran.out))
         check(all(process == group and parent not in (process, 0) for process, group, parent in ids.values()), "each leads a group of its own", ids)
-        check(recorded == [-ids[n][0] for n in sorted(ids)], "the build signals each test's own group once, and nothing else", (recorded, ids, ran.out))
+        wanted = [n for test in sorted(ids) for n in ([-ids[test][0], ids[test][0]] if test == "out_of_time" else [-ids[test][0]])]
+        check(recorded == wanted, "each test's own group is signalled once, the one that's still running by itself too, and nothing else", (recorded, ids, ran.out))
         check("FAIL test wrong_numbers.out_of_time: timed out after 1 s" in ran.results and "FAIL test wrong_numbers.ends_at_once: ended with exit code 3" in ran.results and "5 passed, 2 failed" in ran.results, "and knows how each ended", ran.results)
 
         # One that can't be started.
         write(folder / "tests" / "t.jai", '#import "Basic";\n#import "File";\n#import "jai_libs_testing";\na :: () { file_delete(get_command_line_arguments()[0]); } @test\nb :: () { } @test\n')
-        ran = build("test", name)
+        ran = build("test", name, "jobs=1")
         check("FAIL test wrong_numbers.b: its program couldn't be started" in ran.results and ran.out.count("@@signal ") == 1, "a program that can't be started has nothing to signal", ran.out)
     finally:
         real.write_text(text)

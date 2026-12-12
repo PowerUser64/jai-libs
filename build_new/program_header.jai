@@ -7,7 +7,6 @@
 //
 // Anything else there is a failure, so that nothing is ignored by mistake.
 
-DEFAULT_TIMEOUT_S :: 120;
 
 // Lines that `rejections` prints around what the compiler says of one program, followed by its path in the repository.
 REJECTION_BEGINS :: "@@rejection begins ";

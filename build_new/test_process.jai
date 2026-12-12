@@ -1,25 +1,22 @@
-// Running one test's program: how it starts, how long it may take, and how what it started is ended with it.
+// Running one test's program: how it starts, how long it may take, and how what it started is ended with it. This is part of a compiled program, test_runner.jai, and not of the build's #run.
 //
-// On Linux and macOS the build starts it itself, with posix_spawn, and not with Process, for three reasons. The test leads a process group of its own from its first moment, or isn't started, so there's
-// no time in which it has none. The build has its ID from starting it, and nothing else ever says what's signalled. And it's reaped here, after its group was ended: until a process is reaped nobody else
+// On Linux and macOS it's started here, with posix_spawn, and not with Process, for three reasons. The test leads a process group of its own from its first moment, or isn't started, so there's
+// no time in which it has none. Its ID comes from starting it, and nothing else ever says what's signalled. And it's reaped here, after its group was ended: until a process is reaped nobody else
 // gets its ID, so the group can't be another's. (Jacket's Process reaps it at once, in a process of its own.)
 //
-// What it prints goes to two files in this run's folder, so what it leaves running can't hold it up.
+// What it prints goes to two files that the build has made, so what it leaves running can't hold it up.
 //
 // On Windows it's run_command, and the test puts itself in a job: testing/jai_libs_testing/process.jai.
+//
+// Everything here can be used from several threads at once. A test gets this program's working folder.
+#import "Process";
+#if OS != .WINDOWS Posix :: #import "POSIX";
+#load "signals.jai";
 
-Ended :: struct {
-    how: enum { NOT_STARTED; EXITED; SIGNALED; };
-    code: s32;            // the exit code, or the signal
-    output, error: string;
-    timed_out: bool;
-}
-
-// `number` names the test's files in this run's folder. A `timeout_s` of 0 is none.
-run_test_program :: (number: string, folder: string, timeout_s: int, command: [] string) -> Ended {
+run_test_program :: (job: Job) -> Ended {
     ended: Ended;
     #if OS == .WINDOWS {
-        result, output, error, timed_out := run_command(..command, working_directory = folder, capture_and_return_output = true, timeout_ms = ifx timeout_s then timeout_s * 1000 else -1);
+        result, output, error, timed_out := run_command(..job.command, capture_and_return_output = true, timeout_ms = ifx job.timeout_s then job.timeout_s * 1000 else -1);
         if result.type == .FAILED_TO_LAUNCH return ended;
         ended.how = .EXITED;
         ended.code = result.exit_code;
@@ -27,23 +24,21 @@ run_test_program :: (number: string, folder: string, timeout_s: int, command: []
         ended.error = error;
         ended.timed_out = timed_out;
     } else {
-        printed, printed_errors := tprint("%-stdout.txt", number), tprint("%-stderr.txt", number);
-        for string.[printed, printed_errors] { problem := write_file(this_run, it, ""); if problem.count { print("%\n", problem); return ended; } }
-        started := start_in_own_group(folder, path_of(this_run, printed), path_of(this_run, printed_errors), command);
+        started := start_in_own_group(job);
         if !started.id return ended;
-        deadline := seconds_since_init() + timeout_s;
+        deadline := seconds_since_init() + job.timeout_s;
         state := Child_State.RUNNING;
         pause: s32 = 1;
         while true {
             state = state_of(started.id);
             if state != .RUNNING break;
-            if timeout_s && seconds_since_init() > deadline { ended.timed_out = true; break; }
+            if job.timeout_s && seconds_since_init() > deadline { ended.timed_out = true; break; }
             sleep_milliseconds(pause);
             if pause < 10 pause += 1;
         }
         // Before it's reaped. If it's still running this ends it, and otherwise only what it left.
         why_not := end_started(*started);
-        if why_not.count print("note  what the test may have left running goes on: %\n", why_not);
+        if why_not.count ended.note = tprint("what the test may have left running goes on: %", why_not);
         if why_not.count && state == .RUNNING { ended.how = .SIGNALED; return ended; }   // waiting for it could take for ever
         status: s32;
         INTERRUPTED :: 4;
@@ -53,23 +48,33 @@ run_test_program :: (number: string, folder: string, timeout_s: int, command: []
         ended.how = ifx signal then .SIGNALED else .EXITED;
         ended.code = ifx signal then signal else (status >> 8) & 0xff;
         if state == .NOT_OURS { ended.how = .SIGNALED; ended.code = 0; }   // somebody else reaped it, and how it ended is lost
-        ended.output = text_printed(printed);
-        ended.error  = text_printed(printed_errors);
+        ended.output = text_printed(job.output_file);
+        ended.error  = text_printed(job.error_file);
     }
     return ended;
+}
+
+// When the build is killed, or stopped with Ctrl-C, this program ends, and then so do the tests that it has started (testing/jai_libs_testing/process.jai). Only Linux can be asked for that. On Windows
+// the build's job does it.
+end_with_the_parent :: () {
+    #if OS == .LINUX {
+        WHEN_THE_PARENT_ENDS :: 1;   // PR_SET_PDEATHSIG: for this process only
+        KILL :: 9;
+        c_prctl(WHEN_THE_PARENT_ENDS, KILL, 0, 0, 0);
+    }
 }
 
 #if OS != .WINDOWS {
 
 #scope_file
 
-text_printed :: (name: string) -> string {
-    text, ok := read_entire_file(path_of(this_run, name));
+text_printed :: (path: string) -> string {
+    text, ok := read_entire_file(path);
     return ifx ok then text else "(a file that can't be read)";
 }
 
-// The program is an absolute path. Both files are there already. It gets what's in this build's environment, and nothing to read.
-start_in_own_group :: (folder: string, printed: string, printed_errors: string, command: [] string) -> Started {
+// It gets what's in this program's environment, and nothing to read.
+start_in_own_group :: (job: Job) -> Started {
     started: Started;
     actions, attributes: [64] u64;   // glibc's are 80 and 336 bytes, macOS's a pointer each
     signals: [16] u64;               // a sigset_t: 128 bytes on Linux, 4 on macOS
@@ -83,8 +88,8 @@ start_in_own_group :: (folder: string, printed: string, printed_errors: string, 
     else             AT_THE_END :: 0x400;   // O_APPEND
     problems: s32;
     problems |= c_posix_spawn_file_actions_addopen(actions.data, 0, temp_c_string("/dev/null"), 0, 0);
-    problems |= c_posix_spawn_file_actions_addopen(actions.data, 1, temp_c_string(printed), WRITE_ONLY | AT_THE_END, 0);
-    problems |= c_posix_spawn_file_actions_addopen(actions.data, 2, temp_c_string(printed_errors), WRITE_ONLY | AT_THE_END, 0);
+    problems |= c_posix_spawn_file_actions_addopen(actions.data, 1, temp_c_string(job.output_file), WRITE_ONLY | AT_THE_END, 0);
+    problems |= c_posix_spawn_file_actions_addopen(actions.data, 2, temp_c_string(job.error_file), WRITE_ONLY | AT_THE_END, 0);
 
     // A compiler may ignore SIGPIPE or block signals, and what it starts would too.
     NEW_GROUP :: 2;
@@ -102,14 +107,10 @@ start_in_own_group :: (folder: string, printed: string, printed_errors: string, 
     if problems return started;
 
     arguments: [..] *u8;
-    for command array_add(*arguments, temp_c_string(it));
+    for job.command array_add(*arguments, temp_c_string(it));
     array_add(*arguments, null);
     defer array_free(arguments);
 
-    // posix_spawn has no folder to start in that every system has.
-    before := copy_string(get_working_directory());
-    set_working_directory(folder);
-    defer set_working_directory(before);
     id: s32;
     if c_posix_spawn(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment()) return started;
     started.id = id;
@@ -123,6 +124,7 @@ else             this_environment :: () -> **u8 { return environ; }
 libc_for_tests :: #system_library "libc";
 #if OS == .MACOS c_NSGetEnviron :: () -> ***u8 #foreign libc_for_tests "_NSGetEnviron";
 else             environ: **u8 #elsewhere libc_for_tests;
+#if OS == .LINUX c_prctl :: (what: s32, a: u64, b: u64, c: u64, d: u64) -> s32 #foreign libc_for_tests "prctl";
 c_posix_spawn                      :: (id: *s32, path: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawn";
 c_posix_spawn_file_actions_init    :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_init";
 c_posix_spawn_file_actions_destroy :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_destroy";

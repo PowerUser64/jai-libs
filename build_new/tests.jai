@@ -5,8 +5,9 @@
 //     it runs in    a process of its own, in the library's folder, with a temporary folder of its own (temp_dir) that's new and empty
 //     @timeout(n)   it's killed after n seconds, with what it started, and fails; 0 is never. 120 without the note. What it started is stopped when it passes
 //                   too. A process that makes a session of its own gets away
-//     @serial       nothing else runs at the same time: true of every test here, as they run one after another
-//     @slow         it takes long: only a remark here
+//     @serial       no other test runs at the same time. These come last
+//     @slow         it takes long, so it starts first
+//     @only(.LINUX, .MACOS)  it's skipped on the others
 //     @native_only  it isn't for an interpreter: only a remark here, where every test is compiled
 //     @should_fail("text")   it must fail, with that text in a failure's message or on standard error, where a crash says why. Without text, any failure will do
 //     @compile_time the compiler runs it, while it compiles the tests, and the program reports what it said
@@ -16,11 +17,9 @@
 // A program with an expected output is a test as well: a file in tests/, or in a folder below it, with a .stdout, .stderr or .exit beside it. It's built by
 // itself and run, and what it printed is compared. Those that must not compile are for `rejections`. What only the old build's `jacket test` does is listed as LATER.
 
-// One at a time, for now. In parallel it would be `test <library> jobs=4`, and everything a test has is its own already: its process, its folder, its process group and its
-// mark. What's missing is a way to look at several programs without waiting for one, which nobody has tried in #run on the official compiler. If it works (probe run_parallel), run_test is
-// split in two: one part starts a test with create_process, and the other ends it, as it does now. A loop between them keeps up to `jobs` going, reads what they print, and stops those that
-// are out of time. If it doesn't, a small compiled program does the same with a thread for each test, as the archive tool does what's too slow here (probe thread_run_command).
-// Either way @slow tests start first, @serial ones run last and alone, and results are told in name order, so that two runs say the same.
+// Several run at once, as many as there are processors, or as `jobs=<n>` says. Each has its own process, folder, process group and mark. They're started by test_runner.jai, a small program that the build
+// compiles for that: a thread for each test that runs, as #run on the official compiler isn't known to be able to look at several programs (probes run_parallel and thread_run_command).
+// Results are told in name order, so that two runs say the same, and only when all in a folder have ended.
 
 // Tests that start a compiler themselves, so they can't run in a build that mustn't: library, test, why.
 STARTS_A_COMPILER :: string.[
@@ -82,6 +81,7 @@ test_main :: (tests: [] Found_Test) -> string {
 }
 
 tests_run := 0;
+tests_at_once := 0;   // 0 is one for each processor
 
 // The next test's own folder in this run's, new and empty. A short name: some tests put a socket in it, and a socket's path can be about 100 characters long.
 next_folder :: () -> number: string, path: string, problem: string {
@@ -132,7 +132,7 @@ test_folder :: (l: Library, folder: string) -> int {
         if imports.count fail(tprint("imports of the %", what), imports);
         for program.same_names fail(tprint("test %.%", prefix, it), "two tests have this name, so neither was run");
         if !program.ok fail(what, "they didn't compile: see the compiler's messages above");
-        else for program.tests run_test(l, folder, tprint("test %.%", prefix, it.name), program.path, it);
+        else run_tests(l, folder, prefix, program);
         found += program.tests.count + program.same_names.count;
     }
     for files.with_output {
@@ -142,60 +142,131 @@ test_folder :: (l: Library, folder: string) -> int {
     return found;
 }
 
-run_test :: (l: Library, folder: string, what: string, program: string, t: Found_Test) {
-    timeout_s := DEFAULT_TIMEOUT_S;
-    must_fail := false;
-    expected_text := "";
-    for t.notes {
-        if it == "slow" || it == "serial" || it == "native_only" || it == "compile_time" continue;
-        if it == "should_fail" { must_fail = true; continue; }
-        if begins(it, "should_fail(") && ends(it, ")") {
-            must_fail = true;
-            expected_text = cut(it, 12, it.count - 13);
-            if expected_text.count >= 2 && expected_text[0] == #char "\"" && ends(expected_text, "\"") expected_text = cut(expected_text, 1, expected_text.count - 2);
-            continue;
+// A test that's ready to run.
+Planned :: struct {
+    name, what: string;
+    number, files: string;    // its folder, in this run's and as a path
+    mark: string;
+    plan: Test_Plan;
+    ended: Ended;
+    told: bool;
+}
+
+run_tests :: (l: Library, folder: string, prefix: string, program: Program) {
+    planned: [..] Planned;
+    for t: program.tests {
+        p: Planned;
+        p.name = t.name;
+        p.what = copy_string(tprint("test %.%", prefix, t.name));
+        p.plan = read_notes(t.notes, THIS_SYSTEM);
+        if !p.plan.problem.count && !p.plan.skip_reason.count && !starts_a_compiler(l, t).count {
+            p.number, p.files, p.plan.problem = next_folder();
+            p.mark = copy_string(tprint("%-%", this_process(), tests_run));
         }
-        if begins(it, "timeout(") && ends(it, ")") {
-            timeout_s = whole_number(cut(it, 8, it.count - 9));
-            if timeout_s >= 0 continue;
-        }
-        fail(what, tprint("this build doesn't know its note @%", it));
-        return;
+        array_add(*planned, p);
     }
+    problem := run_planned(folder, program.path, planned);
+    for * planned {
+        later := starts_a_compiler(l, program.tests[it_index]);
+        if it.plan.problem.count          fail(it.what, it.plan.problem);
+        else if it.plan.skip_reason.count skip(it.what, it.plan.skip_reason);
+        else if later.count               not_yet(it.what, later, 1);
+        else if !it.told                  fail(it.what, tprint("how it ended isn't known: %", problem));
+        else                              judge(it);
+    }
+}
+
+#if OS == .WINDOWS    THIS_SYSTEM :: "WINDOWS";
+else #if OS == .MACOS THIS_SYSTEM :: "MACOS";
+else                  THIS_SYSTEM :: "LINUX";
+
+// Why a test can't run in a build that mustn't start a compiler, or "".
+starts_a_compiler :: (l: Library, t: Found_Test) -> string {
     i := 0;
     while i + 2 < STARTS_A_COMPILER.count {
-        if STARTS_A_COMPILER[i] == l.name && STARTS_A_COMPILER[i+1] == t.name { not_yet(what, STARTS_A_COMPILER[i+2], 1); return; }
+        if STARTS_A_COMPILER[i] == l.name && STARTS_A_COMPILER[i+1] == t.name return STARTS_A_COMPILER[i+2];
         i += 3;
     }
+    return "";
+}
 
-    number, files, problem := next_folder();
-    if problem.count { fail(what, tprint("can't make its temporary folder: %", problem)); return; }
-    mark := tprint("%-%", this_process(), tests_run);
-    // What it left running is ended too, before anything else is compiled, run or deleted: see owned.jai.
-    ended := run_test_program(number, copy_string(from_anywhere(folder)), timeout_s, string.[program, t.name, mark, files, repository]);
-    outcome, text := read_outcome(ended.output, mark);
+runner: Program;
+runner_tried: bool;
+
+// Runs those that have a folder, and sets how each ended. `problem` says why the rest has nothing.
+run_planned :: (folder: string, program: string, planned: [] Planned) -> problem: string {
+    jobs: [..] Job;
+    who: [..] *Planned;
+    for slow: bool.[true, false] for * planned if it.number.count && !it.plan.problem.count && it.plan.slow == slow {
+        job: Job;
+        job.alone = it.plan.alone;
+        job.timeout_s = it.plan.timeout_s;
+        for kind: string.["stdout", "stderr"] {
+            name := tprint("%-%.txt", it.number, kind);
+            problem := write_file(this_run, name, "");
+            if problem.count return problem;
+            if kind == "stdout" job.output_file = path_of(this_run, name);
+            else                job.error_file  = path_of(this_run, name);
+        }
+        array_add(*job.command, program, it.name, it.mark, it.files, repository);
+        array_add(*jobs, job);
+        array_add(*who, it);
+    }
+    if !jobs.count return "";
+    if !runner_tried {
+        runner_tried = true;
+        r: Compile_Request;
+        r.label  = "test runner";
+        r.files  = string.[copy_string(from_anywhere("build_new/test_runner.jai"))];
+        r.run_in = copy_string(from_anywhere("build_new"));
+        r.name   = "test_runner";
+        runner = compile(r);
+    }
+    if !runner.ok return "the test runner didn't compile";
+    list := tprint("%-jobs.txt", who[0].number);
+    problem := write_file(this_run, list, text_of_jobs(jobs));
+    if problem.count return problem;
+    keep_results_so_far(tprint("running % tests of %", jobs.count, folder));
+
+    result, output, error := run_command(runner.path, path_of(this_run, list), tprint("%", tests_at_once), working_directory = copy_string(from_anywhere(folder)), capture_and_return_output = true);
+    results := NewArray(jobs.count, Ended);
+    told := NewArray(jobs.count, bool);
+    understood := read_ended(output, results, told);
+    for who { it.ended = results[it_index]; it.told = told[it_index]; }
+    if error.count print("%\n", error);
+    if result.type == .FAILED_TO_LAUNCH return "the test runner couldn't be started";
+    if result.type != .EXITED           return tprint("the test runner was ended by signal %", result.signal);
+    if result.exit_code != 0            return tprint("the test runner ended with exit code %", exit_code_text(result.exit_code));
+    return ifx understood then "the test runner didn't say" else "what the test runner said isn't understood";
+}
+
+judge :: (p: *Planned) {
+    ended := p.ended;
+    if ended.note.count print("note  %: %\n", p.what, ended.note);
+    outcome, text := read_outcome(ended.output, p.mark);
     exited_well := ended.how == .EXITED && ended.code == 0;
 
     why := "";
-    if ended.timed_out why = tprint("timed out after % s", timeout_s);
+    if ended.timed_out why = tprint("timed out after % s", p.plan.timeout_s);
     else if outcome == "fail" why = text;
     else if ended.how == .NOT_STARTED why = "its program couldn't be started";
     else if ended.how == .SIGNALED    why = tprint("ended by signal % without a result", ended.code);
     else if !exited_well              why = tprint("ended with exit code % %", exit_code_text(ended.code), ifx outcome.count then "after its result" else "without a result");
     else if !outcome.count            why = "its program ended early, with exit code 0 and without a result";
 
-    if must_fail && !ended.timed_out && ended.how != .NOT_STARTED && why.count && (outcome == "fail" || !exited_well) {
-        if !expected_text.count || holds(ended.error, expected_text) || failure_says(ended.output, mark, expected_text) { pass(what); return; }
-        why = tprint("it failed, as it should, but without saying \"%\": %", expected_text, why);
-    } else if must_fail && !why.count && outcome != "skip" why = "it should fail, and didn't";
+    expected := p.plan.expected_text;
+    if p.plan.must_fail && !ended.timed_out && ended.how != .NOT_STARTED && why.count && (outcome == "fail" || !exited_well) {
+        if !expected.count || holds(ended.error, expected) || failure_says(ended.output, p.mark, expected) { pass(p.what); return; }
+        why = tprint("it failed, as it should, but without saying \"%\": %", expected, why);
+    } else if p.plan.must_fail && !why.count && outcome != "skip" why = "it should fail, and didn't";
 
     if !why.count {
-        if outcome == "skip" skip(what, text);
-        else                 pass(what);
+        if outcome == "skip" skip(p.what, text);
+        else                 pass(p.what);
         return;
     }
-    show_output(t.name, number, files, ended.output, ended.error);
-    fail(what, why);
+    show_output(p.name, p.number, p.files, ended.output, ended.error);
+    fail(p.what, why);
 }
 
 // Windows' are addresses of a kind, such as c0000005, so they're shown in hexadecimal when large.

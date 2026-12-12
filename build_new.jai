@@ -9,7 +9,9 @@
 //                          and check it. Words: `offline`, `prebuilt-only` (fail on an archive that wasn't fetched), `base=<url>` (download from there)
 //     examples <library>   build its examples, and run those that need no arguments. Words: as for libs, for what an example folder needs
 //     imports <library>    check that its examples and tests import only what's declared, compiling them and writing nothing
-//     test <library>       find its @test procedures and the programs with an expected output, and run each in a process of its own
+//     test <library> [jobs=<n>]
+//                          find its @test procedures and the programs with an expected output, and run each in a process of its own. The procedures run several at once, `n` or
+//                          as many as there are processors
 //     rejections <library> [<part>/<parts>]
 //                          try its programs that must not compile. A second step says if they were rejected for the right reason: rejections.jai
 //     generate <library> [check]
@@ -46,7 +48,8 @@ else               #load "build_new/owned_posix.jai";
 #load "build_new/imports.jai";
 #load "build_new/archives.jai";
 #load "build_new/examples.jai";
-#load "build_new/test_process.jai";
+#load "build_new/test_notes.jai";
+#load "build_new/test_jobs.jai";
 #load "build_new/tests.jai";
 #load "build_new/program_header.jai";
 #load "build_new/programs.jai";
@@ -87,6 +90,10 @@ build :: () {
         else if it == "prebuilt-only" options.prebuilt_only = true;
         else if it == "check" && command == "generate" only_check = true;
         else if begins(it, "base=")   options.base = from(it, 5);
+        else if begins(it, "jobs=") && command == "test" {
+            tests_at_once = whole_number(from(it, 5));
+            if tests_at_once < 1 { refuse(tprint("`%` isn't a number of tests to run at once, such as jobs=4", it)); return; }
+        }
         else if it == "force"         { refuse("`force` builds from source, which isn't in this build yet. The old one does it: build.jai, at its top"); return; }
         else if find_library(it)      add_once(*chosen, it);
         else if command == "rejections" && find_byte(it, #char "/") >= 0 {
@@ -134,7 +141,7 @@ build :: () {
 // Says why nothing was done, and makes the compiler exit with an error.
 refuse :: (why: string) {
     print("build_new.jai: %\n\nusage: <your Jai compiler> build_new.jai - <command> [library] [word...]\n", why);
-    print("  list | libs <library> | examples <library> | imports <library> | test <library> | rejections <library> [<part>/<parts>] | generate <library> [check]\n");
+    print("  list | libs <library> | examples <library> | imports <library> | test <library> [jobs=<n>] | rejections <library> [<part>/<parts>] | generate <library> [check]\n");
     print("  words: offline, prebuilt-only, base=<url>. The top of build_new.jai explains them\n");
     compiler_report(why);
 }

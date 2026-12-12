@@ -34,10 +34,12 @@ C = set("""
 """.split())
 POSIX = {"errno", "ESRCH", "getpid"}
 # Only these two files may start or end a process in another way than run_command. SIGNALS is how signals.jai may look at and signal processes, each call word for word: see signals_of.
-SIGNALS, SPAWNS = "build_new/signals.jai", "build_new/test_process.jai"
+SIGNALS, SPAWNS, RUNNER = "build_new/signals.jai", "build_new/test_process.jai", {"build_new/test_runner.jai", "build_new/test_threads.jai"}
 ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid".split()),
-           SPAWNS: {"waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
-STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", SPAWNS, "build_new/programs.jai", "build_new/examples.jai", "build_new/generator.jai", "build_new/generate.jai"}
+           SPAWNS: {"prctl", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
+STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", "build_new/tests.jai", SPAWNS, "build_new/programs.jai", "build_new/examples.jai", "build_new/generator.jai", "build_new/generate.jai"}
+# What the test runner does with its threads. It's a program of its own.
+IN_RUNNER = set("write_string init lock unlock thread_init thread_start thread_is_done get_number_of_processors reset_temporary_storage Thread".split())
 WORDS = {"if", "for", "while", "return", "case", "then", "else", "ifx", "defer", "push_context"}
 
 # The test module runs in the tests, not in the build. It may do this more: make the test's own folder, and say in which process it is.
@@ -59,7 +61,7 @@ def problems(files):
     for name, c in code.items():
         if name in OWNED: continue
         in_tests = name.startswith("build_new/testing/")
-        allowed, allowed_c = STANDARD | (IN_TESTS if in_tests else set()), C | (TEST_C if in_tests else set())
+        allowed, allowed_c = STANDARD | (IN_TESTS if in_tests else set()) | (IN_RUNNER if name in RUNNER else set()), C | (TEST_C if in_tests else set())
         allowed_c = allowed_c | ONLY_IN.get(name, set())
         bare = re.sub(r"//[^\n]*", "", files[name])
         declared = list(re.finditer(r'(\w+)\s*::\s*(?:\([^;{]*?)#foreign\s*\w*\s*(?:"([^"]*)")?', bare))
@@ -84,7 +86,7 @@ def problems(files):
         for m in re.finditer(r"\bPosix\.(\w+)", c):
             if m[1] not in POSIX: found.append(f"{name}: names Posix.{m[1]}")
         for m in re.finditer(r'(\w+)?\s*(?:::)?\s*#import\s*(?:,\w+\s*)?"(POSIX|System|Windows\w*)"', bare):
-            if (name, m[1], m[2]) not in {("build_new/disk.jai", "Posix", "POSIX"), ("build_new/disk.jai", "Wide_Text", "Windows_Utf8"), ("build_new/generator.jai", "Running", "System")}: found.append(f"{name}: imports {m[2]}")
+            if (name, m[1], m[2]) not in {("build_new/disk.jai", "Posix", "POSIX"), ("build_new/disk.jai", "Wide_Text", "Windows_Utf8"), ("build_new/generator.jai", "Running", "System"), (SPAWNS, "Posix", "POSIX"), ("build_new/test_threads.jai", None, "System")}: found.append(f"{name}: imports {m[2]}")
         if "add_build_string" in c and (name != "build_new/compile.jai" or len(re.findall(r"add_build_string\(", c)) != len(re.findall(r"add_build_string\((?:TEST_SUPPORT|test_main\(program\.tests\)), w\)", c))): found.append(f"{name}: adds text to a program")
         # A procedure can also be passed on without being called by name.
         for word in ("file_delete", "file_move", "file_open", "write_entire_file", "copy_file", "copy_directory", "delete_directory", "delete_directory_tree", "file_link", "make_directory_if_it_does_not_exist", "file_write"):
@@ -104,7 +106,7 @@ def signals_of(name, c, bare):
         return found
     left = c
     for whole, count in (('c_kill    :: (target: s32, signal: s32) -> s32 #foreign libc_for_signals ""', 1), ("if c_kill(cast(s32) id, 0) == 0 return true;", 1), ("send_kill :: (target: s32) { c_kill(target, 9); }", 1),
-                         ("    target, why_not := signal_target(p.*, own_ids());\n    if why_not.count return why_not;\n    send_kill(cast(s32) target);\n", 1)):
+                         ("        target, why_not := signal_target(what, own_ids());\n        if why_not.count return why_not;\n        send_kill(cast(s32) target);\n", 1)):
         if left.count(whole) != count: found.append(f"{name}: should have this {count} times: {whole.strip()}")
         left = left.replace(whole, "")
     if re.search(sends + r"|\bsend_kill\b", left): found.append(f"{name}: sends a signal in another way than the one that's been looked at")
@@ -140,7 +142,7 @@ def try_itself(good):
     for line in ('stop :: (p: s32, s: s32) -> s32 #foreign libc_for_disk "kill";', 'stop :: (p: s32, s: s32) -> s32 #foreign libc_for_disk "killpg";', 'stop :: (p: *void, s: u32) -> s32 #foreign kernel32_for_disk "TerminateProcess";'):
         files = dict(good); files["build_new/disk.jai"] += "\n" + line + "\n"
         if not any("declares the C procedure" in p for p in problems(files)): missed.append(line)
-    for a, b in (("c_kill(target, 9);", "c_kill(-1, 9);"), ("c_kill(cast(s32) id, 0)", "c_kill(cast(s32) id, 15)"), ("    if why_not.count return why_not;\n    send_kill", "    send_kill"), ("\n#scope_file\n", "\nplanted :: () { send_kill(-1); }\n#scope_file\n")):
+    for a, b in (("c_kill(target, 9);", "c_kill(-1, 9);"), ("c_kill(cast(s32) id, 0)", "c_kill(cast(s32) id, 15)"), ("        if why_not.count return why_not;\n        send_kill", "        send_kill"), ("\n#scope_file\n", "\nplanted :: () { send_kill(-1); }\n#scope_file\n")):
         files = dict(good)
         if a not in files[SIGNALS]: missed.append(f"{a} isn't in {SIGNALS}"); continue
         files[SIGNALS] = files[SIGNALS].replace(a, b, 1)

@@ -1,7 +1,7 @@
 // The only place in the build that can end a process by its ID, or a group of them. tests/build/writes.py fails if anything else sends a signal.
 //
 // kill(-1) ends every process that the user has, kill(0) ends this program's own group, and an ID that went to another process since ends that one. So an ID is never read from
-// anywhere: it comes from starting the process (test_process.jai), and what may be done with it is decided by signal_target, which signals nothing and is tested by itself:
+// anywhere: it comes from starting the process (test_process.jai, in the test runner), and what may be done with it is decided by signal_target, which signals nothing and is tested by itself:
 //
 //   - this build started the process, as its own child;
 //   - it hasn't been reaped. Until then its ID, which is its group's too, can't go to anyone else. The system is asked for that as well, right before;
@@ -32,6 +32,19 @@ signal_target :: (p: Started, own: Own_Ids) -> target: int, why_not: string {
     return ifx p.leads_group then -p.id else p.id, "";
 }
 
+// What to end, in this order: the process as it was started, and then without its group, if it had one and is still running.
+with_its_group :: (p: Started, running: bool) -> [..] Started {
+    all: [..] Started;
+    all.allocator = temp;
+    array_add(*all, p);
+    if running && p.leads_group {
+        alone := p;
+        alone.leads_group = false;
+        array_add(*all, alone);
+    }
+    return all;
+}
+
 #if OS != .WINDOWS {
 
 own_ids :: () -> Own_Ids {
@@ -43,12 +56,18 @@ own_ids :: () -> Own_Ids {
     return own;
 }
 
-// Ends a process that this build started, with its group.
+// Ends a process that this program started, with its group. One that still runs is ended by its own ID as well, as it may have moved to another group since.
 end_started :: (p: *Started) -> why_not: string {
-    if p.id && !p.reaped && state_of(p.id) == .NOT_OURS p.reaped = true;
-    target, why_not := signal_target(p.*, own_ids());
-    if why_not.count return why_not;
-    send_kill(cast(s32) target);
+    state := Child_State.NOT_OURS;
+    if p.id && !p.reaped {
+        state = state_of(p.id);
+        if state == .NOT_OURS p.reaped = true;
+    }
+    for what: with_its_group(p.*, running = state == .RUNNING) {
+        target, why_not := signal_target(what, own_ids());
+        if why_not.count return why_not;
+        send_kill(cast(s32) target);
+    }
     return "";
 }
 

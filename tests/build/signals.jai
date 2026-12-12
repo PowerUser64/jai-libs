@@ -49,6 +49,14 @@ decisions :: () {
             check(target == 0 && why.count > 0, "nothing is when the build's own IDs aren't known");
         }
     }
+    for leads: bool.[true, false] for running: bool.[true, false] {
+        p := Started.{5000, leads, false};
+        all := with_its_group(p, running);
+        targets: [..] int;
+        for all { target := signal_target(it, own); array_add(*targets, target); }
+        if leads && running check(targets.count == 2 && targets[0] == -5000 && targets[1] == 5000, "one that still runs is ended with its group, and then by itself, as it may have left that: %", targets);
+        else                check(targets.count == 1 && targets[0] == (ifx leads then -5000 else 5000), "leads a group %, running %: one signal: %", leads, running, targets);
+    }
     nothing: Started;
     target, why := signal_target(nothing, own);
     check(target == 0 && why.count > 0, "nothing is when nothing was started");
