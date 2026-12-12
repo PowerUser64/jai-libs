@@ -2,14 +2,20 @@
 
 Run programs from Jai, and work on their text: arguments that are never re-parsed, real OS pipes, redirection, timeouts and
 background jobs, with `grep`, `sed`, `sort`, `uniq`, `wc`, `cut`, `tr`, `head` and `tail` as Jai procedures and pipeline
-stages. It's pure Jai with no C library, MIT licensed.
+stages.
+
+| Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
+|---|---|
+| **License** | MIT. [uniform](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/uniform/README.md), which it uses for regular expressions, has [its own](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/uniform/README.md#license) |
+| **At run time** | Nothing but the C library: glibc 2.29 or newer on Linux, macOS 10.15 or newer. There's no C code to link |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 - Arguments are never split, globbed or expanded, so there's nothing to inject into.
 - A failing command is an error value by default (`set -euo pipefail`), and the message names the command and its
   exit code, with the end of its stderr when you capture that.
 - It handles standard input and output and transforms text, and nothing else: no `rm`, `cp` or `find`, no changing this
   program's folder or environment. The one thing that touches a file is a command's own redirection. For the rest, run the
-  program you want or use the standard library: see [What to use instead](#what-to-use-instead).
+  program you want or use the standard library: see [What to use instead](CHANGELOG.md#what-to-use-instead).
 
 ```jai
 #import "Basic";
@@ -25,7 +31,7 @@ main :: () {
 
     c := cmd("make", "-j4");
     c.dir = "build";
-    c.stdout = to_file("build.log");
+    c.stdout = to_file("build.log");    // in this program's folder, not in build/
     c.timeout_ms = 60_000;
     c.stderr = CAPTURE;
     _, error = run(c);    // "`make -j4` exited with code 2: <its last stderr lines>"
@@ -37,31 +43,33 @@ main :: () {
 
 ## Status
 
-The examples and tests run in CI natively and under `-interp`, on Jacket 0.45.0 (`.github/workflows/shell.yml`).
+The examples and tests run on Linux, macOS and Windows, compiled and in the interpreter (`-interp`), with Jacket 0.45.0:
 
-| Platform | Tests run (each mode) | Skipped |
+| Platform | Tests | Not for that platform |
 |---|---|---|
-| linux-x64, linux-arm64 | 127 | 3, which are Windows-only |
-| windows-x64 | 88 | 29, using Unix tools or behaviour; `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
+| linux-x64, linux-arm64 | 128 | 3, for Windows |
+| macos-arm64, macos-x64 | 126 | 5: 3 for Windows and 2 for Linux |
+| windows-x64 | 88 | 30, which use Unix tools or behaviour. `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
 
-That's [run 48948216312](https://github.com/PowerUser64/jai-libs/actions/runs/48948216312), from before the last changes for macOS. **On macOS, arm64 and
-x64, 118 of 125 tests passed in it, natively. The other seven were about named pipes and about a timeout while text is written to a command.** The code
-for both has been changed since, by what Apple's kernel source says, and hasn't run on macOS yet. Nor has any of this version in the interpreter there.
+They run real programs, and compare the text commands with the system's own. [How it's tested](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/shell/MAINTAINING.md#tests)
+has the details. Windows differs in places: see [Differences between platforms](#differences-between-platforms).
 
-The process layer runs against a real child process on every platform, including `CreateProcessW`, command-line quoting,
-`.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
+**The official Jai compiler:** tried on linux-x64 only. The module type-checks, both examples compile and link (they weren't run), and the 58 tests that were tried pass.
+About half of the tests weren't tried, mostly because they start other programs or send signals. Also untested there: `fork`, an ignored SIGCHLD, and
+several threads with one job. The module needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io`.
 
-**The official Jai compiler:** tried on linux-x64, last in round 13 (2026-12-12), in a state from before the changes to jobs, forks and threads.
-All of the module type-checked, and both examples compiled and linked. 53 tests passed: 45 of those here, and eight others that start only
-`/bin/sh`. Two didn't end, as they read the stdin of whoever started them. They no longer do, which hasn't been tried there. About half of the
-tests haven't run there, most of them because they start other programs or signal processes. The module needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io`
-(`interrupts.jai`). The tests need a module with the procedures of Jacket's `Extensions/Testing`.
+## Install
 
-## Getting it
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or
+Visual Studio Build Tools on Windows. Then choose one:
 
-1. Copy `libs/shell/` and `libs/uniform/` (its regular expressions) into `modules/` beside your program, or
-2. `jaic main.jai -import_dir path/to/jai-libs/libs`, or
-3. `jacket dep add <this repository> --name shell --module libs/shell`, then `jacket run`.
+| From | Steps |
+|---|---|
+| A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/libs` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=shell&expanded=true) | Unpack it, and [uniform's](https://github.com/PowerUser64/jai-libs/releases?q=uniform&expanded=true) beside it. Compile with `-import_dir` and the folder that holds both, or put both into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name shell --module libs/shell --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/shell/libs` |
+
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 The `|` operators need a plain `#import "shell"` (or a local `using`).
 
@@ -80,6 +88,8 @@ that takes arguments, compile it.
 Anything missing is a few lines: a procedure that builds a command, with the checks you want ([examples/own_commands.jai](examples/own_commands.jai)):
 
 ```jai
+dry_run := true;
+
 // `git tag`, only for a version.
 is_version :: (text: string) -> bool {
     if !begins_with(text, "v") return false;
@@ -120,7 +130,13 @@ number_lines :: (input: *Shell_Reader, output: *Shell_Writer, first: *int) -> er
     return "";    // text here fails the pipeline, and so does a read or a write that failed, whatever this returns
 }
 
-text, error := output(cmd("git", "log", "--oneline") | stage(number_lines, *first, "number_lines") | head(10));
+show_log :: () {
+    first := 1;
+    text, error := output(cmd("git", "log", "--oneline") | stage(number_lines, *first, "number_lines") | head(10));
+    if error { print("%\n", error); return; }
+    print("%\n", text);
+    free(text);
+}
 ```
 
 ## On Windows
@@ -133,36 +149,9 @@ PATH" (unless Git's Unix tools are on PATH, which you can't count on), and `sort
 - the standard library's `File` and `File_Utilities` for files;
 - `system_shell("rmdir /s /q build")`, for what `cmd.exe` has built in. Never build that text from untrusted input.
 
-## What to use instead
-
-Versions before 0.2.0 had procedures for these. In the second column, `cmd` means a Unix program.
-
-| Was | On every platform | Or |
-|---|---|---|
-| `ls`, `find`, `glob` | `file_list` or `visit_files` (File_Utilities), with `glob_match` on the names | `cmd("find", ...)`, `lines(system_shell("ls *.c"))` |
-| `cat`, `read_lines` | `read_entire_file` (File), then `split_lines`; `c.stdin = from_file(path)` for a command or pipeline | `cmd("cat", ...)` |
-| `write_file` | `write_entire_file` (File) | `c.stdout = to_file(path)` |
-| `touch` | `file_open(path, for_writing = true, keep_existing_content = true)` makes it if it isn't there (File). **Not `write_entire_file`, which empties a file that is** | `cmd("touch", path)` |
-| `append_file` | `file_open(path, for_writing = true, keep_existing_content = true)`, `file_set_position` to its end, `file_write` (File) | `c.stdout = append_to(path)` |
-| `tee(path)` | a `stage` that writes to a file as well | `cmd("tee", path)` |
-| `grep_files` | `grep(split_lines(text), pattern, line_numbers = true)` for each file | `cmd("grep", "-rn", ...)` |
-| `mkdir` | `make_directory_if_it_does_not_exist(path, recursive = true)` (File) | `cmd("mkdir", "-p", path)` |
-| `cp` | `copy_file` (File_Utilities), one file; its permissions aren't promised | `cmd("cp", "-r", from, to)` |
-| `mv` | `file_move` (File) | `cmd("mv", from, to)` |
-| `rm` | `file_delete`, and `delete_directory` for an empty folder (File) | `cmd("rm", "-r", path)`. The guarded `rm` is gone, and a check on a path's text isn't a guard: see [above](#commands-of-your-own) |
-| `ln_s`, `chmod` | | `cmd("ln", "-s", ...)`, `cmd("chmod", "755", path)`; Windows: `system_shell("mklink ...")`, `cmd("attrib", ...)` |
-| `file_info`, `exists`, `is_file`, `is_dir` | `file_exists`, `is_directory`, `file_modtime_and_size` (File_Utilities) | |
-| `is_link`, `is_executable` | `which(path)` isn't empty for a program (on Windows, for any file given by its path) | `succeeds(cmd("test", "-L", path))` |
-| `realpath` | `get_absolute_path` (File) | `output(cmd("realpath", path))` |
-| `shell_home`, `expand_tilde` | `HOME` (`USERPROFILE` on Windows), read as any variable, below. **Not `get_home_directory`** (System): it asks the system for the account's home and ignores `HOME`, so a test or sandbox with a home of its own gets the real one | |
-| `make_temp_dir` | | `output(cmd("mktemp", "-d"))` |
-| `parse_mode` | `string_to_int(text, 8)` (Basic) | |
-| `shell_cwd`, `shell_cd`, `push_dir` | `c.dir` for a command; `get_working_directory`, `set_working_directory` (Basic) | |
-| `env`, `has_env`, `shell_env` | `environment_variable` (Extensions/Environment, Jacket's); `getenv` (POSIX) | `lines(cmd("env"))` |
-| `set_env(name, value)`, `unset_env(name)`, `push_env` | `set_env(*c, name, value)` and `unset_env(*c, name)`, for one command | |
-| `path_with(dir)` | `set_env(*c, "PATH", tprint("%:%", dir, path))`, with `;` on Windows | |
-| `sleep` | `sleep_milliseconds` (Basic) | |
-| `format_date`, `shell_unix_time` | `to_calendar`, `calendar_to_string`, `current_time_consensus` (Basic) | `output(cmd("date", "+%Y-%m-%d"))` |
+On Windows, arguments are quoted with the rules the Microsoft C runtime uses to split them again. A `.bat` or `.cmd`
+runs through `cmd.exe`, which re-parses the line, so arguments holding `%`, `"` or a line break are refused rather than
+"escaped" (the BatBadBut class of bugs). Programs are found on PATH with PATHEXT, never in the current folder.
 
 ## API
 
@@ -193,8 +182,13 @@ temporary storage.
 
 ### Redirection
 
-`c.stdin = from_file(path) | from_text(text) | NULL_DEVICE`. `c.stdout = to_file(path) | append_to(path) |
-NULL_DEVICE | TO_STDERR`. `c.stderr = to_file(..) | append_to(..) | NULL_DEVICE | TO_STDOUT (2>&1) | INHERIT | CAPTURE`.
+| Field | Can be |
+|---|---|
+| `c.stdin` | `from_file(path)`, `from_text(text)`, `NULL_DEVICE`, `INHERIT` (this program's own, also for a job on a terminal) |
+| `c.stdout` | `to_file(path)`, `append_to(path)`, `NULL_DEVICE`, `TO_STDERR` (`1>&2`) |
+| `c.stderr` | `to_file(path)`, `append_to(path)`, `NULL_DEVICE`, `TO_STDOUT` (`2>&1`), `CAPTURE`, `INHERIT` (this program's own, as without any setting) |
+
+A relative path is taken from this program's folder, also if the command has a `dir` of its own.
 
 A first stage with no `stdin` reads this program's own, as in a shell, whether it's a program or a Jai stage. If that's open and nobody ever
 writes to it, as it can be when a build or another tool started this program, the stage waits for ever. Give it `NULL_DEVICE` if there's nothing to read.
@@ -226,7 +220,7 @@ stage may write to the named pipe that another reads.
 
 `kill`, `close` and `timeout_ms` end a whole process tree: `npm run x`, `make`, `sh -c`, a `.cmd` file and whatever those
 started. Ending only the program named would leave its children running, and since they hold its pipes, `wait` would
-go on until they ended, so a 300 ms timeout on `sh -c "sleep 6; ..."` took 6 s. Anything started with `start`, or with
+go on until they ended, so a 300 ms timeout on `sh -c "sleep 6; ..."` would take 6 s. Anything started with `start`, or with
 a `timeout_ms`, therefore gets its own process group on Linux and macOS (as GNU `timeout` does) and its own job object
 on Windows. A plain `run` has no need and stays in this program's group.
 
@@ -289,7 +283,7 @@ as they arrive, end with `each_line`; to watch them and capture them too, `outpu
 pipes, and each Jai stage runs on its own thread between two pipes. Data streams: 50 MiB through five stages finishes
 in well under a second, in constant memory, except `sort` and `tail`, which must hold their input.
 
-- `filter_lines(keep)`, `map_lines(change)` and `each_line(use, *data)` take a procedure, optionally with typed data.
+- `filter_lines(keep)` and `map_lines(change)` take a procedure, and typed data after it if you want. `each_line(use, *data)` always takes data.
   `stage(proc, *data)` gives a procedure the raw `Shell_Reader` (`read_line`, `read_chunk`, `read_all`) and
   `Shell_Writer` (`write`, `write_line`). `read_line`, and so every stage that works on lines, takes a `\r` before the `\n` off, on every
   platform, and what's written ends in `\n`. `read_chunk` gives what's there.
@@ -302,8 +296,8 @@ in well under a second, in constant memory, except `sort` and `tail`, which must
   stage should stop and return "". An error it returns is always reported.
 - **pipefail:** every stage's status counts, and the last failing stage gives the pipeline's `exit_code`, as with
   bash's `set -o pipefail`. One exception: a stage before the last that ends because a later one stopped reading
-  (`yes | head -1`) counts as success, where bash would report 141. Windows has no SIGPIPE, so see below for how far
-  it can be told there.
+  (`yes | head -1`) counts as success, where bash would report 141. Windows has no SIGPIPE: see [Differences between platforms](#differences-between-platforms)
+  for how far it can be told there.
 
 ### Text
 
@@ -322,7 +316,7 @@ in well under a second, in constant memory, except `sort` and `tail`, which must
 
 ### Regular expressions
 
-With `regex = true`, `grep` and `sed` take the syntax of RE2 and Go, from [uniform](../uniform/README.md#the-syntax), this repository's library for
+With `regex = true`, `grep` and `sed` take the syntax of RE2 and Go, from [uniform](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/uniform/README.md#the-syntax), this repository's library for
 it: `[a-z]`, `\d \w \s \b`, `* + ? {2,5}`, lazy with a `?` after, `(...)`, `(?P<name>...)`, `|`, `^ $` for the line, `(?i)`, `[[:alpha:]]`, `\pL`. In a
 replacement, `$1`, `${1}`, `$name` and `${name}` are groups, `$0` is the whole match, and `$$` a dollar sign. (`sed` writes `\1` and `&` for those.)
 
@@ -353,86 +347,7 @@ Each one runs with no arguments and cleans up after itself.
   result against the same pipeline built from the system's tools.
 - `examples/own_commands.jai`: a command and a pipeline stage of your own. It only prints what it would run.
 
-## Tests
-
-`jacket test` and `jacket test --interp`. They cover:
-
-- **Every platform, against a real process** (`tests/processes.jai`). `tests/helper/child.jai` is compiled along
-  with the tests, in a workspace of its own, so no test starts a compiler, and run as the child: exit codes, arguments with quotes, backslashes, shell syntax, line
-  breaks and non-ASCII text arriving byte for byte, 50 MiB through four processes and a Jai stage, 10 MB captures,
-  stdin from text, files and NUL, `>`, `>>`, `2>&1`, `1>&2`, per-command, inherited and cleared environments, the working
-  directory, PATH lookup, pipefail, a reader that stops early, timeouts, kills, concurrent jobs, and pipe ends not
-  leaking into other children.
-- **Failures** (`tests/failures.jai`): `/dev/full`, a folder as input, few descriptors (set in the test's own child), standard
-  handles closed at the start, NULs, timeouts, descriptors given back, `exit_on_error`, `trace`, `die`, `prompt`, colours and
-  signals, named pipes, and what's only catching up after a timeout. Before the last changes, the tests were checked with 133 mutations of the library on Linux, of which seven
-  survive, and those changes with 29 of their own, of which one does: a signal handler that has a job's number in its hands just as the job is
-  collected. Of the seven, three change nothing but speed at most: the child's signal mask, which was empty already, how `tail` clamps, and looking at a
-  long line again. One matters only on macOS (SIGPIPE on a named pipe). The others need a moment that no test can choose: `errno` lost
-  under `-interp` just after an interrupted read, a process that ends by itself while it's being killed, and a kill in the instant between
-  someone's coming to a named pipe and the start of its program.
-- **Windows only:** `sort`, `findstr` and `cmd` from the system, `.cmd` files (arguments, exit code, PATHEXT lookup, and the
-  refusal of `%`, `"` and line breaks).
-- **Linux and macOS only** (`tests/posix.jai`), because they use tools Windows doesn't have: the same behaviours as
-  `tests/processes.jai` through `yes`, `head`, `sort`, `wc` and `sh`, and a process dying of a signal.
-- **Against the real tools** (`against_coreutils`): `sort`, `sort -r/-u/-n/-nu`, `cut`, `uniq`, `tr` and `wc` compared
-  with the installed tools on 3000 generated lines, using the ones that come with Git on Windows (skipped when a tool is
-  missing).
-- **Everywhere, with no process:** 50 MB through Jai stages, and the text commands against known values, on lines and as
-  stages.
-
-Redirection needs real files. Those tests work in a folder each made for itself, and `tests/helper/scratch.jai` ends the
-test before a write to any path outside it.
-
-## Design
-
-What other tools do, and what this takes from them:
-
-| Tool | Commands | Errors | Pipelines |
-|---|---|---|---|
-| zx (Google) | shell template strings with auto-quoted `${}` values; quoting inside `${}` "may result in an unsafe injection" | throws by default, `nothrow()` | `.pipe()`, streams |
-| plumbum (Python) | `ls["-l"]`, a list of arguments | `ProcessExecutionError` by default, `retcode=` to accept others | `|`; only the last command's stderr is captured |
-| sh (Python) | functions with arguments | `ErrorReturnCode_N` by default, `_ok_code` | buffered by default; `_piped` streams |
-| xshell (Rust) | `cmd!` parsed at compile time, "no shell injection by construction" | non-zero is an error | none (it points to duct); `push_dir` and `push_env` guards scope cwd and env |
-| duct (Rust) | `cmd!("echo", "hi")`, "whitespace is never significant" | non-zero is an error, `.unchecked()` | `.pipe()`, `stderr_to_stdout()` |
-| bitfield/script (Go) | `ExecCommand` doesn't parse arguments; `Exec` splits them | the error is sticky through the pipe | concurrent stages written in Go |
-| Nushell | externals take parsed arguments, not text | the `pipefail` option fails a pipeline if any external fails | `complete` captures the code |
-| PowerShell | `$PSNativeCommandArgumentPassing` sets argument quoting per platform | native non-zero exits ignored by default (`$PSNativeCommandUseErrorActionPreference = $false`) | object pipelines; byte pipes since 7.4 |
-
-Sources: [zx](https://google.github.io/zx/process-promise) and [quoting](https://google.github.io/zx/quotes),
-[plumbum](https://plumbum.readthedocs.io/en/latest/local_commands.html),
-[sh](https://sh.readthedocs.io/en/latest/sections/exit_codes.html), [xshell](https://docs.rs/xshell/latest/xshell/),
-[duct](https://docs.rs/duct/latest/duct/), [script](https://pkg.go.dev/github.com/bitfield/script),
-[Nushell](https://www.nushell.sh/book/pipelines.html),
-[PowerShell](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_preference_variables).
-
-So, as duct and xshell do: arguments are separate strings, a non-zero exit is an error by default. As zx and Nushell do: errors carry stderr, and pipefail is on. As bitfield/script does:
-stages written in the host language stream concurrently. Shell syntax is a separate, plainly named procedure
-(`system_shell`) rather than the default.
-
-What Jacket's stdlib provides, and why this library starts its own processes:
-
-- `Process` (`run_command`, `create_process`) captures a child's output into this program or shares its handles. It
-  can't connect one child's stdout to another's stdin, so it can't build OS pipelines.
-- The `POSIX` and `Windows` modules differ between Jacket 0.44.0 and the source checkout. 0.44.0's `POSIX` has no
-  `posix_spawn` on Linux. So this library declares the few foreign functions it needs itself, in
-  `platform_posix.jai` (`posix_spawn` with `addchdir_np`, which needs glibc 2.29+ or macOS 10.15+) and
-  `platform_windows.jai` (`CreateProcessW` with `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, so concurrent spawns don't
-  inherit each other's pipes).
-- Used as they are: `String`, `Thread`, `Sort`, `File_Utilities` (whether a file or folder exists), and where the compiler is Jacket the
-  Ctrl-C flag of `Extensions/Io`. Regular expressions are this repository's own [uniform](../uniform/README.md).
-
-Children start with no blocked signals and SIGPIPE at its default. For this program's own writes to a pipe, a closed
-reader is an EPIPE rather than this program dying: pump threads block SIGPIPE on Linux, where it goes to the writing
-thread, and set `F_SETNOSIGPIPE` on those pipes on macOS, where it goes to the whole process.
-
-On Windows, arguments are quoted with the rules the Microsoft C runtime uses to split them again. A `.bat` or `.cmd`
-runs through `cmd.exe`, which re-parses the line, so arguments holding `%`, `"` or a line break are refused rather than
-"escaped" (the BatBadBut class of bugs). Programs are found on PATH with PATHEXT, never in the current folder.
-
 ## Differences between platforms
-
-Each of these has its own assertion per platform in `tests/processes.jai`.
 
 | | Linux, macOS | Windows |
 |---|---|---|
@@ -443,7 +358,7 @@ Each of these has its own assertion per platform in `tests/processes.jai`.
 | Environment names | case-sensitive | case-insensitive: the later `set_env` replaces the earlier one |
 | `system_shell` | `/bin/sh -c` syntax | `cmd.exe` syntax, so scripts usually differ |
 | Text from `output` | as written | as written, so a program writing `\r\n`, as most do there, has it between lines. `lines` and `read_line` take it off, on every platform |
-| `.bat`, `.cmd` | not applicable | run through `cmd.exe`, with the refusals above |
+| `.bat`, `.cmd` | not applicable | run through `cmd.exe`, which some arguments aren't safe from, so they're [refused](#on-windows) |
 | Program lookup | the execute bit | on PATH, the extension must be in PATHEXT, and may be left out of the name. A path to an existing file is run whatever its extension, and the system says if it isn't a program |
 
 A relative program path given along with `c.dir` isn't read the same way everywhere, so use an absolute path in that case.
@@ -460,38 +375,12 @@ A relative program path given along with `c.dir` isn't read the same way everywh
 - `exit_on_error` is process-wide and ends the program. It isn't scoped like `set -e` in a subshell.
 - Startup time: `-interp` compiles the script on every run. Build natively for scripts that run often.
 
-## Breaking changes
+## Changes
 
-**Changed after 0.1.0:** it's a smaller library, built around `cmd()`, and most programs written for 0.1.0 have to change. No outside users were known,
-so there's no transition.
-
-- **Everything that reads or changes files, this program's folder or environment, or the clock is gone,** the guarded `rm`
-  included. [What to use instead](#what-to-use-instead) has a replacement for each.
-- `script_start` and the launcher for scripts, `jai-script`, are gone: they existed to start `jaic`, and nothing here starts a compiler.
-- A Jai stage whose read or write failed fails the pipeline; before, that was a success. An error a stage returns is
-  reported even if its reader had gone.
-- `output` leaves a `\r` at the end that isn't part of a `\r\n`, as a shell does.
-- `Shell_Status` has `UNKNOWN`, and with SIGCHLD ignored nothing starts.
-- `shell_options.exit_on_error` doesn't end the program for a job that `close` killed.
-- `start` gives an error when nothing could be started, rather than a job that `wait` reports on.
-- `sort -n` compares exactly. `glob_match`'s `*`, `?` and `[...]` don't match `/`, as its comment always said.
-- `grep` and `sed` with `regex = true` use uniform (RE2's rules) and not Jacket's `Extensions/Regex` (Rust's). Over 420,000 random patterns and texts,
-  the matches and replacements were the same except for these:
-  - `\w`, `\d`, `\s`, `\b` and their opposites are about ASCII. They took letters, digits and spaces of every script.
-  - In a class, `--`, `&&` and `[` are themselves: no `[a-z&&[^b]]` and no class within a class.
-  - In text that isn't UTF-8, `.` and classes such as `[^a]` also take a surrogate and a character written with too many bytes.
-  - Refused now: `(?x)`, `(?-u)`, `a**`, `a{2}{3}`, `\u00e9` (write `\x{e9}`), long names such as `\p{Alphabetic}` and `\p{Uppercase_Letter}` (write `\pL`,
-    `\p{Lu}`), counts over 1000, `\<` and `\>`. Accepted now: `\Q...\E`, `\C`, `\101`, a `{` that begins no count. `\b{start}` is a `\b` and then the text.
-  - It takes 4 to 12 times as long.
-  - The error says what's wrong with the pattern.
-- A child's stderr is this program's, with no pipe in between. An error message no longer has the end of stderr unless
-  `c.stderr = CAPTURE`.
-- `start` and `timeout_ms` put commands in a process group of their own, and take away a terminal as stdin; see
-  [Killing and timeouts](#killing-and-timeouts). `Shell_Status` has `NEEDS_TERMINAL`, and `Shell_Result` has `stderr`.
-- On Windows, a writer before a Jai stage that stopped reading early succeeds whatever its exit code.
+0.2.0 is a smaller library than 0.1.0, and most programs written for 0.1.0 have to change. [CHANGELOG.md](CHANGELOG.md) has what changed, and what to use instead.
 
 ## License
 
 MIT, like the rest of this repository. All code here is new. Error and option behaviour is modelled on the tools
 above, but no code is taken from them. A program that uses it also holds uniform, most of which is translated
-from RE2: MIT and BSD-3-Clause, with two smaller notices, which the program has to carry ([uniform's license section](../uniform/README.md#license)).
+from RE2: MIT and BSD-3-Clause, with two smaller notices, which the program has to carry ([uniform's license section](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/uniform/README.md#license)).

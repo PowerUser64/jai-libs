@@ -68,7 +68,7 @@ Libraries written in Jai, in [libs/](libs/):
 | [font](libs/font/) | 🟢 | - | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | - | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
 | [realtime](libs/realtime/) | 🟢 | - | Lock-free building blocks for audio threads |
-| [shell](libs/shell/) | 🟡 | The published 0.1.0 is an older and larger library. Programs written for it have to change. | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
+| [shell](libs/shell/) | 🟢 | The published 0.1.0 is an older and larger library. Programs written for it have to change. | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
 | [testkit](libs/testkit/) | 🟡 | It will change when the new build system takes over the tests. | Shared test helpers |
 | [uniform](libs/uniform/) | 🟢 | - | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
 
@@ -114,7 +114,7 @@ How each library did when it was last tried on the official Jai compiler. That w
 | [opus](bindings/opus/) | ✅ | Encodes and decodes. Two tests with ffmpeg passed, with an archive of ffmpeg's that isn't published yet. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers passed between threads in order. The published package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech wasn't tried. |
-| [shell](libs/shell/) | ✅ | Commands, pipes, timeouts, jobs and the text commands work. That was before the last changes to jobs, forks and threads. About half of its tests weren't tried, mostly because they start other programs or send signals. |
+| [shell](libs/shell/) | ✅ | Commands, pipes, timeouts, jobs and the text commands work. The latest changes to jobs, forks and threads are untested there. So are about half of its tests, mostly because they start other programs or send signals. |
 | [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models preferred, unlike here. Text to speech, keywords and speaker identification compile, but weren't run. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. No real audio device was opened. |
