@@ -80,9 +80,55 @@ Save the same `main.jai` beside `jai-libs/`, and compile it with `jai`:
 jai main.jai -import_dir jai-libs/bindings -exe main && ./main
 ```
 
-- **These steps are tested with Jacket in the official compiler's place,** and not with that compiler itself. What works there [differs by library](#official-compiler).
+- **What has run:** the program above compiled and ran with the official compiler on Linux x64, with the compiled part in its place. What works there [differs by library](#official-compiler).
 - **Libraries written in Jai alone** need only the repository: everything in `libs/` but audio-plugin, which needs miniaudio, and staffpad-timestretch, clap, lv2, vst3 and audio-unit.
 - **If a library needs others,** `needs` in its `jai-libs.toml` names them. Do the same for each that has a compiled part.
+
+**If your source file isn't beside `jai-libs/`,** two things are different from Jacket:
+
+- **A relative `-import_dir` goes by the source file's folder,** and not by the one where you are. Give an absolute path.
+- **The program is written beside the source file.**
+
+```sh
+jai src/main.jai -import_dir "$PWD/jai-libs/bindings" -exe main && ./src/main
+```
+
+The commands on the libraries' pages are for Jacket. With the official compiler, run an example from its library's folder like this: `jai examples/hello.jai -import_dir "$PWD/.." -exe hello && ./examples/hello`.
+
+**With a build file,** put the folders of `jai-libs` before the ones that are there already. Behind them, another module of the same name can be taken, as happened with `blake3`. The message is then `Undeclared identifier`, and not that a module is missing. This `build.jai`, beside `jai-libs/`, builds `src/main.jai` into `out/`:
+
+```jai
+#import "Basic";
+#import "Compiler";
+#import "File";
+
+build :: () {
+    set_build_options_dc(.{do_output = false});     // No program from this file itself.
+    make_directory_if_it_does_not_exist(tprint("%out", #filepath));
+
+    w := compiler_create_workspace("main");
+    options := get_build_options(w);
+    options.output_executable_name = "main";
+    options.output_path = tprint("%out", #filepath);
+
+    import_path: [..] string;
+    array_add(*import_path, tprint("%jai-libs/bindings", #filepath));
+    array_add(*import_path, tprint("%jai-libs/libs", #filepath));
+    for options.import_path array_add(*import_path, it);
+    options.import_path = import_path;
+
+    set_build_options(options, w);
+    add_build_file(tprint("%src/main.jai", #filepath), w);
+}
+
+#run build();
+```
+
+```sh
+jai build.jai && ./out/main
+```
+
+Jacket takes the same file, with `jaic`. **With the official compiler, the commands and the file of this part, from "If your source file isn't beside" on, haven't run as they stand here.** They follow from what it did with others.
 
 ## Libraries
 
