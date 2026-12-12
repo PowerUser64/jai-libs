@@ -28,7 +28,7 @@ STANDARD = set("""
     add_build_file add_build_string get_filename
 """.split())
 C = set("""
-    readlink realpath getenv setenv fopen fread fclose gethostname time sysctlbyname gethostuuid
+    memmem readlink realpath getenv setenv fopen fread fclose gethostname time sysctlbyname gethostuuid
     GetFileAttributesW GetLastError CreateFileW GetFinalPathNameByHandleW CloseHandle GetEnvironmentVariableW SetEnvironmentVariableW GetCurrentProcessId OpenProcess GetExitCodeProcess GetComputerNameA
     RegGetValueA CreateJobObjectW SetInformationJobObject AssignProcessToJobObject GetCurrentProcess
 """.split())
@@ -50,7 +50,7 @@ def problems(files):
     found = []
     code = {name: code_of(text) for name, text in files.items()}
     own = {name: set(re.findall(r"(?m)\b(\w+)\s*::\s*(?:inline\s*)?\(", c)) for name, c in code.items()}
-    primitives = {"open_root", "open_in", "kind_in", "close_folder", "make_in", "names_in", "write_new_in", "rename_in", "remove_file_in", "remove_folder_in"}
+    primitives = {"open_root", "open_in", "kind_in", "close_folder", "make_in", "names_in", "write_new_in", "copy_new_in", "link_in", "rename_in", "remove_file_in", "remove_folder_in"}
     everywhere = set().union(*(v for k, v in own.items() if k not in OWNED)) | own.get("build_new/owned.jai", set()) | {"unlock"}   # it only lets go of a lock
     for name, c in code.items():
         if name in OWNED: continue

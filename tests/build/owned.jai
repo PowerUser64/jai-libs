@@ -206,6 +206,9 @@ really :: (temporary: string) {
 
     moving(run);
     copying(run);
+    make_problem(run);
+    linking(run);
+    make_problem(run);
     generated_files(in_library, run);
     one_at_a_time();
     holding(run);
@@ -257,6 +260,17 @@ copying :: (run: Owned) {
     for string.["../a", "a/../../b", "/a", ""] check(copy_into_run(run, it, source).count > 0, "nothing is copied to \"%\"", it);
     for place: Place.[.LIB, .RESULTS, .GENERATED, .EXAMPLE_FILES] check(copy_into_run(owned(ifx place == .RESULTS then "" else library, place), "c/module.jai", source).count > 0, "nor into %", place);
     clear_place(run);
+}
+
+linking :: (run: Owned) {
+    #if OS != .WINDOWS {
+        kept := copy_string(tprint("%/kept.txt", outside));
+        check(link_into_run(run, "libraries/a.so.1", kept) == "" && text_of(path_of(run, "libraries/a.so.1")) == "kept" && kind_of(run, "libraries/a.so.1") == .LINK, "a link is made");
+        check(link_into_run(run, "libraries/a.so.1", "/nowhere").count > 0 && text_of(path_of(run, "libraries/a.so.1")) == "kept", "not in the place of another");
+        for string.["../a", "a/../../b", "/a", ""] check(link_into_run(run, it, kept).count > 0, "no link is made at \"%\"", it);
+        for place: Place.[.LIB, .RESULTS, .GENERATED, .EXAMPLE_FILES] check(link_into_run(owned(ifx place == .RESULTS then "" else library, place), "c/module.jai", kept).count > 0, "nor in %", place);
+        check(clear_place(run) == "" && text_of(kept) == "kept", "it's cleared, and what it leads to stays");
+    }
 }
 
 generated_files :: (in_library: string, run: Owned) {

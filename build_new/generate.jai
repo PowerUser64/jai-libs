@@ -57,7 +57,6 @@ copy_for_generator :: (l: *Library) -> problem: string {
     if problem.count return problem;
     for files {
         source := from_anywhere(tprint("%/%", l.folder, it));
-        if it == RAW_MODULE continue;
         if may_be_generated(it) {
             text, ok := read_entire_file(source);
             if !ok return tprint("can't read %", source);

@@ -163,6 +163,18 @@ end_children_with_this :: () {
     }
 }
 
+// PATH can be longer than what environment() reads. "" when it can't be read.
+#if OS == .WINDOWS {
+whole_environment :: (name: string) -> string {
+    space := NewArray(PATH_SPACE, u16);
+    defer array_free(space);
+    length := GetEnvironmentVariableW(wide(name), space.data, PATH_SPACE);
+    if length == 0 || length >= PATH_SPACE return "";
+    text, ok := Wide_Text.wide_to_utf8(space.data);
+    return ifx ok then copy_string(text) else "";
+}
+}
+
 // Ends every process in the group that a test made for itself and what it started. `process_file` is what the test wrote: see testing/.../process.jai. Nothing to do on
 // Windows, where they go with the test. It's called as soon as the test has ended, so that its number can hardly have gone to another group.
 stop_group :: (process_file: string) {

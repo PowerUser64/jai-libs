@@ -92,6 +92,9 @@ copy_new_in :: (folder: *Open_Folder, source: string) -> name: string, ok: bool 
     return name, c_close(file) == 0;
 }
 
+// Fails if there's anything with that name.
+link_in :: (folder: *Open_Folder, name: string, target: string) -> bool { return c_symlinkat(temp_c_string(target), folder.descriptor, temp_c_string(name)) == 0; }
+
 // Takes the place of a file or a link that's there, if `replace`. The caller has looked: another process could still put something there in between.
 rename_in :: (a: *Open_Folder, a_name: string, b: *Open_Folder, b_name: string, replace: bool) -> bool {
     if !replace && kind_in(b, b_name) != .NOTHING return false;
@@ -228,6 +231,7 @@ c_readlinkat :: (folder: s32, path: *u8, target: *u8, size: u64) -> s64 #foreign
 c_mkdirat    :: (folder: s32, path: *u8, mode: u32) -> s32 #foreign libc_for_owned "mkdirat";
 c_renameat   :: (a: s32, a_path: *u8, b: s32, b_path: *u8) -> s32 #foreign libc_for_owned "renameat";
 c_unlinkat   :: (folder: s32, path: *u8, flags: s32) -> s32 #foreign libc_for_owned "unlinkat";
+c_symlinkat  :: (target: *u8, folder: s32, path: *u8) -> s32 #foreign libc_for_owned "symlinkat";
 c_read       :: (file: s32, data: *void, size: u64) -> s64 #foreign libc_for_owned "read";
 c_write      :: (file: s32, data: *void, size: u64) -> s64 #foreign libc_for_owned "write";
 c_close      :: (file: s32) -> s32 #foreign libc_for_owned "close";

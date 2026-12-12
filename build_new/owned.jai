@@ -206,6 +206,18 @@ copy_into_run :: (run: Owned, name: string, source: string) -> problem: string {
     return tprint("can't copy % to %, is the disk full?", source, path_of(run, name));
 }
 
+// Makes a link in this run's folder, to a file that a program is to find under another name. Windows needs a permission for links, and none of them.
+#if OS != .WINDOWS {
+link_into_run :: (run: Owned, name: string, target: string) -> problem: string {
+    if run.place != .RUN return "links are only made in a run's folder";
+    way, problem := open_inside_place(run, folder_of(name), make = true, whole_name = name);
+    defer close_way(*way);
+    if problem.count return problem;
+    if link_in(top(*way), file_name_of(name), target) return "";
+    return tprint("can't make the link %", path_of(run, name));
+}
+}
+
 // Replaces a file that a library's generator writes. It must be there already, and be a generated one: a generator can't make a file that was written by hand its own.
 // Only the raw module may be missing, as it is in a new binding.
 replace_generated :: (library: string, name: string, text: string) -> problem: string {
