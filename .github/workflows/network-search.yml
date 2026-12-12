@@ -1,0 +1,19 @@
+# Scripts that can reach the network have to be known, and refuse when offline: see tests/submodule/network_search.jai. consumer's submodule
+# job checks this too, but it doesn't run on every push. This needs no archives, and reads text, so Linux is enough.
+name: network-search
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: The only scripts that can reach the network are the guarded ones
+        run: |
+          mkdir -p .build
+          jaic tests/submodule/network.jai -exe .build/network_check
+          ./.build/network_check "$RUNNER_TEMP/network"
