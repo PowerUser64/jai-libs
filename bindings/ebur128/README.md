@@ -71,7 +71,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jai
 | Mode | For |
 |---|---|
 | `.MOMENTARY` | Momentary loudness. Every meter has it |
-| `.SHORT_TERM`, `.INTEGRATED` | The same names |
+| `.SHORT_TERM`, `.INTEGRATED` | Short-term and integrated loudness |
 | `.RANGE` | Loudness range. It brings `.SHORT_TERM` along |
 | `.SAMPLE_PEAK`, `.TRUE_PEAK` | Peaks. The second brings the first along |
 | `.HISTOGRAM` | Integrated loudness and range in a fixed amount of memory |
