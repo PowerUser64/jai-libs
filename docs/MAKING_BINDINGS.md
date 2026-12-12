@@ -301,11 +301,13 @@ A compile-check proves little about linking or ABI. A platform only counts as wo
 **Temporary, while a queue of branches merges:** a push to `trunk` skips macOS, so green there means Linux and Windows only, and each run carries a "macOS deliberately skipped" notice. `publish-prebuilts` and `packages` aren't affected.
 
 - **Turning it off:** `gh variable set TRUNK_MACOS_FULL -R PowerUser64/jai-libs --body true`. No commit is needed, and with no variable the skip applies.
-- **`integration` and `consumer` run on the Macs once a day,** because their Mac jobs take hours. A push to `trunk` runs them on Linux and Windows. Each has a schedule, and its Mac jobs start if trunk has changed something in the workflow's own `paths` since the commit that they last tested there. [decide.py](../.github/macs-daily/decide.py) decides it, and the run's summary says why.
+- **`integration` and `consumer` run on the Macs at most once a day.** A push to `trunk` runs them on Linux and Windows. Each has a schedule, and its Mac jobs start if `trunk` has changed something that counts since the commit that they tested last. For `consumer` that's its own `paths`, without the tests of its two other jobs. For `integration` it's its `paths` and every library. [decide.py](../.github/macs-daily/decide.py) decides it, and the run's summary says why.
   - **No such change:** no Mac job starts.
-  - **A cancelled or missed day** loses nothing, as the next one goes by the commit that was tested.
-  - **A failure** isn't repeated for the same code, but each daily run fails until something is pushed for it, or until that run's failed jobs pass when you run them again.
-  - **At once:** `gh workflow run integration.yml --ref trunk`, as before.
+  - **A day that was missed, or cancelled before the Macs began,** loses nothing, as the next one goes by the commit that was tested.
+  - **A failure** isn't repeated for the same code, but each daily run fails until the Macs are green again. They start on the next day after a push of anything but Markdown. A Mac job that was cancelled after it began, or ran out of time, counts as a failure.
+  - **If it wasn't the code,** run the failed jobs of that run again, or start the workflow by hand.
+  - **By hand:** `gh workflow run integration.yml --ref trunk`, as before. It counts as tested if both Macs are green, and not at all if they aren't.
+  - **After 60 days without activity in the repository,** GitHub turns schedules off. `gh workflow enable integration.yml`, and the same for `consumer.yml`, turns them on again.
 - **The full run on trunk.** Don't merge while it runs, because a push cancels the matching dispatched run:
   ```sh
   grep -l '^  workflow_dispatch' .github/workflows/*.yml | xargs -n1 basename \

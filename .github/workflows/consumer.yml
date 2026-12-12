@@ -6,25 +6,25 @@
 #
 # The submodule job uses this repository from someone else's project, and tests `offline`: see tests/submodule/check.jai.
 # The example-deps job builds example folders from clean fetches: see tests/example_deps/check.jai.
-# Those two alone follow _platforms.yml, so a branch can prove them without the long job, by dispatching with
-# `-f platforms=no-macos`, or `-f submodule_only=true` for all five.
+# A branch can prove those two without the long job, by dispatching with `-f platforms=no-macos`, or `-f submodule_only=true`
+# for all five.
 #
-# A trunk push runs everything on Linux and Windows. Once a day the long job runs on the two Macs, if something in `paths` below has changed on trunk since
-# they ran last: see _platforms.yml. A release starts this with `-f platforms=no-macos -f long=true`, as its own push of the checksums starts nothing.
+# A trunk push runs everything on Linux and Windows. Once a day the long job runs on the two Macs, if trunk has changed something in `paths` below since they ran
+# last, other than those two jobs' own tests: see .github/macs-daily/decide.py. A release starts this with `-f platforms=no-macos -f long=true`, as its own push of the checksums starts nothing.
 name: consumer
 on:
   push:
     branches: [trunk]
-    paths: ["tests/submodule/**", "tests/example_deps/**", "*/*/examples/*/jai-libs.toml", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**", "!**.md"]
+    paths: ["tests/submodule/**", "tests/example_deps/**", "*/*/examples/*/jai-libs.toml", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!**.md"]
   schedule:
     - cron: "47 11 * * *"   # UTC
   workflow_dispatch:
     inputs:
-      platforms: {description: "all, no-macos or linux. Anything but all runs only the submodule and example-deps jobs", default: all}
+      platforms: {description: "all, no-macos or linux. Anything but all leaves out the long job, unless `long` is set", default: all}
       submodule_only: {description: "Skip the long consumer job", type: boolean, default: false}
       long: {description: "Run the long consumer job too, on the platforms chosen, when they aren't all", type: boolean, default: false}
 concurrency:
-  # The daily run isn't cancelled by a push: its Mac jobs take hours.
+  # The daily run isn't cancelled by a push: what was cancelled after it began counts as red.
   group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
   cancel-in-progress: ${{ github.event_name != 'schedule' }}
 jobs:

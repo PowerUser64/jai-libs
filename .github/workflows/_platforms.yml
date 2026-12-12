@@ -8,9 +8,9 @@
 #   workflow_dispatch                 all five, or its `platforms` input: all, no-macos, or linux
 #   pull_request                      all five
 #   schedule                          the two Macs, or nothing: once a day, for a workflow that has a schedule and names itself in `daily`. They run if trunk has changed
-#                                     something in that workflow's own `paths` since the commit that its last daily run tested: .github/macs-daily/decide.py
+#                                     something that counts for that workflow since the commit that they tested last: .github/macs-daily/decide.py
 #
-# integration.yml and consumer.yml, whose Mac jobs take hours, have such a schedule. A job with this matrix needs `if: needs.plan.outputs.any == 'true'` there, as it can be empty.
+# integration.yml and consumer.yml have such a schedule. A job with this matrix needs `if: needs.plan.outputs.any == 'true'` there, as it can be empty.
 # publish-prebuilts.yml and index.yml list their own platforms.
 name: platforms
 on:
