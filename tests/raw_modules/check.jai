@@ -1,12 +1,14 @@
 // Every binding imports its raw module so that a program's own `#import "library/c"` gives the same types, on both compilers: see "The raw
 // module" in docs/MAKING_BINDINGS.md. From the repository's root, with blake3's and zstd's archives there (`jaic build.jai -interp -- libs blake3 zstd`):
-//   jaic tests/raw_modules/check.jai -interp
+//   jaic tests/raw_modules/check.jai -
+// Every program is compiled in a workspace of that one compiler run, and then started.
 //
 // On Jacket raw.jai always imports by file. The libraries as they are get a few checks here. The rest is about the other branch, for the official compiler, with copies of
-// the libraries in which raw.jai takes that branch, and says while compiling which way it went. On Jacket a module is the same by name and by file if it's the same
+// the libraries in which raw.jai takes that branch, and writes down while compiling which way it went. On Jacket a module is the same by name and by file if it's the same
 // folder, so whether a program compiles says little about that. Where the right way is by name, a copy that always imports by file is tried too, and must be caught.
 // An arrangement that worked when every binding imported by file has to go on working.
 #import "Basic";
+#import "Compiler";
 #import "File";
 #import "File_Utilities";
 #import "Process";
@@ -16,7 +18,7 @@ failures := 0;
 checks := 0;
 root: string;
 work: string;
-last_output: string; // what the last program or its compiler said, for a check that fails
+last_output: string; // what the last program said, for a check that fails. What the compiler says about a program is in the output above
 last_way: string;    // "name" or "file", as the last library compiled said
 
 note :: (text: string) -> string {
@@ -42,22 +44,51 @@ text_of :: (path: string) -> string {
     return text;
 }
 
-// Compiles and runs a program in `cwd`. Returns what it printed, or what the compiler said.
-build_and_run :: (program: string, cwd: string, import_path: ..string) -> output: string, ok: bool {
-    out := tprint("%/out", work);
-    make_directory_if_it_does_not_exist(out, recursive = true);
-    #if OS == .WINDOWS exe := tprint("%/program.exe", out); else exe := tprint("%/program", out);
-    if file_exists(exe) file_delete(exe);
-    command: [..] string;
-    array_add(*command, "jaic", tprint("%/tests/raw_modules/compile.jai", root), "-", program, out);
-    array_add(*command, ..import_path);
-    compiled, said, errors := run_command(..command, working_directory = cwd, capture_and_return_output = true);
-    last_way = "";
-    if contains(said, "raw module by name") last_way = "name";
-    if contains(said, "raw module by file") last_way = ifx last_way.count then "both" else "file";
-    if compiled.exit_code != 0 || !file_exists(exe) return note(tprint("%\n%", said, errors)), false;
-    ran, printed, more := run_command(exe, working_directory = cwd, capture_and_return_output = true);
-    return note(tprint("% %", printed, more)), ran.exit_code == 0;
+programs := 0;
+
+// Compiles a program with an import path of its own, first. The folders are in Build_Options.import_path, where a library's #run sees them: on Jacket 0.45.0 those
+// of -import_dir aren't. For another system it's only type-checked. Returns the executable, or "".
+compile :: (program: string, import_path: [] string, target := OS) -> executable: string, ok: bool {
+    programs += 1;
+    out := sprint("%/out/%", work, programs);   // of its own, with what the compiler leaves beside it
+    make_directory_if_it_does_not_exist(tprint("%/intermediate", out), recursive = true);
+    set_working_directory(work);
+    defer set_working_directory(root);
+    w := compiler_create_workspace("program");
+    options := get_build_options(w);
+    options.output_executable_name = "program";
+    options.output_path = out;
+    options.intermediate_path = sprint("%/intermediate", out);
+    options.compile_time_command_line = .[];
+    options.output_type = ifx target == OS then .EXECUTABLE else .NO_OUTPUT;
+    options.os_target = target;
+    paths: [..] string;
+    for import_path array_add(*paths, copy_string(it));
+    array_add(*paths, ..options.import_path);
+    options.import_path = paths;
+    set_build_options(options, w);
+    compiler_begin_intercept(w);
+    add_build_file(copy_string(program), w);
+    ok := false;
+    while true {
+        message := compiler_wait_for_message();
+        if !message || message.workspace != w continue;
+        if message.kind == .COMPLETE { ok = (cast(*Message_Complete) message).error_code == .NONE; break; }
+    }
+    compiler_end_intercept(w);
+    if !ok note(tprint("% didn't compile", program));
+    return sprint(ifx OS == .WINDOWS then "%/program.exe" else "%/program", out), ok;
+}
+
+// Compiles and runs a program. Returns what it printed.
+build_and_run :: (program: string, import_path: ..string) -> output: string, ok: bool {
+    for string.["name", "file"] file_delete(tprint("%/way/%", work, it));
+    executable, compiled := compile(program, import_path);
+    by_name, by_file := file_exists(tprint("%/way/name", work)), file_exists(tprint("%/way/file", work));
+    last_way = ifx by_name && by_file then "both" else ifx by_name then "name" else ifx by_file then "file" else "";
+    if !compiled || !file_exists(executable) return last_output, false;
+    ran, printed, more := run_command(executable, working_directory = work, capture_and_return_output = true);
+    return note(tprint("% %", printed, more)), ran.type == .EXITED && ran.exit_code == 0;
 }
 
 // A program that makes a handle with the library and passes it to the raw module it imports itself.
@@ -81,6 +112,28 @@ main :: () {
     c := open_compressor();
     defer close(*c);
     print("%\n", Raw.ZSTD_isError(Raw.ZSTD_CCtx_reset(c.handle, .ZSTD_reset_session_only)) == 0);
+}
+END
+
+// Says if the handle would pass. A program that passes it, and may not, can't be tried: a compiler that rejected one ends with an error.
+BLAKE3_TYPES :: #string END
+#import "Basic";
+LIBRARY_IMPORT
+Raw :: RAW_IMPORT
+main :: () {
+    h: Hasher;
+    print("%\n", ifx type_of(h.state) == Raw.hasher then "the same type" else "another type");
+}
+END
+
+ZSTD_TYPES :: #string END
+#import "Basic";
+LIBRARY_IMPORT
+Raw :: RAW_IMPORT
+main :: () {
+    c := open_compressor();
+    defer close(*c);
+    print("%\n", ifx type_of(c.handle) == *Raw.ZSTD_CCtx then "the same type" else "another type");
 }
 END
 
@@ -111,7 +164,7 @@ copy_tree :: (from: string, to: string) {
 }
 
 ON_JACKET    :: "#if #exists(BUILD_OS) C";
-SAYS_THE_WAY :: "\n#run Raw_Basic.print(\"raw module by %1\\n\", ifx raw_module_by_name_is_this_one(\"NAME/c\") then \"name\" else \"file\");\n";
+SAYS_THE_WAY :: "\nRaw_File :: #import \"File\";\n#run Raw_File.write_entire_file(ifx raw_module_by_name_is_this_one(\"NAME/c\") then \"WAY/name\" else \"WAY/file\", \"\");\n";
 
 // A copy of the library in <folder>/<name>, which says the way, with its own raw.jai or the form that always goes by file.
 copy_library :: (name: string, folder: string, by_file := false) {
@@ -122,7 +175,7 @@ copy_library :: (name: string, folder: string, by_file := false) {
     if !contains(text, ON_JACKET) { print("%: raw.jai has no \"%\"\n", name, ON_JACKET); exit(1); }
     text = replace(text, ON_JACKET, "#if false C");
     if by_file text = replace(text, "if real.count return real == ours;", "if real.count return false;");
-    write(raw, tprint("%1%2", text, replace(SAYS_THE_WAY, "NAME", name)));
+    write(raw, tprint("%1%2", text, replace(replace(SAYS_THE_WAY, "NAME", name), "WAY", tprint("%/way", work))));
 }
 
 link :: (target: string, path: string) {
@@ -130,16 +183,18 @@ link :: (target: string, path: string) {
     if made.exit_code != 0 { print("can't link %: %\n", path, err); exit(1); }
 }
 
-try_library :: (name: string, program: string, alone: string) {
+try_library :: (name: string, program: string, types: string, alone: string) {
     at :: (path: string) -> string { return tprint("%/%", work, path); }
     raw_name := tprint("#import \"%/c\";", name);
     passes := at(tprint("app/%_passes.jai", name));
     write(passes, filled(program, tprint("#import \"%\";", name), raw_name));
+    compares := at(tprint("app/%_types.jai", name));
+    write(compares, filled(types, tprint("#import \"%\";", name), raw_name));
     program_alone := at(tprint("app/%_alone.jai", name));
     write(program_alone, filled(alone, tprint("#import \"%\";", name)));
 
     // The library as it is.
-    said, ok := build_and_run(passes, work, tprint("%/bindings", root));
+    said, ok := build_and_run(passes, tprint("%/bindings", root));
     check(ok && contains(said, "true"), "%: its handle passes to the program's own \"%/c\"", name, name);
 
     copy_library(name, at("the libraries"));
@@ -168,7 +223,7 @@ try_library :: (name: string, program: string, alone: string) {
         for old: string.["", "old/"] {
             folders: [..] string;
             for c.folders array_add(*folders, ifx c.relative then tprint("../../.build/raw_modules/%1%2", old, it) else at(tprint("%1%2", old, it)));
-            said, ok := build_and_run(passes, work, ..folders);
+            said, ok := build_and_run(passes, ..folders);
             right := ok && contains(said, "true") && last_way == "name";
             if !old.count  check(right, "%: by name: %", name, c.what);
             else           check(!right && last_way == "file", "%: and the form that always goes by file is caught there", name);
@@ -181,7 +236,7 @@ try_library :: (name: string, program: string, alone: string) {
     folder := at(tprint("app/%_folder.jai", name));
     write(folder, filled(program, tprint("#import,dir \"deps/%\";", name), tprint("#import,dir \"deps/%/c\";", name)));
     by_file :: (name: string, what: string, program: string, folders: ..string) {
-        said, ok := build_and_run(program, work, ..folders);
+        said, ok := build_and_run(program, ..folders);
         check(ok && contains(said, "true") && last_way == "file", "%: by file: %", name, what);
     }
     by_file(name, "imported by folder, its handle passes to the program's own import by folder", folder);
@@ -209,8 +264,10 @@ try_library :: (name: string, program: string, alone: string) {
     copy_tree(tprint("%/bindings/%/c", root, name), tprint("%/%/c", copy, name));
     copy_tree(tprint("%/bindings/%/lib", root, name), tprint("%/%/lib", copy, name));
     by_file(name, "a copy of the raw module is first on the import path", program_alone, copy, libraries);
-    said, ok = build_and_run(passes, work, copy, libraries);
-    check(!ok && contains(said, "does not match") && last_way == "file", "%: and there its handle doesn't pass to the copy, as before", name);
+    said, ok = build_and_run(compares, libraries);
+    check(ok && contains(said, "the same type") && last_way == "name", "%: by name: its handle's type is the program's own", name);
+    said, ok = build_and_run(compares, copy, libraries);
+    check(ok && contains(said, "another type") && last_way == "file", "%: and there its handle doesn't pass to the copy, as before", name);
 }
 
 // Two libraries in one program, for this system and for another, built by a metaprogram. A raw.jai that read files in #run broke the first on Jacket 0.45.0, and the
@@ -232,28 +289,28 @@ END
 try_two :: () {
     program := tprint("%/app/two.jai", work);
     write(program, TWO_LIBRARIES);
-    said, ok := build_and_run(program, work, tprint("%/bindings", root));
+    said, ok := build_and_run(program, tprint("%/bindings", root));
     check(ok && contains(said, "true"), "two libraries in one program");
-    for string.["linux", "windows", "macos"] {
-        compiled, out, errors := run_command("jaic", tprint("%/tests/raw_modules/compile.jai", root), "-", program, tprint("%/out", work), tprint("target=%", it), tprint("%/bindings", root), working_directory = work, capture_and_return_output = true);
-        note(tprint("%\n%", out, errors));
-        check(compiled.exit_code == 0, "two libraries in one program, type-checked for %", it);
+    for Operating_System_Tag.[.LINUX, .WINDOWS, .MACOS] {
+        name := ifx it == .LINUX then "linux" else ifx it == .WINDOWS then "windows" else "macos";
+        _, compiled := compile(program, .[tprint("%/bindings", root)], target = it);
+        check(compiled, "two libraries in one program, type-checked for %", name);
     }
 }
 
 // What a release asset holds, in a modules folder with nothing else.
 try_package :: () {
-    made, out, err := run_command("jaic", "tools/package.jai", "-exe", tprint("%/package", work), working_directory = root, capture_and_return_output = true);
-    if made.exit_code != 0 { check(false, "the packing tool builds: %", err); return; }
+    package, made := compile(tprint("%/tools/package.jai", root), .[]);
+    if !made { check(false, "the packing tool builds"); return; }
     #if OS == .LINUX platform := ifx CPU == .X64 then "linux-x64" else "linux-arm64";
     else             platform := ifx CPU == .X64 then "macos-x64" else "macos-arm64";
-    packed, out2, err2 := run_command(tprint("%/package", work), tprint("%/assets", work), "blake3", platform, tprint("bindings/blake3/lib/%", platform), working_directory = root, capture_and_return_output = true);
+    packed, out2, err2 := run_command(package, tprint("%/assets", work), "blake3", platform, tprint("bindings/blake3/lib/%", platform), working_directory = root, capture_and_return_output = true);
     modules := tprint("%/my modules", work);
     make_directory_if_it_does_not_exist(modules, recursive = true);
     unpacked, out3, err3 := run_command("tar", "-xzf", tprint("%/assets/blake3-%.tar.gz", work, platform), "-C", modules, capture_and_return_output = true);
     if packed.exit_code != 0 || unpacked.exit_code != 0 { check(false, "blake3's package is made and unpacked: % %", err2, err3); return; }
     check(file_exists(tprint("%/blake3/raw.jai", modules)), "blake3's package holds raw.jai");
-    said, ok := build_and_run(tprint("%/app/blake3_passes.jai", work), work, modules);
+    said, ok := build_and_run(tprint("%/app/blake3_passes.jai", work), modules);
     check(ok && contains(said, "true"), "blake3's package: its handle passes to the program's own \"blake3/c\"");
 }
 
@@ -279,18 +336,19 @@ check_files :: () {
     check(count >= 28, "% bindings with a raw module have the same raw.jai, but for the name", count);
 }
 
-main :: () {
+#run,stallable {
+    set_build_options_dc(.{do_output = false});
     root = copy_string(get_absolute_path(tprint("%../..", #filepath)));
     work = copy_string(tprint("%/.build/raw_modules", root));
     // A copy left from an earlier run could differ from the library, and then it's right not to take it.
     if file_exists(work) delete_directory_tree(work);
     if file_exists(work) { print("can't delete %\n", work); exit(1); }
-    make_directory_if_it_does_not_exist(work, recursive = true);
+    make_directory_if_it_does_not_exist(tprint("%/way", work), recursive = true);
     check_files();
-    try_library("blake3", BLAKE3_PROGRAM, BLAKE3_ALONE);
-    try_library("zstd", ZSTD_PROGRAM, ZSTD_ALONE);
+    try_library("blake3", BLAKE3_PROGRAM, BLAKE3_TYPES, BLAKE3_ALONE);
+    try_library("zstd", ZSTD_PROGRAM, ZSTD_TYPES, ZSTD_ALONE);
     try_two();
     #if OS != .WINDOWS try_package();
     print("%, % checks, % failures\n", ifx failures then "FAILED" else "OK", checks, failures);
-    if failures exit(1);
+    if failures compiler_report(tprint("raw modules: % failures", failures));
 }
