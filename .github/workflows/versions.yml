@@ -1,10 +1,10 @@
-# A library's version constant and its manifest have to agree: see tests/versions/check.jai. It reads text, so Linux is enough.
+# A library's version constant, its tools/fetch.jai and its manifest have to agree: see tests/versions/check.jai. It reads text, so Linux is enough.
 name: versions
 on:
   push:
-    paths: ["*/*/jai-libs.toml", "*/*/module.jai", "tests/versions/**", ".github/workflows/versions.yml"]
+    paths: ["*/*/jai-libs.toml", "*/*/module.jai", "*/*/tools/fetch.jai", "tests/versions/**", ".github/workflows/versions.yml"]
   pull_request:
-    paths: ["*/*/jai-libs.toml", "*/*/module.jai", "tests/versions/**", ".github/workflows/versions.yml"]
+    paths: ["*/*/jai-libs.toml", "*/*/module.jai", "*/*/tools/fetch.jai", "tests/versions/**", ".github/workflows/versions.yml"]
   workflow_dispatch:
 jobs:
   check:
@@ -13,5 +13,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
-      - name: Each library says the version that its manifest has
+      - name: Every place says the version that the manifest has
         run: jaic tests/versions/check.jai -interp
