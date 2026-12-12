@@ -67,6 +67,8 @@ No OpenMP (ggml's own thread pool is used), no BLAS, no Accelerate, no files bes
 
 **The raw C API**: `C :: #import "ggml/c";` has ggml.h, ggml-alloc.h, ggml-backend.h, gguf.h and ggml-opt.h. `device.handle` and `backend.handle` pass straight to it. ggml-cpu.h isn't there: the CPU backend's functions are private to each variant, and are reached through the registry, `ggml_backend_reg_get_proc_address(reg, "ggml_backend_set_n_threads")`, as whisper.cpp and llama.cpp reach them.
 
+**Changed after 1.0.0:** `C.ggml_tensor.ggml_backend_buffer` is `C.ggml_backend_buffer`, as in C. `C.ggml_backend_buffer_t` is the same as before.
+
 **Compile time**: `#run` can't call into ggml; the library is linked `,no_dll`.
 
 ## CPU variants: SIMD dispatch without shared libraries

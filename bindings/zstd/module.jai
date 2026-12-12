@@ -314,7 +314,7 @@ pledge_content_size :: (c: *Zstd_Compressor, size: int) -> Zstd_Error {
 // nothing yet. The first call starts a frame. `out` grows with its own allocator.
 feed :: (c: *Zstd_Compressor, data: [] u8, out: *[..] u8) -> Zstd_Error {
     if !c.handle return not_open("zstd.feed");
-    return stream(c, data, out, .continue);
+    return stream(c, data, out, ._continue);
 }
 
 // [feed] for text.
@@ -675,7 +675,7 @@ stream :: (c: *Zstd_Compressor, data: [] u8, out: *[..] u8, directive: C.ZSTD_En
             c.in_frame = false;
             return library_error(remaining);
         }
-        if directive == .continue {
+        if directive == ._continue {
             if input.pos == input.size break;
         } else if remaining == 0 {
             break;

@@ -95,10 +95,10 @@ ViewFunctionCFG :: (Fn: ValueRef) -> void #c_call #foreign llvm_faust_lib "LLVMV
 ViewFunctionCFGOnly :: (Fn: ValueRef) -> void #c_call #foreign llvm_faust_lib "LLVMViewFunctionCFGOnly";
 ParseBitcode :: (MemBuf: MemoryBufferRef, OutModule: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcode";
 ParseBitcode2 :: (MemBuf: MemoryBufferRef, OutModule: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcode2";
-ParseBitcodeInContext :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutModule: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcodeInContext";
-ParseBitcodeInContext2 :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutModule: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcodeInContext2";
-GetBitcodeModuleInContext :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModuleInContext";
-GetBitcodeModuleInContext2 :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModuleInContext2";
+ParseBitcodeInContext :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutModule: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcodeInContext";
+ParseBitcodeInContext2 :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutModule: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseBitcodeInContext2";
+GetBitcodeModuleInContext :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModuleInContext";
+GetBitcodeModuleInContext2 :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModuleInContext2";
 GetBitcodeModule :: (MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModule";
 GetBitcodeModule2 :: (MemBuf: MemoryBufferRef, OutM: *ModuleRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMGetBitcodeModule2";
 WriteBitcodeToFile :: (M: ModuleRef, Path: *u8) -> s32 #c_call #foreign llvm_faust_lib "LLVMWriteBitcodeToFile";
@@ -143,8 +143,10 @@ Opcode :: enum u32 {
  LLVMUnreachable :: Unreachable;
  CallBr :: cast(u32) (67);
  LLVMCallBr :: CallBr;
+
  FNeg :: cast(u32) (66);
  LLVMFNeg :: FNeg;
+
  Add :: cast(u32) (8);
  LLVMAdd :: Add;
  FAdd :: cast(u32) (9);
@@ -169,6 +171,7 @@ Opcode :: enum u32 {
  LLVMSRem :: SRem;
  FRem :: cast(u32) (19);
  LLVMFRem :: FRem;
+
  Shl :: cast(u32) (20);
  LLVMShl :: Shl;
  LShr :: cast(u32) (21);
@@ -181,6 +184,7 @@ Opcode :: enum u32 {
  LLVMOr :: Or;
  Xor :: cast(u32) (25);
  LLVMXor :: Xor;
+
  Alloca :: cast(u32) (26);
  LLVMAlloca :: Alloca;
  Load :: cast(u32) (27);
@@ -189,6 +193,7 @@ Opcode :: enum u32 {
  LLVMStore :: Store;
  GetElementPtr :: cast(u32) (29);
  LLVMGetElementPtr :: GetElementPtr;
+
  Trunc :: cast(u32) (30);
  LLVMTrunc :: Trunc;
  ZExt :: cast(u32) (31);
@@ -217,6 +222,7 @@ Opcode :: enum u32 {
  LLVMBitCast :: BitCast;
  AddrSpaceCast :: cast(u32) (60);
  LLVMAddrSpaceCast :: AddrSpaceCast;
+
  ICmp :: cast(u32) (42);
  LLVMICmp :: ICmp;
  FCmp :: cast(u32) (43);
@@ -245,12 +251,14 @@ Opcode :: enum u32 {
  LLVMInsertValue :: InsertValue;
  Freeze :: cast(u32) (68);
  LLVMFreeze :: Freeze;
+
  Fence :: cast(u32) (55);
  LLVMFence :: Fence;
  AtomicCmpXchg :: cast(u32) (56);
  LLVMAtomicCmpXchg :: AtomicCmpXchg;
  AtomicRMW :: cast(u32) (57);
  LLVMAtomicRMW :: AtomicRMW;
+
  Resume :: cast(u32) (58);
  LLVMResume :: Resume;
  LandingPad :: cast(u32) (59);
@@ -465,6 +473,7 @@ ValueKind :: enum u32 {
  LLVMMemoryDefValueKind :: MemoryDefValueKind;
  MemoryPhiValueKind :: cast(u32) (4);
  LLVMMemoryPhiValueKind :: MemoryPhiValueKind;
+
  FunctionValueKind :: cast(u32) (5);
  LLVMFunctionValueKind :: FunctionValueKind;
  GlobalAliasValueKind :: cast(u32) (6);
@@ -483,6 +492,7 @@ ValueKind :: enum u32 {
  LLVMConstantStructValueKind :: ConstantStructValueKind;
  ConstantVectorValueKind :: cast(u32) (13);
  LLVMConstantVectorValueKind :: ConstantVectorValueKind;
+
  UndefValueValueKind :: cast(u32) (14);
  LLVMUndefValueValueKind :: UndefValueValueKind;
  ConstantAggregateZeroValueKind :: cast(u32) (15);
@@ -501,10 +511,12 @@ ValueKind :: enum u32 {
  LLVMConstantPointerNullValueKind :: ConstantPointerNullValueKind;
  ConstantTokenNoneValueKind :: cast(u32) (22);
  LLVMConstantTokenNoneValueKind :: ConstantTokenNoneValueKind;
+
  MetadataAsValueValueKind :: cast(u32) (23);
  LLVMMetadataAsValueValueKind :: MetadataAsValueValueKind;
  InlineAsmValueKind :: cast(u32) (24);
  LLVMInlineAsmValueKind :: InlineAsmValueKind;
+
  InstructionValueKind :: cast(u32) (25);
  LLVMInstructionValueKind :: InstructionValueKind;
  PoisonValueValueKind :: cast(u32) (26);
@@ -537,7 +549,8 @@ IntPredicate :: enum u32 {
  LLVMIntSLE :: IntSLE;
 }
 RealPredicate :: enum u32 {
- RealPredicateFalse :: cast(u32) (0);
+ False :: cast(u32) (0);
+ RealPredicateFalse :: False;
  LLVMRealPredicateFalse :: RealPredicateFalse;
  RealOEQ :: cast(u32) (1);
  LLVMRealOEQ :: RealOEQ;
@@ -567,7 +580,8 @@ RealPredicate :: enum u32 {
  LLVMRealULE :: RealULE;
  RealUNE :: cast(u32) (14);
  LLVMRealUNE :: RealUNE;
- RealPredicateTrue :: cast(u32) (15);
+ True :: cast(u32) (15);
+ RealPredicateTrue :: True;
  LLVMRealPredicateTrue :: RealPredicateTrue;
 }
 ThreadLocalMode :: enum u32 {
@@ -583,67 +597,97 @@ ThreadLocalMode :: enum u32 {
  LLVMLocalExecTLSModel :: LocalExecTLSModel;
 }
 AtomicOrdering :: enum u32 {
- AtomicOrderingNotAtomic :: cast(u32) (0);
+ NotAtomic :: cast(u32) (0);
+ AtomicOrderingNotAtomic :: NotAtomic;
  LLVMAtomicOrderingNotAtomic :: AtomicOrderingNotAtomic;
- AtomicOrderingUnordered :: cast(u32) (1);
+ Unordered :: cast(u32) (1);
+ AtomicOrderingUnordered :: Unordered;
  LLVMAtomicOrderingUnordered :: AtomicOrderingUnordered;
- AtomicOrderingMonotonic :: cast(u32) (2);
+ Monotonic :: cast(u32) (2);
+ AtomicOrderingMonotonic :: Monotonic;
  LLVMAtomicOrderingMonotonic :: AtomicOrderingMonotonic;
- AtomicOrderingAcquire :: cast(u32) (4);
+ Acquire :: cast(u32) (4);
+ AtomicOrderingAcquire :: Acquire;
  LLVMAtomicOrderingAcquire :: AtomicOrderingAcquire;
- AtomicOrderingRelease :: cast(u32) (5);
+ Release :: cast(u32) (5);
+ AtomicOrderingRelease :: Release;
  LLVMAtomicOrderingRelease :: AtomicOrderingRelease;
- AtomicOrderingAcquireRelease :: cast(u32) (6);
+ AcquireRelease :: cast(u32) (6);
+ AtomicOrderingAcquireRelease :: AcquireRelease;
  LLVMAtomicOrderingAcquireRelease :: AtomicOrderingAcquireRelease;
- AtomicOrderingSequentiallyConsistent :: cast(u32) (7);
+ SequentiallyConsistent :: cast(u32) (7);
+ AtomicOrderingSequentiallyConsistent :: SequentiallyConsistent;
  LLVMAtomicOrderingSequentiallyConsistent :: AtomicOrderingSequentiallyConsistent;
 }
 AtomicRMWBinOp :: enum u32 {
- AtomicRMWBinOpXchg :: cast(u32) (0);
+ Xchg :: cast(u32) (0);
+ AtomicRMWBinOpXchg :: Xchg;
  LLVMAtomicRMWBinOpXchg :: AtomicRMWBinOpXchg;
- AtomicRMWBinOpAdd :: cast(u32) (1);
+ Add :: cast(u32) (1);
+ AtomicRMWBinOpAdd :: Add;
  LLVMAtomicRMWBinOpAdd :: AtomicRMWBinOpAdd;
- AtomicRMWBinOpSub :: cast(u32) (2);
+ Sub :: cast(u32) (2);
+ AtomicRMWBinOpSub :: Sub;
  LLVMAtomicRMWBinOpSub :: AtomicRMWBinOpSub;
- AtomicRMWBinOpAnd :: cast(u32) (3);
+ And :: cast(u32) (3);
+ AtomicRMWBinOpAnd :: And;
  LLVMAtomicRMWBinOpAnd :: AtomicRMWBinOpAnd;
- AtomicRMWBinOpNand :: cast(u32) (4);
+ Nand :: cast(u32) (4);
+ AtomicRMWBinOpNand :: Nand;
  LLVMAtomicRMWBinOpNand :: AtomicRMWBinOpNand;
- AtomicRMWBinOpOr :: cast(u32) (5);
+ Or :: cast(u32) (5);
+ AtomicRMWBinOpOr :: Or;
  LLVMAtomicRMWBinOpOr :: AtomicRMWBinOpOr;
- AtomicRMWBinOpXor :: cast(u32) (6);
+ Xor :: cast(u32) (6);
+ AtomicRMWBinOpXor :: Xor;
  LLVMAtomicRMWBinOpXor :: AtomicRMWBinOpXor;
- AtomicRMWBinOpMax :: cast(u32) (7);
+ Max :: cast(u32) (7);
+ AtomicRMWBinOpMax :: Max;
  LLVMAtomicRMWBinOpMax :: AtomicRMWBinOpMax;
- AtomicRMWBinOpMin :: cast(u32) (8);
+ Min :: cast(u32) (8);
+ AtomicRMWBinOpMin :: Min;
  LLVMAtomicRMWBinOpMin :: AtomicRMWBinOpMin;
- AtomicRMWBinOpUMax :: cast(u32) (9);
+ UMax :: cast(u32) (9);
+ AtomicRMWBinOpUMax :: UMax;
  LLVMAtomicRMWBinOpUMax :: AtomicRMWBinOpUMax;
- AtomicRMWBinOpUMin :: cast(u32) (10);
+ UMin :: cast(u32) (10);
+ AtomicRMWBinOpUMin :: UMin;
  LLVMAtomicRMWBinOpUMin :: AtomicRMWBinOpUMin;
- AtomicRMWBinOpFAdd :: cast(u32) (11);
+ FAdd :: cast(u32) (11);
+ AtomicRMWBinOpFAdd :: FAdd;
  LLVMAtomicRMWBinOpFAdd :: AtomicRMWBinOpFAdd;
- AtomicRMWBinOpFSub :: cast(u32) (12);
+ FSub :: cast(u32) (12);
+ AtomicRMWBinOpFSub :: FSub;
  LLVMAtomicRMWBinOpFSub :: AtomicRMWBinOpFSub;
- AtomicRMWBinOpFMax :: cast(u32) (13);
+ FMax :: cast(u32) (13);
+ AtomicRMWBinOpFMax :: FMax;
  LLVMAtomicRMWBinOpFMax :: AtomicRMWBinOpFMax;
- AtomicRMWBinOpFMin :: cast(u32) (14);
+ FMin :: cast(u32) (14);
+ AtomicRMWBinOpFMin :: FMin;
  LLVMAtomicRMWBinOpFMin :: AtomicRMWBinOpFMin;
- AtomicRMWBinOpUIncWrap :: cast(u32) (15);
+ UIncWrap :: cast(u32) (15);
+ AtomicRMWBinOpUIncWrap :: UIncWrap;
  LLVMAtomicRMWBinOpUIncWrap :: AtomicRMWBinOpUIncWrap;
- AtomicRMWBinOpUDecWrap :: cast(u32) (16);
+ UDecWrap :: cast(u32) (16);
+ AtomicRMWBinOpUDecWrap :: UDecWrap;
  LLVMAtomicRMWBinOpUDecWrap :: AtomicRMWBinOpUDecWrap;
- AtomicRMWBinOpUSubCond :: cast(u32) (17);
+ USubCond :: cast(u32) (17);
+ AtomicRMWBinOpUSubCond :: USubCond;
  LLVMAtomicRMWBinOpUSubCond :: AtomicRMWBinOpUSubCond;
- AtomicRMWBinOpUSubSat :: cast(u32) (18);
+ USubSat :: cast(u32) (18);
+ AtomicRMWBinOpUSubSat :: USubSat;
  LLVMAtomicRMWBinOpUSubSat :: AtomicRMWBinOpUSubSat;
- AtomicRMWBinOpFMaximum :: cast(u32) (19);
+ FMaximum :: cast(u32) (19);
+ AtomicRMWBinOpFMaximum :: FMaximum;
  LLVMAtomicRMWBinOpFMaximum :: AtomicRMWBinOpFMaximum;
- AtomicRMWBinOpFMinimum :: cast(u32) (20);
+ FMinimum :: cast(u32) (20);
+ AtomicRMWBinOpFMinimum :: FMinimum;
  LLVMAtomicRMWBinOpFMinimum :: AtomicRMWBinOpFMinimum;
- AtomicRMWBinOpFMaximumNum :: cast(u32) (21);
+ FMaximumNum :: cast(u32) (21);
+ AtomicRMWBinOpFMaximumNum :: FMaximumNum;
  LLVMAtomicRMWBinOpFMaximumNum :: AtomicRMWBinOpFMaximumNum;
- AtomicRMWBinOpFMinimumNum :: cast(u32) (22);
+ FMinimumNum :: cast(u32) (22);
+ AtomicRMWBinOpFMinimumNum :: FMinimumNum;
  LLVMAtomicRMWBinOpFMinimumNum :: AtomicRMWBinOpFMinimumNum;
 }
 DiagnosticSeverity :: enum u32 {
@@ -657,23 +701,31 @@ DiagnosticSeverity :: enum u32 {
  LLVMDSNote :: DSNote;
 }
 InlineAsmDialect :: enum u32 {
- InlineAsmDialectATT :: cast(u32) (0);
+ ATT :: cast(u32) (0);
+ InlineAsmDialectATT :: ATT;
  LLVMInlineAsmDialectATT :: InlineAsmDialectATT;
- InlineAsmDialectIntel :: cast(u32) (1);
+ Intel :: cast(u32) (1);
+ InlineAsmDialectIntel :: Intel;
  LLVMInlineAsmDialectIntel :: InlineAsmDialectIntel;
 }
 ModuleFlagBehavior :: enum u32 {
- ModuleFlagBehaviorError :: cast(u32) (0);
+ Error :: cast(u32) (0);
+ ModuleFlagBehaviorError :: Error;
  LLVMModuleFlagBehaviorError :: ModuleFlagBehaviorError;
- ModuleFlagBehaviorWarning :: cast(u32) (1);
+ Warning :: cast(u32) (1);
+ ModuleFlagBehaviorWarning :: Warning;
  LLVMModuleFlagBehaviorWarning :: ModuleFlagBehaviorWarning;
- ModuleFlagBehaviorRequire :: cast(u32) (2);
+ Require :: cast(u32) (2);
+ ModuleFlagBehaviorRequire :: Require;
  LLVMModuleFlagBehaviorRequire :: ModuleFlagBehaviorRequire;
- ModuleFlagBehaviorOverride :: cast(u32) (3);
+ Override :: cast(u32) (3);
+ ModuleFlagBehaviorOverride :: Override;
  LLVMModuleFlagBehaviorOverride :: ModuleFlagBehaviorOverride;
- ModuleFlagBehaviorAppend :: cast(u32) (4);
+ Append :: cast(u32) (4);
+ ModuleFlagBehaviorAppend :: Append;
  LLVMModuleFlagBehaviorAppend :: ModuleFlagBehaviorAppend;
- ModuleFlagBehaviorAppendUnique :: cast(u32) (5);
+ AppendUnique :: cast(u32) (5);
+ ModuleFlagBehaviorAppendUnique :: AppendUnique;
  LLVMModuleFlagBehaviorAppendUnique :: ModuleFlagBehaviorAppendUnique;
 }
 anon_enum :: enum s32 {
@@ -684,13 +736,17 @@ anon_enum :: enum s32 {
 }
 AttributeIndex :: u32;
 TailCallKind :: enum u32 {
- TailCallKindNone :: cast(u32) (0);
+ None :: cast(u32) (0);
+ TailCallKindNone :: None;
  LLVMTailCallKindNone :: TailCallKindNone;
- TailCallKindTail :: cast(u32) (1);
+ Tail :: cast(u32) (1);
+ TailCallKindTail :: Tail;
  LLVMTailCallKindTail :: TailCallKindTail;
- TailCallKindMustTail :: cast(u32) (2);
+ MustTail :: cast(u32) (2);
+ TailCallKindMustTail :: MustTail;
  LLVMTailCallKindMustTail :: TailCallKindMustTail;
- TailCallKindNoTail :: cast(u32) (3);
+ NoTail :: cast(u32) (3);
+ TailCallKindNoTail :: NoTail;
  LLVMTailCallKindNoTail :: TailCallKindNoTail;
 }
 anon_enum_1 :: enum u32 {
@@ -762,13 +818,17 @@ CreateTypeAttribute :: (C: ContextRef, KindID: u32, type_ref: TypeRef) -> Attrib
 GetTypeAttributeValue :: (A: AttributeRef) -> TypeRef #c_call #foreign llvm_faust_lib "LLVMGetTypeAttributeValue";
 CreateConstantRangeAttribute :: (C: ContextRef, KindID: u32, NumBits: u32, LowerWords: *u64, UpperWords: *u64) -> AttributeRef #c_call #foreign llvm_faust_lib "LLVMCreateConstantRangeAttribute";
 DenormalModeKind :: enum u32 {
- DenormalModeKindIEEE :: cast(u32) (0);
+ IEEE :: cast(u32) (0);
+ DenormalModeKindIEEE :: IEEE;
  LLVMDenormalModeKindIEEE :: DenormalModeKindIEEE;
- DenormalModeKindPreserveSign :: cast(u32) (1);
+ PreserveSign :: cast(u32) (1);
+ DenormalModeKindPreserveSign :: PreserveSign;
  LLVMDenormalModeKindPreserveSign :: DenormalModeKindPreserveSign;
- DenormalModeKindPositiveZero :: cast(u32) (2);
+ PositiveZero :: cast(u32) (2);
+ DenormalModeKindPositiveZero :: PositiveZero;
  LLVMDenormalModeKindPositiveZero :: DenormalModeKindPositiveZero;
- DenormalModeKindDynamic :: cast(u32) (3);
+ Dynamic :: cast(u32) (3);
+ DenormalModeKindDynamic :: Dynamic;
  LLVMDenormalModeKindDynamic :: DenormalModeKindDynamic;
 }
 CreateDenormalFPEnvAttribute :: (C: ContextRef, DefaultModeOutput: DenormalModeKind, DefaultModeInput: DenormalModeKind, FloatModeOutput: DenormalModeKind, FloatModeInput: DenormalModeKind) -> AttributeRef #c_call #foreign llvm_faust_lib "LLVMCreateDenormalFPEnvAttribute";
@@ -1113,7 +1173,7 @@ ConstInlineAsm :: (Ty: TypeRef, AsmString: *u8, Constraints: *u8, HasSideEffects
 GetGlobalParent :: (Global: ValueRef) -> ModuleRef #c_call #foreign llvm_faust_lib "LLVMGetGlobalParent";
 IsDeclaration :: (Global: ValueRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMIsDeclaration";
 GetLinkage :: (Global: ValueRef) -> Linkage #c_call #foreign llvm_faust_lib "LLVMGetLinkage";
-SetLinkage :: (Global: ValueRef, Linkage: Linkage) -> void #c_call #foreign llvm_faust_lib "LLVMSetLinkage";
+SetLinkage :: (Global: ValueRef, TheLinkage: Linkage) -> void #c_call #foreign llvm_faust_lib "LLVMSetLinkage";
 GetSection :: (Global: ValueRef) -> *u8 #c_call #foreign llvm_faust_lib "LLVMGetSection";
 SetSection :: (Global: ValueRef, Section: *u8) -> void #c_call #foreign llvm_faust_lib "LLVMSetSection";
 GetVisibility :: (Global: ValueRef) -> Visibility #c_call #foreign llvm_faust_lib "LLVMGetVisibility";
@@ -1121,7 +1181,7 @@ SetVisibility :: (Global: ValueRef, Viz: Visibility) -> void #c_call #foreign ll
 GetDLLStorageClass :: (Global: ValueRef) -> DLLStorageClass #c_call #foreign llvm_faust_lib "LLVMGetDLLStorageClass";
 SetDLLStorageClass :: (Global: ValueRef, Class: DLLStorageClass) -> void #c_call #foreign llvm_faust_lib "LLVMSetDLLStorageClass";
 GetUnnamedAddress :: (Global: ValueRef) -> UnnamedAddr #c_call #foreign llvm_faust_lib "LLVMGetUnnamedAddress";
-SetUnnamedAddress :: (Global: ValueRef, UnnamedAddr: UnnamedAddr) -> void #c_call #foreign llvm_faust_lib "LLVMSetUnnamedAddress";
+SetUnnamedAddress :: (Global: ValueRef, TheUnnamedAddr: UnnamedAddr) -> void #c_call #foreign llvm_faust_lib "LLVMSetUnnamedAddress";
 GlobalGetValueType :: (Global: ValueRef) -> TypeRef #c_call #foreign llvm_faust_lib "LLVMGlobalGetValueType";
 HasUnnamedAddr :: (Global: ValueRef) -> Bool #c_call #foreign llvm_faust_lib "LLVMHasUnnamedAddr";
 SetUnnamedAddr :: (Global: ValueRef, HasUnnamedAddr: Bool) -> void #c_call #foreign llvm_faust_lib "LLVMSetUnnamedAddr";
@@ -1599,131 +1659,195 @@ DIFlags :: enum u32 {
  LLVMDIFlagPtrToMemberRep :: DIFlagPtrToMemberRep;
 }
 DWARFSourceLanguage :: enum u32 {
- DWARFSourceLanguageC89 :: cast(u32) (0);
+ C89 :: cast(u32) (0);
+ DWARFSourceLanguageC89 :: C89;
  LLVMDWARFSourceLanguageC89 :: DWARFSourceLanguageC89;
- DWARFSourceLanguageC :: cast(u32) (1);
+ C :: cast(u32) (1);
+ DWARFSourceLanguageC :: C;
  LLVMDWARFSourceLanguageC :: DWARFSourceLanguageC;
- DWARFSourceLanguageAda83 :: cast(u32) (2);
+ Ada83 :: cast(u32) (2);
+ DWARFSourceLanguageAda83 :: Ada83;
  LLVMDWARFSourceLanguageAda83 :: DWARFSourceLanguageAda83;
- DWARFSourceLanguageC_plus_plus :: cast(u32) (3);
+ C_plus_plus :: cast(u32) (3);
+ DWARFSourceLanguageC_plus_plus :: C_plus_plus;
  LLVMDWARFSourceLanguageC_plus_plus :: DWARFSourceLanguageC_plus_plus;
- DWARFSourceLanguageCobol74 :: cast(u32) (4);
+ Cobol74 :: cast(u32) (4);
+ DWARFSourceLanguageCobol74 :: Cobol74;
  LLVMDWARFSourceLanguageCobol74 :: DWARFSourceLanguageCobol74;
- DWARFSourceLanguageCobol85 :: cast(u32) (5);
+ Cobol85 :: cast(u32) (5);
+ DWARFSourceLanguageCobol85 :: Cobol85;
  LLVMDWARFSourceLanguageCobol85 :: DWARFSourceLanguageCobol85;
- DWARFSourceLanguageFortran77 :: cast(u32) (6);
+ Fortran77 :: cast(u32) (6);
+ DWARFSourceLanguageFortran77 :: Fortran77;
  LLVMDWARFSourceLanguageFortran77 :: DWARFSourceLanguageFortran77;
- DWARFSourceLanguageFortran90 :: cast(u32) (7);
+ Fortran90 :: cast(u32) (7);
+ DWARFSourceLanguageFortran90 :: Fortran90;
  LLVMDWARFSourceLanguageFortran90 :: DWARFSourceLanguageFortran90;
- DWARFSourceLanguagePascal83 :: cast(u32) (8);
+ Pascal83 :: cast(u32) (8);
+ DWARFSourceLanguagePascal83 :: Pascal83;
  LLVMDWARFSourceLanguagePascal83 :: DWARFSourceLanguagePascal83;
- DWARFSourceLanguageModula2 :: cast(u32) (9);
+ Modula2 :: cast(u32) (9);
+ DWARFSourceLanguageModula2 :: Modula2;
  LLVMDWARFSourceLanguageModula2 :: DWARFSourceLanguageModula2;
- DWARFSourceLanguageJava :: cast(u32) (10);
+ Java :: cast(u32) (10);
+ DWARFSourceLanguageJava :: Java;
  LLVMDWARFSourceLanguageJava :: DWARFSourceLanguageJava;
- DWARFSourceLanguageC99 :: cast(u32) (11);
+ C99 :: cast(u32) (11);
+ DWARFSourceLanguageC99 :: C99;
  LLVMDWARFSourceLanguageC99 :: DWARFSourceLanguageC99;
- DWARFSourceLanguageAda95 :: cast(u32) (12);
+ Ada95 :: cast(u32) (12);
+ DWARFSourceLanguageAda95 :: Ada95;
  LLVMDWARFSourceLanguageAda95 :: DWARFSourceLanguageAda95;
- DWARFSourceLanguageFortran95 :: cast(u32) (13);
+ Fortran95 :: cast(u32) (13);
+ DWARFSourceLanguageFortran95 :: Fortran95;
  LLVMDWARFSourceLanguageFortran95 :: DWARFSourceLanguageFortran95;
- DWARFSourceLanguagePLI :: cast(u32) (14);
+ PLI :: cast(u32) (14);
+ DWARFSourceLanguagePLI :: PLI;
  LLVMDWARFSourceLanguagePLI :: DWARFSourceLanguagePLI;
- DWARFSourceLanguageObjC :: cast(u32) (15);
+ ObjC :: cast(u32) (15);
+ DWARFSourceLanguageObjC :: ObjC;
  LLVMDWARFSourceLanguageObjC :: DWARFSourceLanguageObjC;
- DWARFSourceLanguageObjC_plus_plus :: cast(u32) (16);
+ ObjC_plus_plus :: cast(u32) (16);
+ DWARFSourceLanguageObjC_plus_plus :: ObjC_plus_plus;
  LLVMDWARFSourceLanguageObjC_plus_plus :: DWARFSourceLanguageObjC_plus_plus;
- DWARFSourceLanguageUPC :: cast(u32) (17);
+ UPC :: cast(u32) (17);
+ DWARFSourceLanguageUPC :: UPC;
  LLVMDWARFSourceLanguageUPC :: DWARFSourceLanguageUPC;
- DWARFSourceLanguageD :: cast(u32) (18);
+ D :: cast(u32) (18);
+ DWARFSourceLanguageD :: D;
  LLVMDWARFSourceLanguageD :: DWARFSourceLanguageD;
- DWARFSourceLanguagePython :: cast(u32) (19);
+ Python :: cast(u32) (19);
+ DWARFSourceLanguagePython :: Python;
  LLVMDWARFSourceLanguagePython :: DWARFSourceLanguagePython;
- DWARFSourceLanguageOpenCL :: cast(u32) (20);
+ OpenCL :: cast(u32) (20);
+ DWARFSourceLanguageOpenCL :: OpenCL;
  LLVMDWARFSourceLanguageOpenCL :: DWARFSourceLanguageOpenCL;
- DWARFSourceLanguageGo :: cast(u32) (21);
+ Go :: cast(u32) (21);
+ DWARFSourceLanguageGo :: Go;
  LLVMDWARFSourceLanguageGo :: DWARFSourceLanguageGo;
- DWARFSourceLanguageModula3 :: cast(u32) (22);
+ Modula3 :: cast(u32) (22);
+ DWARFSourceLanguageModula3 :: Modula3;
  LLVMDWARFSourceLanguageModula3 :: DWARFSourceLanguageModula3;
- DWARFSourceLanguageHaskell :: cast(u32) (23);
+ Haskell :: cast(u32) (23);
+ DWARFSourceLanguageHaskell :: Haskell;
  LLVMDWARFSourceLanguageHaskell :: DWARFSourceLanguageHaskell;
- DWARFSourceLanguageC_plus_plus_03 :: cast(u32) (24);
+ C_plus_plus_03 :: cast(u32) (24);
+ DWARFSourceLanguageC_plus_plus_03 :: C_plus_plus_03;
  LLVMDWARFSourceLanguageC_plus_plus_03 :: DWARFSourceLanguageC_plus_plus_03;
- DWARFSourceLanguageC_plus_plus_11 :: cast(u32) (25);
+ C_plus_plus_11 :: cast(u32) (25);
+ DWARFSourceLanguageC_plus_plus_11 :: C_plus_plus_11;
  LLVMDWARFSourceLanguageC_plus_plus_11 :: DWARFSourceLanguageC_plus_plus_11;
- DWARFSourceLanguageOCaml :: cast(u32) (26);
+ OCaml :: cast(u32) (26);
+ DWARFSourceLanguageOCaml :: OCaml;
  LLVMDWARFSourceLanguageOCaml :: DWARFSourceLanguageOCaml;
- DWARFSourceLanguageRust :: cast(u32) (27);
+ Rust :: cast(u32) (27);
+ DWARFSourceLanguageRust :: Rust;
  LLVMDWARFSourceLanguageRust :: DWARFSourceLanguageRust;
- DWARFSourceLanguageC11 :: cast(u32) (28);
+ C11 :: cast(u32) (28);
+ DWARFSourceLanguageC11 :: C11;
  LLVMDWARFSourceLanguageC11 :: DWARFSourceLanguageC11;
- DWARFSourceLanguageSwift :: cast(u32) (29);
+ Swift :: cast(u32) (29);
+ DWARFSourceLanguageSwift :: Swift;
  LLVMDWARFSourceLanguageSwift :: DWARFSourceLanguageSwift;
- DWARFSourceLanguageJulia :: cast(u32) (30);
+ Julia :: cast(u32) (30);
+ DWARFSourceLanguageJulia :: Julia;
  LLVMDWARFSourceLanguageJulia :: DWARFSourceLanguageJulia;
- DWARFSourceLanguageDylan :: cast(u32) (31);
+ Dylan :: cast(u32) (31);
+ DWARFSourceLanguageDylan :: Dylan;
  LLVMDWARFSourceLanguageDylan :: DWARFSourceLanguageDylan;
- DWARFSourceLanguageC_plus_plus_14 :: cast(u32) (32);
+ C_plus_plus_14 :: cast(u32) (32);
+ DWARFSourceLanguageC_plus_plus_14 :: C_plus_plus_14;
  LLVMDWARFSourceLanguageC_plus_plus_14 :: DWARFSourceLanguageC_plus_plus_14;
- DWARFSourceLanguageFortran03 :: cast(u32) (33);
+ Fortran03 :: cast(u32) (33);
+ DWARFSourceLanguageFortran03 :: Fortran03;
  LLVMDWARFSourceLanguageFortran03 :: DWARFSourceLanguageFortran03;
- DWARFSourceLanguageFortran08 :: cast(u32) (34);
+ Fortran08 :: cast(u32) (34);
+ DWARFSourceLanguageFortran08 :: Fortran08;
  LLVMDWARFSourceLanguageFortran08 :: DWARFSourceLanguageFortran08;
- DWARFSourceLanguageRenderScript :: cast(u32) (35);
+ RenderScript :: cast(u32) (35);
+ DWARFSourceLanguageRenderScript :: RenderScript;
  LLVMDWARFSourceLanguageRenderScript :: DWARFSourceLanguageRenderScript;
- DWARFSourceLanguageBLISS :: cast(u32) (36);
+ BLISS :: cast(u32) (36);
+ DWARFSourceLanguageBLISS :: BLISS;
  LLVMDWARFSourceLanguageBLISS :: DWARFSourceLanguageBLISS;
- DWARFSourceLanguageKotlin :: cast(u32) (37);
+ Kotlin :: cast(u32) (37);
+ DWARFSourceLanguageKotlin :: Kotlin;
  LLVMDWARFSourceLanguageKotlin :: DWARFSourceLanguageKotlin;
- DWARFSourceLanguageZig :: cast(u32) (38);
+ Zig :: cast(u32) (38);
+ DWARFSourceLanguageZig :: Zig;
  LLVMDWARFSourceLanguageZig :: DWARFSourceLanguageZig;
- DWARFSourceLanguageCrystal :: cast(u32) (39);
+ Crystal :: cast(u32) (39);
+ DWARFSourceLanguageCrystal :: Crystal;
  LLVMDWARFSourceLanguageCrystal :: DWARFSourceLanguageCrystal;
- DWARFSourceLanguageC_plus_plus_17 :: cast(u32) (40);
+ C_plus_plus_17 :: cast(u32) (40);
+ DWARFSourceLanguageC_plus_plus_17 :: C_plus_plus_17;
  LLVMDWARFSourceLanguageC_plus_plus_17 :: DWARFSourceLanguageC_plus_plus_17;
- DWARFSourceLanguageC_plus_plus_20 :: cast(u32) (41);
+ C_plus_plus_20 :: cast(u32) (41);
+ DWARFSourceLanguageC_plus_plus_20 :: C_plus_plus_20;
  LLVMDWARFSourceLanguageC_plus_plus_20 :: DWARFSourceLanguageC_plus_plus_20;
- DWARFSourceLanguageC17 :: cast(u32) (42);
+ C17 :: cast(u32) (42);
+ DWARFSourceLanguageC17 :: C17;
  LLVMDWARFSourceLanguageC17 :: DWARFSourceLanguageC17;
- DWARFSourceLanguageFortran18 :: cast(u32) (43);
+ Fortran18 :: cast(u32) (43);
+ DWARFSourceLanguageFortran18 :: Fortran18;
  LLVMDWARFSourceLanguageFortran18 :: DWARFSourceLanguageFortran18;
- DWARFSourceLanguageAda2005 :: cast(u32) (44);
+ Ada2005 :: cast(u32) (44);
+ DWARFSourceLanguageAda2005 :: Ada2005;
  LLVMDWARFSourceLanguageAda2005 :: DWARFSourceLanguageAda2005;
- DWARFSourceLanguageAda2012 :: cast(u32) (45);
+ Ada2012 :: cast(u32) (45);
+ DWARFSourceLanguageAda2012 :: Ada2012;
  LLVMDWARFSourceLanguageAda2012 :: DWARFSourceLanguageAda2012;
- DWARFSourceLanguageHIP :: cast(u32) (46);
+ HIP :: cast(u32) (46);
+ DWARFSourceLanguageHIP :: HIP;
  LLVMDWARFSourceLanguageHIP :: DWARFSourceLanguageHIP;
- DWARFSourceLanguageAssembly :: cast(u32) (47);
+ Assembly :: cast(u32) (47);
+ DWARFSourceLanguageAssembly :: Assembly;
  LLVMDWARFSourceLanguageAssembly :: DWARFSourceLanguageAssembly;
- DWARFSourceLanguageC_sharp :: cast(u32) (48);
+ C_sharp :: cast(u32) (48);
+ DWARFSourceLanguageC_sharp :: C_sharp;
  LLVMDWARFSourceLanguageC_sharp :: DWARFSourceLanguageC_sharp;
- DWARFSourceLanguageMojo :: cast(u32) (49);
+ Mojo :: cast(u32) (49);
+ DWARFSourceLanguageMojo :: Mojo;
  LLVMDWARFSourceLanguageMojo :: DWARFSourceLanguageMojo;
- DWARFSourceLanguageGLSL :: cast(u32) (50);
+ GLSL :: cast(u32) (50);
+ DWARFSourceLanguageGLSL :: GLSL;
  LLVMDWARFSourceLanguageGLSL :: DWARFSourceLanguageGLSL;
- DWARFSourceLanguageGLSL_ES :: cast(u32) (51);
+ GLSL_ES :: cast(u32) (51);
+ DWARFSourceLanguageGLSL_ES :: GLSL_ES;
  LLVMDWARFSourceLanguageGLSL_ES :: DWARFSourceLanguageGLSL_ES;
- DWARFSourceLanguageHLSL :: cast(u32) (52);
+ HLSL :: cast(u32) (52);
+ DWARFSourceLanguageHLSL :: HLSL;
  LLVMDWARFSourceLanguageHLSL :: DWARFSourceLanguageHLSL;
- DWARFSourceLanguageOpenCL_CPP :: cast(u32) (53);
+ OpenCL_CPP :: cast(u32) (53);
+ DWARFSourceLanguageOpenCL_CPP :: OpenCL_CPP;
  LLVMDWARFSourceLanguageOpenCL_CPP :: DWARFSourceLanguageOpenCL_CPP;
- DWARFSourceLanguageCPP_for_OpenCL :: cast(u32) (54);
+ CPP_for_OpenCL :: cast(u32) (54);
+ DWARFSourceLanguageCPP_for_OpenCL :: CPP_for_OpenCL;
  LLVMDWARFSourceLanguageCPP_for_OpenCL :: DWARFSourceLanguageCPP_for_OpenCL;
- DWARFSourceLanguageSYCL :: cast(u32) (55);
+ SYCL :: cast(u32) (55);
+ DWARFSourceLanguageSYCL :: SYCL;
  LLVMDWARFSourceLanguageSYCL :: DWARFSourceLanguageSYCL;
- DWARFSourceLanguageRuby :: cast(u32) (56);
+ Ruby :: cast(u32) (56);
+ DWARFSourceLanguageRuby :: Ruby;
  LLVMDWARFSourceLanguageRuby :: DWARFSourceLanguageRuby;
- DWARFSourceLanguageMove :: cast(u32) (57);
+ Move :: cast(u32) (57);
+ DWARFSourceLanguageMove :: Move;
  LLVMDWARFSourceLanguageMove :: DWARFSourceLanguageMove;
- DWARFSourceLanguageHylo :: cast(u32) (58);
+ Hylo :: cast(u32) (58);
+ DWARFSourceLanguageHylo :: Hylo;
  LLVMDWARFSourceLanguageHylo :: DWARFSourceLanguageHylo;
- DWARFSourceLanguageMetal :: cast(u32) (59);
+ Metal :: cast(u32) (59);
+ DWARFSourceLanguageMetal :: Metal;
  LLVMDWARFSourceLanguageMetal :: DWARFSourceLanguageMetal;
- DWARFSourceLanguageMips_Assembler :: cast(u32) (60);
+
+ Mips_Assembler :: cast(u32) (60);
+ DWARFSourceLanguageMips_Assembler :: Mips_Assembler;
  LLVMDWARFSourceLanguageMips_Assembler :: DWARFSourceLanguageMips_Assembler;
- DWARFSourceLanguageGOOGLE_RenderScript :: cast(u32) (61);
+ GOOGLE_RenderScript :: cast(u32) (61);
+ DWARFSourceLanguageGOOGLE_RenderScript :: GOOGLE_RenderScript;
  LLVMDWARFSourceLanguageGOOGLE_RenderScript :: DWARFSourceLanguageGOOGLE_RenderScript;
- DWARFSourceLanguageBORLAND_Delphi :: cast(u32) (62);
+ BORLAND_Delphi :: cast(u32) (62);
+ DWARFSourceLanguageBORLAND_Delphi :: BORLAND_Delphi;
  LLVMDWARFSourceLanguageBORLAND_Delphi :: DWARFSourceLanguageBORLAND_Delphi;
 }
 DWARFEmissionKind :: enum u32 {
@@ -1823,15 +1947,20 @@ ChecksumKind :: enum u32 {
 }
 DWARFTypeEncoding :: u32;
 DWARFMacinfoRecordType :: enum u32 {
- DWARFMacinfoRecordTypeDefine :: cast(u32) (1);
+ Define :: cast(u32) (1);
+ DWARFMacinfoRecordTypeDefine :: Define;
  LLVMDWARFMacinfoRecordTypeDefine :: DWARFMacinfoRecordTypeDefine;
- DWARFMacinfoRecordTypeMacro :: cast(u32) (2);
+ Macro :: cast(u32) (2);
+ DWARFMacinfoRecordTypeMacro :: Macro;
  LLVMDWARFMacinfoRecordTypeMacro :: DWARFMacinfoRecordTypeMacro;
- DWARFMacinfoRecordTypeStartFile :: cast(u32) (3);
+ StartFile :: cast(u32) (3);
+ DWARFMacinfoRecordTypeStartFile :: StartFile;
  LLVMDWARFMacinfoRecordTypeStartFile :: DWARFMacinfoRecordTypeStartFile;
- DWARFMacinfoRecordTypeEndFile :: cast(u32) (4);
+ EndFile :: cast(u32) (4);
+ DWARFMacinfoRecordTypeEndFile :: EndFile;
  LLVMDWARFMacinfoRecordTypeEndFile :: DWARFMacinfoRecordTypeEndFile;
- DWARFMacinfoRecordTypeVendorExt :: cast(u32) (255);
+ VendorExt :: cast(u32) (255);
+ DWARFMacinfoRecordTypeVendorExt :: VendorExt;
  LLVMDWARFMacinfoRecordTypeVendorExt :: DWARFMacinfoRecordTypeVendorExt;
 }
 DebugMetadataVersion :: () -> u32 #c_call #foreign llvm_faust_lib "LLVMDebugMetadataVersion";
@@ -1844,7 +1973,7 @@ DIBuilderFinalize :: (Builder: DIBuilderRef) -> void #c_call #foreign llvm_faust
 DIBuilderFinalizeSubprogram :: (Builder: DIBuilderRef, Subprogram: MetadataRef) -> void #c_call #foreign llvm_faust_lib "LLVMDIBuilderFinalizeSubprogram";
 DIBuilderCreateCompileUnit :: (Builder: DIBuilderRef, Lang: DWARFSourceLanguage, FileRef: MetadataRef, Producer: *u8, ProducerLen: u64, isOptimized: Bool, Flags: *u8, FlagsLen: u64, RuntimeVer: u32, SplitName: *u8, SplitNameLen: u64, Kind: DWARFEmissionKind, DWOId: u32, SplitDebugInlining: Bool, DebugInfoForProfiling: Bool, SysRoot: *u8, SysRootLen: u64, SDK: *u8, SDKLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateCompileUnit";
 DIBuilderCreateFile :: (Builder: DIBuilderRef, Filename: *u8, FilenameLen: u64, Directory: *u8, DirectoryLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateFile";
-DIBuilderCreateFileWithChecksum :: (Builder: DIBuilderRef, Filename: *u8, FilenameLen: u64, Directory: *u8, DirectoryLen: u64, ChecksumKind: ChecksumKind, Checksum: *u8, ChecksumLen: u64, Source: *u8, SourceLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateFileWithChecksum";
+DIBuilderCreateFileWithChecksum :: (Builder: DIBuilderRef, Filename: *u8, FilenameLen: u64, Directory: *u8, DirectoryLen: u64, TheChecksumKind: ChecksumKind, Checksum: *u8, ChecksumLen: u64, Source: *u8, SourceLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateFileWithChecksum";
 DIBuilderCreateModule :: (Builder: DIBuilderRef, ParentScope: MetadataRef, Name: *u8, NameLen: u64, ConfigMacros: *u8, ConfigMacrosLen: u64, IncludePath: *u8, IncludePathLen: u64, APINotesFile: *u8, APINotesFileLen: u64) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateModule";
 DIBuilderCreateNameSpace :: (Builder: DIBuilderRef, ParentScope: MetadataRef, Name: *u8, NameLen: u64, ExportSymbols: Bool) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateNameSpace";
 DIBuilderCreateFunction :: (Builder: DIBuilderRef, Scope: MetadataRef, Name: *u8, NameLen: u64, LinkageName: *u8, LinkageNameLen: u64, File: MetadataRef, LineNo: u32, Ty: MetadataRef, IsLocalToUnit: Bool, IsDefinition: Bool, ScopeLine: u32, Flags: DIFlags, IsOptimized: Bool) -> MetadataRef #c_call #foreign llvm_faust_lib "LLVMDIBuilderCreateFunction";
@@ -2052,20 +2181,28 @@ RelocMode :: enum u32 {
  RelocROPI_RWPI :: cast(u32) (6);
  LLVMRelocROPI_RWPI :: RelocROPI_RWPI;
 }
+CodeModel_Type :: CodeModel;
 CodeModel :: enum u32 {
- CodeModelDefault :: cast(u32) (0);
+ Default :: cast(u32) (0);
+ CodeModelDefault :: Default;
  LLVMCodeModelDefault :: CodeModelDefault;
- CodeModelJITDefault :: cast(u32) (1);
+ JITDefault :: cast(u32) (1);
+ CodeModelJITDefault :: JITDefault;
  LLVMCodeModelJITDefault :: CodeModelJITDefault;
- CodeModelTiny :: cast(u32) (2);
+ Tiny :: cast(u32) (2);
+ CodeModelTiny :: Tiny;
  LLVMCodeModelTiny :: CodeModelTiny;
- CodeModelSmall :: cast(u32) (3);
+ Small :: cast(u32) (3);
+ CodeModelSmall :: Small;
  LLVMCodeModelSmall :: CodeModelSmall;
- CodeModelKernel :: cast(u32) (4);
+ Kernel :: cast(u32) (4);
+ CodeModelKernel :: Kernel;
  LLVMCodeModelKernel :: CodeModelKernel;
- CodeModelMedium :: cast(u32) (5);
+ Medium :: cast(u32) (5);
+ CodeModelMedium :: Medium;
  LLVMCodeModelMedium :: CodeModelMedium;
- CodeModelLarge :: cast(u32) (6);
+ Large :: cast(u32) (6);
+ CodeModelLarge :: Large;
  LLVMCodeModelLarge :: CodeModelLarge;
 }
 CodeGenFileType :: enum u32 {
@@ -2098,9 +2235,9 @@ TargetMachineOptionsSetFeatures :: (Options: TargetMachineOptionsRef, Features: 
 TargetMachineOptionsSetABI :: (Options: TargetMachineOptionsRef, ABI: *u8) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetABI";
 TargetMachineOptionsSetCodeGenOptLevel :: (Options: TargetMachineOptionsRef, Level: CodeGenOptLevel) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetCodeGenOptLevel";
 TargetMachineOptionsSetRelocMode :: (Options: TargetMachineOptionsRef, Reloc: RelocMode) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetRelocMode";
-TargetMachineOptionsSetCodeModel :: (Options: TargetMachineOptionsRef, CodeModel: CodeModel) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetCodeModel";
+TargetMachineOptionsSetCodeModel :: (Options: TargetMachineOptionsRef, TheCodeModel: CodeModel) -> void #c_call #foreign llvm_faust_lib "LLVMTargetMachineOptionsSetCodeModel";
 CreateTargetMachineWithOptions :: (T: TargetRef, Triple: *u8, Options: TargetMachineOptionsRef) -> TargetMachineRef #c_call #foreign llvm_faust_lib "LLVMCreateTargetMachineWithOptions";
-CreateTargetMachine :: (T: TargetRef, Triple: *u8, CPU: *u8, Features: *u8, Level: CodeGenOptLevel, Reloc: RelocMode, CodeModel: CodeModel) -> TargetMachineRef #c_call #foreign llvm_faust_lib "LLVMCreateTargetMachine";
+CreateTargetMachine :: (T: TargetRef, Triple: *u8, CPU: *u8, Features: *u8, Level: CodeGenOptLevel, Reloc: RelocMode, TheCodeModel: CodeModel) -> TargetMachineRef #c_call #foreign llvm_faust_lib "LLVMCreateTargetMachine";
 DisposeTargetMachine :: (T: TargetMachineRef) -> void #c_call #foreign llvm_faust_lib "LLVMDisposeTargetMachine";
 GetTargetMachineTarget :: (T: TargetMachineRef) -> TargetRef #c_call #foreign llvm_faust_lib "LLVMGetTargetMachineTarget";
 GetTargetMachineTriple :: (T: TargetMachineRef) -> *u8 #c_call #foreign llvm_faust_lib "LLVMGetTargetMachineTriple";
@@ -2129,7 +2266,7 @@ OpaqueMCJITMemoryManager :: struct {} // Native incomplete type; pointers only.
 MCJITMemoryManagerRef :: *OpaqueMCJITMemoryManager;
 MCJITCompilerOptions :: struct {
  OptLevel: u32 #align 8;
- CodeModel: CodeModel;
+ CodeModel: CodeModel_Type;
  NoFramePointerElim: Bool;
  EnableFastISel: Bool;
  MCJMM: MCJITMemoryManagerRef;
@@ -2174,20 +2311,25 @@ CreateGDBRegistrationListener :: () -> JITEventListenerRef #c_call #foreign llvm
 CreateIntelJITEventListener :: () -> JITEventListenerRef #c_call #foreign llvm_faust_lib "LLVMCreateIntelJITEventListener";
 CreateOProfileJITEventListener :: () -> JITEventListenerRef #c_call #foreign llvm_faust_lib "LLVMCreateOProfileJITEventListener";
 CreatePerfJITEventListener :: () -> JITEventListenerRef #c_call #foreign llvm_faust_lib "LLVMCreatePerfJITEventListener";
-ParseIRInContext :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseIRInContext";
-ParseIRInContext2 :: (ContextRef: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseIRInContext2";
+ParseIRInContext :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseIRInContext";
+ParseIRInContext2 :: (Context: ContextRef, MemBuf: MemoryBufferRef, OutM: *ModuleRef, OutMessage: **u8) -> Bool #c_call #foreign llvm_faust_lib "LLVMParseIRInContext2";
 OrcJITTargetAddress :: u64;
 OrcExecutorAddress :: u64;
 JITSymbolGenericFlags :: enum u32 {
- JITSymbolGenericFlagsNone :: cast(u32) (0);
+ None :: cast(u32) (0);
+ JITSymbolGenericFlagsNone :: None;
  LLVMJITSymbolGenericFlagsNone :: JITSymbolGenericFlagsNone;
- JITSymbolGenericFlagsExported :: cast(u32) (1);
+ Exported :: cast(u32) (1);
+ JITSymbolGenericFlagsExported :: Exported;
  LLVMJITSymbolGenericFlagsExported :: JITSymbolGenericFlagsExported;
- JITSymbolGenericFlagsWeak :: cast(u32) (2);
+ Weak :: cast(u32) (2);
+ JITSymbolGenericFlagsWeak :: Weak;
  LLVMJITSymbolGenericFlagsWeak :: JITSymbolGenericFlagsWeak;
- JITSymbolGenericFlagsCallable :: cast(u32) (4);
+ Callable :: cast(u32) (4);
+ JITSymbolGenericFlagsCallable :: Callable;
  LLVMJITSymbolGenericFlagsCallable :: JITSymbolGenericFlagsCallable;
- JITSymbolGenericFlagsMaterializationSideEffectsOnly :: cast(u32) (8);
+ MaterializationSideEffectsOnly :: cast(u32) (8);
+ JITSymbolGenericFlagsMaterializationSideEffectsOnly :: MaterializationSideEffectsOnly;
  LLVMJITSymbolGenericFlagsMaterializationSideEffectsOnly :: JITSymbolGenericFlagsMaterializationSideEffectsOnly;
 }
 JITSymbolTargetFlags :: u8;
@@ -2242,15 +2384,19 @@ OrcCSymbolDependenceGroup :: struct {
  NumDependencies: u64;
 }
 OrcLookupKind :: enum u32 {
- OrcLookupKindStatic :: cast(u32) (0);
+ Static :: cast(u32) (0);
+ OrcLookupKindStatic :: Static;
  LLVMOrcLookupKindStatic :: OrcLookupKindStatic;
- OrcLookupKindDLSym :: cast(u32) (1);
+ DLSym :: cast(u32) (1);
+ OrcLookupKindDLSym :: DLSym;
  LLVMOrcLookupKindDLSym :: OrcLookupKindDLSym;
 }
 OrcJITDylibLookupFlags :: enum u32 {
- OrcJITDylibLookupFlagsMatchExportedSymbolsOnly :: cast(u32) (0);
+ MatchExportedSymbolsOnly :: cast(u32) (0);
+ OrcJITDylibLookupFlagsMatchExportedSymbolsOnly :: MatchExportedSymbolsOnly;
  LLVMOrcJITDylibLookupFlagsMatchExportedSymbolsOnly :: OrcJITDylibLookupFlagsMatchExportedSymbolsOnly;
- OrcJITDylibLookupFlagsMatchAllSymbols :: cast(u32) (1);
+ MatchAllSymbols :: cast(u32) (1);
+ OrcJITDylibLookupFlagsMatchAllSymbols :: MatchAllSymbols;
  LLVMOrcJITDylibLookupFlagsMatchAllSymbols :: OrcJITDylibLookupFlagsMatchAllSymbols;
 }
 OrcCJITDylibSearchOrderElement :: struct {
@@ -2259,9 +2405,11 @@ OrcCJITDylibSearchOrderElement :: struct {
 }
 OrcCJITDylibSearchOrder :: *OrcCJITDylibSearchOrderElement;
 OrcSymbolLookupFlags :: enum u32 {
- OrcSymbolLookupFlagsRequiredSymbol :: cast(u32) (0);
+ RequiredSymbol :: cast(u32) (0);
+ OrcSymbolLookupFlagsRequiredSymbol :: RequiredSymbol;
  LLVMOrcSymbolLookupFlagsRequiredSymbol :: OrcSymbolLookupFlagsRequiredSymbol;
- OrcSymbolLookupFlagsWeaklyReferencedSymbol :: cast(u32) (1);
+ WeaklyReferencedSymbol :: cast(u32) (1);
+ OrcSymbolLookupFlagsWeaklyReferencedSymbol :: WeaklyReferencedSymbol;
  LLVMOrcSymbolLookupFlagsWeaklyReferencedSymbol :: OrcSymbolLookupFlagsWeaklyReferencedSymbol;
 }
 OrcCLookupSetElement :: struct {
@@ -2417,39 +2565,56 @@ SymbolIteratorRef :: *OpaqueSymbolIterator;
 OpaqueRelocationIterator :: struct {} // Native incomplete type; pointers only.
 RelocationIteratorRef :: *OpaqueRelocationIterator;
 BinaryType :: enum u32 {
- BinaryTypeArchive :: cast(u32) (0);
+ Archive :: cast(u32) (0);
+ BinaryTypeArchive :: Archive;
  LLVMBinaryTypeArchive :: BinaryTypeArchive;
- BinaryTypeMachOUniversalBinary :: cast(u32) (1);
+ MachOUniversalBinary :: cast(u32) (1);
+ BinaryTypeMachOUniversalBinary :: MachOUniversalBinary;
  LLVMBinaryTypeMachOUniversalBinary :: BinaryTypeMachOUniversalBinary;
- BinaryTypeCOFFImportFile :: cast(u32) (2);
+ COFFImportFile :: cast(u32) (2);
+ BinaryTypeCOFFImportFile :: COFFImportFile;
  LLVMBinaryTypeCOFFImportFile :: BinaryTypeCOFFImportFile;
- BinaryTypeIR :: cast(u32) (3);
+ IR :: cast(u32) (3);
+ BinaryTypeIR :: IR;
  LLVMBinaryTypeIR :: BinaryTypeIR;
- BinaryTypeWinRes :: cast(u32) (4);
+ WinRes :: cast(u32) (4);
+ BinaryTypeWinRes :: WinRes;
  LLVMBinaryTypeWinRes :: BinaryTypeWinRes;
- BinaryTypeCOFF :: cast(u32) (5);
+ COFF :: cast(u32) (5);
+ BinaryTypeCOFF :: COFF;
  LLVMBinaryTypeCOFF :: BinaryTypeCOFF;
- BinaryTypeELF32L :: cast(u32) (6);
+ ELF32L :: cast(u32) (6);
+ BinaryTypeELF32L :: ELF32L;
  LLVMBinaryTypeELF32L :: BinaryTypeELF32L;
- BinaryTypeELF32B :: cast(u32) (7);
+ ELF32B :: cast(u32) (7);
+ BinaryTypeELF32B :: ELF32B;
  LLVMBinaryTypeELF32B :: BinaryTypeELF32B;
- BinaryTypeELF64L :: cast(u32) (8);
+ ELF64L :: cast(u32) (8);
+ BinaryTypeELF64L :: ELF64L;
  LLVMBinaryTypeELF64L :: BinaryTypeELF64L;
- BinaryTypeELF64B :: cast(u32) (9);
+ ELF64B :: cast(u32) (9);
+ BinaryTypeELF64B :: ELF64B;
  LLVMBinaryTypeELF64B :: BinaryTypeELF64B;
- BinaryTypeMachO32L :: cast(u32) (10);
+ MachO32L :: cast(u32) (10);
+ BinaryTypeMachO32L :: MachO32L;
  LLVMBinaryTypeMachO32L :: BinaryTypeMachO32L;
- BinaryTypeMachO32B :: cast(u32) (11);
+ MachO32B :: cast(u32) (11);
+ BinaryTypeMachO32B :: MachO32B;
  LLVMBinaryTypeMachO32B :: BinaryTypeMachO32B;
- BinaryTypeMachO64L :: cast(u32) (12);
+ MachO64L :: cast(u32) (12);
+ BinaryTypeMachO64L :: MachO64L;
  LLVMBinaryTypeMachO64L :: BinaryTypeMachO64L;
- BinaryTypeMachO64B :: cast(u32) (13);
+ MachO64B :: cast(u32) (13);
+ BinaryTypeMachO64B :: MachO64B;
  LLVMBinaryTypeMachO64B :: BinaryTypeMachO64B;
- BinaryTypeWasm :: cast(u32) (14);
+ Wasm :: cast(u32) (14);
+ BinaryTypeWasm :: Wasm;
  LLVMBinaryTypeWasm :: BinaryTypeWasm;
- BinaryTypeOffload :: cast(u32) (15);
+ Offload :: cast(u32) (15);
+ BinaryTypeOffload :: Offload;
  LLVMBinaryTypeOffload :: BinaryTypeOffload;
- BinaryTypeDXcontainer :: cast(u32) (16);
+ DXcontainer :: cast(u32) (16);
+ BinaryTypeDXcontainer :: DXcontainer;
  LLVMBinaryTypeDXcontainer :: BinaryTypeDXcontainer;
 }
 CreateBinary :: (MemBuf: MemoryBufferRef, Context: ContextRef, ErrorMessage: **u8) -> BinaryRef #c_call #foreign llvm_faust_lib "LLVMCreateBinary";

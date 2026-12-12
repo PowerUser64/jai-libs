@@ -115,6 +115,8 @@ session, error := open_session("model.onnx", options);
 
 `C :: #import "onnxruntime/c";` gives the generated declarations, with ONNX Runtime's names. `onnxruntime_api()` returns the `OrtApi` function table, `session.handle` is an `OrtSession*` and `tensor.value` an `OrtValue*`, so anything this binding doesn't wrap (model metadata, custom operators, sparse tensors, run options) is one step away.
 
+**Changed after 1.28.2-2:** some enum values of the raw module print a shorter name: `C.OrtMemType.OrtMemTypeDefault` prints `Default`. Both names work in code, and `enum_names` lists both, so it isn't a count of the values.
+
 ### Compile time
 
 `#run` can't call into ONNX Runtime: the library is linked `,no_dll`, so it can never silently load some system `libonnxruntime`. There is no shared build for compile-time use.

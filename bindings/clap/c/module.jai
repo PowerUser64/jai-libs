@@ -15,7 +15,7 @@ CLAP_PLUGIN_FEATURE_ANALYZER :: "analyzer";
 // ////////////////////// Plugin sub-category // //////////////////////
 CLAP_PLUGIN_FEATURE_SYNTHESIZER :: "synthesizer";
 CLAP_PLUGIN_FEATURE_SAMPLER :: "sampler";
-CLAP_PLUGIN_FEATURE_DRUM :: "drum";
+CLAP_PLUGIN_FEATURE_DRUM :: "drum"; // For single drum
 CLAP_PLUGIN_FEATURE_DRUM_MACHINE :: "drum-machine";
 CLAP_PLUGIN_FEATURE_FILTER :: "filter";
 CLAP_PLUGIN_FEATURE_PHASER :: "phaser";
@@ -39,7 +39,7 @@ CLAP_PLUGIN_FEATURE_TREMOLO :: "tremolo";
 CLAP_PLUGIN_FEATURE_GLITCH :: "glitch";
 CLAP_PLUGIN_FEATURE_UTILITY :: "utility";
 CLAP_PLUGIN_FEATURE_PITCH_CORRECTION :: "pitch-correction";
-CLAP_PLUGIN_FEATURE_RESTORATION :: "restoration";
+CLAP_PLUGIN_FEATURE_RESTORATION :: "restoration"; // repair the sound
 CLAP_PLUGIN_FEATURE_MULTI_EFFECTS :: "multi-effects";
 CLAP_PLUGIN_FEATURE_MIXING :: "mixing";
 CLAP_PLUGIN_FEATURE_MASTERING :: "mastering";
@@ -309,8 +309,14 @@ clap_event_header_t :: clap_event_header;
 // The clap core event space
 CLAP_CORE_EVENT_SPACE_ID: u16 : cast(u16) (0);
 clap_event_flags :: enum u32 {
+// Indicate a live user event, for example a user turning a physical knob or playing a physical
+// key.
  IS_LIVE :: cast(u32) (1);
  CLAP_EVENT_IS_LIVE :: IS_LIVE;
+
+// Indicate that the event should not be recorded. For example this is useful when a parameter
+// changes because of a MIDI CC, because if the host records both the MIDI CC automation and the
+// parameter automation there will be a conflict.
  DONT_RECORD :: cast(u32) (2);
  CLAP_EVENT_DONT_RECORD :: DONT_RECORD;
 }
@@ -327,6 +333,37 @@ clap_event_flags :: enum u32 {
 // The plugins are encouraged to be able to handle note events encoded as raw midi or midi2, or
 // implement clap_plugin_event_filter and reject raw midi and midi2 events.
 CLAP_EVENT :: enum u32 {
+// NOTE_ON and NOTE_OFF represent a key pressed and key released event, respectively. A NOTE_ON
+// with a velocity of 0 is valid and should not be interpreted as a NOTE_OFF.
+//
+// NOTE_CHOKE is meant to choke the voice(s), like in a drum machine when a closed hihat chokes an
+// open hihat. This event can be sent by the host to the plugin. Here are two use cases:
+// - a plugin is inside a drum pad in Bitwig Studio's drum machine, and this pad is choked by
+//   another one
+// - the user double-clicks the DAW's stop button in the transport which then stops the sound on
+//   every track
+//
+// NOTE_END is sent by the plugin to the host. The port, channel, key and note_id are those given
+// by the host in the NOTE_ON event. In other words, this event is matched against the plugin's
+// note input port. NOTE_END is useful to help the host to match the plugin's voice life time.
+//
+// When using polyphonic modulations, the host has to allocate and release voices for its
+// polyphonic modulator. Yet only the plugin effectively knows when the host should terminate a
+// voice. NOTE_END solves that issue in a non-intrusive and cooperative way.
+//
+// CLAP assumes that the host will allocate a unique voice on NOTE_ON event for a given port,
+// channel and key. This voice will run until the plugin will instruct the host to terminate it by
+// sending a NOTE_END event.
+//
+// Consider the following sequence:
+// - process() Host->Plugin NoteOn(port:0, channel:0, key:16, time:t0) Host->Plugin NoteOn(port:0,
+//   channel:0, key:64, time:t0) Host->Plugin NoteOff(port:0, channel:0, key:16, t1) Host->Plugin
+//   NoteOff(port:0, channel:0, key:64, t1) # on t2, both notes did terminate Host->Plugin
+//   NoteOn(port:0, channel:0, key:64, t3) # Here the plugin finished processing all the frames and
+//   will tell the host # to terminate the voice on key 16 but not 64, because a note has been
+//   started at t3 Plugin->Host NoteEnd(port:0, channel:0, key:16, time:ignored)
+//
+// These four events use clap_event_note.
  NOTE_ON :: cast(u32) (0);
  CLAP_EVENT_NOTE_ON :: NOTE_ON;
  NOTE_OFF :: cast(u32) (1);
@@ -335,16 +372,32 @@ CLAP_EVENT :: enum u32 {
  CLAP_EVENT_NOTE_CHOKE :: NOTE_CHOKE;
  NOTE_END :: cast(u32) (3);
  CLAP_EVENT_NOTE_END :: NOTE_END;
+
+// Represents a note expression. Uses clap_event_note_expression.
  NOTE_EXPRESSION :: cast(u32) (4);
  CLAP_EVENT_NOTE_EXPRESSION :: NOTE_EXPRESSION;
+
+// PARAM_VALUE sets the parameter's value; uses clap_event_param_value. PARAM_MOD sets the
+// parameter's modulation amount; uses clap_event_param_mod.
+//
+// The value heard is: param_value + param_mod.
+//
+// In case of a concurrent global value/modulation versus a polyphonic one, the voice should only
+// use the polyphonic one and the polyphonic modulation amount will already include the monophonic
+// signal.
  PARAM_VALUE :: cast(u32) (5);
  CLAP_EVENT_PARAM_VALUE :: PARAM_VALUE;
  PARAM_MOD :: cast(u32) (6);
  CLAP_EVENT_PARAM_MOD :: PARAM_MOD;
+
+// Indicates that the user started or finished adjusting a knob. This is not mandatory to wrap
+// parameter changes with gesture events, but this improves the user experience a lot when
+// recording automation or overriding automation playback. Uses clap_event_param_gesture.
  PARAM_GESTURE_BEGIN :: cast(u32) (7);
  CLAP_EVENT_PARAM_GESTURE_BEGIN :: PARAM_GESTURE_BEGIN;
  PARAM_GESTURE_END :: cast(u32) (8);
  CLAP_EVENT_PARAM_GESTURE_END :: PARAM_GESTURE_END;
+
  TRANSPORT :: cast(u32) (9); // update the transport info; clap_event_transport
  CLAP_EVENT_TRANSPORT :: TRANSPORT;
  MIDI :: cast(u32) (10); // raw midi event; clap_event_midi
@@ -439,12 +492,20 @@ clap_event_note_t :: clap_event_note;
 // event should initiate the voice with default values and then apply the note expression when
 // received. A plugin may make a choice to smooth note expression streams.
 CLAP_NOTE_EXPRESSION :: enum u32 {
+// with 0 < x <= 4, plain = 20 * log(x)
  VOLUME :: cast(u32) (0);
  CLAP_NOTE_EXPRESSION_VOLUME :: VOLUME;
+
+// pan, 0 left, 0.5 center, 1 right
  PAN :: cast(u32) (1);
  CLAP_NOTE_EXPRESSION_PAN :: PAN;
+
+// Relative tuning in semitones, from -120 to +120. Semitones are in equal temperament and are
+// doubles; the resulting note would be retuned by `100 * evt->value` cents.
  TUNING :: cast(u32) (2);
  CLAP_NOTE_EXPRESSION_TUNING :: TUNING;
+
+// 0..1
  VIBRATO :: cast(u32) (3);
  CLAP_NOTE_EXPRESSION_VIBRATO :: VIBRATO;
  EXPRESSION :: cast(u32) (4);
@@ -654,14 +715,25 @@ clap_audio_buffer :: struct {
 // The constant mask is a hint.
 clap_audio_buffer_t :: clap_audio_buffer;
 CLAP_PROCESS :: enum u32 {
+// Processing failed. The output buffer must be discarded.
  ERROR :: cast(u32) (0);
  CLAP_PROCESS_ERROR :: ERROR;
+
+// Processing succeeded, keep processing.
  CONTINUE :: cast(u32) (1);
  CLAP_PROCESS_CONTINUE :: CONTINUE;
+
+// Processing succeeded, keep processing if the output is not quiet.
  CONTINUE_IF_NOT_QUIET :: cast(u32) (2);
  CLAP_PROCESS_CONTINUE_IF_NOT_QUIET :: CONTINUE_IF_NOT_QUIET;
+
+// Rely upon the plugin's tail to determine if the plugin should continue to process. see
+// clap_plugin_tail
  TAIL :: cast(u32) (3);
  CLAP_PROCESS_TAIL :: TAIL;
+
+// Processing succeeded, but no more processing is required, until the next event or variation in
+// audio input.
  SLEEP :: cast(u32) (4);
  CLAP_PROCESS_SLEEP :: SLEEP;
 }
@@ -823,18 +895,33 @@ CLAP_PRESET_DISCOVERY_FACTORY_ID :: "clap.preset-discovery-factory/2";
 // The latest draft is 100% compatible. This compat ID may be removed in 2026.
 CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT :: "clap.preset-discovery-factory/draft-2";
 clap_preset_discovery_location_kind :: enum u32 {
+// The preset are located in a file on the OS filesystem. The location is then a path which works
+// with the OS file system functions (open, stat, ...) So both '/' and '\' shall work on Windows as
+// a separator.
  FILE :: cast(u32) (0);
  CLAP_PRESET_DISCOVERY_LOCATION_FILE :: FILE;
+
+// The preset is bundled within the plugin DSO itself. The location must then be null, as the
+// preset are within the plugin itself and then the plugin will act as a preset container.
  PLUGIN :: cast(u32) (1);
  CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN :: PLUGIN;
 }
 clap_preset_discovery_flags :: enum u32 {
+// This is for factory or sound-pack presets.
  FACTORY_CONTENT :: cast(u32) (1);
  CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT :: FACTORY_CONTENT;
+
+// This is for user presets.
  USER_CONTENT :: cast(u32) (2);
  CLAP_PRESET_DISCOVERY_IS_USER_CONTENT :: USER_CONTENT;
+
+// This location is meant for demo presets, those are preset which may trigger some limitation in
+// the plugin because they require additional features which the user needs to purchase or the
+// content itself needs to be bought and is only available in demo mode.
  DEMO_CONTENT :: cast(u32) (4);
  CLAP_PRESET_DISCOVERY_IS_DEMO_CONTENT :: DEMO_CONTENT;
+
+// This preset is a user's favorite
  FAVORITE :: cast(u32) (8);
  CLAP_PRESET_DISCOVERY_IS_FAVORITE :: FAVORITE;
 }
@@ -1006,8 +1093,11 @@ CLAP_EXT_AMBISONIC :: "clap.ambisonic/3";
 CLAP_EXT_AMBISONIC_COMPAT :: "clap.ambisonic.draft/3";
 CLAP_PORT_AMBISONIC :: "ambisonic";
 clap_ambisonic_ordering :: enum u32 {
+// FuMa channel ordering
  FUMA :: cast(u32) (0);
  CLAP_AMBISONIC_ORDERING_FUMA :: FUMA;
+
+// ACN channel ordering
  ACN :: cast(u32) (1);
  CLAP_AMBISONIC_ORDERING_ACN :: ACN;
 }
@@ -1081,8 +1171,14 @@ clap_plugin_audio_ports_activation :: struct {
 }
 clap_plugin_audio_ports_activation_t :: clap_plugin_audio_ports_activation;
 CLAP :: enum u32 {
+// String capacity for names that can be displayed to the user.
  NAME_SIZE :: cast(u32) (256);
  CLAP_NAME_SIZE :: NAME_SIZE;
+
+// String capacity for describing a path, like a parameter in a module hierarchy or path within a
+// set of nested track groups.
+//
+// This is not suited for describing a file path on the disk, as NTFS allows up to 32K long paths.
  PATH_SIZE :: cast(u32) (1024);
  CLAP_PATH_SIZE :: PATH_SIZE;
 }
@@ -1099,12 +1195,22 @@ CLAP_EXT_AUDIO_PORTS :: "clap.audio-ports";
 CLAP_PORT_MONO :: "mono";
 CLAP_PORT_STEREO :: "stereo";
 CLAP_AUDIO_PORT :: enum u32 {
+// This port is the main audio input or output. There can be only one main input and main output.
+// Main port must be at index 0.
  IS_MAIN :: cast(u32) (1);
  CLAP_AUDIO_PORT_IS_MAIN :: IS_MAIN;
+
+// This port can be used with 64 bits audio
  SUPPORTS_64BITS :: cast(u32) (2);
  CLAP_AUDIO_PORT_SUPPORTS_64BITS :: SUPPORTS_64BITS;
+
+// 64 bits audio is preferred with this port
  PREFERS_64BITS :: cast(u32) (4);
  CLAP_AUDIO_PORT_PREFERS_64BITS :: PREFERS_64BITS;
+
+// This port must be used with the same sample size as all the other ports which have this flag. In
+// other words if all ports have this flag then the plugin may either be used entirely with 64 bits
+// audio or 32 bits audio, but it can't be mixed.
  REQUIRES_COMMON_SAMPLE_SIZE :: cast(u32) (8);
  CLAP_AUDIO_PORT_REQUIRES_COMMON_SAMPLE_SIZE :: REQUIRES_COMMON_SAMPLE_SIZE;
 }
@@ -1138,16 +1244,27 @@ clap_plugin_audio_ports :: struct {
 // The audio ports scan has to be done while the plugin is deactivated.
 clap_plugin_audio_ports_t :: clap_plugin_audio_ports;
 CLAP_AUDIO_PORTS_RESCAN :: enum u32 {
+// The ports name did change, the host can scan them right away.
  NAMES :: cast(u32) (1);
  CLAP_AUDIO_PORTS_RESCAN_NAMES :: NAMES;
+
+// [!active] The flags did change
  FLAGS :: cast(u32) (2);
  CLAP_AUDIO_PORTS_RESCAN_FLAGS :: FLAGS;
+
+// [!active] The channel_count did change
  CHANNEL_COUNT :: cast(u32) (4);
  CLAP_AUDIO_PORTS_RESCAN_CHANNEL_COUNT :: CHANNEL_COUNT;
+
+// [!active] The port type did change
  PORT_TYPE :: cast(u32) (8);
  CLAP_AUDIO_PORTS_RESCAN_PORT_TYPE :: PORT_TYPE;
+
+// [!active] The in-place pair did change, this requires.
  IN_PLACE_PAIR :: cast(u32) (16);
  CLAP_AUDIO_PORTS_RESCAN_IN_PLACE_PAIR :: IN_PLACE_PAIR;
+
+// [!active] The list of ports have changed: entries have been removed/added.
  LIST :: cast(u32) (32);
  CLAP_AUDIO_PORTS_RESCAN_LIST :: LIST;
 }
@@ -1289,16 +1406,28 @@ clap_context_menu_target :: struct {
 // Describes the context menu target
 clap_context_menu_target_t :: clap_context_menu_target;
 CLAP_CONTEXT_MENU_ITEM :: enum u32 {
+// Adds a clickable menu entry. data: const clap_context_menu_item_entry_t*
  ENTRY :: cast(u32) (0);
  CLAP_CONTEXT_MENU_ITEM_ENTRY :: ENTRY;
+
+// Adds a clickable menu entry which will feature both a checkmark and a label. data: const
+// clap_context_menu_item_check_entry_t*
  CHECK_ENTRY :: cast(u32) (1);
  CLAP_CONTEXT_MENU_ITEM_CHECK_ENTRY :: CHECK_ENTRY;
+
+// Adds a separator line. data: NULL
  SEPARATOR :: cast(u32) (2);
  CLAP_CONTEXT_MENU_ITEM_SEPARATOR :: SEPARATOR;
+
+// Starts a sub menu with the given label. data: const clap_context_menu_item_begin_submenu_t*
  BEGIN_SUBMENU :: cast(u32) (3);
  CLAP_CONTEXT_MENU_ITEM_BEGIN_SUBMENU :: BEGIN_SUBMENU;
+
+// Ends the current sub menu. data: NULL
  END_SUBMENU :: cast(u32) (4);
  CLAP_CONTEXT_MENU_ITEM_END_SUBMENU :: END_SUBMENU;
+
+// Adds a title entry data: const clap_context_menu_item_title_t *
  TITLE :: cast(u32) (5);
  CLAP_CONTEXT_MENU_ITEM_TITLE :: TITLE;
 }
@@ -1582,6 +1711,9 @@ CLAP_LOG :: enum u32 {
  CLAP_LOG_ERROR :: ERROR;
  FATAL :: cast(u32) (4);
  CLAP_LOG_FATAL :: FATAL;
+
+// These severities should be used to report misbehaviour. The plugin one can be used by a layer
+// between the plugin and the host.
  HOST_MISBEHAVING :: cast(u32) (5);
  CLAP_LOG_HOST_MISBEHAVING :: HOST_MISBEHAVING;
  PLUGIN_MISBEHAVING :: cast(u32) (6);
@@ -1620,12 +1752,19 @@ clap_host_note_name_t :: clap_host_note_name;
 // to change its note ports configuration while it is deactivated.
 CLAP_EXT_NOTE_PORTS :: "clap.note-ports";
 clap_note_dialect :: enum u32 {
+// Uses clap_event_note and clap_event_note_expression.
  CLAP :: cast(u32) (1);
  CLAP_NOTE_DIALECT_CLAP :: CLAP;
+
+// Uses clap_event_midi, no polyphonic expression
  MIDI :: cast(u32) (2);
  CLAP_NOTE_DIALECT_MIDI :: MIDI;
+
+// Uses clap_event_midi, with polyphonic expression (MPE)
  MIDI_MPE :: cast(u32) (4);
  CLAP_NOTE_DIALECT_MIDI_MPE :: MIDI_MPE;
+
+// Uses clap_event_midi2
  MIDI2 :: cast(u32) (8);
  CLAP_NOTE_DIALECT_MIDI2 :: MIDI2;
 }
@@ -1648,8 +1787,13 @@ clap_plugin_note_ports :: struct {
 // The note ports scan has to be done while the plugin is deactivated.
 clap_plugin_note_ports_t :: clap_plugin_note_ports;
 CLAP_NOTE_PORTS_RESCAN :: enum u32 {
+// The ports have changed, the host shall perform a full scan of the ports. This flag can only be
+// used if the plugin is not active. If the plugin active, call host->request_restart() and then
+// call rescan() when the host calls deactivate()
  ALL :: cast(u32) (1);
  CLAP_NOTE_PORTS_RESCAN_ALL :: ALL;
+
+// The ports name did change, the host can scan them right away.
  NAMES :: cast(u32) (2);
  CLAP_NOTE_PORTS_RESCAN_NAMES :: NAMES;
 }
@@ -1778,38 +1922,90 @@ clap_host_note_ports_t :: clap_host_note_ports;
 //   the adapter requirements
 CLAP_EXT_PARAMS :: "clap.params";
 CLAP_PARAM :: enum u32 {
+// Is this param stepped? (integer values only) if so the double value is converted to integer
+// using a cast (equivalent to trunc).
  IS_STEPPED :: cast(u32) (1);
  CLAP_PARAM_IS_STEPPED :: IS_STEPPED;
+
+// Useful for periodic parameters like a phase
  IS_PERIODIC :: cast(u32) (2);
  CLAP_PARAM_IS_PERIODIC :: IS_PERIODIC;
+
+// The parameter should not be shown to the user, because it is currently not used. It is not
+// necessary to process automation for this parameter.
  IS_HIDDEN :: cast(u32) (4);
  CLAP_PARAM_IS_HIDDEN :: IS_HIDDEN;
+
+// The parameter can't be changed by the host.
  IS_READONLY :: cast(u32) (8);
  CLAP_PARAM_IS_READONLY :: IS_READONLY;
+
+// This parameter is used to merge the plugin and host bypass button. It implies that the parameter
+// is stepped. Only zero or one bypass parameter is allowed per plugin. min: 0 -> bypass off max: 1
+// -> bypass on The value of this parameter should not influence whether the host calls
+// plugin->process() or not. If a plugin wants to save CPU cycles during bypass, the plugin will
+// implement that in its process() routine, possibly returning CLAP_PROCESS_SLEEP at some point.
  IS_BYPASS :: cast(u32) (16);
  CLAP_PARAM_IS_BYPASS :: IS_BYPASS;
+
+// When set:
+// - automation can be recorded
+// - automation can be played back
+//
+// The host can send live user changes for this parameter regardless of this flag.
+//
+// If this parameter affects the internal processing structure of the plugin, ie: max delay, fft
+// size, ... and the plugins needs to re-allocate its working buffers, then it should call
+// host->request_restart(), and perform the change once the plugin is re-activated.
  IS_AUTOMATABLE :: cast(u32) (32);
  CLAP_PARAM_IS_AUTOMATABLE :: IS_AUTOMATABLE;
+
+// Does this parameter support per note automations?
  IS_AUTOMATABLE_PER_NOTE_ID :: cast(u32) (64);
  CLAP_PARAM_IS_AUTOMATABLE_PER_NOTE_ID :: IS_AUTOMATABLE_PER_NOTE_ID;
+
+// Does this parameter support per key automations?
  IS_AUTOMATABLE_PER_KEY :: cast(u32) (128);
  CLAP_PARAM_IS_AUTOMATABLE_PER_KEY :: IS_AUTOMATABLE_PER_KEY;
+
+// Does this parameter support per channel automations?
  IS_AUTOMATABLE_PER_CHANNEL :: cast(u32) (256);
  CLAP_PARAM_IS_AUTOMATABLE_PER_CHANNEL :: IS_AUTOMATABLE_PER_CHANNEL;
+
+// Does this parameter support per port automations?
  IS_AUTOMATABLE_PER_PORT :: cast(u32) (512);
  CLAP_PARAM_IS_AUTOMATABLE_PER_PORT :: IS_AUTOMATABLE_PER_PORT;
+
+// Does this parameter support the modulation signal?
  IS_MODULATABLE :: cast(u32) (1024);
  CLAP_PARAM_IS_MODULATABLE :: IS_MODULATABLE;
+
+// Does this parameter support per note modulations?
  IS_MODULATABLE_PER_NOTE_ID :: cast(u32) (2048);
  CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID :: IS_MODULATABLE_PER_NOTE_ID;
+
+// Does this parameter support per key modulations?
  IS_MODULATABLE_PER_KEY :: cast(u32) (4096);
  CLAP_PARAM_IS_MODULATABLE_PER_KEY :: IS_MODULATABLE_PER_KEY;
+
+// Does this parameter support per channel modulations?
  IS_MODULATABLE_PER_CHANNEL :: cast(u32) (8192);
  CLAP_PARAM_IS_MODULATABLE_PER_CHANNEL :: IS_MODULATABLE_PER_CHANNEL;
+
+// Does this parameter support per port modulations?
  IS_MODULATABLE_PER_PORT :: cast(u32) (16384);
  CLAP_PARAM_IS_MODULATABLE_PER_PORT :: IS_MODULATABLE_PER_PORT;
+
+// Any change to this parameter will affect the plugin output and requires to be done via process()
+// if the plugin is active.
+//
+// A simple example would be a DC Offset, changing it will change the output signal and must be
+// processed.
  REQUIRES_PROCESS :: cast(u32) (32768);
  CLAP_PARAM_REQUIRES_PROCESS :: REQUIRES_PROCESS;
+
+// This parameter represents an enumerated value. If you set this flag, then you must set
+// CLAP_PARAM_IS_STEPPED too. All values from min to max must not have a blank value_to_text().
  IS_ENUM :: cast(u32) (65536);
  CLAP_PARAM_IS_ENUM :: IS_ENUM;
 }
@@ -1881,21 +2077,56 @@ clap_plugin_params :: struct {
 }
 clap_plugin_params_t :: clap_plugin_params;
 CLAP_PARAM_RESCAN :: enum u32 {
+// The parameter values did change, eg. after loading a preset. The host will scan all the
+// parameters value. The host will not record those changes as automation points. New values takes
+// effect immediately.
  VALUES :: cast(u32) (1);
  CLAP_PARAM_RESCAN_VALUES :: VALUES;
+
+// The value to text conversion changed, and the text needs to be rendered again.
  TEXT :: cast(u32) (2);
  CLAP_PARAM_RESCAN_TEXT :: TEXT;
+
+// The parameter info did change, use this flag for:
+// - name change
+// - module change
+// - is_periodic (flag)
+// - is_hidden (flag) New info takes effect immediately.
  INFO :: cast(u32) (4);
  CLAP_PARAM_RESCAN_INFO :: INFO;
+
+// Invalidates everything the host knows about parameters. It can only be used while the plugin is
+// deactivated. If the plugin is activated use clap_host->restart() and delay any change until the
+// host calls clap_plugin->deactivate().
+//
+// You must use this flag if:
+// - some parameters were added or removed.
+// - some parameters had critical changes:
+// - is_per_note (flag)
+// - is_per_key (flag)
+// - is_per_channel (flag)
+// - is_per_port (flag)
+// - is_readonly (flag)
+// - is_bypass (flag)
+// - is_stepped (flag)
+// - is_modulatable (flag)
+// - min_value
+// - max_value
+// - cookie
  ALL :: cast(u32) (8);
  CLAP_PARAM_RESCAN_ALL :: ALL;
 }
 clap_param_rescan_flags :: u32;
 CLAP_PARAM_CLEAR :: enum u32 {
+// Clears all possible references to a parameter
  ALL :: cast(u32) (1);
  CLAP_PARAM_CLEAR_ALL :: ALL;
+
+// Clears all automations to a parameter
  AUTOMATIONS :: cast(u32) (2);
  CLAP_PARAM_CLEAR_AUTOMATIONS :: AUTOMATIONS;
+
+// Clears all modulations to a parameter
  MODULATIONS :: cast(u32) (4);
  CLAP_PARAM_CLEAR_MODULATIONS :: MODULATIONS;
 }
@@ -1939,14 +2170,24 @@ CLAP_EXT_PARAM_INDICATION :: "clap.param-indication/4";
 // The latest draft is 100% compatible. This compat ID may be removed in 2026.
 CLAP_EXT_PARAM_INDICATION_COMPAT :: "clap.param-indication.draft/4";
 CLAP_PARAM_INDICATION_AUTOMATION :: enum u32 {
+// The host doesn't have an automation for this parameter
  NONE :: cast(u32) (0);
  CLAP_PARAM_INDICATION_AUTOMATION_NONE :: NONE;
+
+// The host has an automation for this parameter, but it isn't playing it
  PRESENT :: cast(u32) (1);
  CLAP_PARAM_INDICATION_AUTOMATION_PRESENT :: PRESENT;
+
+// The host is playing an automation for this parameter
  PLAYING :: cast(u32) (2);
  CLAP_PARAM_INDICATION_AUTOMATION_PLAYING :: PLAYING;
+
+// The host is recording an automation on this parameter
  RECORDING :: cast(u32) (3);
  CLAP_PARAM_INDICATION_AUTOMATION_RECORDING :: RECORDING;
+
+// The host should play an automation for this parameter, but the user has started to adjust this
+// parameter and is overriding the automation playback
  OVERRIDING :: cast(u32) (4);
  CLAP_PARAM_INDICATION_AUTOMATION_OVERRIDING :: OVERRIDING;
 }
@@ -1975,6 +2216,9 @@ clap_plugin_param_indication_t :: clap_plugin_param_indication;
 // is useful to handle asynchronous I/O on the main thread.
 CLAP_EXT_POSIX_FD_SUPPORT :: "clap.posix-fd-support";
 CLAP_POSIX_FD :: enum u32 {
+// IO events flags, they can be used to form a mask which describes:
+// - which events you are interested in (register_fd/modify_fd)
+// - which events happened (on_fd)
  READ :: cast(u32) (1);
  CLAP_POSIX_FD_READ :: READ;
  WRITE :: cast(u32) (2);
@@ -2073,8 +2317,12 @@ clap_host_remote_controls :: struct {
 clap_host_remote_controls_t :: clap_host_remote_controls;
 CLAP_EXT_RENDER :: "clap.render";
 CLAP_RENDER :: enum u32 {
+// Default setting, for "realtime" processing
  REALTIME :: cast(u32) (0);
  CLAP_RENDER_REALTIME :: REALTIME;
+
+// For processing without realtime pressure The plugin may use more expensive algorithms for higher
+// sound quality.
  OFFLINE :: cast(u32) (1);
  CLAP_RENDER_OFFLINE :: OFFLINE;
 }
@@ -2107,10 +2355,15 @@ clap_ostream :: struct {
 clap_ostream_t :: clap_ostream;
 CLAP_EXT_STATE_CONTEXT :: "clap.state-context/2";
 clap_plugin_state_context_type :: enum u32 {
+// suitable for storing and loading a state as a preset
  PRESET :: cast(u32) (1);
  CLAP_STATE_CONTEXT_FOR_PRESET :: PRESET;
+
+// suitable for duplicating a plugin instance
  DUPLICATE :: cast(u32) (2);
  CLAP_STATE_CONTEXT_FOR_DUPLICATE :: DUPLICATE;
+
+// suitable for storing and loading a state within a project/song
  PROJECT :: cast(u32) (3);
  CLAP_STATE_CONTEXT_FOR_PROJECT :: PROJECT;
 }
@@ -2332,10 +2585,16 @@ CLAP_TRACK_INFO :: enum u32 {
  CLAP_TRACK_INFO_HAS_TRACK_COLOR :: HAS_TRACK_COLOR;
  HAS_AUDIO_CHANNEL :: cast(u32) (4);
  CLAP_TRACK_INFO_HAS_AUDIO_CHANNEL :: HAS_AUDIO_CHANNEL;
+
+// This plugin is on a return track, initialize with wet 100%
  IS_FOR_RETURN_TRACK :: cast(u32) (8);
  CLAP_TRACK_INFO_IS_FOR_RETURN_TRACK :: IS_FOR_RETURN_TRACK;
+
+// This plugin is on a bus track, initialize with appropriate settings for bus processing
  IS_FOR_BUS :: cast(u32) (16);
  CLAP_TRACK_INFO_IS_FOR_BUS :: IS_FOR_BUS;
+
+// This plugin is on the master, initialize with appropriate settings for channel processing
  IS_FOR_MASTER :: cast(u32) (32);
  CLAP_TRACK_INFO_IS_FOR_MASTER :: IS_FOR_MASTER;
 }
@@ -2369,6 +2628,8 @@ clap_host_track_info_t :: clap_host_track_info;
 // - turn the host's voice management to mono when the plugin is mono
 CLAP_EXT_VOICE_INFO :: "clap.voice-info";
 anon_enum_1 :: enum u32 {
+// Allows the host to send overlapping NOTE_ON events. The plugin will then rely upon the note_id
+// to distinguish between them.
  CLAP_VOICE_INFO_SUPPORTS_OVERLAPPING_NOTES :: cast(u32) (1);
 }
 clap_voice_info :: struct {
@@ -2853,8 +3114,13 @@ CLAP_EXT_EMBEDDED_HARDWARE :: "clap.embedded-hardware/2";
 CLAP_EMBEDDED_HARDWARE_NO_ROLE: u32 : cast(u32) ((cast(u64) (4294967295)));
 // -- Devices --
 clap_embedded_hardware_device_flags :: enum u32 {
+// The host runs inside this device: a pedal, a desk, a handheld. At most one device has it, and
+// suspend() and request_quit() are about it.
  HOST :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_DEVICE_HOST :: HOST;
+
+// The device can be attached or removed while the plugin runs, e.g. a controller on USB. See
+// hardware_changed and RESET.
  REMOVABLE :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_DEVICE_REMOVABLE :: REMOVABLE;
 }
@@ -2887,8 +3153,13 @@ clap_embedded_hardware_device_info :: struct {
 clap_embedded_hardware_device_info_t :: clap_embedded_hardware_device_info;
 // -- Panels --
 clap_embedded_hardware_panel_flags :: enum u32 {
+// The panel can be attached or removed while its device stays: an expander, a game controller
+// plugged into a handheld. See hardware_changed and RESET.
  REMOVABLE :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_PANEL_REMOVABLE :: REMOVABLE;
+
+// The host does not know the panel's size or where its controls are, e.g. a generic USB pad; sizes
+// and positions on it are 0, and roles are the way to find things.
  NO_GEOMETRY :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_PANEL_NO_GEOMETRY :: NO_GEOMETRY;
 }
@@ -2906,6 +3177,8 @@ clap_embedded_hardware_face :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_FACE_LEFT :: LEFT;
  RIGHT :: cast(u32) (5);
  CLAP_EMBEDDED_HARDWARE_FACE_RIGHT :: RIGHT;
+
+// Not part of the case, e.g. a game controller on a cable or wireless; x_mm and y_mm are 0.
  DETACHED :: cast(u32) (6);
  CLAP_EMBEDDED_HARDWARE_FACE_DETACHED :: DETACHED;
 }
@@ -2930,75 +3203,149 @@ clap_embedded_hardware_panel_info :: struct {
 clap_embedded_hardware_panel_info_t :: clap_embedded_hardware_panel_info;
 // -- Elements --
 clap_embedded_hardware_element_kind :: enum u32 {
+// A push button; see MOMENTARY/LATCHING, VELOCITY, PRESSURE, ANALOG. Sends BUTTON, and VALUE with
+// PRESSURE or ANALOG. Details: CONTINUOUS with PRESSURE or ANALOG.
  BUTTON :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_KIND_BUTTON :: BUTTON;
+
+// A switch with fixed positions, 2 for a toggle, a lid or a headphone jack. Sends SWITCH. Details:
+// SWITCH.
  SWITCH :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_KIND_SWITCH :: SWITCH;
+
+// An absolute rotary control, a potentiometer. Sends VALUE. Details: CONTINUOUS.
  POT :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_KIND_POT :: POT;
+
+// An absolute linear control. Sends VALUE. Details: CONTINUOUS.
  FADER :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_KIND_FADER :: FADER;
+
+// An endless relative rotary control. Sends DELTA; its push switch, if PUSHABLE, is a BUTTON whose
+// parent is the encoder. Details: ENCODER.
  ENCODER :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_KIND_ENCODER :: ENCODER;
+
+// A touch sensitive strip, one finger; sends VALUE for the position and TOUCH. Details:
+// CONTINUOUS.
  TOUCH_STRIP :: cast(u32) (5);
  CLAP_EMBEDDED_HARDWARE_KIND_TOUCH_STRIP :: TOUCH_STRIP;
+
+// An expression pedal, usually through a jack. Sends VALUE. Details: CONTINUOUS.
  PEDAL :: cast(u32) (6);
  CLAP_EMBEDDED_HARDWARE_KIND_PEDAL :: PEDAL;
+
+// An analog stick, springing back to its centre. Sends AXIS; its click is a BUTTON whose parent is
+// the stick. Details: AXES.
  STICK :: cast(u32) (7);
  CLAP_EMBEDDED_HARDWARE_KIND_STICK :: STICK;
+
+// A touch screen or pad. Sends TOUCH_POINT. One laid over a display has that display as its
+// parent. Details: TOUCH_SURFACE.
  TOUCH_SURFACE :: cast(u32) (8);
  CLAP_EMBEDDED_HARDWARE_KIND_TOUCH_SURFACE :: TOUCH_SURFACE;
+
+// An accelerometer or gyroscope, see its role. Sends MOTION. Details: AXES.
  MOTION :: cast(u32) (9);
  CLAP_EMBEDDED_HARDWARE_KIND_MOTION :: MOTION;
+
+// A single LED. Takes PIXELS. Details: LIGHT.
  LED :: cast(u32) (64);
  CLAP_EMBEDDED_HARDWARE_KIND_LED :: LED;
+
+// LEDs on an arc. Takes PIXELS. Details: LIGHT.
  LED_RING :: cast(u32) (65);
  CLAP_EMBEDDED_HARDWARE_KIND_LED_RING :: LED_RING;
+
+// LEDs on a line through the element's centre, along its width and turned by rotation_deg; pixel 0
+// is at the left end before rotation. Takes PIXELS. Details: LIGHT.
  LED_STRIP :: cast(u32) (66);
  CLAP_EMBEDDED_HARDWARE_KIND_LED_STRIP :: LED_STRIP;
+
+// A display. Takes TEXT, or is drawn through display_open. Details: DISPLAY.
  DISPLAY :: cast(u32) (67);
  CLAP_EMBEDDED_HARDWARE_KIND_DISPLAY :: DISPLAY;
+
+// A vibration motor. Takes RUMBLE. Details: RUMBLE.
  RUMBLE :: cast(u32) (68);
  CLAP_EMBEDDED_HARDWARE_KIND_RUMBLE :: RUMBLE;
 }
 clap_embedded_hardware_shape :: enum u32 {
  RECT :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_SHAPE_RECT :: RECT;
+
+// An ellipse inscribed in the bounding box; a circle when width equals height.
  ROUND :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_SHAPE_ROUND :: ROUND;
 }
 clap_embedded_hardware_element_flags :: enum u32 {
+// BUTTON: pressed for as long as it is held. The default.
  MOMENTARY :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_FLAG_MOMENTARY :: MOMENTARY;
+
+// BUTTON: mechanically stays down until pressed again
  LATCHING :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_FLAG_LATCHING :: LATCHING;
+
+// BUTTON: velocity in BUTTON events is meaningful
  VELOCITY :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_FLAG_VELOCITY :: VELOCITY;
+
+// BUTTON: the element reports pressure while held, as VALUE events.
  PRESSURE :: cast(u32) (8);
  CLAP_EMBEDDED_HARDWARE_FLAG_PRESSURE :: PRESSURE;
+
+// Any input: the element senses a finger on it and sends TOUCH, e.g. a capacitive knob.
  TOUCH_SENSE :: cast(u32) (16);
  CLAP_EMBEDDED_HARDWARE_FLAG_TOUCH_SENSE :: TOUCH_SENSE;
+
+// POT, FADER: the device can move it. There is no way to ask it to; the flag tells the plugin that
+// the control may move under its own power.
  MOTORIZED :: cast(u32) (32);
  CLAP_EMBEDDED_HARDWARE_FLAG_MOTORIZED :: MOTORIZED;
+
+// POT, ENCODER: clicks into detents, see the CONTINUOUS and ENCODER details.
  DETENTED :: cast(u32) (64);
  CLAP_EMBEDDED_HARDWARE_FLAG_DETENTED :: DETENTED;
+
+// POT, FADER: has a single notch in the centre of its travel, which the user feels, near VALUE
+// 0.5. The host reports the raw reading, as for a stick: it does not snap values in the notch to
+// 0.5, and a plugin which wants a dead zone applies its own.
  CENTER_NOTCH :: cast(u32) (128);
  CLAP_EMBEDDED_HARDWARE_FLAG_CENTER_NOTCH :: CENTER_NOTCH;
+
+// BUTTON: an analog trigger. Sends VALUE, 0 released to 1 fully pulled, over its whole travel, and
+// BUTTON press and release at a threshold the host chooses.
  ANALOG :: cast(u32) (256);
  CLAP_EMBEDDED_HARDWARE_FLAG_ANALOG :: ANALOG;
+
+// Any element: the host also acts on it, e.g. menu + volume for brightness, a charging light.
+// Inputs are still delivered and outputs still taken, but the host may override an output, and a
+// plugin should not bind critical actions to an input.
  HOST_SHARED :: cast(u32) (512);
  CLAP_EMBEDDED_HARDWARE_FLAG_HOST_SHARED :: HOST_SHARED;
+
+// Any element: its position is unknown, see PANEL_NO_GEOMETRY; x, y, width, height and rotation
+// are 0.
  NO_GEOMETRY :: cast(u32) (1024);
  CLAP_EMBEDDED_HARDWARE_FLAG_NO_GEOMETRY :: NO_GEOMETRY;
+
+// ENCODER, POT, STICK: the control can be pushed. The push switch is a BUTTON element of its own
+// with this element as parent_id, which has the id and sends the events; the flag says it is there
+// without searching the list. A host sets the flag exactly when it lists that BUTTON.
  PUSHABLE :: cast(u32) (2048);
  CLAP_EMBEDDED_HARDWARE_FLAG_PUSHABLE :: PUSHABLE;
 }
 // Where a print sits, as the user faces the panel.
 clap_embedded_hardware_label_position :: enum u32 {
+// Unknown, or no print
  UNKNOWN :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_LABEL_UNKNOWN :: UNKNOWN;
+
+// On the control itself, e.g. a letter on a face button.
  ON :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_LABEL_ON :: ON;
+
  BELOW :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_LABEL_BELOW :: BELOW;
  ABOVE :: cast(u32) (3);
@@ -3047,20 +3394,35 @@ clap_embedded_hardware_element_info :: struct {
 clap_embedded_hardware_element_info_t :: clap_embedded_hardware_element_info;
 // What get_element_detail() reads; each kind says which it has.
 clap_embedded_hardware_detail_type :: enum u32 {
+// clap_embedded_hardware_detail_switch
  SWITCH :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_DETAIL_SWITCH :: SWITCH;
+
+// clap_embedded_hardware_detail_continuous
  CONTINUOUS :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_DETAIL_CONTINUOUS :: CONTINUOUS;
+
+// clap_embedded_hardware_detail_encoder
  ENCODER :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_DETAIL_ENCODER :: ENCODER;
+
+// clap_embedded_hardware_detail_axes
  AXES :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_DETAIL_AXES :: AXES;
+
+// clap_embedded_hardware_detail_touch_surface
  TOUCH_SURFACE :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_DETAIL_TOUCH_SURFACE :: TOUCH_SURFACE;
+
+// clap_embedded_hardware_detail_light
  LIGHT :: cast(u32) (5);
  CLAP_EMBEDDED_HARDWARE_DETAIL_LIGHT :: LIGHT;
+
+// clap_embedded_hardware_detail_display
  DISPLAY :: cast(u32) (6);
  CLAP_EMBEDDED_HARDWARE_DETAIL_DISPLAY :: DISPLAY;
+
+// clap_embedded_hardware_detail_rumble
  RUMBLE :: cast(u32) (7);
  CLAP_EMBEDDED_HARDWARE_DETAIL_RUMBLE :: RUMBLE;
 }
@@ -3115,10 +3477,15 @@ clap_embedded_hardware_detail_touch_surface :: struct {
 }
 clap_embedded_hardware_detail_touch_surface_t :: clap_embedded_hardware_detail_touch_surface;
 clap_embedded_hardware_color_model :: enum u32 {
+// A single colour, native_color, at brightness_steps levels
  MONO :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_COLOR_MONO :: MONO;
+
+// Two dies, typically red and green, which together make an amber.
  BICOLOR :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_COLOR_BICOLOR :: BICOLOR;
+
+// Full colour
  RGB :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_COLOR_RGB :: RGB;
 }
@@ -3143,22 +3510,35 @@ clap_embedded_hardware_detail_light :: struct {
 // LED, LED_RING, LED_STRIP
 clap_embedded_hardware_detail_light_t :: clap_embedded_hardware_detail_light;
 clap_embedded_hardware_display_kind :: enum u32 {
+// A character display: width columns by height rows. Takes TEXT.
  TEXT :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_TEXT :: TEXT;
+
+// A pixel display: width x height pixels. Takes TEXT, or the plugin's own pixels through
+// display_open.
  GRAPHIC :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_GRAPHIC :: GRAPHIC;
 }
 // The colours a display can show natively. The plugin draws pixels/2 in XRGB8888 whatever this
 // says, and the host converts.
 clap_embedded_hardware_display_color_format :: enum u32 {
+// TEXT displays, and unknown
  NONE :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_NONE :: NONE;
+
+// On or off, in native_color, e.g. a monochrome OLED.
  MONO1 :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_MONO1 :: MONO1;
+
+// 256 levels of native_color
  GRAY8 :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_GRAY8 :: GRAY8;
+
+// 16 bit colour, 5 bits red, 6 green, 5 blue.
  RGB565 :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_RGB565 :: RGB565;
+
+// 32 bit native endian 0xXXRRGGBB, as DRM_FORMAT_XRGB8888; X is ignored.
  XRGB8888 :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_XRGB8888 :: XRGB8888;
 }
@@ -3188,6 +3568,7 @@ clap_embedded_hardware_detail_rumble_t :: clap_embedded_hardware_detail_rumble;
 // because the letters move between layouts: most handhelds use the SNES layout (A east, B south)
 // while Xbox style devices put A south. The print is in label.
 clap_embedded_hardware_input_role :: enum u32 {
+// D-pad
  DPAD_UP :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_INPUT_DPAD_UP :: DPAD_UP;
  DPAD_DOWN :: cast(u32) (1);
@@ -3196,6 +3577,8 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_DPAD_LEFT :: DPAD_LEFT;
  DPAD_RIGHT :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_INPUT_DPAD_RIGHT :: DPAD_RIGHT;
+
+// Face buttons, by position in the diamond
  FACE_SOUTH :: cast(u32) (16);
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_SOUTH :: FACE_SOUTH;
  FACE_EAST :: cast(u32) (17);
@@ -3204,10 +3587,13 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_WEST :: FACE_WEST;
  FACE_NORTH :: cast(u32) (19);
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_NORTH :: FACE_NORTH;
+// Six-button layouts (Saturn / Mega Drive style C and Z).
  FACE_EXTRA_1 :: cast(u32) (20);
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_EXTRA_1 :: FACE_EXTRA_1;
  FACE_EXTRA_2 :: cast(u32) (21);
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_EXTRA_2 :: FACE_EXTRA_2;
+
+// Shoulders and triggers; L2 and R2 may be ANALOG.
  L1 :: cast(u32) (32);
  CLAP_EMBEDDED_HARDWARE_INPUT_L1 :: L1;
  R1 :: cast(u32) (33);
@@ -3216,6 +3602,7 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_L2 :: L2;
  R2 :: cast(u32) (35);
  CLAP_EMBEDDED_HARDWARE_INPUT_R2 :: R2;
+// Rear grip buttons or paddles
  BACK_L1 :: cast(u32) (36);
  CLAP_EMBEDDED_HARDWARE_INPUT_BACK_L1 :: BACK_L1;
  BACK_R1 :: cast(u32) (37);
@@ -3224,6 +3611,8 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_BACK_L2 :: BACK_L2;
  BACK_R2 :: cast(u32) (39);
  CLAP_EMBEDDED_HARDWARE_INPUT_BACK_R2 :: BACK_R2;
+
+// STICK elements; their clicks (L3 / R3) are BUTTONs with the stick as parent.
  STICK_L :: cast(u32) (48);
  CLAP_EMBEDDED_HARDWARE_INPUT_STICK_L :: STICK_L;
  STICK_R :: cast(u32) (49);
@@ -3232,6 +3621,8 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_STICK_L_CLICK :: STICK_L_CLICK;
  STICK_R_CLICK :: cast(u32) (51);
  CLAP_EMBEDDED_HARDWARE_INPUT_STICK_R_CLICK :: STICK_R_CLICK;
+
+// System buttons
  START :: cast(u32) (64);
  CLAP_EMBEDDED_HARDWARE_INPUT_START :: START;
  SELECT :: cast(u32) (65);
@@ -3240,20 +3631,26 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_MENU :: MENU;
  FUNCTION :: cast(u32) (67); // A second system button, "F", "FN"
  CLAP_EMBEDDED_HARDWARE_INPUT_FUNCTION :: FUNCTION;
+// POWER, VOLUME_UP and VOLUME_DOWN are always HOST_SHARED, see the top.
  POWER :: cast(u32) (68);
  CLAP_EMBEDDED_HARDWARE_INPUT_POWER :: POWER;
+// A reset button the plugin can read; a hard reset which cuts the power never reaches the plugin
+// and is not listed.
  RESET :: cast(u32) (69);
  CLAP_EMBEDDED_HARDWARE_INPUT_RESET :: RESET;
  VOLUME_UP :: cast(u32) (70);
  CLAP_EMBEDDED_HARDWARE_INPUT_VOLUME_UP :: VOLUME_UP;
  VOLUME_DOWN :: cast(u32) (71);
  CLAP_EMBEDDED_HARDWARE_INPUT_VOLUME_DOWN :: VOLUME_DOWN;
+
  LID :: cast(u32) (80); // 1 = lid closed
  CLAP_EMBEDDED_HARDWARE_INPUT_LID :: LID;
  HEADPHONES :: cast(u32) (81); // 1 = plug inserted
  CLAP_EMBEDDED_HARDWARE_INPUT_HEADPHONES :: HEADPHONES;
  FUNCTION_SWITCH :: cast(u32) (82); // Two position slider, 1 = on
  CLAP_EMBEDDED_HARDWARE_INPUT_FUNCTION_SWITCH :: FUNCTION_SWITCH;
+
+// Surfaces and sensors
  TOUCHSCREEN :: cast(u32) (96);
  CLAP_EMBEDDED_HARDWARE_INPUT_TOUCHSCREEN :: TOUCHSCREEN;
  ACCELEROMETER :: cast(u32) (97);
@@ -3263,20 +3660,30 @@ clap_embedded_hardware_input_role :: enum u32 {
 }
 // What an output is on any device
 clap_embedded_hardware_output_role :: enum u32 {
+// The only motor, or the heavy low frequency one of a pair.
  RUMBLE :: cast(u32) (1024);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_RUMBLE :: RUMBLE;
+// The light high frequency motor of a pair.
  RUMBLE_HIGH :: cast(u32) (1025);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_RUMBLE_HIGH :: RUMBLE_HIGH;
+
+// Power / charge / notification light
  LED_STATUS :: cast(u32) (1040);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_STATUS :: LED_STATUS;
+// Rings around the sticks, LED_RINGs with the stick as parent.
  LED_STICK_L :: cast(u32) (1041);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_STICK_L :: LED_STICK_L;
  LED_STICK_R :: cast(u32) (1042);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_STICK_R :: LED_STICK_R;
+// Light bar on a game controller
  LED_LIGHTBAR :: cast(u32) (1043);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_LIGHTBAR :: LED_LIGHTBAR;
+// A lit logo or emblem on the case, often also a power or charge light, then HOST_SHARED; label
+// holds the logo's text, if it has any.
  LED_LOGO :: cast(u32) (1044);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_LOGO :: LED_LOGO;
+
+// The device's main screen, a DISPLAY
  SCREEN :: cast(u32) (1072);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_SCREEN :: SCREEN;
 }
@@ -3290,30 +3697,58 @@ clap_embedded_hardware_output_role :: enum u32 {
 //   they replay state after a RESET or answer get_input_state
 // - input events carry timestamp_ns, see get_time_ns.
 clap_embedded_hardware_event_type :: enum u32 {
+// clap_embedded_hardware_event_button
  BUTTON :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_EVENT_BUTTON :: BUTTON;
+
+// clap_embedded_hardware_event_switch
  SWITCH :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_EVENT_SWITCH :: SWITCH;
+
+// clap_embedded_hardware_event_value
  VALUE :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_EVENT_VALUE :: VALUE;
+
+// clap_embedded_hardware_event_delta; no state, get_input_state returns false
  DELTA :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_EVENT_DELTA :: DELTA;
+
+// clap_embedded_hardware_event_touch
  TOUCH :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_EVENT_TOUCH :: TOUCH;
+
+// clap_embedded_hardware_event_axis, from a STICK
  AXIS :: cast(u32) (5);
  CLAP_EMBEDDED_HARDWARE_EVENT_AXIS :: AXIS;
+
+// clap_embedded_hardware_event_axis, from a MOTION sensor; apart from AXIS so a plugin can leave
+// out a high rate stream.
  MOTION :: cast(u32) (6);
  CLAP_EMBEDDED_HARDWARE_EVENT_MOTION :: MOTION;
+
+// clap_embedded_hardware_event_touch_point, from a TOUCH_SURFACE; one event per finger, so
+// get_input_state returns false and fingers come only as events.
  TOUCH_POINT :: cast(u32) (7);
  CLAP_EMBEDDED_HARDWARE_EVENT_TOUCH_POINT :: TOUCH_POINT;
+
+// clap_embedded_hardware_event_reset; delivered to every thread which gets any event of the panel,
+// whatever the routing says.
  RESET :: cast(u32) (8);
  CLAP_EMBEDDED_HARDWARE_EVENT_RESET :: RESET;
+
+// clap_embedded_hardware_event_focus; delivered as RESET is
  FOCUS :: cast(u32) (9);
  CLAP_EMBEDDED_HARDWARE_EVENT_FOCUS :: FOCUS;
+
+// clap_embedded_hardware_event_pixels
  PIXELS :: cast(u32) (16);
  CLAP_EMBEDDED_HARDWARE_EVENT_PIXELS :: PIXELS;
+
+// clap_embedded_hardware_event_rumble
  RUMBLE :: cast(u32) (17);
  CLAP_EMBEDDED_HARDWARE_EVENT_RUMBLE :: RUMBLE;
+
+// clap_embedded_hardware_event_text
  TEXT :: cast(u32) (18);
  CLAP_EMBEDDED_HARDWARE_EVENT_TEXT :: TEXT;
 }
@@ -3433,8 +3868,12 @@ clap_embedded_hardware_event_focus :: struct {
 }
 clap_embedded_hardware_event_focus_t :: clap_embedded_hardware_event_focus;
 clap_embedded_hardware_pixels_mode :: enum u32 {
+// The event carries count colours, one per pixel.
  EACH :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_PIXELS_EACH :: EACH;
+
+// The event carries one colour for all count pixels; first = 0 and count = UINT32_MAX set every
+// pixel of the element.
  FILL :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_PIXELS_FILL :: FILL;
 }
@@ -3562,10 +4001,16 @@ clap_embedded_hardware_frame :: struct {
 }
 clap_embedded_hardware_frame_t :: clap_embedded_hardware_frame;
 clap_embedded_hardware_render_result :: enum u32 {
+// The frame is drawn; present it, or the damage of it.
  RENDERED :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_RENDER_RENDERED :: RENDERED;
+
+// Nothing differs from the previous frame; upload nothing.
  UNCHANGED :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_RENDER_UNCHANGED :: UNCHANGED;
+
+// Drawing failed; keep the previous frame. The host may display_close a display which keeps
+// failing.
  FAILED :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_RENDER_FAILED :: FAILED;
 }
@@ -3634,8 +4079,11 @@ clap_host_embedded_hardware :: struct {
 clap_host_embedded_hardware_t :: clap_host_embedded_hardware;
 // -- The plugin side --
 clap_embedded_hardware_routing :: enum u32 {
+// The events arrive in process()
  PROCESS :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_ROUTE_PROCESS :: PROCESS;
+
+// The events arrive in process_main_thread(), on the main thread.
  MAIN_THREAD :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_ROUTE_MAIN_THREAD :: MAIN_THREAD;
 }
@@ -3753,16 +4201,37 @@ clap_plugin_gain_adjustment_metering_t :: clap_plugin_gain_adjustment_metering;
 // is to render an EQ frequency response in the DAW mixer view.
 CLAP_EXT_MINI_CURVE_DISPLAY :: "clap.mini-curve-display/3";
 clap_mini_curve_display_curve_kind :: enum u32 {
+// If the curve's kind doesn't fit in any proposed kind, use this one and perhaps, make a pull
+// request to extend the list.
  UNSPECIFIED :: cast(u32) (0);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_UNSPECIFIED :: UNSPECIFIED;
+
+// The mini curve is intended to draw the total gain response of the plugin. In this case the y
+// values are in dB and the x values are in Hz (logarithmic). This would be useful in for example
+// an equalizer.
  GAIN_RESPONSE :: cast(u32) (1);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_GAIN_RESPONSE :: GAIN_RESPONSE;
+
+// The mini curve is intended to draw the total phase response of the plugin. In this case the y
+// values are in radians and the x values are in Hz (logarithmic). This would be useful in for
+// example an equalizer.
  PHASE_RESPONSE :: cast(u32) (2);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_PHASE_RESPONSE :: PHASE_RESPONSE;
+
+// The mini curve is intended to draw the transfer curve of the plugin. In this case the both x and
+// y values are in dB. This would be useful in for example a compressor or distortion plugin.
  TRANSFER_CURVE :: cast(u32) (3);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_TRANSFER_CURVE :: TRANSFER_CURVE;
+
+// This mini curve is intended to draw gain reduction over time. In this case x refers to the
+// window in seconds and y refers to level in dB, x_min is always 0, and x_max would be the
+// duration of the window. This would be useful in for example a compressor or limiter.
  GAIN_REDUCTION :: cast(u32) (4);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_GAIN_REDUCTION :: GAIN_REDUCTION;
+
+// This curve is intended as a generic time series plot. In this case x refers to the window in
+// seconds. x_min is always 0, and x_max would be the duration of the window. Y is not specified
+// and up to the plugin.
  TIME_SERIES :: cast(u32) (5);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_TIME_SERIES :: TIME_SERIES;
 }
@@ -3817,8 +4286,12 @@ clap_plugin_mini_curve_display :: struct {
 }
 clap_plugin_mini_curve_display_t :: clap_plugin_mini_curve_display;
 clap_mini_curve_display_change_flags :: enum u32 {
+// Informs the host that the curve content changed. Can only be called if the curve is observed and
+// is static.
  CURVE_CHANGED :: cast(u32) (1);
  CLAP_MINI_CURVE_DISPLAY_CURVE_CHANGED :: CURVE_CHANGED;
+
+// Informs the host that the curve axis name changed. Can only be called if the curve is observed.
  AXIS_NAME_CHANGED :: cast(u32) (2);
  CLAP_MINI_CURVE_DISPLAY_AXIS_NAME_CHANGED :: AXIS_NAME_CHANGED;
 }
@@ -3937,26 +4410,48 @@ clap_host_param_hovered_t :: clap_host_param_hovered;
 // session.
 CLAP_EXT_PROJECT_LOCATION :: "clap.project-location/2";
 clap_project_location_kind :: enum u32 {
+// Represents a document/project/session.
  PROJECT :: cast(u32) (1);
  CLAP_PROJECT_LOCATION_PROJECT :: PROJECT;
+
+// Represents a group of tracks. It can contain track groups, tracks, and devices (post
+// processing). The first device within a track group has the index of the last track or track
+// group within this group + 1.
  TRACK_GROUP :: cast(u32) (2);
  CLAP_PROJECT_LOCATION_TRACK_GROUP :: TRACK_GROUP;
+
+// Represents a single track. It contains devices (serial).
  TRACK :: cast(u32) (3);
  CLAP_PROJECT_LOCATION_TRACK :: TRACK;
+
+// Represents a single device. It can contain other nested device chains.
  DEVICE :: cast(u32) (4);
  CLAP_PROJECT_LOCATION_DEVICE :: DEVICE;
+
+// Represents a nested device chain (serial). Its parent must be a device. It contains other
+// devices.
  NESTED_DEVICE_CHAIN :: cast(u32) (5);
  CLAP_PROJECT_LOCATION_NESTED_DEVICE_CHAIN :: NESTED_DEVICE_CHAIN;
 }
 clap_project_location_track_kind :: enum u32 {
+// This track is an instrument track.
  INSTUMENT_TRACK :: cast(u32) (1);
  CLAP_PROJECT_LOCATION_INSTUMENT_TRACK :: INSTUMENT_TRACK;
+
+// This track is an audio track.
  AUDIO_TRACK :: cast(u32) (2);
  CLAP_PROJECT_LOCATION_AUDIO_TRACK :: AUDIO_TRACK;
+
+// This track is both an instrument and audio track.
  HYBRID_TRACK :: cast(u32) (3);
  CLAP_PROJECT_LOCATION_HYBRID_TRACK :: HYBRID_TRACK;
+
+// This track is a return track.
  RETURN_TRACK :: cast(u32) (4);
  CLAP_PROJECT_LOCATION_RETURN_TRACK :: RETURN_TRACK;
+
+// This track is a master track. Each group have a master track for processing the sum of all its
+// children tracks.
  MASTER_TRACK :: cast(u32) (5);
  CLAP_PROJECT_LOCATION_MASTER_TRACK :: MASTER_TRACK;
 }
@@ -4187,12 +4682,19 @@ CLAP_EXT_TRIGGERS :: "clap.triggers/1";
 // - trigger an envelope which is independent of the notes
 // - trigger a sample-and-hold unit (maybe even per-voice)
 CLAP_TRIGGER_IS_AUTOMATABLE_PER :: enum u32 {
+// Does this trigger support per note automations?
  NOTE_ID :: cast(u32) (1);
  CLAP_TRIGGER_IS_AUTOMATABLE_PER_NOTE_ID :: NOTE_ID;
+
+// Does this trigger support per key automations?
  KEY :: cast(u32) (2);
  CLAP_TRIGGER_IS_AUTOMATABLE_PER_KEY :: KEY;
+
+// Does this trigger support per channel automations?
  CHANNEL :: cast(u32) (4);
  CLAP_TRIGGER_IS_AUTOMATABLE_PER_CHANNEL :: CHANNEL;
+
+// Does this trigger support per port automations?
  PORT :: cast(u32) (8);
  CLAP_TRIGGER_IS_AUTOMATABLE_PER_PORT :: PORT;
 }
@@ -4244,15 +4746,34 @@ clap_plugin_triggers :: struct {
 }
 clap_plugin_triggers_t :: clap_plugin_triggers;
 CLAP_TRIGGER_RESCAN :: enum u32 {
+// The trigger info did change, use this flag for:
+// - name change
+// - module change New info takes effect immediately.
  INFO :: cast(u32) (1);
  CLAP_TRIGGER_RESCAN_INFO :: INFO;
+
+// Invalidates everything the host knows about triggers. It can only be used while the plugin is
+// deactivated. If the plugin is activated use clap_host->restart() and delay any change until the
+// host calls clap_plugin->deactivate().
+//
+// You must use this flag if:
+// - some triggers were added or removed.
+// - some triggers had critical changes:
+// - is_per_note (flag)
+// - is_per_key (flag)
+// - is_per_channel (flag)
+// - is_per_port (flag)
+// - cookie
  ALL :: cast(u32) (2);
  CLAP_TRIGGER_RESCAN_ALL :: ALL;
 }
 clap_trigger_rescan_flags :: u32;
 CLAP_TRIGGER_CLEAR :: enum u32 {
+// Clears all possible references to a trigger
  ALL :: cast(u32) (1);
  CLAP_TRIGGER_CLEAR_ALL :: ALL;
+
+// Clears all automations to a trigger
  AUTOMATIONS :: cast(u32) (2);
  CLAP_TRIGGER_CLEAR_AUTOMATIONS :: AUTOMATIONS;
 }

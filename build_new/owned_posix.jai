@@ -65,7 +65,6 @@ names_in :: (folder: *Open_Folder) -> [..] string {
         if name != "." && name != ".." array_add(*names, copy_string(name));
     }
     c_closedir(stream);
-    sort_names(names);
     return names;
 }
 
@@ -109,6 +108,48 @@ remove_file_in :: (folder: *Open_Folder, name: string) -> bool { return c_unlink
 // An empty folder. Fails on anything else.
 remove_folder_in :: (folder: *Open_Folder, name: string) -> bool { return c_unlinkat(folder.descriptor, temp_c_string(name), AT_REMOVEDIR) == 0; }
 
+Lock_Handle :: struct { descriptor: s32; }   // never closed while the run goes on
+
+// Locks a file, which is made if it isn't there. It's never deleted, or two runs could each have a lock on a file of that name.
+lock_in :: (folder: *Open_Folder, name: string) -> Lock_Handle, Got {
+    h: Lock_Handle;
+    h.descriptor = -1;
+    if kind_in(folder, name) == .NOTHING {
+        // By another name first, and then given this one, which fails if another run was quicker.
+        new_name, written := write_new_in(folder, "Held by a run of build_new.jai while it works. It can stay.\n");
+        if !written return h, .CAN_NOT;
+        c_linkat(folder.descriptor, temp_c_string(new_name), folder.descriptor, temp_c_string(name), 0);
+        remove_file_in(folder, new_name);
+    }
+    if kind_in(folder, name) != .FILE return h, .CAN_NOT;
+    h.descriptor = c_openat(folder.descriptor, temp_c_string(name), O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0);
+    if h.descriptor < 0 return h, .CAN_NOT;
+    EXCLUSIVE_AND_AT_ONCE :: 2 | 4;
+    if c_flock(h.descriptor, EXCLUSIVE_AND_AT_ONCE) == 0 return h, .HELD;
+    error := Posix.errno();
+    c_close(h.descriptor);
+    h.descriptor = -1;
+    return h, ifx error == WOULD_BLOCK then Got.TAKEN else .CAN_NOT;
+}
+
+unlock :: (h: Lock_Handle) { if h.descriptor >= 0 c_close(h.descriptor); }
+
+// Lets this user do everything in a folder that's open already.
+allow_all :: (folder: *Open_Folder) { c_fchmod(folder.descriptor, 0x1c0); }   // 0700
+
+// The same for one that can't be opened, without following a link: on Linux by a handle that only names it, as fchmodat can't there.
+allow_all_in :: (folder: *Open_Folder, name: string) -> bool {
+    #if OS == .MACOS {
+        NO_FOLLOWING :: 0x20;
+        return c_fchmodat(folder.descriptor, temp_c_string(name), 0x1c0, NO_FOLLOWING) == 0;
+    } else {
+        only_a_name := c_openat(folder.descriptor, temp_c_string(name), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC, 0);
+        if only_a_name < 0 return false;
+        defer c_close(only_a_name);
+        return c_chmod(temp_c_string(tprint("/proc/self/fd/%", only_a_name)), 0x1c0) == 0;
+    }
+}
+
 random_bytes :: (bytes: [] u8) -> bool {
     file := c_fopen(temp_c_string("/dev/urandom"), temp_c_string("r"));
     if !file return false;
@@ -128,6 +169,8 @@ NOT_A_LINK_AT_ALL :: 22;   // EINVAL, of readlink
 
 #if OS == .MACOS {
     A_LINK       :: 62;    // ELOOP
+    WOULD_BLOCK  :: 35;
+    O_NONBLOCK   :: 4;
     AT_FDCWD     :: -2;
     AT_REMOVEDIR :: 0x80;
     O_DIRECTORY  :: 0x10_0000;
@@ -136,6 +179,9 @@ NOT_A_LINK_AT_ALL :: 22;   // EINVAL, of readlink
     NAME_IN_ENTRY :: 21;   // in a dirent: after d_ino, d_seekoff, d_reclen, d_namlen and d_type
 } else {
     A_LINK       :: 40;
+    WOULD_BLOCK  :: 11;
+    O_NONBLOCK   :: 0x800;
+    O_PATH       :: 0x20_0000;
     AT_FDCWD     :: -100;
     AT_REMOVEDIR :: 0x200;
     O_WRONLY     :: 1;
@@ -155,10 +201,15 @@ c_renameat   :: (a: s32, a_path: *u8, b: s32, b_path: *u8) -> s32 #foreign libc_
 c_unlinkat   :: (folder: s32, path: *u8, flags: s32) -> s32 #foreign libc_for_owned "unlinkat";
 c_write      :: (file: s32, data: *void, size: u64) -> s64 #foreign libc_for_owned "write";
 c_close      :: (file: s32) -> s32 #foreign libc_for_owned "close";
+c_linkat     :: (a: s32, a_path: *u8, b: s32, b_path: *u8, flags: s32) -> s32 #foreign libc_for_owned "linkat";
+c_flock      :: (file: s32, what: s32) -> s32 #foreign libc_for_owned "flock";
+c_fchmod     :: (file: s32, mode: u32) -> s32 #foreign libc_for_owned "fchmod";
 c_closedir   :: (stream: *void) -> s32 #foreign libc_for_owned "closedir";
 #if OS == .MACOS {
     c_mkstempsat_np :: (folder: s32, name: *u8, suffix: s32) -> s32 #foreign libc_for_owned "mkstempsat_np";
-    c_fchmod        :: (file: s32, mode: u32) -> s32 #foreign libc_for_owned "fchmod";
+    c_fchmodat      :: (folder: s32, path: *u8, mode: u32, flags: s32) -> s32 #foreign libc_for_owned "fchmodat";
+} else {
+    c_chmod         :: (path: *u8, mode: u32) -> s32 #foreign libc_for_owned "chmod";
 }
 #if OS == .MACOS && CPU == .X64 {
     // Without the suffix, Intel Macs have an older dirent.

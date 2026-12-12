@@ -1,5 +1,5 @@
 // What the build asks of the operating system beyond the standard modules. Each call is declared here with plain types, so it
-// doesn't depend on how a compiler's own modules declare it. Nothing here deletes anything: see deleting.jai.
+// doesn't depend on how a compiler's own modules declare it. Nothing here changes the disk: that's owned.jai's alone.
 
 // Whether something is a link. UNKNOWN is an answer of its own: callers that could do harm take it as a reason to stop.
 Link_Answer :: enum { UNKNOWN; NOTHING_THERE; LINK; NOT_A_LINK; }
