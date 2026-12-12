@@ -1,8 +1,14 @@
 // Floats to and from decimal, exactly: the shortest text that reads back as the same bits, and the nearest float to any text.
 //
-// Writing is Schubfach (Raffaele Giulietti, "The Schubfach way to render doubles", 2020). Reading is the algorithm of Daniel
-// Lemire and Michael Eisel ("Number parsing at a gigabyte per second", 2021), with exact integers for the few texts of more
-// than 19 digits that it can't settle. Both are written here from the papers. They share the table in `powers.jai`.
+// Two procedures here are ports, made from memory of the originals. They follow them step by step, with their constants:
+//   - `shortest_decimal`, with `times_power` and the floor_log procedures, is `ToDecimal64` of Drachennest's schubfach_64.cc
+//     (https://github.com/abolz/Drachennest), Copyright 2020 Alexander Bolz, under the Boost Software License 1.0: see
+//     `vendor/licenses/drachennest-BSL-1.0.txt`. The algorithm is Raffaello Giulietti's, "The Schubfach way to render doubles".
+//   - `nearest_float` is `compute_float` of fast_float's decimal_to_binary.h (https://github.com/fastfloat/fast_float), Copyright (c) 2021
+//     The fast_float authors, used under the Boost Software License 1.0, one of the three it offers: see `vendor/licenses/fast_float-BSL-1.0.txt`. The algorithm is Michael Eisel's and Daniel
+//     Lemire's, "Number parsing at a gigabyte per second".
+// They share the table in `powers.jai`, which was computed from its definition, the one fast_float's table has too. The rest, with the exact
+// integers for the few texts of more than 19 digits that the second can't settle, is our own.
 
 #scope_module
 

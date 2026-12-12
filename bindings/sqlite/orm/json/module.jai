@@ -1,11 +1,11 @@
 // JSON text for the ORM's `@json` members, and nothing else: values of plain types to text and back, following the notes in
 // the stored struct. Only `sqlite/orm` uses it. A program should go through a `@json` member.
 //
-// Written from scratch for this repository, so that the ORM needs no module that only one compiler has. It writes the same
-// text as Jacket's `Extensions/Json`, which the ORM used before, and reads everything that writes, because databases from
-// then must still open. That was worked out from that module's documentation and from what it does when run, and none of
-// its code is here. `tests/compare.jai` runs the two side by side. The names of the options come from
-// Rust's serde, as they do there.
+// Written for this repository, so that the ORM needs no module that only one compiler has. It writes the same text as
+// Jacket's `Extensions/Json`, which the ORM used before, and reads everything that writes, because databases from then must
+// still open. That was worked out from that module's documentation and from what it does when run, and none of its code is
+// here. `tests/compare.jai` runs the two side by side. The float conversion is ported from two other projects, which
+// `floats.jai` names. The names of the options come from Rust's serde, as they do there.
 //
 // Where the two differ, beyond the options and types this doesn't have (`json_problem` refuses those while compiling):
 //   - Infinity can't be written. There it becomes `null`, which could never be read back.
@@ -25,7 +25,7 @@ JSON_MAX_DEPTH :: 256;
 // that place's path.
 json_text :: (value: *$T, name := "") -> text: string, problem: string {
     w: Json_Writer;
-    write_value(*w, value, false);
+    write_value(*w, value, .NAMES);
     text: string;
     text.data = w.data;
     text.count = w.count;
@@ -43,7 +43,7 @@ json_text :: (value: *$T, name := "") -> text: string, problem: string {
 json_read :: (text: string, out: *$T, name := "") -> problem: string {
     r: Json_Reader;
     start_reading(*r, text);
-    if read_value(*r, out, false) {
+    if read_value(*r, out, .NAMES) {
         skip_space(*r);
         if r.at == r.end return "";
         fail(*r, r.at, tprint("expected nothing more, not %", describe_byte(*r)));

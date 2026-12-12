@@ -215,6 +215,19 @@ bind_enum_text :: (s: Sqlite_Stmt, index: int, value: $V) -> Sqlite_Error {
     }
 }
 
+// An enum for a comparison with one inside JSON, where it's stored by name.
+bind_json_enum :: (s: Sqlite_Stmt, index: int, value: $V, $enums: Json.Json_Enums) -> Sqlite_Error {
+    #if #run is_poly(type_info(V), type_info(Orm_Nullable(int))) {
+        if !value.has_value return bind(s, index, SQL_NULL);
+        return bind_json_enum(s, index, value.value, enums);
+    } else {
+        info := type_info(V);
+        raw: s64 = cast,no_check(s64) value;
+        for info.values if it == raw return bind(s, index, Json.json_enum_name(info.names[it_index], enums,, temp));
+        return bind(s, index, raw);    // One without a name is stored as its number.
+    }
+}
+
 orm_error :: (code: Sqlite_Error_Kind, message: string) -> Sqlite_Error {
     e: Sqlite_Error;
     e.kind = code;

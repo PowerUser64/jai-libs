@@ -17,6 +17,9 @@ libs/ebur128/vendor/licenses/.
 
 sources/sqlite/: SQLite's amalgamation, unchanged: public domain. libs/sqlite/vendor/licenses/ has its statement.
 
+libs/sqlite/orm/json/floats.jai has two procedures ported from Drachennest and fast_float, under the Boost Software License 1.0. Texts in
+libs/sqlite/vendor/licenses/.
+
 models/silero_vad_v5.onnx: Silero VAD v5, MIT (silero-vad-LICENSE). It is files/silero_vad.onnx at tag v5.0 of
 https://github.com/snakers4/silero-vad, byte for byte; the LICENSE file there at that tag is the MIT license.
 

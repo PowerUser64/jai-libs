@@ -871,7 +871,7 @@ query_all :: (db: Sqlite_Db, $T: Type, sql: string, args: ..Any) -> [] T, Sqlite
 } @UseResult
 
 // A deep copy of a struct in `context.allocator`, for keeping a row past the next step. Its strings, arrays and nested
-// structs are copied, apart from members marked `@ignore`. Release it with [free_row].
+// structs are copied, apart from members marked `@ignore` and what is in a union. Release it with [free_row].
 //
 // ```jai
 // Person :: struct { name: string; age: int; }
@@ -1297,6 +1297,11 @@ has_own_codec :: (info: *Type_Info_Struct) -> bool {
     return false;
 }
 
+// Nothing says which member of a union is live, so what's in one is neither copied nor freed.
+is_union :: (info: *Type_Info_Struct) -> bool {
+    return (info.textual_flags & .UNION) != 0;
+}
+
 holds_memory :: (type: *Type_Info) -> bool {
     return type.type == .STRING || type.type == .ARRAY || type.type == .STRUCT || type.type == .VARIANT;
 }
@@ -1312,7 +1317,7 @@ own :: (type: *Type_Info, p: *void) {
             own((cast(*Type_Info_Variant) type).variant_of, p);
         case .STRUCT;
             info := cast(*Type_Info_Struct) type;
-            if has_own_codec(info) return;
+            if has_own_codec(info) || is_union(info) return;
             for * info.members {
                 if !is_ignored(it) own(it.type, (cast(*u8) p) + it.offset_in_bytes);
             }
@@ -1352,7 +1357,7 @@ free_owned :: (type: *Type_Info, p: *void) {
             free_owned((cast(*Type_Info_Variant) type).variant_of, p);
         case .STRUCT;
             info := cast(*Type_Info_Struct) type;
-            if has_own_codec(info) return;
+            if has_own_codec(info) || is_union(info) return;
             for * info.members {
                 if !is_ignored(it) free_owned(it.type, (cast(*u8) p) + it.offset_in_bytes);
             }

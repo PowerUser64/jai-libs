@@ -28,7 +28,7 @@ start_reading :: (r: *Json_Reader, text: string) {
 ZEROS_AFTER :: 16;    // Strings are looked at eight bytes at a time.
 
 // `out` holds its defaults, and members the text leaves out keep them.
-read_value :: (r: *Json_Reader, out: *$T, $as_number: bool) -> bool {
+read_value :: (r: *Json_Reader, out: *$T, $enums: Json_Enums) -> bool {
     KIND :: #run json_kind(type_info(T));
     #if KIND == .BOOL {
         skip_space(r);
@@ -65,12 +65,13 @@ read_value :: (r: *Json_Reader, out: *$T, $as_number: bool) -> bool {
         info := type_info(T);
         skip_space(r);
         flags := (info.enum_type_flags & .FLAGS) != 0;
-        by_name := !as_number && !flags;
+        by_name := enums != .NUMBERS && !flags;
         if by_name && r.at.* == #char "\"" {
             start := r.at;
             name, ok := read_string(r);
             if !ok return false;
-            for info.names {
+            #insert #run enum_names_code(type_info(T), enums);
+            for NAMES {
                 if it != name continue;
                 out.* = cast,no_check(T) info.values[it_index];
                 return true;
@@ -86,10 +87,10 @@ read_value :: (r: *Json_Reader, out: *$T, $as_number: bool) -> bool {
         return true;
     } else #if KIND == .FIXED {
         Item :: #run item_type(type_info(T));
-        return read_fixed(r, cast(*Item) out, out.count, as_number);
+        return read_fixed(r, cast(*Item) out, out.count, enums);
     } else #if KIND == .VIEW || KIND == .RESIZABLE {
         Item :: #run item_type(type_info(T));
-        items, count, allocated, ok := read_items(r, Item, as_number);
+        items, count, allocated, ok := read_items(r, Item, enums);
         out.data = items;
         out.count = count;
         #if KIND == .RESIZABLE {
@@ -99,7 +100,7 @@ read_value :: (r: *Json_Reader, out: *$T, $as_number: bool) -> bool {
         return ok;
     } else #if KIND == .VARIANT {
         Base :: #run variant_base(type_info(T));
-        return read_value(r, cast(*Base) out, as_number);
+        return read_value(r, cast(*Base) out, enums);
     } else #if KIND == .STRUCT {
         #insert #run struct_reader_code(type_info(T));
     } else {
@@ -107,14 +108,14 @@ read_value :: (r: *Json_Reader, out: *$T, $as_number: bool) -> bool {
     }
 }
 
-read_fixed :: (r: *Json_Reader, items: *$T, count: int, $as_number: bool) -> bool {
+read_fixed :: (r: *Json_Reader, items: *$T, count: int, $enums: Json_Enums) -> bool {
     skip_space(r);
     start := r.at;
     if !open(r, #char "[", "an array") return false;
     i := 0;
     while next_item(r, i) {
         if i == count return fail(r, start, tprint("the array has more than % items", count));
-        if !read_value(r, items + i, as_number) return false;
+        if !read_value(r, items + i, enums) return false;
         i += 1;
     }
     if r.problem return false;
@@ -122,7 +123,7 @@ read_fixed :: (r: *Json_Reader, items: *$T, count: int, $as_number: bool) -> boo
     return true;
 }
 
-read_items :: (r: *Json_Reader, $T: Type, $as_number: bool) -> items: *T, count: int, allocated: int, ok: bool {
+read_items :: (r: *Json_Reader, $T: Type, $enums: Json_Enums) -> items: *T, count: int, allocated: int, ok: bool {
     items: *T;
     count := 0;
     allocated := 0;
@@ -136,7 +137,7 @@ read_items :: (r: *Json_Reader, $T: Type, $as_number: bool) -> items: *T, count:
         }
         item: T;
         items[count] = item;
-        if !read_value(r, items + count, as_number) return items, count, allocated, false;
+        if !read_value(r, items + count, enums) return items, count, allocated, false;
         count += 1;
     }
     return items, count, allocated, !r.problem;
@@ -153,7 +154,7 @@ struct_reader_code :: (info: *Type_Info_Struct) -> string {
     b: String_Builder;
     if stored.transparent {
         m := *stored.members[0];
-        print_to_builder(*b, "return read_value(r, *out.%, %);\n", m.path, m.as_number);
+        print_to_builder(*b, "return read_value(r, *out.%, %);\n", m.path, enums_word(m.enums));
         return builder_to_string(*b);
     }
 
@@ -185,7 +186,7 @@ struct_reader_code :: (info: *Type_Info_Struct) -> string {
             print_to_builder(*b, "case %;", member_index);
             for aliases if it.member == member_index print_to_builder(*b, " #through;\ncase %;", it.key);
             print_to_builder(*b, "\nif !first_time(r, *seen[%], %) return false;\n", member_index / 64, member_index % 64);
-            print_to_builder(*b, "if !read_value(r, *out.%, %) return false;\n", m.path, m.as_number);
+            print_to_builder(*b, "if !read_value(r, *out.%, %) return false;\n", m.path, enums_word(m.enums));
         }
         append(*b, "case;\n");
     }
