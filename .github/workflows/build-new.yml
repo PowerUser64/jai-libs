@@ -6,7 +6,7 @@
 name: build-new
 on:
   push:
-    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-signals", "ci/build-port-3", "ci/build-switch"]
+    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-signals", "ci/build-port-3", "ci/build-switch", "ci/fetch-retry"]
     paths: ["build_new.jai", "build_new/**", "tests/build/**", "tools/sha256.jai", "tools/raw_module.jai", "tools/reserved_names.jai", "tools/generator.jai", ".github/workflows/build-new.yml"]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -53,6 +53,7 @@ jobs:
       - name: Several libraries in one run of libs
         if: ${{ !cancelled() }}
         run: jaic build_new.jai - libs blake3 midi zstd prebuilt-only
+      # Not midi, whose example folder builds with audio-plugin, and no `integration`, which tests it: audio-plugin's CI is on hold. rnnoise has example folders too.
       - name: Libraries of different kinds, compared with the old build
         if: ${{ !cancelled() }}
-        run: ${{ matrix.python }} tests/build/compare.py midi clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite
+        run: ${{ matrix.python }} tests/build/compare.py rnnoise clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite

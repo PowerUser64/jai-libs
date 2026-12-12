@@ -187,6 +187,12 @@ with_needs :: (names: [] string) -> [..] string {
     return all;
 }
 
+// For somebody who said nothing after a lone "-". That's also what it looks like from here when the command is from before this build, as the instructions in packages that are out have it:
+// what follows `-interp --` goes to the program, and not to what runs as it's compiled.
+nothing_asked :: (here: string) -> string {
+    return tprint("nothing was asked for. Did your instructions say `jaic build.jai -interp -- libs <library>`? It's started without -interp now, and with one dash:\n    jaic \"%/build_new.jai\" - libs <library>", here);
+}
+
 // Libraries whose own code starts a compiler, so this can't build them yet.
 BUILT_WITH_A_COMPILER :: string.["libs/audio-plugin"];
 

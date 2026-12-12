@@ -57,6 +57,7 @@ JOBS :: 6;
 main :: () {
     words := get_command_line_arguments();
     if words.count == 2 && words[1] == "test"  { print("ran\n"); return; }
+    #if OS == .LINUX if words.count == 2 && words[1] == "core limit" { print("%\n", core_limit()); return; }
     if words.count == 2 && words[1] == "waits" { sleep_milliseconds(15_000); return; }
     if words.count == 4 && words[1] == "runner" { way = words[2]; runner(words[3]); return; }
     if words.count != 2 { print("usage: <program> <a new or empty folder>\n"); exit(2); }
@@ -71,6 +72,7 @@ main :: () {
     cut_off(this, folder, "ends in the middle of a result",   passed = 2,    code = 0);
     cut_off(this, folder, "crashes",                          passed = 2,    code = -1);
     #if OS != .WINDOWS without_a_parent(this, folder);
+    #if OS == .LINUX   without_core_dumps(this, folder);
     print("DONE runner: % checks, % failed\n", checks, failures);
     if failures exit(1);
 }
@@ -131,5 +133,33 @@ cut_off :: (this: string, folder: string, how: string, passed: int, code: int) {
         while process_is_there(id) && seconds_since_init() - start < 8 sleep_milliseconds(50);
         took := seconds_since_init() - start;
         check(took < 3, "a runner whose parent has ended ends too, and not after its test's time limit: it took % s", took);
+    }
+}
+
+#if OS == .LINUX {
+    libc_for_limits :: #system_library "libc";
+    c_getrlimit_here :: (what: s32, limits: *u64) -> s32 #foreign libc_for_limits "getrlimit";
+    c_setrlimit_here :: (what: s32, limits: *u64) -> s32 #foreign libc_for_limits "setrlimit";
+    CORE :: 4;
+
+    core_limit :: () -> s64 {
+        limits: [2] u64;
+        c_getrlimit_here(CORE, limits.data);
+        return cast,no_check(s64) limits[0];
+    }
+
+    without_core_dumps :: (this: string, folder: string) {
+        // Whoever started this may have set the limit to 1 already, as a sandbox does. Then it would prove nothing, so it's another first.
+        limits: [2] u64;
+        c_getrlimit_here(CORE, limits.data);
+        if limits[1] < 2 { print("note  core dumps can't be allowed here, so whether the runner forbids them wasn't tried\n"); return; }
+        limits[0] = 2;
+        check(c_setrlimit_here(CORE, limits.data) == 0 && core_limit() == 2, "a limit that isn't the runner's: %", core_limit());
+        _, output := run_command(this, "runner", "goes to its end", job_file(this, folder, "core limit", 1), capture_and_return_output = true);
+        results: [1] Ended;
+        told: [1] bool;
+        read_ended(output, results, told);
+        check(told[0] && trimmed(results[0].output) == "1", "what the runner starts has a core limit of 1: \"%\"", results[0].output);
+        check(core_limit() == 2, "and nothing else has: %", core_limit());
     }
 }

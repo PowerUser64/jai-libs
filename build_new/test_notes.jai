@@ -39,6 +39,26 @@ read_notes :: (notes: [] string, os: string) -> Test_Plan {
     return plan;
 }
 
+// ---- Choosing tests ----
+
+// Whether a test is one of those that were asked for, when `texts` are parts of their names. None asks for all.
+is_chosen :: (name: string, texts: [] string) -> bool {
+    if !texts.count return true;
+    for texts if holds(name, it) return true;
+    return false;
+}
+
+// The texts that are in none of `names`: a test that was renamed, or is gone.
+texts_without_a_test :: (texts: [] string, names: [] string) -> [..] string {
+    missing: [..] string;
+    for text: texts {
+        found := false;
+        for names if holds(it, text) found = true;
+        if !found array_add(*missing, text);
+    }
+    return missing;
+}
+
 #scope_file
 
 SYSTEMS :: string.["LINUX", "MACOS", "WINDOWS"];

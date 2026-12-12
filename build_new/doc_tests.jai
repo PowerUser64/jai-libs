@@ -3,6 +3,7 @@
 // Returns how many there are.
 test_doc_examples :: (l: Library) -> int {
     sources: [..] Doc_Source;
+    found := 0;
     for module_folders(l) {
         module := ifx it == l.folder then l.name else tprint("%/%", l.name, file_name_of(it));
         for file: files_in(from_anywhere(it), ".jai") {
@@ -14,18 +15,21 @@ test_doc_examples :: (l: Library) -> int {
                 s.example = e;
                 s.module = copy_string(module);
                 s.what = copy_string(tprint("doc example %:%", path, e.line));
+                found += 1;
+                add_once(*tests_there, s.what);
+                if !is_chosen(s.what, chosen_tests) continue;
                 s.file = copy_string(tprint("%-line-%.jai", with_dashes(tprint("%/%", module, cut(file, 0, file.count - 4))), e.line));
                 array_add(*sources, s);
             }
         }
     }
-    if !sources.count return 0;
+    if !sources.count return found;
 
     folder := tprint("docs-%", tests_run);
     problem := make_folders(this_run, folder);
     for sources if !problem.count && !it.example.problem.count && !has(it.example.options, "ignore")
         problem = write_file(this_run, tprint("%/%", folder, it.file), text_of_doc_example(it.example, it.module));
-    if problem.count { fail(tprint("doc examples of %", l.name), problem); return sources.count; }
+    if problem.count { fail(tprint("doc examples of %", l.name), problem); return found; }
 
     runs := NewArray(sources.count, bool);
     to_run, to_check := NewArray(sources.count, string), NewArray(sources.count, string);
@@ -61,7 +65,7 @@ test_doc_examples :: (l: Library) -> int {
         else if !it.told                            fail(s.what, unknown_end(runner_problem));
         else                                        judge(it);
     }
-    return sources.count;
+    return found;
 }
 
 #scope_file

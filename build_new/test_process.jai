@@ -11,6 +11,7 @@
 // Everything here can be used from several threads at once. A test gets this program's working folder.
 #import "Process";
 #if OS != .WINDOWS Posix :: #import "POSIX";
+#if OS == .LINUX #import "File_Utilities";
 #load "signals.jai";
 
 run_test_program :: (job: Job) -> Ended {
@@ -36,6 +37,7 @@ run_test_program :: (job: Job) -> Ended {
             sleep_milliseconds(pause);
             if pause < 10 pause += 1;
         }
+        if job.may_leave_nothing && state == .ENDED ended.left_running = others_stay_in_group(started.id);
         // Before it's reaped. If it's still running this ends it, and otherwise only what it left.
         why_not := end_started(*started);
         if why_not.count ended.note = tprint("what the test may have left running goes on: %", why_not);
@@ -61,6 +63,55 @@ run_test_program :: (job: Job) -> Ended {
 text_printed :: (path: string) -> string {
     text, ok := read_entire_file(path);
     return ifx ok then text else "(a file that can't be read)";
+}
+
+#if OS == .LINUX {
+    // A test that crashes, as some do on purpose, isn't over until the system has stored its memory, which can take seconds and look like a time limit. So what this program starts from here on has none stored.
+    // The limit is 1 byte and not 0: where dumps go to a program, as systemd has it, the system ignores 0 and makes none for 1. Where they go to a file, 1 is too little for any. A test can raise it for itself.
+    no_core_dumps :: () {
+        CORE :: 4;          // RLIMIT_CORE
+        limits: [2] u64;    // for now, and the most that it can be raised to
+        if c_getrlimit(CORE, limits.data) != 0 || limits[1] < 1 return;
+        limits[0] = 1;
+        c_setrlimit(CORE, limits.data);
+    }
+}
+
+// Whether a group whose leader has ended has others in it, also after the time that something takes to end that was about to.
+others_stay_in_group :: (group: int) -> bool {
+    #if OS == .LINUX {
+        for 1..40 {
+            if !others_in_group(group) return false;
+            sleep_milliseconds(50);
+        }
+        return true;
+    } else return false;   // macOS has no such files, and nobody has needed it there yet
+}
+
+#if OS == .LINUX {
+    others_in_group :: (group: int) -> bool {
+        Looking :: struct { group: int; found: bool; }
+        looking: Looking;
+        looking.group = group;
+        visit_files("/proc", false, *looking, (info: *File_Visit_Info, looking: *Looking) {
+            id := whole_number(info.short_name);
+            if looking.found || id < 1 || id == looking.group return;
+            text := text_of_proc_file(tprint("/proc/%/stat", id));
+            in_group, running := group_in_stat(text);
+            if running && in_group == looking.group looking.found = true;
+        }, visit_files = false, visit_directories = true);
+        return looking.found;
+    }
+
+    // Such a file says that its size is 0.
+    text_of_proc_file :: (path: string) -> string {
+        space: [1024] u8;
+        file := c_fopen_for_stat(temp_c_string(path), temp_c_string("r"));
+        if !file return "";
+        count := c_fread_for_stat(space.data, 1, space.count, file);
+        c_fclose_for_stat(file);
+        return tprint("%", to_string(space.data, cast(s64) count));
+    }
 }
 
 // It gets what's in this program's environment, and nothing to read.
@@ -101,6 +152,7 @@ start_in_own_group :: (job: Job) -> Started {
     array_add(*arguments, null);
     defer array_free(arguments);
 
+    #if OS == .LINUX no_core_dumps();
     id: s32;
     if c_posix_spawn(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment()) return started;
     started.id = id;
@@ -114,6 +166,13 @@ else             this_environment :: () -> **u8 { return environ; }
 libc_for_tests :: #system_library "libc";
 #if OS == .MACOS c_NSGetEnviron :: () -> ***u8 #foreign libc_for_tests "_NSGetEnviron";
 else             environ: **u8 #elsewhere libc_for_tests;
+#if OS == .LINUX {
+    c_fopen_for_stat  :: (path: *u8, mode: *u8) -> *void #foreign libc_for_tests "fopen";
+    c_fread_for_stat  :: (data: *void, size: u64, count: u64, file: *void) -> u64 #foreign libc_for_tests "fread";
+    c_fclose_for_stat :: (file: *void) -> s32 #foreign libc_for_tests "fclose";
+    c_getrlimit       :: (what: s32, limits: *u64) -> s32 #foreign libc_for_tests "getrlimit";
+    c_setrlimit       :: (what: s32, limits: *u64) -> s32 #foreign libc_for_tests "setrlimit";
+}
 c_posix_spawn                      :: (id: *s32, path: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawn";
 c_posix_spawn_file_actions_init    :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_init";
 c_posix_spawn_file_actions_destroy :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_destroy";

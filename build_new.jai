@@ -9,9 +9,10 @@
 //                          and check it. Words: `offline`, `prebuilt-only` (fail on an archive that wasn't fetched), `base=<url>` (download from there)
 //     examples <library>   build its examples, and run those that need no arguments. Words: as for libs, for what an example folder needs
 //     imports <library>    check that its examples and tests import only what's declared, compiling them and writing nothing
-//     test <library> [jobs=<n>]
+//     test <library> [jobs=<n>] [only=<part of a name>[,<another>...]] [show] [optimized]
 //                          find its @test procedures and the programs with an expected output, and run each in a process of its own. The procedures run several at once, `n` or
-//                          as many as there are processors
+//                          as many as there are processors. Examples in doc comments are tests too. With `only`, those whose name or file holds one of the texts, and each text has to
+//                          find something. `show` prints what passing ones printed as well, and `optimized` compiles them with optimization
 //     rejections <library> [<part>/<parts>]
 //                          try its programs that must not compile. A second step says if they were rejected for the right reason: rejections.jai
 //     generate <library> [check]
@@ -77,7 +78,7 @@ build :: () {
     // What follows a lone "-". Both compilers give only those words; this drops up to a "-" in case one ever gives more.
     words := get_build_options().compile_time_command_line;
     for words if it == "-" { words = array_view(words, it_index + 1); break; }
-    if !words.count { refuse("nothing was asked for"); return; }
+    if !words.count { refuse(nothing_asked(repository)); return; }
     command := words[0];
     if command == "all" { refuse("this build does one library a run, so it has no `all`"); return; }
     if !has(COMMANDS, command) { refuse(tprint("there's no command `%`", command)); return; }
@@ -96,6 +97,12 @@ build :: () {
         else if begins(it, "jobs=") && command == "test" {
             tests_at_once = whole_number(from(it, 5));
             if tests_at_once < 1 { refuse(tprint("`%` isn't a number of tests to run at once, such as jobs=4", it)); return; }
+        }
+        else if it == "optimized" && command == "test" optimized_tests = true;
+        else if it == "show" && command == "test"      show_passed = true;
+        else if begins(it, "only=") && command == "test" {
+            chosen_tests = parts_of(from(it, 5), #char ",");
+            if !chosen_tests.count { refuse("`only=` needs a part of a test's name, such as only=round_trip"); return; }
         }
         else if it == "force"         { refuse("`force` builds from source, which isn't in this build yet. The old one does it: build.jai, at its top"); return; }
         else if find_library(it)      add_once(*chosen, it);
@@ -146,7 +153,7 @@ build :: () {
 // Says why nothing was done, and makes the compiler exit with an error.
 refuse :: (why: string) {
     print("build_new.jai: %\n\nusage: <your Jai compiler> build_new.jai - <command> [library] [word...]\n", why);
-    print("  list | libs [library...] | examples <library> | imports <library> | test <library> [jobs=<n>] | rejections <library> [<part>/<parts>] | generate <library> [check] | integration | demo\n");
+    print("  list | libs [library...] | examples <library> | imports <library> | test <library> [jobs=<n>] [only=<text>,...] [show] [optimized] | rejections <library> [<part>/<parts>] | generate <library> [check] | integration | demo\n");
     print("  words: offline, prebuilt-only, base=<url>. The top of build_new.jai explains them\n");
     compiler_report(why);
 }
