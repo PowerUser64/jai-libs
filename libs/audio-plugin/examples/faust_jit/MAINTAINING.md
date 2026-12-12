@@ -23,6 +23,8 @@ runtime_params :: () -> [] Param_Info;
 
 `create_instance` sets every parameter's place to its default, and `Plugin_Build` has `link_args`, for this plugin.
 
+**On the audio thread,** `process` writes the parameters into the program's controls and calls `compute`. Nothing there locks or allocates, and the allocator for that thread would stop the plugin if something did.
+
 ## Why the compiled program isn't kept between instances
 
 libfaust keeps them in a global table. When the host unloads the library, the table's destructor deletes what's left after LLVM's own globals are gone, and crashes (`GDBJITRegistrationListener::notifyFreeingObject`, from `dsp_factory_table`'s destructor). That was seen in 7 of 15 runs of clap-validator, which unloads the plugin after each test. Compiled programs now live only as long as instances, and 10 runs since had no crash. While another instance is open, libfaust gives back the existing one.

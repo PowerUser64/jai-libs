@@ -19,8 +19,8 @@ jaic examples/denoise/build.jai -import_dir ..       # Denoise.clap, Denoise.vst
 
 ## Good to know
 
-- **It works only at 48 kHz,** as RNNoise does. At any other rate it passes the sound through unchanged. To use it at 44.1 kHz, convert around it, as [this example](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/rnnoise/examples/resample) does.
-- **Latency:** 1440 samples (30 ms) at 48 kHz, which it reports, so hosts can make up for it. RNNoise needs 960 of them, and the rest lets the plugin take blocks of any size.
+- **It works only at 48 kHz,** as RNNoise does. At any other rate it passes the sound through unchanged, and reports no latency. To use it at 44.1 kHz, convert around it, as [this example](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/rnnoise/examples/resample) does.
+- **Latency:** 1440 samples (30 ms) at 48 kHz, which it reports, so hosts with delay compensation line it up. RNNoise needs 960 of them, and the rest lets the plugin take blocks of any size.
 - **Stereo:** each channel is cleaned by itself.
 - **Audio thread:** nothing is allocated there.
 
@@ -28,10 +28,10 @@ jaic examples/denoise/build.jai -import_dir ..       # Denoise.clap, Denoise.vst
 
 The tests load the built plugin as a host does. The sound must be RNNoise's, sample for sample, the latency as reported, and the sound unchanged at 44.1 kHz. CI also runs clap-validator, pluginval, Steinberg's validator, and `auval` on macOS.
 
-| Command | What it does |
+| Command, from `libs/audio-plugin` | What it does |
 |---|---|
-| `cd examples/denoise && jacket test` | Runs the tests |
-| `jaic examples/denoise/tools/validate.jai -interp` | Runs the validators, if they're there |
+| `(cd examples/denoise && jacket test)` | Runs the tests |
+| `jaic examples/denoise/tools/validate.jai -interp` | Runs the validators. Get them first, with the scripts in `libs/audio-plugin/tools/` that its messages name |
 
 On Linux the plugin is linked with `--exclude-libs,ALL`, so that RNNoise's names stay inside it. The Audio Unit is `aufx vw9c Jail`.
 

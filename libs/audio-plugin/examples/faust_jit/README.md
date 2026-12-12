@@ -19,12 +19,13 @@ jaic examples/faust_jit/build.jai -import_dir ..     # FaustJit.clap, FaustJit.v
 
 | In Faust | In the plugin |
 |---|---|
-| `hslider`, `vslider`, `nentry` | A parameter with its range, default and `[unit:...]`. It has steps if its step is 1, and its range and default are whole numbers |
+| `hslider`, `vslider`, `nentry` | A parameter with its range, default and `[unit:...]`. It has steps if its step is 1, its range and default are whole numbers, and it has no scale |
 | `checkbox`, `button` | 0 or 1. A button is a switch here |
 | `hbargraph`, `vbargraph`, `soundfile` | Nothing |
 
 - **Names** are the controls' labels, or their paths if two labels are the same.
-- **At most 64 controls** become parameters. `[scale:log]` is ignored.
+- **At most 64 controls** become parameters.
+- **Scales:** `[scale:log]` and `[scale:exp]` become the parameter's scale, so the host's knobs and automation follow it. One that can't work, such as log with a lowest value of 0, stays linear.
 - **IDs:** hosts keep automation and saved values by ID. It's `[id:n]` in the label, if it's there, and otherwise made from the path. **To rename a control and keep its automation, give it `[id:n]`.**
 
 ## Your own program
@@ -37,7 +38,7 @@ jaic examples/faust_jit/build.jai -import_dir ..     # FaustJit.clap, FaustJit.v
 | A control stays | It keeps its saved value, limited to its new range, and its automation |
 | A control is gone | Its value is skipped, and its automation points at nothing |
 | A control is new | It has its default |
-| **The program doesn't compile** | The plugin has no parameters and passes the sound through. Faust's message is in `FaustJit.error.txt` beside the file |
+| **The program doesn't compile** | The plugin has no parameters and passes the sound through. Faust's message is in `FaustJit.error.txt` beside the file, which goes away when the program compiles again. It's on standard error too |
 
 The program itself isn't saved in a project. Neither is its sound so far, such as an echo.
 
@@ -60,7 +61,11 @@ The source here is under the [MIT License](https://github.com/PowerUser64/jai-li
 | **libfaust** | LGPL-2.1-or-later ([text](https://github.com/PowerUser64/jai-libs/blob/trunk/bindings/faust/vendor/LICENSE-faust.txt)) | Section 6 applies: see below |
 | LLVM | Apache-2.0 with the LLVM exception | Keep its notice |
 | libstdc++, on Linux | GPL-3.0 with the GCC Runtime Library Exception, which permits this | Keep its notices |
-| **Faust's 51 library files,** as text | Each its own: LGPL with Faust's exception, STK-4.3, MIT and others, and **for some functions GPL or AGPL** ([list](https://github.com/PowerUser64/jai-libs/blob/trunk/bindings/faust/README.md#license)) | You distribute them too. Keep their notices |
+| **Faust's 51 library files,** as text | Each its own: LGPL with Faust's exception, STK-4.3, MIT and others, **for some functions GPL or AGPL, and some state none** ([list](https://github.com/PowerUser64/jai-libs/blob/trunk/bindings/faust/README.md#license)) | You distribute them too. Keep their notices |
+| The font Noto Sans | SIL Open Font License 1.1 | Keep its notice |
+| audio-plugin, with the headers of CLAP and VST3 | MIT, and BSD-3-Clause for VST3's | Keep their notices: see [audio-plugin](../../README.md#license) |
+
+**The build writes only the font's license into `FaustJit-licenses/`. You have to add the others yourself.**
 
 **For libfaust, you have to give those who get the plugin:**
 
