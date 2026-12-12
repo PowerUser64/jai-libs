@@ -1,8 +1,12 @@
-# clap for Jai
+# clap
 
-Bindings for [CLAP](https://github.com/free-audio/clap) 1.2.11, the CLever Audio Plugin API: every type, constant and string id in its headers, stable and draft, with a few helpers in Jai. CLAP is an interface of structs and function pointers, with no library behind it, so there's nothing to link and no archive.
+Jai declarations for [CLAP](https://github.com/free-audio/clap) 1.2.11, the CLever Audio Plugin API: every type, constant and ID in its headers, stable and draft, with a few helpers. Use it to write a CLAP host, or your own adapter for plugins. To write a plugin, [audio-plugin](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/audio-plugin) is easier, and is built on this.
 
-To write a plugin, use [libs/audio-plugin](../../libs/audio-plugin/README.md), which is built on this. Use this directly to write a CLAP host, or a CLAP adapter of your own.
+| Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
+|---|---|
+| **License** | MIT: [details](#license) |
+| **At run time** | Nothing. CLAP is only types and constants, so there's nothing to link |
+| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
 
 ## Quick start
 
@@ -23,69 +27,53 @@ main :: () {
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
-From here: `jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin`, and `jacket test`.
+## Install
 
-## Getting it into a project
+You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
-1. Copy this folder, `bindings/clap/`, into `modules/` beside your program. It needs nothing else.
-2. Or point at it: `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. Or with Jacket: `jacket dep add <this repository> --name clap --module bindings/clap`, then `jacket run`.
+| From | Steps |
+|---|---|
+| A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/bindings` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=clap&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `clap/`, or put `clap/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name clap --module bindings/clap --min-release-age 0` |
 
-## What you need
-
-Jacket. Nothing is linked, so not even a linker for this module alone.
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## API
 
-`#import "clap"` gives the helpers; `C :: #import "clap/c"` gives CLAP itself.
+`C :: #import "clap/c"` is CLAP itself:
 
-| | |
+| Name | What it is |
 |---|---|
-| `C.clap_plugin`, `C.clap_host`, `C.clap_process`, `C.clap_event_note`, ... | Every struct, under CLAP's own name, with the `_t` aliases too |
-| `C.CLAP_EXT_PARAMS`, `C.CLAP_PLUGIN_FACTORY_ID`, `C.CLAP_PLUGIN_FEATURE_*`, ... | String ids, as Jai strings. Their bytes end in a zero, so `.data` passes where CLAP wants a `const char *` |
-| `C.CLAP_EVENT.NOTE_ON`, `C.CLAP_PARAM.IS_AUTOMATABLE`, ... | Enums, with the C names as members too: `C.CLAP_EVENT.CLAP_EVENT_NOTE_ON` |
-| `CLAP_VERSION_TEXT`, `clap_header_version()` | "1.2.11", and the same as a `Clap_Version` |
-| `clap_version_is_compatible(v)` | The header's inline function: any 1.x |
-| `clap_version_older_than(v, major, minor, revision)` | CLAP_VERSION_LT, for any version |
-| `clap_id_is(id, "clap.params")` | Compares a C string from CLAP with a Jai string. Null is never equal |
-| `clap_string(p)`, `clap_string_copy(p)` | A C string viewed in place, or copied into `context.allocator`. Null gives "" |
-| `clap_write_string(buffer, text)` | Fills a fixed `char` array such as `clap_param_info.name`, always zero-terminated, cutting at a whole UTF-8 character; returns whether it fit |
-| `clap_embedded_hardware_pixels_size(n)`, `clap_embedded_hardware_pixels_colors(event)` | The draft embedded-hardware extension's macro and inline function |
+| `C.clap_plugin`, `C.clap_host`, `C.clap_process`, ... | Every struct, under CLAP's own name, and with `_t` too |
+| `C.CLAP_EXT_PARAMS`, `C.CLAP_PLUGIN_FACTORY_ID`, ... | IDs, as Jai strings. They end in a zero, so `.data` works where CLAP wants a `const char *` |
+| `C.CLAP_EVENT.NOTE_ON`, `C.CLAP_PARAM.IS_AUTOMATABLE`, ... | Enums. C's names work too: `C.CLAP_EVENT.CLAP_EVENT_NOTE_ON` |
 
-Things worth knowing:
+`#import "clap"` has helpers, which [module.jai](module.jai) documents:
 
-- **`clap_entry` isn't declared.** It's what a plugin exports, and declaring it here would give every program an empty one. A plugin defines it as data; see [libs/audio-plugin](../../libs/audio-plugin/README.md) for how, since Jacket can't export a variable.
-- **Memory.** Nothing allocates, except `clap_string_copy`, from `context.allocator`.
-- **Function pointers** are `#c_call`. A Jai procedure you put in one needs `push_context` before calling Jai code.
-
-## How it was checked
-
-`tests/layout_values.jai` holds the size and alignment of all 167 structs, the offsets of 664 fields, the values of 312 integer constants and the text of all 116 string ids, as GCC 16.2.1 computes them from the headers in `vendor/include`. `tools/layout.jai` wrote it: it takes the list of what to measure from `c/module.jai`, but every number from a C program it compiles with `cc` and runs, and the test compares each with what Jai sees. Changing any one number makes the test fail, naming the field.
-
-The same C program, with its values put in an array and compiled with Zig 0.17.1 (`zig cc -S`) for x86_64-linux-gnu, aarch64-linux-gnu, x86_64-windows-msvc, aarch64-macos and x86_64-macos, gave identical numbers on all five, which is why one file serves every platform. CLAP uses only fixed-size integers, pointers, `double` and `bool`, so `long` and `wchar_t` don't arise.
-
-`tests/api.jai` checks the helpers against values from the headers, read by hand: the version, string ids, comparisons, cutting UTF-8 text to fit, and the pixels macro.
-
-The generated module also carries the generator's own `#assert`s on every struct, from libclang, which every build checks.
-
-## Platforms
-
-| Platform | Status |
+| Call | What it does |
 |---|---|
-| linux-x64 | Ran here: tests and example, on Jacket 0.44.0 and a source checkout of that time. And in CI, where on Jacket 0.45.0 they ran on all five (integration run 48505388574) |
-| linux-arm64, macos-arm64, macos-x64, windows-x64 | Ran in CI (`clap` workflow, run 47630525887): all 8 tests and the example |
+| `CLAP_VERSION_TEXT`, `clap_header_version()` | The version, as `"1.2.11"` and as a `Clap_Version` |
+| `clap_version_is_compatible(v)`, `clap_version_older_than(v, major, minor, revision)` | Compares versions. Any 1.x is compatible |
+| `clap_id_is(id, text)` | Compares a C string with a Jai string. Null is never equal |
+| `clap_string(p)`, `clap_string_copy(p)` | Reads a C string in place, or copies it into `context.allocator`. Null gives `""` |
+| `clap_write_string(buffer, text)` | Fills a field such as `clap_param_info.name`. It always ends in a zero, is cut at a whole character, and says whether it fitted |
+| `clap_embedded_hardware_pixels_size(n)`, `clap_embedded_hardware_pixels_colors(event)` | For the draft extension for embedded hardware |
 
-## Maintainers
+## Good to know
 
-The headers in `vendor/include/clap/` are those of the [1.2.11 tag](https://github.com/free-audio/clap/releases/tag/1.2.11), commit `e0657772aac32bb40ab383d9bc2e342ee77aab6a`, from `https://github.com/free-audio/clap/archive/refs/tags/1.2.11.tar.gz` (SHA-256 `a107b95a7a3e2f5aed661f2774cd0d49e4e7f8e340c33819606a1101aa700a14`), copied unchanged.
+- **A plugin's `clap_entry` isn't declared here,** since every program would then export an empty one. The plugin has to define it as data. Jacket can't export a variable, and [audio-plugin](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/audio-plugin) shows a way round that.
+- **Callbacks** are `#c_call`. A Jai procedure that you give to CLAP needs `push_context` before it calls ordinary Jai code.
+- **Memory:** only `clap_string_copy` allocates.
 
-```sh
-jaic tools/generate.jai -interp     # c/module.jai from vendor/include/clap/all.h; needs libclang
-jaic tools/layout.jai -interp       # tests/layout_values.jai; needs cc
-```
+## Examples
 
-`generate.jai` fixes three things the generator gets wrong, and fails if any is left: string ids came out as zero-filled arrays and become string constants read from the headers, `clap_entry` came out as an ordinary zero global and is removed, and `static inline` helpers came out as foreign procedures with no library and are removed (they're in `module.jai`). The function-like macros `CLAP_VERSION_LT`, `_EQ`, `_GE` and `CLAP_EMBEDDED_HARDWARE_PIXELS_SIZE` are dropped by the generator; `module.jai` has the first and last.
+[hello](examples/hello.jai) prints the version and some IDs: `jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin`.
+
+## Testing
+
+The tests compare the size of every struct, the offset of every field, every number and every ID with what a C compiler gets from the same headers. They and the example pass in CI on all five platforms. [MAINTAINING.md](MAINTAINING.md) has the details.
 
 ## License
 
-CLAP is under the MIT License, Copyright (c) 2021 Alexandre BIQUE, as its `LICENSE` says; a copy is in [vendor/licenses/CLAP-LICENSE](vendor/licenses/CLAP-LICENSE). The headers in `vendor/include` keep that license. The rest of this folder is under this repository's MIT License.
+CLAP is under the MIT License, Copyright (c) 2021 Alexandre BIQUE. A program that you distribute must come with its text, [CLAP-LICENSE](vendor/licenses/CLAP-LICENSE). The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).
