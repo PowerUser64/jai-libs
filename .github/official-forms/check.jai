@@ -28,13 +28,13 @@
 //
 // It reads Jai source as tokens, so comments, strings and here-strings never match.
 //
-// Usage, from the repository's root:
-//   jaic .github/official-forms/check.jai -interp -- check [root]       every .jai under root (an absolute path; by default the
+// Usage, from the repository's root, once `jaic .github/official-forms/check.jai -exe .build/official_forms` has compiled it:
+//   .build/official_forms check [root]       every .jai under root (an absolute path; by default the
 //                                                                         repository holding this file), skipping folders
 //                                                                         whose name starts with ".", "target" folders and the jacket submodule
-//   jaic .github/official-forms/check.jai -interp -- self-test           checks the files in fixtures/ against their "// expect:"
+//   .build/official_forms self-test           checks the files in fixtures/ against their "// expect:"
 //                                                                         markers
-//   jaic .github/official-forms/check.jai -interp -- named-args [root]   lists calls with named arguments to procedures this
+//   .build/official_forms named-args [root]   lists calls with named arguments to procedures this
 //                                                                         repository doesn't declare (a survey, not a check)
 //
 // allowed.txt lists findings that are known and kept for now (one per line: path, pattern, the trimmed source line, separated
@@ -50,7 +50,7 @@ HERE :: #filepath;
 
 main :: () {
     args := get_command_line_arguments();
-    // Everything after `--` (with -interp the program's own name comes first).
+    // What follows the program's own name.
     rest: [..] string;
     seen_dash := false;
     for args {
@@ -75,7 +75,7 @@ main :: () {
     exit(2);
 }
 
-// The repository's root: two folders up from this file. (A program run with -interp starts in its own folder.)
+// The repository's root: two folders up from this file, wherever this was started.
 repo_root :: () -> string {
     dir := path_strip_filename(HERE);                      // ".../.github/official-forms/"
     while ends_with(dir, "/") dir.count -= 1;
@@ -88,7 +88,7 @@ repo_root :: () -> string {
 }
 
 usage :: () {
-    print("usage: jaic .github/official-forms/check.jai -interp -- check [root] | self-test | named-args [root]\n");
+    print("usage: official_forms check [root] | self-test | named-args [root]\n");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -95,7 +95,9 @@ jobs:
           python3 -I .github/index/fetch_platform.py "${{ runner.temp }}/index.json" "${{ matrix.plat }}" "${{ runner.temp }}/assets"
       - name: Unpack, compile and run
         working-directory: ${{ runner.temp }}
-        run: jaic "${{ github.workspace }}/tests/packages/check.jai" -interp -- "${{ runner.temp }}/assets" "${{ matrix.plat }}" "${{ runner.temp }}/check"
+        run: |
+          jaic "${{ github.workspace }}/tests/packages/check.jai" -exe packages_check.exe
+          ./packages_check.exe "${{ runner.temp }}/assets" "${{ matrix.plat }}" "${{ runner.temp }}/check"
 
   publish:
     needs: [generate, check]
