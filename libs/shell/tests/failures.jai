@@ -518,6 +518,27 @@ named_pipes_whose_other_end_comes_late :: (t: *Test) {
     }
 } @test @only(.LINUX,.MACOS) @timeout(60)
 
+// Someone who has it open for writing and says nothing is enough for the program to start, as in a shell.
+a_silent_writer_to_a_named_pipe_is_one :: (t: *Test) {
+    dir := scratch(t);
+    pipe := make_pipe(dir, "pipe");
+    started := inside(tprint("%/started", dir));
+    c := cmd("sh", "-c", ": > \"$0\"; cat", started);
+    c.stdin = from_file(pipe);
+    job, error := start(c, capture_output = true);
+    expect_equal(error, "");
+    defer close(*job);
+    sleep_milliseconds(200);
+    expect(!file_exists(started), "it started with nobody at the other end");
+    writer: Shell_Job;
+    writer, error = start(cmd("sh", "-c", "exec > \"$0\"; sleep 30", pipe));
+    expect_equal(error, "");
+    defer close(*writer);
+    began := current_time_monotonic();
+    while !file_exists(started) && to_milliseconds(current_time_monotonic() - began) < 10_000 sleep_milliseconds(5);
+    expect(file_exists(started), "it didn't start");
+} @test @only(.LINUX,.MACOS) @timeout(60)
+
 // One program both reads a named pipe and writes another, for someone who talks to it through them.
 a_coprocess_on_named_pipes :: (t: *Test) {
     dir := scratch(t);
