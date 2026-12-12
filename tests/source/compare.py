@@ -2,7 +2,7 @@
 
     python3 -I tests/source/compare.py <output folder, not there yet> <library>... [jobs=<n>] [before=<commit>]
 
-It wants a checkout that nothing else uses, with a short path on Windows, where the old build can't write paths of more than 259 letters: it deletes these libraries' lib/ and .build/, but for what was downloaded. For each library it runs
+It wants a checkout that nothing else uses, on Windows in a folder with a path of 10 to 20 letters, such as D:/compared (see ROOT_LETTERS): it deletes these libraries' lib/ and .build/, but for what was downloaded. For each library it runs
 
     jaic tools/build_libs.jai -interp -- force       and tools/make_shared.jai, if the library publishes a shared library for this platform and zig is here
     jaic build_new.jai - libs <library> force        and build_new.jai - shared <library>
@@ -34,6 +34,11 @@ options = [a for a in sys.argv[2:] if "=" in a and not a.startswith("before=")]
 earlier = next((a[7:] for a in sys.argv[2:] if a.startswith("before=")), None)
 names = [a for a in sys.argv[2:] if "=" not in a]
 failed = []
+
+# On Windows. With more, the old build can't write llama's longest path, as it stops at 259. With fewer, the random name in the new build's path is among the first 32 letters of a path, and MSVC puts those
+# into the name of a string's symbol, cut off and with escapes.
+ROOT_LETTERS = range(10, 21)
+if WINDOWS and len(str(REPO)) not in ROOT_LETTERS: sys.exit(f"{REPO} has {len(str(REPO))} letters, and this needs {ROOT_LETTERS[0]} to {ROOT_LETTERS[-1]}: see the top of this file")
 
 def run(log, *command, cwd=REPO):
     print("$", *command, flush=True)
@@ -196,7 +201,8 @@ def same_but_for_debug_and_paths(new, old):
     for (name, x), (_, y) in zip(a, b):
         x, y = timeless(name, x), timeless(name, y)
         if name == "/":
-            if index_names(x) != index_names(y): return "other names in the index"
+            p, q = index_names(x), index_names(y)
+            if p != q: return f"other names in the index: only the new one has {sorted(set(p) - set(q))[:5]}, and only the old one {sorted(set(q) - set(p))[:5]}"
             continue
         if without_debug_and_paths(x) != without_debug_and_paths(y): return f"{name} differs in more than debug information and paths"
         if not tried and flipped(x):

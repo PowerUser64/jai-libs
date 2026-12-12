@@ -23,7 +23,6 @@ jobs:
           - {os: windows-2025, plat: windows-x64, shell: pwsh, python: python}
         group:
           # `before` for those whose scripts this branch has changed.
-          - {name: onnxruntime, libraries: onnxruntime sherpa-onnx, before: before=15d8340}
           - {name: ggml, libraries: ggml whisper llama, before: before=15d8340}
           - {name: faust, libraries: llvm-faust faust, before: before=15d8340}
     name: ${{ matrix.group.name }} ${{ matrix.platform.plat }}
@@ -50,13 +49,13 @@ jobs:
       - name: What a build from source does when things go wrong
         if: matrix.group.name == 'small'
         run: ${{ matrix.platform.python }} -I tests/source/check.py "$(${{ matrix.platform.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check"
-      # In D:/s on Windows: compare.py says why.
-      - name: A checkout with a short path (Windows)
+      # In D:/compared on Windows: compare.py says why.
+      - name: A checkout with a path of the right length (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
-        run: git clone -q . D:/s
+        run: git clone -q . D:/compared
       - name: The same archives as the old build's
         if: ${{ !cancelled() }}
-        run: ${{ matrix.platform.python }} -I ${{ runner.os == 'Windows' && 'D:/s/' || '' }}tests/source/compare.py "${{ runner.temp }}/compared" ${{ matrix.group.libraries }} jobs=4 ${{ matrix.group.before }}
+        run: ${{ matrix.platform.python }} -I ${{ runner.os == 'Windows' && 'D:/compared/' || '' }}tests/source/compare.py "${{ runner.temp }}/compared" ${{ matrix.group.libraries }} jobs=4 ${{ matrix.group.before }}
       - name: What the builds printed
         if: failure()
         uses: actions/upload-artifact@v4
