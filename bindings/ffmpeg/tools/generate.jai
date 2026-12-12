@@ -107,10 +107,12 @@ type_channel_masks :: (text: string) -> string {
 
 name_tile_offsets :: (text: string) -> string {
     MEMBER :: "\n offsets: *struct {";
-    starts := find_index_from_left(text, MEMBER);
+    begins := find_index_from_left(text, "\nAVStreamGroupTileGrid :: struct {");
+    starts := ifx begins < 0 then -1 else find_index_from_left(text, MEMBER, begins);
     ends := ifx starts < 0 then -1 else find_index_from_left(text, "\n };", starts);
-    grid_ends := ifx ends < 0 then -1 else find_index_from_left(text, "\n}", ends);
-    if grid_ends < 0 || !contains(slice(text, 0, starts), "\nAVStreamGroupTileGrid :: struct {") {
+    // The first "}" at the start of a line ends the grid, so a member after it is another struct's.
+    grid_ends := ifx ends < 0 then -1 else find_index_from_left(text, "\n}", begins);
+    if grid_ends < ends || ends < 0 {
         print("generate.jai: AVStreamGroupTileGrid's offsets aren't as expected\n");
         exit(1);
     }
