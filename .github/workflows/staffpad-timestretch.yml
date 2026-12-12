@@ -7,9 +7,9 @@ name: staffpad-timestretch
 on:
   push:
     branches: [trunk, "ci/demo-staffpad"]
-    paths: ["ports/staffpad-timestretch/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
+    paths: ["ports/staffpad-timestretch/**", "libs/testkit/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
   pull_request:
-    paths: ["ports/staffpad-timestretch/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
+    paths: ["ports/staffpad-timestretch/**", "libs/testkit/**", ".github/workflows/staffpad-timestretch.yml", ".github/actions/**", "libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

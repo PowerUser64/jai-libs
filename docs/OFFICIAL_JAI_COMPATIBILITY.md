@@ -790,27 +790,32 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 - **Official, inferred (type-checked; same report):** `return,invoker`, the five-parameter `for_expansion` with `#scope_bind` and `#insert,scope(body_scope)`, `#scope_caller`,
   and a local macro that uses its procedure's variables had no error. Round 7 runs them.
 
-### 49. Comparisons with a NaN: AVOID `x != x` and ordered comparisons as values, and `==` as a whole condition
+### 49. Comparisons with a NaN: AVOID `x != x`, and ordered comparisons, as values
 
 - **Official, verified (official compiler probe report round 8, 2026-12-11, linux-x64; probes `nan_*`):** in compiled code, for `float32` and `float64`, with a NaN made from its bits, by 0/0 or as a constant:
   - `a := x != x` is **false**. `if x != x` is taken.
   - `a := x == x` is false, and `a := !(x == x)` true, as they should be.
   - `a := x < x` is **true**, and so are `<=`, `>` and `>=`.
   - In `#run` all of them are right.
+- **Jacket:** right everywhere.
+- **Instead:** test for a NaN with `!(x == x)`. To refuse one in a range check that is a value (returned, assigned, or an argument, as in `assert(x > 0)`), say `x == x && x > 0`.
 - **Official, verified (official compiler probe report round 9, 2026-12-12, linux-x64; probes `nan_condition_*`):** as the whole condition of `if`, `while` or `ifx`, `x > 1` and the others are false with a NaN, as they should be. On either side of `&&` and `||`, and under `!`, they're **true**:
   `if !(x > 0)` isn't taken for a NaN.
+- **Instead, to refuse a NaN:** `if !(x == x && x > 0)`. A test that says `expect(a < b)` hands over a value, so a NaN passes it too.
+  Write `assert_that(a, less_than(b))`, or `at_most`, `greater_than`, `at_least`. `tests/nan` finds tests that don't, in CI.
+- **Official, verified (round 11, 2026-12-12, linux-x64; probes `nan_form_*`),** for float32 and float64, optimized or not, with the NaN on either side or both:
+
+  | Form | Whole condition of `if`, `while`, `ifx` | A value or an argument |
+  | --- | --- | --- |
+  | `x == y`, `x == x` | **true with a NaN** | false, as it should be |
+  | `x != y` | true, as it should be | **false with a NaN** |
+  | `!(x == y)`, `!(x == x)` | right | right |
+  | `x == x && x > 0`, and `!(...)` of it | right | right |
+  | `x < y`, `<=`, `>`, `>=` | right | **true with a NaN** |
+
+  Not asked: `x == y` and `x != y` with two operands beside `&&` or `||`.
 - **Official, verified (official compiler library trial report, round 10, 2026-12-12, linux-x64):** `if !(x == x && x > 0 && x <= limit) return error;` refuses a NaN. That's soxr's `set_io_ratio`, whose test compares the error's text. Without `x == x` the same test failed in round 9.
-- **Official, inferred (round 10): `if a == b`, with nothing else in the condition, is taken if one of them is a NaN.** The trial's `expect_near` has `if got == want near = true;`, and lets a NaN through there. The report says that three of the trial's tests of itself
-  were wrong, the first `nan_near`. On Jacket, with that line made true for a NaN, the trial reports exactly that. With `if difference <= tolerance` made true instead, it's four. No probe has asked yet.
-- **Jacket:** right everywhere.
-- **Instead:**
-  - To test for a NaN as a value, `!(x == x)`.
-  - To refuse one in a condition, `if !(x == x && x > 0)`.
-  - In a value (returned, assigned, or an argument, as in `assert(x > 0)`), `x == x && x > 0`. UNKNOWN in that form: round 8 has shown `x == x` as a value, and round 10 the same words under `!` in an `if`.
-  - To ask whether two numbers are equal, where one could be a NaN: `same := a == b;` and then `if same`. That `a == b` is false as a value is shown for `x == x` (round 8, probes `nan_*`), and by the trial's test of itself that compares a NaN with 1.0 (round 10: `expect_equal`
-    returns such a value, and its test `nan_equal` isn't among the three that were wrong, as we infer which those were). That `if same` then goes by that value is how a `bool` works, and no probe has asked for the two together.
-  - UNKNOWN: `if x == x`, and `if x == x && x > 0` without the `!`.
-  - A test that says `expect(a < b)` hands over a value, so a NaN passes it.
+- **In a test, on every compiler:** `if error > limit expect(false)` isn't taken for a NaN, and `worst = max(worst, error)` loses one. testkit has `max_or_nan`. `tests/nan` finds both.
 
 ### 50. A struct member with the name of the argument in its type: AVOID
 

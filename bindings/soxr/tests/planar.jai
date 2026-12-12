@@ -233,14 +233,14 @@ planar_tones_come_out_as_the_analytic_sines :: (t: *Test) {
     l := fit_sine(out[0], 1000, TO, 2400, 45600);
     expect_near(l.amplitude, 0.5, 0.0005);
     expect_near(l.phase, 0, 0.0001);
-    expect(l.residual < 0.5 * pow(10, -110 / 20.0), tprint("left: residual % (% dB)", l.residual, level_db(l.residual / 0.5)));
+    if !assert_that(l.residual, less_than(0.5 * pow(10, -110 / 20.0))) print("left: residual % (% dB)\n", l.residual, level_db(l.residual / 0.5));
     r := fit_sine(out[1], 3000, TO, 2400, 45600);
     expect_near(r.amplitude, 0.25, 0.00025);
     expect_near(r.phase, 0, 0.0001);
-    expect(r.residual < 0.25 * pow(10, -110 / 20.0), tprint("right: residual % (% dB)", r.residual, level_db(r.residual / 0.25)));
+    if !assert_that(r.residual, less_than(0.25 * pow(10, -110 / 20.0))) print("right: residual % (% dB)\n", r.residual, level_db(r.residual / 0.25));
     // No crosstalk: the left channel has no 3 kHz in it.
     cross := fit_sine(out[0], 3000, TO, 2400, 45600);
-    expect(cross.amplitude < 1.0e-6, tprint("3 kHz on the left at %", cross.amplitude));
+    if !assert_that(cross.amplitude, less_than(1.0e-6)) print("3 kHz on the left at %\n", cross.amplitude);
 } @test
 
 planar_errors :: (t: *Test) {

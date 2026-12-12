@@ -9,9 +9,9 @@ name: ggml
 on:
   push:
     branches: [trunk, "ci/ggml"]
-    paths: ["bindings/ggml/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["bindings/ggml/**", "libs/testkit/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/ggml/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["bindings/ggml/**", "libs/testkit/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

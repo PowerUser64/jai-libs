@@ -133,7 +133,7 @@ writes_rfc_7845_layout :: (t: *Test) {
     expect_equal(audio_out.channels, 1);
     expect_equal(best_lag(array_view(input, 4800, 24000), audio_out.samples, 40), 0);
     snr := snr_db(array_view(input, 960, N - 1920), array_view(audio_out.samples, 960, N - 1920));
-    expect(snr > 20, tprint("SNR % dB", snr));
+    if !assert_that(snr, greater_than(20)) print("SNR % dB\n", snr);
 } @test
 
 reads_back_every_layout :: (t: *Test) {
@@ -230,8 +230,8 @@ seeks_to_a_sample :: (t: *Test) {
         // up exactly in time.
         later := array_view(out, 3840, 960);
         snr := snr_db(array_view(whole.samples, target + 3840, 960), later);
-        expect(snr > 40, tprint("after seeking to %, % dB from reading through", target, snr));
-        expect(snr_db(array_view(whole.samples, target + 3841, 959), later) < 10, "a sample later fits as well");
+        if !assert_that(snr, greater_than(40)) print("after seeking to %, % dB from reading through\n", target, snr);
+        if !assert_that(snr_db(array_view(whole.samples, target + 3841, 959), later), less_than(10)) print("a sample later fits as well\n");
     }
     expect(seek(*f, -5).kind != .NONE);
 } @test

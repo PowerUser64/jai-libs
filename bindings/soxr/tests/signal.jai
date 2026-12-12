@@ -88,10 +88,10 @@ check_sine :: (t: *Test, $T: Type, quality: Soxr_Quality, amplitude_tolerance: f
         frequency := signal_zero_crossing_frequency(array_view(out, from, to - from), c.to); // from interpolated upward zero crossings
         residual_db := level_db(fit.residual / (AMPLITUDE / sqrt(2.0)));
         label := tprint("% % % -> %", T, quality, c.from, c.to);
-        expect(abs(frequency - FREQUENCY) < 0.01, tprint("%: frequency %, not %", label, frequency, FREQUENCY));
-        expect(abs(fit.amplitude / AMPLITUDE - 1) < amplitude_tolerance, tprint("%: amplitude %, not %", label, fit.amplitude, AMPLITUDE));
-        expect(abs(fit.phase) < phase_tolerance, tprint("%: phase % rad, not 0", label, fit.phase));
-        expect(residual_db < worst_residual_db, tprint("%: residual % dB, worse than % dB", label, residual_db, worst_residual_db));
+        if !assert_that(abs(frequency - FREQUENCY), less_than(0.01)) print("%: frequency %, not %\n", label, frequency, FREQUENCY);
+        if !assert_that(abs(fit.amplitude / AMPLITUDE - 1), less_than(amplitude_tolerance)) print("%: amplitude %, not %\n", label, fit.amplitude, AMPLITUDE);
+        if !assert_that(abs(fit.phase), less_than(phase_tolerance)) print("%: phase % rad, not 0\n", label, fit.phase);
+        if !assert_that(residual_db, less_than(worst_residual_db)) print("%: residual % dB, worse than % dB\n", label, residual_db, worst_residual_db);
         print("    %: frequency %, amplitude %, phase %, residual % dB\n", label, frequency, fit.amplitude, fit.phase, residual_db);
     }
 }
@@ -138,12 +138,12 @@ tones_above_the_new_nyquist_are_suppressed :: (t: *Test) {
         if quality == .QUICK continue;
         // A little under the nominal figure is allowed; the 32-bit recipe is limited by float64 arithmetic.
         documented := min(6.02 * BITS[index], 170.0);
-        expect(attenuation[index] > documented - 6, tprint("% suppressed aliasing by % dB, documented about % dB", quality, attenuation[index], documented));
+        if !assert_that(attenuation[index], greater_than(documented - 6)) print("% suppressed aliasing by % dB, documented about % dB\n", quality, attenuation[index], documented);
     }
     // The cubic interpolation of .QUICK has no stopband to speak of.
-    expect(attenuation[Soxr_Quality.QUICK] < 60, tprint("QUICK suppressed aliasing by % dB, more than cubic interpolation can", attenuation[Soxr_Quality.QUICK]));
-    expect(attenuation[Soxr_Quality.VERY_HIGH] - attenuation[Soxr_Quality.QUICK] > 80, "VERY_HIGH should suppress aliasing far more than QUICK");
-    expect(attenuation[Soxr_Quality.HIGH] > attenuation[Soxr_Quality.LOW] + 15, "HIGH should suppress aliasing more than LOW");
+    if !assert_that(attenuation[Soxr_Quality.QUICK], less_than(60)) print("QUICK suppressed aliasing by % dB, more than cubic interpolation can\n", attenuation[Soxr_Quality.QUICK]);
+    if !assert_that(attenuation[Soxr_Quality.VERY_HIGH] - attenuation[Soxr_Quality.QUICK], greater_than(80)) print("VERY_HIGH should suppress aliasing far more than QUICK\n");
+    if !assert_that(attenuation[Soxr_Quality.HIGH], greater_than(attenuation[Soxr_Quality.LOW] + 15)) print("HIGH should suppress aliasing more than LOW\n");
 } @test
 
 // A minimum-phase filter's phase varies with frequency, so a sine can't come out in phase with the input as it does
@@ -159,9 +159,9 @@ minimum_phase_shifts_the_signal :: (t: *Test) {
         if out.count != 48000 continue;
         fit := fit_sine(out, 1000, 48000, 4800, 43200);
         print("    %: phase % rad, amplitude %\n", phase, fit.phase, fit.amplitude);
-        if phase == .LINEAR expect(abs(fit.phase) < 1.0e-4, tprint("linear phase shifted 1 kHz by % rad", fit.phase));
-        else expect(abs(fit.phase) > 0.01, tprint("% phase shifted 1 kHz by only % rad", phase, fit.phase));
-        expect(abs(fit.amplitude - 0.5) < 0.001, tprint("% phase gave amplitude %", phase, fit.amplitude));
+        if phase == .LINEAR { if !assert_that(abs(fit.phase), less_than(1.0e-4)) print("linear phase shifted 1 kHz by % rad\n", fit.phase); }
+        else { if !assert_that(abs(fit.phase), greater_than(0.01)) print("% phase shifted 1 kHz by only % rad\n", phase, fit.phase); }
+        if !assert_that(abs(fit.amplitude - 0.5), less_than(0.001)) print("% phase gave amplitude %\n", phase, fit.amplitude);
     }
 } @test
 
@@ -183,6 +183,6 @@ steep_filters_keep_more_of_the_band :: (t: *Test) {
     normal := level_db(gain(input, false));
     steep := level_db(gain(input, true));
     print("    21389 Hz: % dB, steep % dB\n", normal, steep);
-    expect(normal < -1, tprint("97 percent of Nyquist came through .HIGH at % dB, as if inside its passband", normal));
-    expect(abs(steep) < 0.01, tprint("97 percent of Nyquist came through a steep .HIGH at % dB, as if outside a passband ending near 99 percent", steep));
+    if !assert_that(normal, less_than(-1)) print("97 percent of Nyquist came through .HIGH at % dB, as if inside its passband\n", normal);
+    if !assert_that(abs(steep), less_than(0.01)) print("97 percent of Nyquist came through a steep .HIGH at % dB, as if outside a passband ending near 99 percent\n", steep);
 } @test
