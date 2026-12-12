@@ -55,10 +55,7 @@ main :: () {
     o.try_to_preserve_comments = false;              // The header's long comments are on sqlite.org, and they lint badly.
     o.visitor = visitor;
     o.footer = FOOTER;
-    if !generate_bindings(o, "c/module.jai") exit(1);
-    {
-        text, ok := read_entire_file("c/module.jai");
-        if !ok exit(1);
-        if !write_entire_file("c/module.jai", Translate.translate_generated(text, "c/module.jai")) exit(1);
-    }
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    Translate.write_generated_from("c/module.jai", raw);
 }

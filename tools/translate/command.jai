@@ -8,13 +8,14 @@
 Translate :: #import,dir "../translate";
 #load "report.jai";
 #if OS != .WINDOWS Posix :: #import "POSIX";
+Environment :: #import "Extensions/Environment";
 
 // A compile takes 100 to 300 MB that isn't given back until this process ends: the whole repository before its conversion by hand took 31 GB.
 MOST_PROGRAMS :: 40;
 
 run_command_line :: (arguments: [] string) -> s32 {
     write, quiet, no_problems, text_only, host_only, large := false;
-    output, report_path: string;
+    output, part, report_path: string;
     named: [..] string;
     i := 0;
     while i < arguments.count {
@@ -30,12 +31,15 @@ run_command_line :: (arguments: [] string) -> s32 {
             case "-output"; #through;
             case "-report";
                 if i >= arguments.count { print("translate: % needs a path\n", argument); return 2; }
-                path := absolute(arguments[i]);
+                path, path_error := absolute(arguments[i]);
+                if path_error { print("translate: %\n", path_error); return 2; }
                 i += 1;
                 if argument == "-output" output = path; else report_path = path;
             case;
                 if begins_with(argument, "-") { print("translate: no option %\n", argument); return 2; }
-                array_add(*named, absolute(argument));
+                path, path_error := absolute(argument);
+                if path_error { print("translate: %\n", path_error); return 2; }
+                array_add(*named, path);
         }
     }
     if !named { print("translate: name the files or folders to translate. tools/translate/translate.jai has the options\n"); return 2; }
@@ -50,13 +54,18 @@ run_command_line :: (arguments: [] string) -> s32 {
         if write || named.count != 1 || !is_directory(named[0]) { print("translate: -output takes one folder, and not -write\n"); return 2; }
         if is_inside(output, named[0]) || is_inside(named[0], output) { print("translate: the output folder and the folder to translate can't hold each other\n"); return 2; }
         if file_exists(output) || is_directory(output) { print("translate: % is there already: name a new folder\n", output); return 2; }
-        if !report_path report_path = tprint("%/official_compatibility.txt", output);
+        // The copy is made under another name, and gets its own only when it's complete.
+        part = tprint("%.translate-part", output);
+        if file_exists(part) || is_directory(part) { print("translate: % is there, perhaps from a run that failed: delete it first\n", part); return 2; }
+        if !report_path report_path = tprint("%/official_compatibility.txt", part);
     }
 
     texts := NewArray(files.count, string);
-    unreadable := 0;
+    was_read := NewArray(files.count, bool);
+    unreadable, unwritten := 0;
     for files {
         text, ok := read_entire_file(it, log_errors = false);
+        was_read[it_index] = ok;
         if ok texts[it_index] = text;
         else { print("%: can't be read\n", it); unreadable += 1; }
     }
@@ -75,7 +84,7 @@ run_command_line :: (arguments: [] string) -> s32 {
         Translate.gather_facts(*facts, programs, targets, .[tprint("%/bindings", root), tprint("%/libs", root), tprint("%/ports", root)]);
     }
 
-    if output && !copy_folder(named[0], output) return 3;
+    if output && !copy_folder(named[0], part) { print("translate: % isn't complete\n", part); return 3; }
 
     kept, kept_error := read_kept();
     if kept_error { print("translate: %\n", kept_error); return 3; }
@@ -89,8 +98,10 @@ run_command_line :: (arguments: [] string) -> s32 {
     by_kind: [#run enum_highest_value(Translate.Problem_Kind) + 1] int;
     for path: files {
         text := texts[it_index];
-        t := Translate.translate_text(text, path, .{facts = *facts});
-        if !t.ok { print("%: not read as Jai: %\n", path, t.error); unreadable += 1; }
+        t: Translate.Translation;
+        t.error = "can't be read";
+        if was_read[it_index] t = Translate.translate_text(text, path, .{facts = *facts});
+        if was_read[it_index] && !t.ok { print("%: not read as Jai: %\n", path, t.error); unreadable += 1; }
         for kept if it.path == path_in_repository(path) {
             if !is_as_kept(t, it.rules) { print("%: not what kept.txt says, %\n", path, it.rules); wrongly_kept += 1; }
             // Even then it isn't translated: somebody meant it to stay.
@@ -107,8 +118,8 @@ run_command_line :: (arguments: [] string) -> s32 {
         changed_files += 1;
         destination := "";
         if write destination = path;
-        if output destination = tprint("%1%2", output, slice(path, named[0].count, path.count - named[0].count));
-        if destination && !write_entire_file(destination, t.text) { print("%: can't be written\n", destination); unreadable += 1; }
+        if output destination = tprint("%1%2", part, slice(path, named[0].count, path.count - named[0].count));
+        if destination && !Translate.write_safely(destination, t.text) { print("%: can't be written\n", destination); unwritten += 1; }
     }
 
     print("translate: % files, % %", files.count, changed_files, ifx write || output then "changed:" else "would change:");
@@ -122,8 +133,13 @@ run_command_line :: (arguments: [] string) -> s32 {
     if text_only print("translate: with -text_only, what needs types wasn't decided. Its report has the list\n");
     for not_compiled array_add(*facts.failed, tprint("% (it builds other programs in #run, so it wasn't compiled)", it));
     for facts.failed { print("translate: didn't compile, so less is known about it: %\n", it); array_add(*report.failed, it); }
-    if report_path && !write_entire_file(report_path, report_text(*report)) { print("%: can't be written\n", report_path); unreadable += 1; }
-    if unreadable return 3;
+    if report_path && !Translate.write_safely(report_path, report_text(*report)) { print("%: can't be written\n", report_path); unwritten += 1; }
+    if output {
+        // A file that isn't read as Jai doesn't stop it: it's in the copy as it was, and its library is `unknown` in the report.
+        if unwritten print("translate: % isn't complete, so it keeps that name\n", part);
+        else if !file_move(part, output) { print("translate: % can't be renamed to %\n", part, output); unwritten += 1; }
+    }
+    if unreadable || unwritten return 3;
     return ifx total || wrongly_kept || (changed_files && !write && !output) then cast(s32) 1 else 0;
 }
 
@@ -253,8 +269,9 @@ collect_files :: (folder: string, files: *[..] string) {
 
 // Everything in `from` but build output and git's own folder. Links aren't copied: they'd reach outside.
 copy_folder :: (from: string, to: string) -> bool {
-    Walk :: struct { from: string; to: string; failed: int; }
-    walk := Walk.{from, to, 0};
+    Walk :: struct { from: string; folders, files: [..] string; }   // relative, with a slash before
+    walk: Walk;
+    walk.from = from;
     visit :: (info: *File_Visit_Info, walk: *Walk) {
         path := replace(info.full_name, "\\", "/");
         if path == walk.from return;
@@ -264,14 +281,21 @@ copy_folder :: (from: string, to: string) -> bool {
             return;
         }
         if name == ".git" return;   // a worktree or submodule has a file of that name
-        destination := tprint("%1%2", walk.to, slice(path, walk.from.count, path.count - walk.from.count));
-        ok := ifx info.is_directory then make_directory_if_it_does_not_exist(destination, recursive = true)
-              else make_directory_if_it_does_not_exist(path_strip_filename(destination), recursive = true) && copy_file(path, destination) && copy_mode(path, destination);
-        if !ok { print("%: can't be written\n", destination); walk.failed += 1; }
+        within := copy_string(slice(path, walk.from.count, path.count - walk.from.count));
+        array_add(ifx info.is_directory then *walk.folders else *walk.files, within);
     }
-    if !make_directory_if_it_does_not_exist(to, recursive = true) { print("%: can't be made\n", to); return false; }
+    // All of it before anything is written, so the copy can't be among it.
     visit_files(from, true, *walk, visit, visit_files = true, visit_directories = true, visit_symlinks = false, follow_directory_symlinks = false);
-    return walk.failed == 0;
+
+    if !make_directory_if_it_does_not_exist(to, recursive = true) { print("%: can't be made\n", to); return false; }
+    failed := 0;
+    for walk.folders if !make_directory_if_it_does_not_exist(tprint("%1%2", to, it), recursive = true) { print("%1%2: can't be made\n", to, it); failed += 1; }
+    for walk.files {
+        source, destination := tprint("%1%2", from, it), tprint("%1%2", to, it);
+        ok := make_directory_if_it_does_not_exist(path_strip_filename(destination), recursive = true) && copy_file(source, destination) && copy_mode(source, destination);
+        if !ok { print("%: can't be written\n", destination); failed += 1; }
+    }
+    return failed == 0;
 }
 
 // A script stays one that can be run. Windows has no such thing.
@@ -284,14 +308,59 @@ copy_mode :: (from: string, to: string) -> bool {
     return true;
 }
 
+// Without links in it. For what isn't there yet, of the nearest folder that is. On Windows links stay: there the copy's list of files is made before the copy is.
+real_path :: (path: string) -> string {
+    #if OS != .WINDOWS {
+        there := path;
+        while there.count > 1 {
+            resolved: [4097] u8;   // PATH_MAX and a zero
+            if Posix.realpath(temp_c_string(there), resolved.data) {
+                return tprint("%1%2", to_string(resolved.data), slice(path, there.count, path.count - there.count));
+            }
+            slash := find_index_from_right(there, #char "/");
+            if slash <= 0 break;
+            there = slice(there, 0, slash);
+        }
+    }
+    return path;
+}
+
 is_inside :: (path: string, folder: string) -> bool { return path == folder || begins_with(path, tprint("%/", folder)); }
 
-absolute :: (path: string) -> string {
+// A relative path is meant from where the command was started. By the time this runs, the working folder is this file's, and only PWD still says it.
+absolute :: (path: string) -> string, error: string {
     p := replace(path, "\\", "/");
-    if !(begins_with(p, "/") || p.count > 2 && p[1] == #char ":") p = tprint("%/%", replace(get_working_directory(), "\\", "/"), p);
+    if !is_absolute_path(p) {
+        started_in := replace(Environment.environment_variable("PWD"), "\\", "/");
+        refused := check_start(started_in);
+        if refused return "", tprint("% is relative, and %. Give its whole path", path, refused);
+        p = tprint("%/%", started_in, p);
+    }
     p = Translate.normalized_path(p);
     while p.count > 1 && ends_with(p, "/") p.count -= 1;
-    return p;
+    return real_path(p), "";   // the compiler names files without links, and what it says is found by name
+}
+
+is_absolute_path :: (path: string) -> bool { return begins_with(path, "/") || path.count > 2 && path[1] == #char ":"; }
+
+// Why PWD can't be used, or "". A program that starts this in another folder may have left the variable as it was: where the system tells the command line, the source file
+// in it has to be found from there.
+check_start :: (started_in: string) -> string {
+    if !started_in || !is_absolute_path(started_in) || !is_directory(started_in) return "PWD doesn't say where this was started";
+    #if OS == .LINUX {
+        // A file there has no size, so read_entire_file would read nothing.
+        line: [16384] u8;
+        file := Posix.open("/proc/self/cmdline", Posix.O_RDONLY);
+        if file < 0 return "/proc/self/cmdline can't be read";
+        defer Posix.close(file);
+        count := Posix.read(file, line.data, line.count);
+        for split(string.{max(count, 0), line.data}, "\0",, temp) {
+            if !ends_with(it, ".jai") continue;
+            if !is_absolute_path(it) && !file_exists(tprint("%/%", started_in, it)) return tprint("PWD says %, and this was started elsewhere", started_in);
+            break;
+        }
+    }
+    return "";
 }
 
 // What to compile, so that every file where it could matter is in some program. A file that others load goes with them. The test

@@ -71,11 +71,7 @@ END;
     text = expect_replace(text, "#assert(offset_of(AVIOContext,", "#if OS != .WINDOWS #assert(offset_of(AVIOContext,");
     // A header's comment names a section of an ASS file in brackets, which `jacket doc` would read as a doc link.
     text = expect_replace(text, "plus the [Events] line and", "plus the `[Events]` line and");
-    text = Translate.translate_generated(text, "c/module.jai");
-    if !write_entire_file("c/module.jai", text) {
-        print("cannot write c/module.jai\n");
-        exit(1);
-    }
+    Translate.write_generated("c/module.jai", text);
 }
 
 expect_replace :: (text: string, old: string, new: string) -> string {

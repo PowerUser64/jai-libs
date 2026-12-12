@@ -34,6 +34,7 @@ main :: () {
     o.footer = "#scope_file\n#load \"link.jai\";\n";
     o.try_to_preserve_comments = false;
     o.visitor = omit_host_constants;
-    if !generate_bindings(o, "c/module.jai") exit(1);
-    Translate.translate_generated_file("c/module.jai");
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    Translate.write_generated_from("c/module.jai", raw);
 }

@@ -45,11 +45,12 @@ main :: () {
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/ebur128.h");
     o.footer = FOOTER;
-    if !generate_bindings(o, OUTPUT) exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
-    text, ok := read_entire_file(OUTPUT);
+    text, ok := read_entire_file(raw);
     if !ok {
-        print("error: cannot read %\n", OUTPUT);
+        print("error: cannot read %\n", raw);
         exit(1);
     }
     replaced := 0;
@@ -62,9 +63,6 @@ main :: () {
         print("error: expected % unsigned longs in %, found %; check the header for new ones\n", EXPECTED_REPLACEMENTS, OUTPUT, replaced);
         exit(1);
     }
-    if !write_entire_file(OUTPUT, Translate.translate_generated(text, OUTPUT)) {
-        print("error: cannot write %\n", OUTPUT);
-        exit(1);
-    }
+    Translate.write_generated(OUTPUT, text);
     print("wrote %, with % unsigned longs as C_Ulong\n", OUTPUT, replaced);
 }

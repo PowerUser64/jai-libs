@@ -30,12 +30,13 @@ main :: () {
     array_add(*o.strip_prefixes, "b2");
     array_add(*o.strip_prefixes, "B2_");
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "c/module.jai") exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
     // Vec2 -> Vector2.
-    text, ok := read_entire_file("c/module.jai");
+    text, ok := read_entire_file(raw);
     if !ok {
-        print("cannot read c/module.jai\n");
+        print("cannot read %\n", raw);
         exit(1);
     }
     start := find_index_from_left(text, "Vec2 :: struct {");
@@ -55,8 +56,7 @@ main :: () {
     // An extern global loses #elsewhere and would silently read 0.
     fix_extern(*text, "lengthUnitsPerMeter: float32;", "lengthUnitsPerMeter: float32 #elsewhere box2d_lib \"b2_lengthUnitsPerMeter\";");
     text = tprint("#import \"Math\";\n\n%", text);
-    text = Translate.translate_generated(text, "c/module.jai");
-    write_entire_file("c/module.jai", text);
+    Translate.write_generated("c/module.jai", text);
 }
 
 fix_extern :: (text: *string, from: string, to: string) {

@@ -25,9 +25,10 @@ main :: () {
     array_add(*o.source_files, "vendor/include/zstd.h", "vendor/include/zdict.h", "vendor/include/zstd_errors.h");
     array_add(*o.extra_clang_arguments, "-DZSTD_STATIC_LINKING_ONLY", "-DZDICT_STATIC_LINKING_ONLY");
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "c/module.jai") exit(1);
-    fix_ternaries("c/module.jai");
-    Translate.translate_generated_file("c/module.jai");
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    fix_ternaries(raw);
+    Translate.write_generated_from("c/module.jai", raw);
 }
 
 // The generator copies C's `?:` in macro constants, which Jai spells `ifx`. zstd has one, ZSTD_HASHLOG_MAX; any other

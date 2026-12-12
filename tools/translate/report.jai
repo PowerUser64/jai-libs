@@ -8,6 +8,7 @@
 //         with_uses: the same, counting the libraries of this repository it imports there too.
 //     uses    <name> <other library>              one that the code users import imports
 //     left    <name> <where> <certainty> <rule> <path>:<line> <message>
+//         rule: `not_read` for a file that can't be read, or not as Jai. Nothing is known about it, so its library is `unknown`.
 //         where: `module` for the code that users import, or `tests`, `tools` or `examples`. certainty: `known` or `unknown`.
 //     pending <name> <where> <rule> <path>:<line> <message>       what would be translated. Only without -write and -output
 //     failed  <program>                           wasn't compiled, or didn't compile, so the compiler said less about it
@@ -50,7 +51,7 @@ Library :: struct {
 Left :: struct {
     place: string;
     known: bool;
-    rule: Translate.Rule;
+    rule: string;   // or `not_read`, for a whole file
     at: string;
     message: string;
 }
@@ -70,9 +71,9 @@ note_file :: (report: *Report, path: string, text: string, t: Translate.Translat
         else continue;
         break;
     }
-    if !t.ok array_add(*library.left, .{copy_string(place), false, .JACKET_ONLY, copy_string(rest), "not read as Jai"});
-    for t.problems array_add(*library.left, .{copy_string(place), Translate.is_known(it.kind), it.rule, sprint("%:%", rest, it.line), it.message});
-    if report.only_shown for t.changes array_add(*library.pending, .{copy_string(place), true, it.rule, sprint("%:%", rest, it.line), it.message});
+    if !t.ok array_add(*library.left, .{copy_string(place), false, "not_read", copy_string(rest), t.error});
+    for t.problems array_add(*library.left, .{copy_string(place), Translate.is_known(it.kind), sprint("%", it.rule), sprint("%:%", rest, it.line), it.message});
+    if report.only_shown for t.changes array_add(*library.pending, .{copy_string(place), true, sprint("%", it.rule), sprint("%:%", rest, it.line), it.message});
     if place == "module" for Translate.imported_modules(text) {
         found, first := split_from_left(it, "/");
         module := ifx found then first else it;

@@ -48,11 +48,8 @@ main :: () {
     o.generate_compile_time_struct_checks = false;
     o.try_to_preserve_comments = false;
     o.footer = FOOTER;
-    if !generate_bindings(o, OUTPUT) exit(1);
-    {
-        text, ok := read_entire_file(OUTPUT);
-        if !ok exit(1);
-        if !write_entire_file(OUTPUT, Translate.translate_generated(text, OUTPUT)) exit(1);
-    }
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    Translate.write_generated_from(OUTPUT, raw);
     print("wrote %\n", OUTPUT);
 }
