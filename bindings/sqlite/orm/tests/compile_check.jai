@@ -77,6 +77,28 @@ interpolated_sql_can_be_checked_too :: (t: *Test) {
     expect_equal(rows[0].n, 30);
 } @test
 
+BY_NAME :: "select name, 1 as users from c_orgs where name = ?";
+Holder_Of_Sql :: struct { SQL :: BY_NAME; }
+
+// With the SQL in a constant, its first text argument was taken for the SQL, and a right call didn't compile.
+sql_in_a_constant_is_counted :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_tables(db, CHECK_SCHEMA);
+    exec(db, "insert into c_orgs values (1, 'x')");
+    one :: (t: *Test, rows: [] Org_Count, err: Sqlite_Error, loc := #caller_location) {
+        expect_equal(rows.count, 1, err.message, loc = loc);
+        free_rows(rows);
+    }
+    { r, e := checked(db, Org_Count, BY_NAME, "x");                                     one(t, r, e); }
+    { r, e := checked(db, Org_Count, sql = BY_NAME, "x");                               one(t, r, e); }
+    { r, e := checked(db, Org_Count, Holder_Of_Sql.SQL, "x", allow_extra = true);       one(t, r, e); }
+    { r, e := checked(db, Org_Count, BY_NAME, ..Any.["x"]);                             one(t, r, e); }
+    { r, e := fetch_checked(db, CHECK_SCHEMA, Org_Count, BY_NAME, "x");                 one(t, r, e); }
+    { r, e := fetch_checked(db, schema = CHECK_SCHEMA, Org_Count, BY_NAME, "x");        one(t, r, e); }
+    Another_Name :: Org_Count;
+    { r, e := checked(db, Another_Name, BY_NAME, "x");                                  one(t, r, e); }
+} @test
+
 // ---- What check_migrations lets pass ----
 
 Migrated :: struct @table(indexed) @unique(guid,feed) @index(feed,title) @not_strict {

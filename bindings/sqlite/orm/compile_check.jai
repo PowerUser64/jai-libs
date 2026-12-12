@@ -338,22 +338,42 @@ storage_matches :: (column: Model_Column, declared: string) -> bool {
     return upper != "INTEGER" && upper != "REAL" && upper != "TEXT" && upper != "BLOB";
 }
 
-// How many arguments a call passes after the SQL, if that can be told from its syntax: a spread can't.
-arguments_after_sql :: (call: Code, sql: string) -> int {
+// How many arguments a call of [fetch_checked] passes for the SQL, or -1 if that can't be told from its syntax, where a spread is one
+// argument and a constant only a name. `fetch` then counts them when it runs.
+arguments_after_sql :: (call: Code, sql: string, T: Type) -> int {
     root := compiler_get_nodes(call);
     if !root || root.kind != .PROCEDURE_CALL return -1;
-    node := cast(*Code_Procedure_Call) root;
-    after := -1;
-    for node.arguments_unsorted {
-        if it.name continue;
+    unnamed: [..] *Code_Node;
+    has_db, has_schema, has_sql := false;    // By name.
+    for (cast(*Code_Procedure_Call) root).arguments_unsorted {
         if it.expression.node_flags & .EXPRESSION_IS_SPREAD return -1;
-        if after >= 0 {
-            after += 1;
+        if !it.name {
+            array_add(*unnamed, it.expression);
             continue;
         }
-        if it.expression.kind == .LITERAL && (cast(*Code_Literal) it.expression).value_type == .STRING after = 0;
+        name := it.name.name;
+        if name == "T" || name == "args" return -1;
+        if name == "db"     has_db = true;
+        if name == "schema" has_schema = true;
+        if name == "sql"    has_sql = true;
     }
-    return after;
+    for unnamed {
+        if it.kind == .LITERAL && (cast(*Code_Literal) it).value_type == .STRING && (cast(*Code_Literal) it)._string == sql return unnamed.count - it_index - 1;
+    }
+    // Otherwise by the row's type, which comes before the SQL. The schema isn't there if it was baked.
+    first := ifx has_db then 0 else 1;
+    last := ifx has_schema then first else first + 1;
+    for i: first..last {
+        if i >= unnamed.count || last_name(expression_text(unnamed[i])) != last_name(tprint("%", T)) continue;
+        return unnamed.count - i - (ifx has_sql then 1 else 2);
+    }
+    return -1;
+}
+
+// `Row` from `Models.Row`.
+last_name :: (path: string) -> string {
+    at := find_index_from_right(path, #char ".");
+    return slice(path, at + 1, path.count - at - 1);
 }
 
 check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: Code, count_arguments := true) {
@@ -363,7 +383,7 @@ check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: 
         skip_note(reason, loc);
         return;
     }
-    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql) else -1, loc);
+    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql, T) else -1, loc);
     if problem compiler_report(problem, loc);
 }
 
