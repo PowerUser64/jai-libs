@@ -86,8 +86,9 @@ atomic access has a comment with its ordering and the reason; in short (the note
 official compiler on linux-x64. On Jacket they are sequentially consistent, so stronger than anything in the table, and slower: on one x64 machine,
 passing items through the ring one at a time took about four times as long, and in blocks of 256 about a fifth longer.
 `tests/plain_atomics.jai` builds this variant on Jacket and runs the stress checks on it. What ordering the official
-compiler gives these operations isn't known to us, and the library has never run there: if it's weaker than the table
-asks for, the library is wrong there.
+compiler gives these operations isn't known to us: if it's weaker than the table asks for, the library is wrong there.
+All 28 tests that were tried there passed, in December 2026 on linux-x64, with those that pass ten million items between
+threads. That doesn't settle it: a test can miss a wrong order, and x64 orders memory more strictly than arm64.
 
 The pool's free list carries a 32-bit change count beside the head index, so a compare-and-swap can't succeed on a
 list that changed and changed back (ABA). The seqlock stores its value as 8-byte words, each accessed atomically, so
