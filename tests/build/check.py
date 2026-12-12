@@ -929,6 +929,10 @@ nan_equal_to_a_number :: () { expect_equal(not_a_number(), 1.0); } @test
 number_equal_to_a_small_nan :: () { expect_equal(1.0, cast(float32) not_a_number()); } @test
 infinity_near_itself :: () { infinity := 1 / zero; expect_near(infinity, infinity, 1000); } @test
 infinities :: () { infinity := 1 / zero; expect_equal(infinity, infinity); expect_equal(-infinity, -infinity); } @test
+another_float :: () { expect_equal(1.5, 1.25); } @test
+another_float32 :: () { x: float32 = 1.5; expect_equal(x, cast(float32) 1.25); } @test
+nan_in_an_array :: () { expect_equal(float64.[1, not_a_number()], float64.[1, 2]); } @test
+infinity_near_a_number :: () { infinity := 1 / zero; expect_near(infinity, 1, 1000); } @test
 infinity_near_its_negative :: () { infinity := 1 / zero; expect_near(infinity, -infinity, 1000); } @test
 nan_less_than :: () { assert_that(not_a_number(), less_than(1)); } @test
 nan_at_most :: () { assert_that(not_a_number(), at_most(1)); } @test
@@ -989,7 +993,7 @@ FAILED = {
     "leaks_and_skips": "leaked 10 bytes", "leaks_in_a_subtest": "leaked 77 bytes", "checks_that_fail_keep_nothing": "number 1 (the first of 3 failed checks)",
     "hangs_with_children": "timed out after 2 s", "a_cleanup_fails_after_a_skip": "in the cleanup",
     "cleanup_runs_after_require": "stops", "a_cleanup_fails": "in the cleanup", "hangs_though_it_should_fail": "timed out after 1 s", "far": "within 0.1", 
-    "nan_near_a_nan": "within 1000", "near_a_nan": "within 1000", "within_a_nan": "expected 2 within", "negative_nan_near": "within 1000", "nan_equal_to_a_nan": "got", "nan_equal_to_a_number": "expected 1", "number_equal_to_a_small_nan": "got 1", "infinity_near_its_negative": "within 1000", "infinity_near_itself": "within 1000", "nan_less_than": "expected less than 1", "nan_at_most": "expected at most 1", "nan_greater_than": "expected greater than 1", "nan_at_least": "expected at least 1", "at_most_a_nan": "got 1, expected at most", "small_nan_less_than": "expected less than 1", "equal_less_than": "got 1, expected less than 1", "above_at_most": "got 1.5, expected at most 1", "equal_greater_than": "got 1, expected greater than 1", "below_at_least": "got 0.5, expected at least 1",
+    "nan_near_a_nan": "within 1000", "near_a_nan": "within 1000", "within_a_nan": "expected 2 within", "negative_nan_near": "within 1000", "nan_equal_to_a_nan": "got", "nan_equal_to_a_number": "expected 1", "number_equal_to_a_small_nan": "got 1", "infinity_near_its_negative": "within 1000", "infinity_near_itself": "within 1000", "infinity_near_a_number": "expected 1 within", "another_float": "expected 1.25", "another_float32": "expected 1.25", "nan_in_an_array": "got", "nan_less_than": "expected less than 1", "nan_at_most": "expected at most 1", "nan_greater_than": "expected greater than 1", "nan_at_least": "expected at least 1", "at_most_a_nan": "got 1, expected at most", "small_nan_less_than": "expected less than 1", "equal_less_than": "got 1, expected less than 1", "above_at_most": "got 1.5, expected at most 1", "equal_greater_than": "got 1, expected greater than 1", "below_at_least": "got 0.5, expected at least 1",
     "near_nothing": "within 1", "isnt_null": "expected null", "is_null": "expected a pointer",
     "requires_a_pointer": "expected a pointer", "another_text": "got abc, expected abd", "a_longer_text": "expected abcd", "a_longer_array": "got", "a_shorter_array": "got", "another_element": "got",
     "another_member": "got", "another_sign": "got", "almost_the_same_number": "got", "almost_the_same_number_the_other_way": "got", "a_fraction": "got 1, expected 1.5", "a_whole_number_and_a_float": "got 3, expected 3", "a_cleanup_fails_after_a_skip": "in the cleanup",

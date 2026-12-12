@@ -180,7 +180,7 @@ classes_of_many_ranges :: (t: *Test) {
     expect_equal(error_text(error), "no error");
     expect(re.compile_steps > 15 * few, tprint("% steps, and % for a tenth", re.compile_steps, few)); // more than linear
     close(*re);
-    expect(seconds_since_init() - start < 10);
+    assert_that(seconds_since_init() - start, less_than(10));
     re, error = compile_regex(scattered(20_000), .{ max_compile_steps = 10_000_000 });
     expect_equal(error.message, "the pattern takes too much work to compile");
     close(*re);
