@@ -153,7 +153,7 @@ SoLoud at this commit has mistakes in its 3D audio, and plays NaN at full level.
 | **A voice too fast to play**, by its play speed or Doppler, or at no speed | The voice before it was heard once more in its place, or uninitialized memory. From 2048 times the output's sample rate, or with a speed of NaN, the mixer could go on forever | Silent |
 | **NaN and infinity**, from a volume, a position, a source's samples or a filter | Came out at full level | A voice with such a volume is silent, and the others go on. Any other such sample is 0 |
 
-**Your program will sound different** if it uses `play_3d` with a distance model or with velocities. Distant sounds are louder. If you turned a sound up, set a smaller rolloff or negated velocities to make up for the mistakes, take that out. Sources that come nearer faster than `set_3d_sound_speed`, 343 units a second, are now silent, where before it was those that went away: set the speed to suit your units.
+**Changed after e82fd32-1:** your program will sound different if it uses `play_3d` with a distance model or with velocities. Distant sounds are louder: by 6 dB where the model's gain is a half, and by 20 dB where it's a tenth. What comes nearer now rises in pitch, and what goes away falls. If you turned a sound up, set a smaller rolloff or negated velocities to make up for the mistakes, take that out. Sources that come nearer faster than `set_3d_sound_speed`, 343 units a second, are now silent, where before it was those that went away: set the speed to suit your units.
 
 To get the old sound back:
 
@@ -173,7 +173,7 @@ Openmpt needs an external library, so it isn't in the archive. SoLoud's own cust
 
 ## Platforms
 
-Archives for all five platforms are published in this repository's release `soloud-e82fd32-1`, which doesn't have the 3D fixes yet: until the next release, `libs soloud` builds from source, which needs a C++ compiler. The tests and examples ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574.
+Archives for all five platforms are published in this repository's release `soloud-e82fd32-1`. The tests and examples ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574.
 
 ## Maintainers
 
