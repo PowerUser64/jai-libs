@@ -181,6 +181,8 @@ count_of :: (text: string, part: string) -> int {
 
 main :: () {
     args := get_command_line_arguments();
+    // The servers here may write to a client that has given up, which mustn't end the test. `download` runs as it would elsewhere.
+    ignore_broken_pipes(args.count != 4);
     if args.count == 4 {
         // One case. `download` and `fetch_and_unpack` exit with 1 and a message if they fail.
         url, dest := args[2], args[3];
@@ -311,7 +313,9 @@ main :: () {
     SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #foreign kernel32_for_test;
     kernel32_for_test :: #system_library "kernel32";
     set_offline :: () { SetEnvironmentVariableA("JAI_LIBS_OFFLINE", "1"); }
+    ignore_broken_pipes :: (ignore: bool) {}   // no such signal
 } else {
     Posix :: #import "POSIX";
     set_offline :: () { Posix.setenv("JAI_LIBS_OFFLINE", "1", 1); }
+    ignore_broken_pipes :: (ignore: bool) { Posix.signal(Posix.SIGPIPE, ifx ignore then Posix.SIG_IGN else Posix.SIG_DFL); }
 }
