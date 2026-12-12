@@ -1172,7 +1172,8 @@ check_parameter :: (actual: *Type_Info, T: Type, column_member: string, expected
 check_constant :: (value: s64, below_zero: bool, file: string, line: int, character: int, text: string, context_text: string) {
     if value >= 0 || below_zero return;
     place := ifx context_text then tprint("In `%`, ", context_text) else "";
-    compiler_report(file, line, character, tprint("%1`%2` is %3, and SQLite has no integers of 2^63 or more, so a value inside JSON can't be compared with one: what it found would be wrong", place, text, cast,no_check(u64) value));
+    number := cast,no_check(u64) value;
+    compiler_report(file, line, character, tprint("%1`%2` is %3, and SQLite has no integers of 2^63 or more, so a value inside JSON can't be compared with one: what it found would be wrong", place, text, number));
 }
 
 parameter_problem :: (actual: *Type_Info, column: *Model_Column, expected: Value_Class, numeric: bool, nullable_allowed: bool, list: bool, text: string, context_text: string, json: *Type_Info) -> string {
