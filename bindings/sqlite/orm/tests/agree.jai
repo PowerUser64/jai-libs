@@ -405,6 +405,11 @@ enums_with_the_top_bit :: (t: *Test) {
     raw: u64 = 0x8000_0000_0000_0000;
     agree(t, db, rows, #code (it.bits & top) == top);
     agree_as(t, db, rows, #code (it.bits & raw) == raw, #code (it.bits & .TOP) == .TOP);
+    // Between a column of bits and a number, a parameter has its bits too.
+    Counted :: struct @table(counted) { id: s64; @primary_key u: u64; @u64_bits }
+    create_table(db, Counted);
+    insert_id(db, Counted.{u = raw});
+    { n, e := count(db, Counted, #code between(raw, it.u, 0xffff_ffff_ffff_ffff)); expect_equal(n, 1, e.message); }
     // What is made from one is still one, with its bits, and can be null if it says so.
     agree_as(t, db, rows, #code coalesce(it.bits, .A) == .TOP,       #code it.bits == .TOP);
     agree_as(t, db, rows, #code coalesce(it.bits, top) == top,       #code it.bits == .TOP);

@@ -1078,16 +1078,12 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             low := walk(w, args[1].expression);
             high := walk(w, args[2].expression);
             if value.kind == .PARAMETER {
-                // It's bound once, so both ends have to be stored in the same way, and the one that says most about it has the last word.
+                // It's bound once, so both ends have to be stored in the same way, and one that isn't just a number has the last word.
                 if !unify(w, *low, *high, call) return .{kind = .BAD};
                 if holds_bits(*low) != holds_bits(*high) && !low.is_number && !high.is_number {
                     return fail(w, call, tprint("between: `%` would be compared with the bits of one of `%` and `%`, and with the number of the other. Write two comparisons", display_text(value.node), display_text(low.node), display_text(high.node)));
                 }
-                weight :: (o: Operand) -> int {
-                    if o.is_number return 0;
-                    return ifx o.json then 2 else 1;
-                }
-                if weight(low) > weight(high) {
+                if high.is_number {
                     if !unify(w, *value, *high, call) || !unify(w, *value, *low, call) return .{kind = .BAD};
                 } else {
                     if !unify(w, *value, *low, call) || !unify(w, *value, *high, call) return .{kind = .BAD};
