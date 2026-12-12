@@ -17,7 +17,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 
 **Look at a library's [status](#libraries) first:** taglib and shell aren't ready for use, and git2's package can lose files.
 
-- **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler).
+- **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler), and [without Jacket](#with-only-the-official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
 - **All in one program:** the libraries link statically, and all of them together.
 - **Five platforms:** Linux x64 and ARM64, macOS ARM64 and x64, Windows x64.
@@ -55,6 +55,30 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
    It prints `51 bytes -> 29 bytes`.
 
 For the libraries in `libs/`, add `-import_dir jai-libs/libs`. Leave out `ports/` unless you want the GPL port. Your program holds only what it imports.
+
+### With only the official compiler
+
+`build.jai` needs Jacket, so download the compiled part yourself, into the place where `build.jai` would put it. On Linux x64:
+
+```sh
+git clone https://github.com/PowerUser64/jai-libs.git
+```
+
+```sh
+library=zstd
+version=$(grep '^version' jai-libs/bindings/$library/jai-libs.toml | cut -d'"' -f2)
+curl -fL https://github.com/PowerUser64/jai-libs/releases/download/$library-$version/$library-linux-x64.tar.gz | tar -xz -C jai-libs/bindings $library/lib
+```
+
+Save the same `main.jai` beside `jai-libs/`, and compile it with `jai`:
+
+```sh
+jai main.jai -import_dir jai-libs/bindings -exe main && ./main
+```
+
+- **These steps are tested with Jacket in the official compiler's place,** and not with that compiler itself. What works there [differs by library](#official-compiler).
+- **Libraries written in Jai alone** need only the repository: everything in `libs/` and `ports/`, and clap, lv2, vst3 and audio-unit.
+- **If a library needs others,** `needs` in its `jai-libs.toml` names them. Do the same for each that has a compiled part.
 
 Each library's page has an example, its API, and its limits. You can also use a [package](#packages) without cloning, or a [submodule](#the-repository-in-your-project).
 
@@ -233,7 +257,15 @@ Unpack it into a folder, with the packages that it needs, and give that folder t
 git submodule add https://github.com/PowerUser64/jai-libs.git jai-libs
 ```
 
-The submodule's commit fixes each library's version. After a fresh checkout, run `git submodule update --init`.
+The submodule's commit fixes each library's version. `git submodule add` takes the newest, and after a fresh checkout of your project, `git submodule update --init` gets the one that you committed.
+
+| To | Run |
+|---|---|
+| Choose another commit | `git -C jai-libs checkout <commit>` |
+| Update to the newest | `git submodule update --remote jai-libs` |
+| Keep what you chose | `git add jai-libs`, and commit |
+
+After each change of commit, get the compiled parts again, with `libs` below, or as you did [with only the official compiler](#with-only-the-official-compiler). Read the `CHANGELOG.md` of the libraries that you use, if they have one.
 
 ```sh
 jaic jai-libs/build.jai -interp -- <command> [library...] [option...]
