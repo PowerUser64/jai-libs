@@ -1692,7 +1692,7 @@ status :: (repo: Git_Repository, options := Git_Status_Options.{}) -> [..] Git_S
     if options.include_untracked flags |= cast(u32) C.git_status_opt_t.INCLUDE_UNTRACKED;
     if options.recurse_untracked flags |= cast(u32) C.git_status_opt_t.RECURSE_UNTRACKED_DIRS;
     if options.include_ignored flags |= cast(u32) C.git_status_opt_t.INCLUDE_IGNORED;
-    if options.find_renames flags |= cast(u32) C.git_status_opt_t.RENAMES_HEAD_TO_INDEX | cast(u32) C.git_status_opt_t.RENAMES_INDEX_TO_WORKDIR;
+    if options.find_renames flags |= (cast(u32) C.git_status_opt_t.RENAMES_HEAD_TO_INDEX) | (cast(u32) C.git_status_opt_t.RENAMES_INDEX_TO_WORKDIR);
     opts.flags = flags;
     opts.pathspec = to_c(options.paths);
     list: *C.git_status_list;
@@ -4511,8 +4511,8 @@ to_c :: (options: Git_Diff_Options) -> C.git_diff_options {
     opts.interhunk_lines = cast(u32) clamp(options.interhunk_lines, 0, S32_MAX);
     opts.pathspec = to_c(options.paths);
     flags: u32;
-    if options.include_untracked flags |= cast(u32) C.git_diff_option_t.INCLUDE_UNTRACKED | cast(u32) C.git_diff_option_t.RECURSE_UNTRACKED_DIRS;
-    if options.show_untracked_content flags |= cast(u32) C.git_diff_option_t.INCLUDE_UNTRACKED | cast(u32) C.git_diff_option_t.RECURSE_UNTRACKED_DIRS | cast(u32) C.git_diff_option_t.SHOW_UNTRACKED_CONTENT;
+    if options.include_untracked flags |= (cast(u32) C.git_diff_option_t.INCLUDE_UNTRACKED) | (cast(u32) C.git_diff_option_t.RECURSE_UNTRACKED_DIRS);
+    if options.show_untracked_content flags |= (cast(u32) C.git_diff_option_t.INCLUDE_UNTRACKED) | (cast(u32) C.git_diff_option_t.RECURSE_UNTRACKED_DIRS) | (cast(u32) C.git_diff_option_t.SHOW_UNTRACKED_CONTENT);
     if options.ignore_whitespace flags |= cast(u32) C.git_diff_option_t.IGNORE_WHITESPACE;
     if options.reverse flags |= cast(u32) C.git_diff_option_t.REVERSE;
     opts.flags = flags;
@@ -5551,7 +5551,7 @@ scan_tree :: (g: *Write_Guard, tree: *C.git_tree, role: Scan_Role, prefix := "",
             return;
         }
         // A file, a folder, a link or a submodule. libgit2's merges crash on an entry of none of these.
-        kind := cast(u32) C.git_tree_entry_filemode_raw(entry) & 0xf000;
+        kind := (cast(u32) C.git_tree_entry_filemode_raw(entry)) & 0xf000;
         if kind != 0x8000 && kind != 0x4000 && kind != 0xa000 && kind != 0xe000 {
             refuse_bad_name(g, path, "it's neither a file, a folder, a link nor a submodule");
             return;
