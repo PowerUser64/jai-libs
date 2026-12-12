@@ -13,8 +13,8 @@ From an empty folder to a transcribed file, on linux-x64. You need `curl`, `tar`
 1. Get the package and check it:
 
    ```sh
-   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-6/sherpa-onnx-linux-x64.tar.gz
-   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-6/SHA256SUMS
+   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-7/sherpa-onnx-linux-x64.tar.gz
+   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-7/SHA256SUMS
    sha256sum -c --ignore-missing SHA256SUMS
    mkdir -p modules && tar -xzf sherpa-onnx-linux-x64.tar.gz -C modules
    ```
@@ -39,7 +39,7 @@ From an empty folder to a transcribed file, on linux-x64. You need `curl`, `tar`
 
 <!-- official: end -->
 
-On another platform, take its file from [the release](https://github.com/PowerUser64/jai-libs/releases/tag/sherpa-onnx-2.0.3-6) instead: a package holds one platform's archive. On Windows the onnxruntime package has to be in `modules` too (see [ONNX Runtime on Windows](#onnx-runtime-on-windows)), and its download is about 840 MB.
+On another platform, take its file from [the release](https://github.com/PowerUser64/jai-libs/releases/tag/sherpa-onnx-2.0.3-7) instead: a package holds one platform's archive. On Windows the onnxruntime package has to be in `modules` too (see [ONNX Runtime on Windows](#onnx-runtime-on-windows)), and its download is about 840 MB.
 
 The same in your own program:
 
