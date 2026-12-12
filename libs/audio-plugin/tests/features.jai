@@ -1288,8 +1288,7 @@ features_in_vst3 :: (path: string) {
     // The context has a sample rate of its own, which only the seconds come from.
     set_transport(plugin, feature_transport);
     expect(process(plugin, .[input, input], .[left, right]));
-    seconds_off := abs(right[7] - feature_transport.seconds);
-    if !(seconds_off == seconds_off && seconds_off < 1.0e-4) expect(false, tprint("seconds %", right[7]));
+    expect(below(abs(right[7] - feature_transport.seconds), 1.0e-4), tprint("seconds %", right[7]));
     for float64.[not_a_number(0), not_a_number(1), not_a_number(2), not_a_number(3), 2.0e-320, -48000] {
         bad := feature_transport;
         bad.context_rate = it;
