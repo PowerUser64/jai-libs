@@ -1155,6 +1155,7 @@ def against_jacket(folder, found):
 
 def is_running(process):
     if WINDOWS: return f'"{process}"' in subprocess.run(["tasklist", "/FI", f"PID eq {process}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    if sys.platform == "darwin": return subprocess.run(["ps", "-o", "stat=", "-p", str(process)], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")
     try: return Path(f"/proc/{process}/stat").read_text().rpartition(")")[2].split()[0] not in "ZX"
     except OSError: return False
 
@@ -1534,7 +1535,9 @@ def imports():
     refuses("an example that hangs", build("examples", "middle"), "stopped after 2 s, with what it had started")
     if not WINDOWS:
         write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\n#import "Process";\nmain :: () { p: Process; create_process(*p, "sh", "-c", "sleep 6 &", kill_process_if_parent_exits = false); }\n')
-        refuses("an example that ends well and leaves something running that holds its output", build("examples", "middle"), "something it started was still running")
+        ran = build("examples", "middle")
+        if sys.platform == "linux": refuses("an example that ends well and leaves something running", ran, "something it started was still running")
+        else: passes("the same on macOS, where the runner only ends it", ran)
     limit.write_text(text)
     for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
 

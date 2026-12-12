@@ -1,5 +1,5 @@
 # The new build (build_new.jai), while it stands beside build.jai: its own checks, and a few libraries of different kinds on it, with their tests
-# compared with the old build's. Linux and Windows only, as macOS runners are few. The steps use pwsh on Windows, like _binding.yml's: under bash, `link`
+# compared with the old build's. On Linux and Windows, and on macOS only when a commit's message asks for it: tests/build/platforms.py. The steps use pwsh on Windows, like _binding.yml's: under bash, `link`
 # is Git's and not MSVC's.
 #
 # compare.py looks for the DONE line of each run as well as its exit code: see build_new/results.jai.
@@ -12,14 +12,27 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      machines: ${{ steps.choose.outputs.machines }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -I tests/build/platforms.py try
+      - id: choose
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: echo "machines=$(python3 tests/build/platforms.py)" | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-22.04, shell: bash, python: python3}
-          - {os: ubuntu-22.04-arm, shell: bash, python: python3}
-          - {os: windows-2025, shell: pwsh, python: python}
+        include: ${{ fromJSON(needs.plan.outputs.machines) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -47,6 +60,9 @@ jobs:
       - name: llvm-nm on PATH, which the generators need
         if: runner.os == 'Linux'
         run: command -v llvm-nm || sudo ln -s "$(ls /usr/bin/llvm-nm-* /usr/lib/llvm-*/bin/llvm-nm 2>/dev/null | sort -V | tail -1)" /usr/local/bin/llvm-nm
+      - name: The same on macOS, from Xcode
+        if: runner.os == 'macOS'
+        run: command -v llvm-nm || { sudo mkdir -p /usr/local/bin && sudo ln -s "$(xcrun -f llvm-nm)" /usr/local/bin/llvm-nm; }
       - name: Downloads, locks, old builds, and every way a test can end
         if: ${{ !cancelled() }}
         run: ${{ matrix.python }} tests/build/check.py "$(${{ matrix.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check" --net
