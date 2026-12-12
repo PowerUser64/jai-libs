@@ -140,7 +140,7 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | audio-plugin, dsp, midi, realtime, shell, testkit | MIT | |
 | font | MIT; Noto Sans OFL-1.1 | |
 | uniform | MIT; parts translated from RE2 BSD-3-Clause; Lucent notice; Unicode License for its tables | |
-| staffpad-timestretch | **GPL-2.0-or-later**, for the whole program that uses it; PFFFT BSD-style. No other library imports it | |
+| staffpad-timestretch | **GPL-2.0-or-later. This one is different: [read what it asks of a program that uses it](ports/staffpad-timestretch/README.md#license) before you import it**; PFFFT BSD-style. No other library imports it | |
 
 ## Usage
 
