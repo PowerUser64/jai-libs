@@ -812,6 +812,31 @@ an_ape_tag_in_an_mp3_stays_in_step :: (t: *Test) {
     expect(find_bytes(saved, "+004,+004,N") > 0, "mp3gain's item is gone");
 } @test
 
+an_mp3_with_only_an_ape_tag_keeps_all_of_it :: (t: *Test) {
+    push_allocator(temp);
+    data: [..] u8;
+    put_bytes(*data, mp3_audio());
+    put_bytes(*data, ape_tag(.["Title", "Old", "Artist", "Ann", "Composer", "Clara", "MP3GAIN_UNDO", "+004,+004,N"]));
+    file, error := open_tag_memory(data);
+    defer close(*file);
+    require(expect_ok(error));
+    expect_equal(property(file, "ARTIST"), string.["Ann"]);
+    expect_ok(set_title(*file, "New"));
+    expect_ok(save(*file));
+    expect_equal(property(file, "ARTIST"), string.["Ann"]);
+    expect_equal(property(file, "COMPOSER"), string.["Clara"]);
+    saved := bytes(file);
+    frames, end, ok := read_id3v24(t, saved);
+    require(ok);
+    expect(find_frame(frames, "TPE1") != null && find_frame(frames, "TCOM") != null, "not in the ID3v2 tag");
+    for frames expect(find_bytes(it.body, "MP3GAIN") < 0, "mp3gain's item is in the ID3v2 tag too");
+    expect(find_bytes(saved, "+004,+004,N") > 0, "mp3gain's item is gone");
+    c: Contents;
+    require(read_ape_tagged(t, view(saved, end, saved.count - end), *c));
+    expect_equal(c.audio, mp3_audio());
+    expect_equal(texts_named(c, "TITLE"), string.["New"]);
+} @test
+
 dsdiff_has_no_mangled_text :: (t: *Test) {
     push_allocator(temp);
     file, error := open_tag_memory(from_base64(NOISE_DFF));

@@ -117,6 +117,17 @@ int main(int argc, char **argv)
             seen += damage && !problem.empty();
         }
     }
+    // A FLAC, with an ID3v2 tag and zeros before it, whose audio isn't what it was
+    {
+        std::string data = std::string("ID3\x04\0\0\0\0\0\x0a", 10) + std::string(10 + 3000, '\0') + "fLaC";
+        data += std::string("\x80\0\0\x22", 4) + std::string(34, '\1') + std::string(500, '\xAB');
+        EditStream stream(data.data(), data.size());
+        Compared same{{&stream, true}, {&stream, false}, Kept(&stream)};
+        if (!check_flac(same).empty()) wrong("FLAC", "something wrong with the file as it is");
+        stream.seek((offset_t) data.size() - 100);
+        stream.writeBlock(ByteVector(1, 'x'));
+        if (check_flac({{&stream, true}, {&stream, false}, Kept(&stream)}).empty()) wrong("FLAC", "a changed byte behind tags and zeros wasn't seen");
+    }
     // A size that means "unknown" in an element that has been written anew
     {
         std::string data = load(source, "OPUS_MKA");

@@ -274,12 +274,30 @@ void fill_from_id3v1(Tag *main, const Tag *old)
     if (!has.contains("TRACKNUMBER") && old->track()) main->setTrack(old->track());
 }
 
+// The same for an MP3 whose only tag but ID3v1 is APE. Once it had an ID3v2 tag with a new title, nothing would show the
+// artist in the APE tag any more. mp3gain's items are for the APE tag alone.
+void fill_from_ape(MPEG::File *file)
+{
+    if (file->hasID3v2Tag() || !file->hasAPETag()) return;
+    PropertyMap all = file->APETag()->properties();
+    for (const auto &entry : file->APETag()->properties())
+        if (entry.first.startsWith("MP3GAIN_")) all.erase(entry.first);
+    all.removeEmpty();
+    ID3v2::Tag *main = file->ID3v2Tag(true);
+    main->setProperties(all);
+    const List<VariantMap> pictures = file->APETag()->complexProperties("PICTURE");
+    if (!pictures.isEmpty()) main->setComplexProperties("PICTURE", pictures);
+}
+
 // Has every file have its format's main tag, with all that's in the file.
 FileRef *with_main_tag(FileRef *ref)
 {
     File *file = ref->file();
     if (!file || !file->isValid()) return ref;
-    if (auto *f = dynamic_cast<MPEG::File *>(file)) fill_from_id3v1(f->ID3v2Tag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
+    if (auto *f = dynamic_cast<MPEG::File *>(file)) {
+        fill_from_ape(f);
+        fill_from_id3v1(f->ID3v2Tag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
+    }
     if (auto *f = dynamic_cast<TrueAudio::File *>(file)) fill_from_id3v1(f->ID3v2Tag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
     if (auto *f = dynamic_cast<APE::File *>(file)) fill_from_id3v1(f->APETag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);
     if (auto *f = dynamic_cast<MPC::File *>(file)) fill_from_id3v1(f->APETag(true), f->hasID3v1Tag() ? f->ID3v1Tag() : nullptr);

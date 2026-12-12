@@ -517,6 +517,7 @@ int64_t id3v2_size(const View &v, int64_t at)
 }
 
 struct FlacShape {
+    int64_t start = -1;
     int64_t audio = -1;
     std::vector<ByteVector> blocks; // Those that TagLib has no business with, with their type first
 };
@@ -524,8 +525,14 @@ struct FlacShape {
 FlacShape flac_shape(const View &v)
 {
     FlacShape f;
+    // Behind a tag, as TagLib looks for it: more tags, zeros or something else may come first.
     int64_t at = id3v2_size(v, 0);
-    if (!v.is(at, "fLaC")) return f;
+    while (!v.is(at, "fLaC")) {
+        int found = v.read(at, 1 << 20).find("fLaC");
+        if (found < 0 && at + (1 << 20) >= v.length()) return f;
+        at += found < 0 ? (1 << 20) - 3 : found;
+    }
+    f.start = at;
     for (at += 4;;) {
         ByteVector head = v.read(at, 4);
         if (head.size() < 4) return f;
@@ -547,6 +554,8 @@ std::string check_flac(const Compared &c)
     int64_t end = c.was.length();
     if (end - was.audio >= 128 && c.was.is(end - 128, "TAG")) end -= 128;
     if (end > was.audio && c.kept.whole(was.audio, end - was.audio) != now.audio) return AUDIO_LOST;
+    int64_t tag = id3v2_size(c.was, 0);
+    if (was.start > tag && c.kept.whole(tag, was.start - tag) < 0) return BROKEN;
     return was.blocks == now.blocks ? "" : BROKEN;
 }
 
