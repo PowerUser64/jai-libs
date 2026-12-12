@@ -33,7 +33,7 @@ first_program :: (lib: string) -> string {
         case "font"; return "hello";
         case "midi"; return "hello";
         case "realtime"; return "hello";
-        case "shell"; return "find_large_files";
+        case "shell"; return "log_grep";
         case "testkit"; return "hello";
         case "uniform"; return "hello";
         case "staffpad-timestretch"; return "hello";

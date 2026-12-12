@@ -66,7 +66,8 @@ Transaction_Block :: struct {
 // See [transaction].
 for_expansion :: (block: Transaction_Block, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
     #assert flags == 0 "sqlite/orm: transaction() is not a loop you can reverse or take by pointer";
-    #run check_transaction_body(body);
+    #if #exists(BUILD_OS) #run check_transaction_body(body);
+    else                  #run say_transactions_are_unchecked();    // That compiler doesn't say what the names in the body are.
     db := block.db;
     block.error.* = .{};
     nested := in_transaction(db);

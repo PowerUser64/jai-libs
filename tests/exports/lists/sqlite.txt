@@ -101,7 +101,6 @@ Orm_Neighbor
 Orm_Nullable
 Orm_Partial
 Orm_Sort_Direction
-Plan_Allow
 Plan_Step
 Plan_Step_Kind
 Schema_Plan
@@ -120,6 +119,7 @@ clear_statement_cache
 close
 column_list
 configure
+contains_text
 count
 count_dynamic
 count_statements
