@@ -55,7 +55,7 @@ A plan is for the schema it was made from. If that has changed since, `apply_pla
 
 Everything else goes into a migration that you've read. `plan_as_sql` has the statements for a renamed or dropped column and a changed index. SQLite itself changes the indexes, triggers and views that name a renamed column, and refuses to drop one that they use.
 
-It compares what SQLite stores, not what your program means by it. A `u8` that was an `s64`, seconds that become milliseconds, or an enum whose numbers are given out anew are no change to it. Nor is an integer that becomes a `bool`: 5 reads as true then, and `it.on == true` doesn't find it. It doesn't change or drop a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](CHANGELOG.md#the-orm).
+It compares what SQLite stores, not what your program means by it. A `u8` that was an `s64`, seconds that become milliseconds, or an enum whose numbers are given out anew are no change to it. Nor is an integer that becomes a `bool`: 5 reads as true then, and `it.on == true` doesn't find it. Nor is a `string` that becomes a `@json` string: `check_schema` passes, and the old rows can't be read, as their text has no quotes. `UPDATE t SET c = json_quote(c)` in a migration puts them there. It doesn't change or drop a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](CHANGELOG.md#the-orm).
 
 ## Making a table again
 

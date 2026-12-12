@@ -8,6 +8,8 @@ Only what can break a program or matters for your data, newest first. Versions a
 
 `use_context_logger` is `use_sqlite_context_logger`. In the raw module, `STATIC` and `TRANSIENT` are procedures, so `C.TRANSIENT` is `C.TRANSIENT()`: they were constants, which the official compiler doesn't take. `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C.
 
+`failed_constraint(err)` is `.FOREIGN_KEY` where `ON DELETE RESTRICT` or `ON UPDATE RESTRICT` refuses something. It was `.TRIGGER`, as SQLite does those by a trigger of its own.
+
 ### The ORM
 
 **Don't use the ORM of 3.54.1-1 for data you can't lose.** Some of what follows makes a build stop, some changes what a program finds or stores, and some says how to find rows that were stored or deleted wrongly.
