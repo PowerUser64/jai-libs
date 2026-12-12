@@ -106,6 +106,6 @@ jaic tools/generate.jai -interp     # regenerate c/module.jai from the header
 jaic tools/make_shared.jai -interp  # the .so for compile-time use, on Linux
 ```
 
-On Windows, run them from a Visual Studio developer prompt. The `blake3` GitHub workflow builds an archive for any platform that has no published one, before testing. To publish, run the `publish-prebuilts` workflow with `lib=blake3`: it builds the archives on all five platforms and runs the tests and examples against them before anything is released.
+On Windows, run them from a Visual Studio developer prompt. The `blake3` GitHub workflow builds an archive for any platform that has no published one, before testing. To publish, run the `publish-prebuilts` workflow with `lib=blake3`, the version and `mode=release`: it builds the archives on all five platforms and runs the tests and examples against them before anything is released.
 
 BLAKE3 itself is CC0, Apache-2.0 or Apache-2.0 with LLVM exception, at your option.
