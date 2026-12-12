@@ -87,7 +87,7 @@ Bindings, in [bindings/](bindings/):
 | [onnxruntime](bindings/onnxruntime/) | 🟢 | - | ONNX Runtime (CPU): running ONNX models |
 | [opus](bindings/opus/) | 🟢 | - | Opus codec, with opusfile and libogg for `.opus` files |
 | [rnnoise](bindings/rnnoise/) | 🟢 | - | RNNoise noise suppression for voice |
-| [sherpa-onnx](bindings/sherpa-onnx/) | 🟡 | Streaming, text to speech and keywords [are untested outside Linux](bindings/sherpa-onnx/README.md#what-has-been-run). CI has no tests with models. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
+| [sherpa-onnx](bindings/sherpa-onnx/) | 🟢 | Int8 models [can lose words on some computers](bindings/sherpa-onnx/README.md#int8-models). Packages up to 2.0.3-8 prefer them, and the code here doesn't. Only [some kinds of model](bindings/sherpa-onnx/README.md#configs) are tested. | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
 | [sodium](bindings/sodium/) | 🟢 | - | libsodium encryption, signatures, key exchange and password hashing |
 | [soloud](bindings/soloud/) | 🟡 | 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). Both are SoLoud's own bugs. | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | - | libsoxr sample-rate conversion |
@@ -156,7 +156,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
 | [shell](libs/shell/) | ❔ | Untested. |
-| [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it. Text to speech, keywords and speaker identification compile, and are untested. |
+| [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models, which aren't the default here. Text to speech, keywords and speaker identification compile, and are untested. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The package is too old. |
