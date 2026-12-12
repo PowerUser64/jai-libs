@@ -129,6 +129,7 @@ env_or :: (name: string, fallback: string) -> string {
 // ```
 load_floats :: (path: string, $T: Type) -> [] T, ok: bool {
     #assert(T == float32 || T == float64) "load_floats reads float32 or float64";
+    if is_directory(path) return .[], false;   // reading one gives no bytes, and no error, on Linux
     data, found := read_entire_file(path, log_errors = false,, temp);
     if !found || data.count % size_of(T) != 0 return .[], false;
     values := NewArray(data.count / size_of(T), T);
@@ -153,6 +154,7 @@ save_floats :: (path: string, values: [] $T) -> bool {
 // ```
 load_npy :: (path: string, $T: Type) -> values: [] T, shape: [] s64, error: string {
     #assert(T == float32 || T == float64) "load_npy reads into float32 or float64";
+    if is_directory(path) return .[], .[], tprint("can't read %, which is a folder", path);
     data, found := read_entire_file(path, log_errors = false,, temp);
     if !found return .[], .[], tprint("can't read %", path);
     values, shape, error := parse_npy(cast([] u8) data, T);
@@ -189,7 +191,9 @@ parse_npy :: (bytes: [] u8, $T: Type) -> values: [] T, shape: [] s64, error: str
     if dict_value(header, "fortran_order") != "False" return .[], .[], "the .npy is in Fortran order";
 
     shape_text := dict_value(header, "shape");
-    if shape_text.count < 2 || shape_text[0] != #char "(" return .[], .[], "the .npy has no shape";
+    if !shape_text return .[], .[], "the .npy has no shape";
+    unclear := tprint("can't read the .npy shape %", shape_text);
+    if shape_text.count < 2 || shape_text[0] != #char "(" || shape_text[shape_text.count - 1] != #char ")" return .[], .[], unclear;
 
     dims: [..] s64;
     dims.allocator = temp;
@@ -199,12 +203,14 @@ parse_npy :: (bytes: [] u8, $T: Type) -> values: [] T, shape: [] s64, error: str
         if !rest break;
         number_end := 0;
         while number_end < rest.count && rest[number_end] >= #char "0" && rest[number_end] <= #char "9" number_end += 1;
-        if number_end == 0 return .[], .[], tprint("can't read the .npy shape %", shape_text);
+        if number_end == 0 return .[], .[], unclear;
         value, ok := string_to_int(string.{ number_end, rest.data }, 10, s64);
-        if !ok return .[], .[], tprint("can't read the .npy shape %", shape_text);
+        if !ok return .[], .[], unclear;
         array_add(*dims, value);
         rest = trim(string.{ rest.count - number_end, rest.data + number_end });
+        // A comma comes between two, and after one alone, as in Python.
         if rest && rest[0] == #char "," rest = string.{ rest.count - 1, rest.data + 1 };
+        else if rest || dims.count == 1 return .[], .[], unclear;
     }
 
     total := 1;
@@ -247,16 +253,18 @@ little_endian :: (bytes: [] u8, at: s64, count: s64) -> s64 {
 
 // The text after `'key':` in a NumPy header dict, up to the next top-level comma or the closing brace, trimmed.
 dict_value :: (header: string, key: string) -> string {
-    needle := tprint("'%':", key);
+    needle := tprint("'%'", key);
     at := find_index_from_left(header, needle);
     if at < 0 return "";
-    rest := string.{ header.count - at - needle.count, header.data + at + needle.count };
+    rest := trim(string.{ header.count - at - needle.count, header.data + at + needle.count });
+    if !rest || rest[0] != #char ":" return "";
+    rest = string.{ rest.count - 1, rest.data + 1 };
     depth := 0;
     end := 0;
     while end < rest.count {
         c := rest[end];
         if c == #char "(" depth += 1;
-        else if c == #char ")" { depth -= 1; if depth == 0 { end += 1; break; } }
+        else if c == #char ")" depth -= 1;
         else if depth == 0 && (c == #char "," || c == #char "}") break;
         end += 1;
     }

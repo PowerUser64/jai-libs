@@ -191,6 +191,9 @@ min_or_nan :: (a: $T, b: T) -> T {
 // expect_close(0.1 + 0.2, 0.3, .{ ulps = 1 });
 // ```
 //
+// Two plain numbers are taken as `float32`, where 16777217 and 16777216 are equal: give one of them a type if such a
+// difference matters. It's the same for [is_close] and [require_close].
+//
 // - message: said first on failure, such as which case of a loop failed.
 expect_close :: (got: float64, want: float64, tolerance: Testkit_Tolerance, message := "", loc := #caller_location) -> bool {
     if element_close(got, want, tolerance) return true;

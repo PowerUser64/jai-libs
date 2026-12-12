@@ -47,7 +47,7 @@ levels_of_a_sine :: (t: *Test) {
     expect_close(signal_rms_db(y), 20 * log(0.5 / sqrt(cast(float64) 2)) / log(cast(float64) 10), .{ absolute = 1.0e-10 });
     expect_close(signal_peak_db(y), -6.020599913279624, .{ absolute = 1.0e-10 });
 
-    expect_equal(signal_rms(float32.[]), 0.0);
+    expect(is_a_nan(signal_rms(float32.[])), "no samples have no level");
     expect_equal(signal_peak(s16.[3, -7, 5]), 7.0);
     expect_close(level_db(10), 20, .{ absolute = 1.0e-12 });
     expect_close(level_db(1), 0, .{ absolute = 1.0e-15 });
@@ -140,6 +140,45 @@ snr_of_a_known_error :: (t: *Test) {
     expect_close(signal_snr_db(got, reference), 40, .{ absolute = 1.0e-9 });
     expect_equal(signal_snr_db(reference, reference), FLOAT64_INFINITY);
     expect_equal(signal_snr_db(float32.[1], float32.[0]), -FLOAT64_INFINITY);
+} @test
+
+silence_has_no_frequency :: (t: *Test) {
+    x: [4800] float64;
+    for level: float64.[0, 0.1, -3, 1.0e200] for range: 0..1 {
+        for * x it.* = level;
+        frequency, amplitude := signal_dominant_frequency(x, RATE, low = ifx range then cast(float64) 990 else 0, high = ifx range then cast(float64) 1010 else -1);
+        expect_equal(frequency, 0.0, tprint("a constant %", level));
+        expect_equal(amplitude, 0.0, tprint("a constant %", level));
+    }
+    // A quiet tone beside a large constant is still one.
+    quiet := tone(4800, 1000, 1.0e-6, offset = 1);
+    frequency, amplitude := signal_dominant_frequency(quiet, RATE);
+    expect_close(frequency, 1000, .{ absolute = 0.01 });
+    expect_close(amplitude, 1.0e-6, .{ relative = 0.002 });
+} @test
+
+very_loud_and_very_quiet_tones :: (t: *Test) {
+    // Their squares are too large or too small for a float64.
+    for level: float64.[1.0e160, 1.0e300, 1.0e-170, 1.0e-300] {
+        frequency, amplitude := signal_dominant_frequency(tone(4800, 1000, level, phase = 1), RATE);
+        expect_close(frequency, 1000, .{ absolute = 0.01 }, tprint("level %", level));
+        expect_close(amplitude, level, .{ relative = 0.002 }, tprint("level %", level));
+    }
+    loud := float64.[1.0e160, -1.0e160];
+    near := float64.[1.0e160, -0.9e160];
+    expect(is_a_nan(signal_snr_db(float64.[1.0e200, 1], float64.[1.0e200, 2])), "an energy that's too large");
+    expect(is_a_nan(signal_snr_db(near, loud)), "two of them");
+    expect_equal(signal_snr_db(loud, loud), FLOAT64_INFINITY);
+} @test
+
+a_nan_outside_the_middle_counts_too :: (t: *Test) {
+    // More samples than the 8192 that are looked at.
+    for at: s64.[5, 24000, 47999] for bad: float64.[no_level / no_level, FLOAT64_INFINITY] {
+        x := tone(48000, 1000, 1);
+        x[at] = bad;
+        frequency, amplitude := signal_dominant_frequency(x, RATE);
+        expect(is_a_nan(frequency) && is_a_nan(amplitude), tprint("% at %", bad, at));
+    }
 } @test
 
 // By its bits: a comparison that's wrong with a NaN can't say so.

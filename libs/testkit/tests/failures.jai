@@ -129,6 +129,34 @@ slices_of_another_length :: (t: *Test) {
     fail(t, tprint("refused_%_of_%", c.refused, c.asked));
 } @test @should_fail("refused_16_of_16")
 
+a_folder_is_no_golden :: (t: *Test) {
+    folder := tprint("%/folder", test_dir(t));
+    assert(make_directory_if_it_does_not_exist(folder));
+    c: Count;
+    for string.[folder, tprint("%/", folder), ""] {   // an empty name is the folder of this file
+        ask(*c, expect_golden_text(it, ""), tprint("no text, and the folder \"%\"", it));
+        ask(*c, expect_golden_bytes(it, u8.[]), tprint("no bytes, and the folder \"%\"", it));
+        ask(*c, expect_golden_floats(it, float32.[], LOOSE), tprint("no floats, and the folder \"%\"", it));
+    }
+    fail(t, tprint("refused_%_of_%", c.refused, c.asked));
+} @test @should_fail("refused_9_of_9")
+
+measurements_of_nothing :: (t: *Test) {
+    c: Count;
+    none: [] float64;
+    for float64.[signal_rms(none), signal_rms_db(none), signal_peak(none), signal_peak_db(none), signal_dc_offset(none), signal_snr_db(none, none), ns_per_item(1000, 0)] {
+        ask(*c, assert_that(it, at_least(-1.0e300)), tprint("at least, number %", it_index));
+        ask(*c, assert_that(it, at_most(1.0e300)), tprint("at most, number %", it_index));
+    }
+    silence: [4800] float64;
+    for * level: float64.[0, 0.1, -3] {
+        for * silence it.* = level.*;
+        ask(*c, expect_close(signal_dominant_frequency(silence, 48000, 990, 1010), 1000, .{ absolute = 20 }), tprint("a constant %, with a range", level.*));
+        ask(*c, expect_close(signal_dominant_frequency(silence, 48000), 20, .{ absolute = 19 }), tprint("a constant %", level.*));
+    }
+    fail(t, tprint("refused_%_of_%", c.refused, c.asked));
+} @test @should_fail("refused_20_of_20")
+
 stored_floats_that_are_close_to_nothing :: (t: *Test) {
     c: Count;
     nan := stored(t, "\0\0\xc0\x7f", "nan");
