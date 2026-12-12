@@ -8,6 +8,7 @@
 //
 //     a < b, and <=, > and >=   true with a NaN as a value or an argument, beside && and ||, and under `!`. Right as the whole condition of an if, while or ifx. So `expect(error < 0.01)`
 //                               can't fail with a NaN, and `assert_that(error, less_than(0.01))` can. Right too: `x == x && x < 1`, and `x == x && abs(x - 2) < 1`.
+//                               Each number needs its own: `!(x == x) || x > y` is true if only y is a NaN (round 13), and so is `x == x && x < y`.
 //     a == b                    true with a NaN as a whole condition. Right as a value or an argument, and as `!(a == b)`.
 //     a != b                    false with a NaN as a value or an argument, and beside && and ||, in a condition too (round 12). Right as a whole condition. Write `!(a == b)` elsewhere.
 //                               **Looked for in the libraries' own code too,** and in the examples that are one file: there a NaN would be taken for the number it's compared with.

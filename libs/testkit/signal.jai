@@ -47,7 +47,7 @@ signal_rms :: (x: [] $T) -> float64 {
     if !x.count return 0;
     sum: float64;
     for x sum += cast(float64) it * cast(float64) it;
-    if is_nan(sum) return sum;      // before sqrt: it isn't known what that gives for a NaN on the official compiler
+    if is_nan(sum) return sum;
     return sqrt(sum / cast(float64) x.count);
 } @UseResult
 
