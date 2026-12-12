@@ -38,14 +38,10 @@ test_library :: (l: Library) {
     not_yet(tprint("examples in the doc comments of %", l.name), "only `jacket test` compiles and runs those", 0);
 }
 
-// The library's folder, and those of modules inside it that have tests of their own, such as bindings/sqlite/orm.
+// The folders of a library's modules that have tests. The library's own first.
 folders_with_tests :: (l: Library) -> [..] string {
     folders: [..] string;
-    array_add(*folders, l.folder);
-    for folders_in(from_anywhere(l.folder)) {
-        inside := tprint("%/%", l.folder, it);
-        if file_exists(from_anywhere(tprint("%/module.jai", inside))) && file_exists(from_anywhere(tprint("%/tests", inside))) array_add(*folders, copy_string(inside));
-    }
+    for module_folders(l) if it == l.folder || file_exists(from_anywhere(tprint("%/tests", it))) array_add(*folders, it);
     return folders;
 }
 
@@ -118,7 +114,7 @@ call_of :: (t: Found_Test) -> string {
 // Returns how many tests it found.
 test_folder :: (l: Library, folder: string) -> int {
     what := tprint("tests of %", folder);
-    prefix := ifx folder == l.folder then l.name else tprint("%/%", l.name, file_name_of(folder));
+    prefix := name_of_module(l, folder);
     files := test_files_in(folder);
     others := files.must_not_compile.count + files.must_warn.count;
     if others print("note  % programs in %/tests are for `rejections`\n", others, folder);

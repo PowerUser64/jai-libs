@@ -40,7 +40,7 @@ def new_build(command, library):
     return lines, took
 
 def key(library, name):
-    """The old runner says orm::name, and the new one sqlite/orm.name."""
+    """The old runner says orm::name and json::name, and the new one sqlite/orm.name and sqlite/orm/json.name."""
     root, _, rest = name.rpartition("::")
     return ("" if root in ("", library) else root, rest)
 
@@ -78,7 +78,7 @@ def rejections(library, folder):
 def program_key(library, folder, path):
     """bindings/sqlite/orm/tests/a/b is orm's a/b."""
     root, _, rest = path.removeprefix(str(folder.relative_to(REPO).as_posix())).partition("/tests/")
-    return root.strip("/"), rest
+    return root.strip("/").rpartition("/")[2], rest
 
 def compare(library):
     for command in ("libs", "imports", "examples"): new_build(command, library)
@@ -86,7 +86,7 @@ def compare(library):
     new = {}
     for line in lines:
         m = re.match(r"(PASS|FAIL|SKIP|LATER) test ([\w/-]+)\.(\w+)", line)
-        if m: new[m[2].partition("/")[2], m[3]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped", "LATER": "later"}[m[1]]
+        if m: new[m[2].partition("/")[2].rpartition("/")[2], m[3]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped", "LATER": "later"}[m[1]]
     folder = next(REPO / group / library for group in ("bindings", "libs", "ports") if (REPO / group / library).is_dir())
     for line in lines:
         m = re.match(r"(PASS|FAIL|SKIP) program (\S+)\.jai(:|$)", line)

@@ -3,6 +3,6 @@ archive = "sqlite3"
 run = ["hello", "notes", "orm", "vectors"]
 compile = ["orm_tracker/main"]
 shared = ["linux-x64"]
-version = "3.54.1-2"
+version = "3.54.1-1"
 license = "Public domain, BSL-1.0"
 license_files = ["vendor/licenses/sqlite-public-domain.txt", "vendor/licenses/drachennest-BSL-1.0.txt", "vendor/licenses/fast_float-BSL-1.0.txt"]

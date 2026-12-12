@@ -63,7 +63,8 @@ a_patch_gives_each_hunk_and_line :: (t: *Test) {
         expect_equal(h.line_count, 6);
         seen += 1;
         for l: lines(patch, it_index) {
-            print_to_builder(*text, "%|%|%|%", cast(string) .[cast(u8) l.origin], l.old_line, l.new_line, l.content);
+            origin := cast(u8) l.origin;
+            print_to_builder(*text, "%|%|%|%", to_string(*origin, 1), l.old_line, l.new_line, l.content);
         }
     }
     expect_equal(seen, 2);
@@ -1129,7 +1130,7 @@ start_refusing_server :: (server: *Refusing_Server) {
     assert(server.listener != Socket.INVALID_SOCKET);
     assert(Socket.bind(server.listener, "127.0.0.1", 0) == 0);
     assert(Socket.listen(server.listener, 8) == 0);
-    length: Socket.socklen_t = size_of(Socket.sockaddr_in);
+    length := cast(Socket.socklen_t) size_of(Socket.sockaddr_in);
     assert(Socket.getsockname(server.listener, cast(*Socket.sockaddr) *server.address, *length) == 0);
     server.port = cast(int) Socket.ntohs(server.address.sin_port);
     server.thread.data = server;
@@ -1140,7 +1141,7 @@ start_refusing_server :: (server: *Refusing_Server) {
 stop_refusing_server :: (server: *Refusing_Server) {
     client := Socket.socket(Socket.AF_INET, .SOCK_STREAM, .TCP);
     defer Socket.close_and_reset(*client);
-    Socket.connect(client, cast(*Socket.sockaddr) *server.address, size_of(Socket.sockaddr_in));
+    Socket.connect(client, cast(*Socket.sockaddr) *server.address, cast(Socket.socklen_t) size_of(Socket.sockaddr_in));
     Socket.send(client, "STOP".data, 4, cast(Socket.MSG) 0);
     Thread.thread_is_done(*server.thread, -1);
     Thread.thread_deinit(*server.thread);
@@ -2821,7 +2822,10 @@ every_raw_writer_is_guarded :: (t: *Test) {
             takes_proof := contains(lines[procedure], "(proof: Guard_Passed,") || contains(lines[procedure], "(proof: *Guard_Passed,") || contains(lines[procedure], "(cloning: *Submodule_Clone,");
             expect(begins_with(lines[procedure], "raw_") && takes_proof,
                 tprint("module.jai:%: % isn't in a raw_ procedure taking a proof", line_index + 1, writer));
-            expect(contains(lines[line_index - 1], "if !proof.passed return GUARD_REFUSED;"), tprint("module.jai:%: % doesn't check its proof", line_index + 1, writer));
+            // Right before it, but for looking at recent files first.
+            check := line_index - 1;
+            if contains(lines[check], "look_before_stash(repo);") check -= 1;
+            expect(contains(lines[check], "if !proof.passed return GUARD_REFUSED;"), tprint("module.jai:%: % doesn't check its proof", line_index + 1, writer));
         }
     }
     expect(found >= 14, tprint("found only % raw writers: has the module changed?", found));
