@@ -3,7 +3,7 @@
 An audio plugin that compiles a [Faust](https://faust.grame.fr) program when the host loads it, as CLAP, VST3 and, on macOS, Audio Unit. Put your `FaustJit.dsp` beside the plugin, and its sliders and buttons become the plugin's parameters. Without one, it uses [the one that's built in](FaustJit.dsp): a soft drive, a tone control and a level. It's an example of [audio-plugin](../../README.md), with libfaust and LLVM from [faust](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/faust).
 
 - **Read [the license part](#license-read-this-before-giving-a-build-to-anyone) before you give a build to anyone.**
-- **Nobody has tried it in a DAW yet.** It passes the formats' validators in CI. [What to try](TESTING_IN_A_DAW.md) is a list for those who'd like to.
+- **It's untested in DAWs.** It passes the formats' validators in CI. [What to try](TESTING_IN_A_DAW.md) is a list for those who'd like to.
 - **It's large:** 58 to 81 MiB for each format. If the program is fixed, [faust_lowpass](../faust_lowpass/lowpass.jai) compiles it when the plugin is built, and has about 1 MB.
 
 ## Build
@@ -75,4 +75,4 @@ The source here is under the [MIT License](https://github.com/PowerUser64/jai-li
 
 You may not forbid them to reverse engineer it for debugging such changes.
 
-That's why this is an example, and **we don't share a built copy of it for now.** Faust's source is on the same release of this repository as the compiled library, as `faust-<version>-source.tar.gz`. This is a summary, and not legal advice.
+That's why this is an example to build yourself, and **there's no built copy to download.** Faust's source is on the same release of this repository as the compiled library, as `faust-<version>-source.tar.gz`. This is a summary, and not legal advice.

@@ -1,6 +1,6 @@
 # git2: where `apply` differs from `git apply`
 
-`apply(repo, diff, .INDEX, .{only_hunks})` applies a diff or a parsed patch to the working tree (`.WORKDIR`), the index (`.INDEX`) or both (`.BOTH`). For everything else, see [README.md](README.md). **The published version, 1.9.7-3, can lose files here:** see [CHANGELOG.md](CHANGELOG.md#after-197-3-lost-files-and-edits). This page is about the code after it.
+`apply(repo, diff, .INDEX, .{only_hunks})` applies a diff or a parsed patch to the working tree (`.WORKDIR`), the index (`.INDEX`) or both (`.BOTH`). For everything else, see [README.md](README.md). **Versions up to 1.9.7-3 can lose files here:** see [CHANGELOG.md](CHANGELOG.md#after-197-3-lost-files-and-edits). This page is about the code after that.
 
 - **Hunks** that you choose with `only_hunks` count through the whole diff, a deleted file's too. Only files with a chosen hunk change.
 - **A deletion** needs the file to be what the patch removes.

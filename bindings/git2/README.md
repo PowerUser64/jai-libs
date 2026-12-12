@@ -4,7 +4,7 @@ Git from Jai, through [libgit2](https://libgit2.org) 1.9.7: create, open and clo
 
 **Read these three before you use it on files that matter:**
 
-- **[The published version, 1.9.7-3, can lose files](#what-can-lose-files).** Most of it is fixed here, for the next one.
+- **[Versions up to 1.9.7-3 can lose files](#what-can-lose-files), and a few ways are still open.**
 - **[Don't let somebody you don't trust change a working tree](#security) during these calls,** and don't call the raw C API on one. libgit2 can follow a symbolic link and write or delete outside the repository.
 - **[`apply` isn't quite `git apply`](APPLY.md).**
 
@@ -16,7 +16,7 @@ Git from Jai, through [libgit2](https://libgit2.org) 1.9.7: create, open and clo
 
 ## What can lose files
 
-The published version, 1.9.7-3, can lose files, in `apply` and `stash_save`, without an error. If you use those, update when a newer one is out. **[CHANGELOG.md](CHANGELOG.md#after-197-3-lost-files-and-edits) lists how, and what changes for your code.** All of that is fixed here, for the next release.
+**Versions up to 1.9.7-3 can lose files, in `apply` and `stash_save`, without an error. If you use one of those, update to a later one, or to the code in this repository.** [CHANGELOG.md](CHANGELOG.md#after-197-3-lost-files-and-edits) lists how, and what changes for your code. All of that is fixed after 1.9.7-3.
 
 Still open:
 
