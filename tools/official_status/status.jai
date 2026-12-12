@@ -35,7 +35,7 @@ Fields :: [..] string;
 root: string;
 libraries: [..] *Library;
 facts, rounds: [..] Fields;
-who_used: [..] bool;
+who_used, since_used: [..] bool;
 failures: int;
 
 fail :: (format: string, args: ..Any) { print("FAIL "); print(format, ..args); print("\n"); failures += 1; }
@@ -47,6 +47,7 @@ make_page :: (write: bool) {
     facts = read_fields("facts.txt");
     rounds = read_fields("rounds.txt");
     array_resize(*who_used, facts.count);
+    array_resize(*since_used, rounds.count);
     for kind: string.["bindings", "libs", "ports"] {
         names: [..] string;
         visit_files(tprint("%/%", root, kind), false, *names, (info: *File_Visit_Info, names: *[..] string) {
@@ -67,6 +68,7 @@ make_page :: (write: bool) {
 
     path := tprint("%/docs/OFFICIAL_STATUS.md", root);
     page := page_text();
+    for rounds if it[0] == "since" && !since_used[it_index] fail("rounds.txt: the line about % says what differs from the round in code that isn't there any more", it[1]);
     if write {
         if !write_entire_file(path, page) fail("can't write %", path);
     } else {
@@ -143,14 +145,14 @@ read_fields :: (name: string) -> [..] Fields {
     for split(replace(text, "\r\n", "\n"), "\n") if it.count && it[0] != #char "#" {
         fields: Fields;
         for split(it, "\t") array_add(*fields, it);
-        wanted := ifx fields[0] == "fact" then 7 else ifx fields[0] == "who" then 4 else ifx fields[0] == "round" then 11 else 0;
+        wanted := ifx fields[0] == "fact" then 7 else ifx fields[0] == "who" then 4 else ifx fields[0] == "round" then 13 else ifx fields[0] == "since" then 4 else 0;
         if fields.count != wanted fail("%: % fields, not %: %", name, fields.count, wanted, it);
         else array_add(*result, fields);
     }
     return result;
 }
 
-// The .jai files that users import: names and contents, whatever the line ends.
+// The .jai files that users import: names and contents, whatever the line ends. Lines that are only a comment, empty lines and the message about a missing archive don't count.
 digest :: (folder: string) -> string {
     files := file_list(folder, recursive = true, follow_directory_symlinks = false);
     relative: [..] string;
@@ -162,15 +164,22 @@ digest :: (folder: string) -> string {
         for split(rest, "/") if array_find(string.["tests", "tools", "examples", "benches", "lib", "target"], it) || begins_with(it, ".") skip = true;
         if !skip array_add(*relative, rest);
     }
+    if !relative.count { compiler_report(tprint("status.jai: no code found in %. Give an absolute path", folder)); return ""; }
     b: String_Builder;
-    for quick_sort(relative, compare_strings) {
-        text, ok := read_entire_file(tprint("%/%", folder, it));
-        print_to_builder(*b, "%\n%\n", it, replace(text, "\r\n", "\n"));
+    for path: quick_sort(relative, compare_strings) {
+        text, ok := read_entire_file(tprint("%/%", folder, path));
+        print_to_builder(*b, "%\n", path);
+        for split(replace(text, "\r\n", "\n"), "\n") {
+            line := trim(it);
+            // Not code that a program with its archive in place runs.
+            if !line.count || begins_with(line, "//") || (contains(line, "compiler_report(tprint(") && contains(line, "isn't here")) continue;
+            print_to_builder(*b, "%\n", it);
+        }
     }
     return slice(sha256_hex(cast([] u8) builder_to_string(*b)), 0, 16);
 }
 
-Standing :: enum { WORKS; CHANGED; NOTHING_FOUND; UNKNOWN; NOT; }
+Standing :: enum { WORKS; CHANGED; PARTLY; NOTHING_FOUND; UNKNOWN; NOT; }
 
 // A library that uses another one of this repository is no better than that one.
 all_problems :: (library: *Library, out: *[..] Problem, seen: *[..] *Library, top := true) {
@@ -186,19 +195,35 @@ all_problems :: (library: *Library, out: *[..] Problem, seen: *[..] *Library, to
 
 page_text :: () -> string {
     table: String_Builder;
-    counts: [5] int;
+    counts: [6] int;
     for library: libraries {
         problems: [..] Problem;
         seen: [..] *Library;
         all_problems(library, *problems, *seen);
         standing := Standing.NOTHING_FOUND;
         evidence := "Nothing has run there";
-        for r: rounds if r[1] == library.name {
-            same := digest(library.folder) == r[9];
-            standing = ifx same then Standing.WORKS else .CHANGED;
-            evidence = sprint("Round %, %: % passed, % failed, % skipped%. Archive: %", r[2], r[4], r[6], r[7], r[8], ifx same then "" else ". **The code has changed since**", r[10]);
+        tried := false;
+        for r: rounds if r[0] == "round" && r[1] == library.name {   // the last one counts
+            tried = true;
+            passed, failed := string_to_int(r[6]), string_to_int(r[7]);
+            if r[10] == "works"       standing = .WORKS;
+            else if r[10] == "partly" standing = .PARTLY;
+            else if r[10] == "not"    standing = .NOT;
+            else fail("rounds.txt: % is % and has to be works, partly or not", library.name, r[10]);
+            if standing == .WORKS && (!passed || failed) fail("rounds.txt: % can't be works with % tests passed and % failed", library.name, passed, failed);
+            evidence = sprint("Round %, %. Tests: % passed, % failed, % skipped. %. Archive: %", r[2], r[4], r[6], r[7], r[8], r[12], r[11]);
+            now := digest(library.folder);
+            if now != r[9] {
+                if standing == .WORKS standing = .CHANGED;
+                why := "The code has changed since";
+                for rounds if it[0] == "since" && it[1] == library.name && it[2] == now { why = it[3]; since_used[it_index] = true; }
+                evidence = sprint("%. **%**", evidence, why);
+            }
         }
-        for problems if it.known standing = .NOT;
+        for problems if it.known {
+            if !tried standing = .NOT;
+            else if standing == .WORKS || standing == .CHANGED standing = .PARTLY;
+        }
         if standing == .NOTHING_FOUND for problems standing = .UNKNOWN;
         counts[cast(int) standing] += 1;
 
@@ -210,7 +235,7 @@ page_text :: () -> string {
         module, ok := read_entire_file(tprint("%/module.jai", library.folder), log_errors = false);
         if ok && contains(module, "\nC :: #import,file \"c/module.jai\";") && !has_public_raw_name(module) {
             print_to_builder(*what, "%handles don't pass to `#import \"%/c\"`", ifx problems.count then "<br>" else "", library.name);
-            print_to_builder(*who, "%the decision in [RAW_MODULES.md](RAW_MODULES.md)", ifx problems.count then "<br>" else "");
+            print_to_builder(*who, "%the import form that round 9 settled ([RAW_MODULES.md](RAW_MODULES.md))", ifx problems.count then "<br>" else "");
         }
         w, o := builder_to_string(*what), builder_to_string(*who);
         print_to_builder(*table, "| % | % | % | % | % |\n", library.name, STANDINGS[cast(int) standing], evidence, ifx w then w else "—", ifx o then o else ifx standing == .NOTHING_FOUND then "a round that tries it" else "—");
@@ -238,13 +263,14 @@ show_difference :: (old: string, new: string) {
     for a if !array_find(b, it) print("  page: %\n", it);
 }
 
-STANDINGS :: string.["Works", "Worked, changed since", "Nothing found", "Unknown", "Known not to work"];
+STANDINGS :: string.["Works", "Worked with other code", "Works in part", "Nothing found", "Unknown", "Doesn't work"];
 MEANINGS :: string.[
-    "The official compiler ran its examples and tests, on the platform named, with this code. See the counts: a test may have failed or been skipped",
-    "The same, but the code that users import has changed since",
+    "The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line",
+    "The same, but with code that isn't quite what's here. Its line says what differs",
+    "Some of it ran there, and something is missing or failed, or its main use was never tried. Its line says what",
     "No rule found a reason why it wouldn't work. **Nobody has tried it there**",
     "Something in it may not work there, and nothing has shown either way",
-    "Something in it, or in a library it uses, is known not to compile there. The rest of it may work",
+    "It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile",
 ];
 
 HEAD :: #string END
@@ -255,10 +281,15 @@ CI fails when this page isn't what that program would write.
 
 Where the answers come from:
 
-- **What ran there** is from the reports of people who have the official compiler. Every one was on linux-x64. Nothing has run on Windows, macOS or ARM64.
-- **What stands in the way** is what `tools/translate` finds in the code that users import, and what people have found besides. Tests, tools and examples aren't counted.
-- Of the published archives, only sherpa-onnx's has been linked there, with one byte changed.
-- Not looked at: code that a library builds as text, unless a line says so, and comparisons with a NaN such as `if !(x > 0)`, which nobody has tried there.
+- **What ran there** is from the generated parts of the reports of people who have the official compiler. Every one was on linux-x64. Nothing has run on Windows, macOS or ARM64.
+- **What stands in the way** is what those reports show, what `tools/translate` finds in the code that users import, and what people have found besides.
+- It's about the code in this repository, not about released packages, which can be older. The exception is sherpa-onnx's package from 2.0.3-6 on.
+- **A NaN isn't always refused there.** `if x > 0` is right, but `if !(x > 0)` isn't taken for a NaN, and comparisons beside `&&` and `||` are true for one (round 9, probes
+  `nan_condition_*`). Many procedures here refuse a NaN with `if !(x > 0)`, so on that compiler they take it. Only soxr's line shows it, because only its tests ask.
+- **Those tests couldn't rule out a NaN** where they compare numbers within a tolerance, for the same reason: such a check in the test kit, or one like `expect(a < b)`, is true for a NaN
+  there. That's 29 of ebur128's passed tests, 20 of box2d's, 8 of midi's, 6 of opus's, and 1 each of soxr's and rnnoise's, and a few that compare by themselves in most
+  others. Nothing suggests that any value was one. Round 10 repeats them with a check that can tell.
+- Not looked at: code that a library builds as text, unless a line says so.
 
 | Standing | Libraries | Means |
 | --- | --- | --- |
