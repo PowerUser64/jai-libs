@@ -15,6 +15,7 @@ Lv2_Ui :: struct {
     write: Lv2.UI_Write_Function;
     controller: Lv2.UI_Controller;
     touch: *Lv2.UI_Touch;
+    resize: *Lv2.UI_Resize;         // the host's, to ask it for another size, or null
 }
 
 ui_descriptor := Lv2.UI_Descriptor.{
@@ -78,7 +79,14 @@ ui_instantiate :: (d: *Lv2.UI_Descriptor, plugin_uri: *u8, bundle_path: *u8, wri
         u.port_of = NewArray(class.params.count, u32,, plugin_heap());
         for class.params u.values[it_index] = it.default_value;
         for ports if it.param >= 0 u.port_of[it.param] = cast(u32) it_index;
+        resize, _ := find_feature(features, Lv2.UI__resize);
+        u.resize = cast(*Lv2.UI_Resize) resize;
         u.editor = create_editor(u.shadow, .{u, ui_begin, ui_perform, ui_end, ui_value});
+        u.editor.resized = ui_resized;
+        #if OS != .MACOS {      // there the view takes its window's own scale
+            u.editor.host_scale = host_scale_option(features);
+            use_system_scale(u.editor, parent);
+        }
         opened := open_window(u.editor, parent);
         if !opened {
             print("audio-plugin: % couldn't open its editor in the host's window\n", class.info.name, to_standard_error = true);
@@ -94,17 +102,40 @@ ui_instantiate :: (d: *Lv2.UI_Descriptor, plugin_uri: *u8, bundle_path: *u8, wri
             else #if OS == .WINDOWS widget.* = cast(*void) u.editor.window.hwnd;
             else #if OS == .MACOS   widget.* = u.editor.window.view;
         }
-            resize, has_resize := find_feature(features, Lv2.UI__resize);
-            if has_resize && resize {
-                r := cast(*Lv2.UI_Resize) resize;
-                w, h := physical_size(u.editor);
-                #if OS == .MACOS { w = u.editor.width; h = u.editor.height; }   // points
-                r.ui_resize(r.handle, cast(s32) w, cast(s32) h);
-            }
+            ui_resized(u);
             result = u;
         }
     });
     return result;
+}
+
+// Tells the host the editor's size, as it opens and when its scale changes.
+ui_resized :: (data: *void) {
+    u := cast(*Lv2_Ui) data;
+    if !u.resize return;
+    w, h := physical_size(u.editor);
+    #if OS == .MACOS { w = u.editor.width; h = u.editor.height; }   // points
+    u.resize.ui_resize(u.resize.handle, cast(s32) w, cast(s32) h);
+}
+
+// The scale in the host's options, ui:scaleFactor, or 0. It's a float by the LV2 UI specification.
+host_scale_option :: (features: **Lv2.Feature) -> float64 {
+    options, has_options := find_feature(features, Lv2.OPTIONS__options);
+    map, has_map := find_feature(features, Lv2.URID__map);
+    if !has_options || !options || !has_map || !map return 0;
+    m := cast(*Lv2.URID_Map) map;
+    key  := m.map(m.handle, Lv2.UI__scaleFactor.data);
+    type := m.map(m.handle, Lv2.ATOM__Float.data);
+    option := cast(*Lv2.Options_Option) options;
+    while option.key {
+        if option.key == key && option.type == type && option.size == 4 && option.value {
+            scale := cast(float64) (cast(*float32) option.value).*;
+            if !is_number(scale) return 0;
+            return ifx scale > 0 then scale else 0.0;
+        }
+        option += 1;
+    }
+    return 0;
 }
 
 ui_value :: (data: *void, index: int) -> float64 {

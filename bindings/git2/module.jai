@@ -2341,7 +2341,7 @@ Git_Reset_Kind :: enum u32 {
 // where it was in ORIG_HEAD, as `git reset` does. `.MIXED` and `.HARD` also end a merge, cherry-pick or revert in
 // progress. `reset(repo, head, .HARD)` isn't `git merge --abort`, though: that keeps changes to files the merge didn't
 // touch, and this loses every change to a tracked file. `.HARD` treats links and folders as [Git_Checkout_Options] says
-// `.FORCE` does. It takes no checkout options: libgit2 overrides them, a dry run among them.
+// `.FORCE` does, and fails with `.CONFLICT` if a file marked `--skip-worktree` has edits, which `git` would keep. It takes no checkout options: libgit2 overrides them, a dry run among them.
 reset :: (repo: Git_Repository, id: Git_Oid, kind: Git_Reset_Kind) -> Git_Error {
     if !repo.handle return not_open("reset", "Git_Repository");
     object: *C.git_object;
@@ -3684,7 +3684,8 @@ Git_Stash_Options :: struct {
 // them, and returns the stash commit's ID. The new stash is index 0, and older ones move up one. Fails with
 // `.NOT_FOUND` when there's nothing to stash (or, with `paths`, nothing in one of them), and with `.UNBORN_BRANCH`
 // before the first commit. `paths` can't be combined with `include_untracked` or `include_ignored`: libgit2 1.9.7
-// would stash every new file.
+// would stash every new file. Fails with `.CONFLICT`, making no stash and changing nothing, when libgit2 leaves something out of
+// the stash that would then be gone, such as local settings that are ignored and out of the index, and that HEAD still has.
 stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stash_Options.{}) -> Git_Oid, Git_Error {
     if !repo.handle return .{}, not_open("stash_save", "Git_Repository");
     has_paths := options.paths.count > 0;
@@ -3708,13 +3709,25 @@ stash_save :: (repo: Git_Repository, stasher: Git_Signature, options := Git_Stas
     guard_target, guard_id_error := stash_reset_target(repo, options.keep_index);
     proof := guard_result(.{}); // With no HEAD or no tree, libgit2 refuses before writing.
     if guard_id_error.code == .OK {
-        proof = guard_checkout(repo, guard_target, .{ strategy = .FORCE, paths = options.paths }, "stash_save");
+        proof = guard_checkout(repo, guard_target, .{ strategy = .FORCE, paths = options.paths }, "stash_save", stashing = true);
         if !proof.passed return .{}, proof.error;
     }
     opts.flags |= cast(u32) C.git_stash_flags.KEEP_ALL;
     id: Git_Oid;
     code := raw_stash_save(proof, c_oid(*id), repo, *opts);
     if code < 0 return .{}, make_error(code, "stash_save");
+    // The stash is made, and nothing else has changed. If it hasn't got all that the reset below takes away, it goes again.
+    if guard_id_error.code == .OK {
+        left_out, look_error := left_out_of_stash(repo, id, guard_target, options);
+        if left_out || look_error.code != .OK {
+            kept := ifx take_back_stash(repo, *id) then "" else ". The stash that was made couldn't be removed from the list";
+            if look_error.code != .OK {
+                look_error.message = tprint("%1%2", look_error.message, kept);
+                return .{}, look_error;
+            }
+            return .{}, .{ .CONFLICT, .STASH, tprint("git2.stash_save: the stash wouldn't have what's in '%' now, and it would be gone: commit it or move it away first%", left_out, kept) };
+        }
+    }
     {
         reset_to: Git_Oid;
         if options.keep_index {
@@ -3760,12 +3773,12 @@ Git_Stash_Apply_Options :: struct {
 // does. Its changes are merged with the files as they are now: changes to the same lines are left as conflicts in
 // the index and the files, as a [merge] leaves them. Fails, changing nothing, with `.NOT_FOUND` if there's no such
 // stash, `.UNCOMMITTED` while the index has staged changes, `.LOCKED` while another process has the index, and `.CONFLICT`
-// when unstaged changes are in the way or, with `reinstate_index`, what was staged can't be. It's tried as a dry run first,
+// when unstaged changes or other files, ignored ones too, are in the way or, with `reinstate_index`, what was staged can't be. It's tried as a dry run first,
 // since libgit2 alone would already have restored the stash's new files by then.
 stash_apply :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Options.{}) -> Git_Error {
     if !repo.handle return not_open("stash_apply", "Git_Repository");
     if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_apply: no stash at index %", index) };
-    proof := guard_stash(repo, index, "stash_apply");
+    proof := guard_stash(repo, index, "stash_apply", (options.checkout.strategy & .FORCE) != 0);
     if !proof.passed return proof.error;
     rehearsed := raw_rehearse_stash(proof, repo, index, options, "stash_apply");
     if rehearsed.code != .OK || (options.checkout.strategy & .DRY_RUN) return rehearsed;
@@ -3780,7 +3793,7 @@ stash_apply :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Opt
 stash_pop :: (repo: Git_Repository, index := 0, options := Git_Stash_Apply_Options.{}) -> Git_Error {
     if !repo.handle return not_open("stash_pop", "Git_Repository");
     if index < 0 return .{ .NOT_FOUND, .STASH, tprint("git2.stash_pop: no stash at index %", index) };
-    proof := guard_stash(repo, index, "stash_pop");
+    proof := guard_stash(repo, index, "stash_pop", (options.checkout.strategy & .FORCE) != 0);
     if !proof.passed return proof.error;
     rehearsed := raw_rehearse_stash(proof, repo, index, options, "stash_pop");
     if rehearsed.code != .OK || (options.checkout.strategy & .DRY_RUN) return rehearsed;
@@ -5796,7 +5809,7 @@ head_tree_or_null :: (repo: Git_Repository) -> *C.git_tree {
 // Before a checkout of `target`, a commit, tag or tree. `paths`, `.DRY_RUN` and `.UPDATE_ONLY` don't narrow what's looked at,
 // but with `paths` or `.UPDATE_ONLY` nothing is moved out of the way: it might not be written again. Nor without
 // `may_move_links`.
-guard_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_Checkout_Options, what: string, may_move_links := true) -> Guard_Passed {
+guard_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_Checkout_Options, what: string, may_move_links := true, stashing := false) -> Guard_Passed {
     if is_bare(repo) return guard_result(.{}); // libgit2 refuses, with no working tree to write.
     object: *C.git_object;
     if C.git_object_lookup(*object, repo.handle, c_oid(*target), .ANY) < 0 return guard_result(.{}); // Nor anything to write.
@@ -5819,6 +5832,11 @@ guard_checkout :: (repo: Git_Repository, target: Git_Oid, options: Git_Checkout_
         if keep_error.code != .OK g.refusal = keep_error;
         else if keeper g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the untracked '%' is in the way of a file becoming a folder or a folder a file: move it first", what, keeper) };
     }
+    if g.refusal.code == .OK && forced && (stashing || !options.paths.count) {
+        // `git` too writes over a file that's marked --assume-unchanged, but a stash shouldn't.
+        marked := edited_though_marked(repo, tree, options.paths, ifx stashing then ASSUME_UNCHANGED else 0);
+        if marked g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: '%' is marked --skip-worktree or --assume-unchanged, and has edits that would be lost: move it away first", what, marked) };
+    }
     return finish_guard(*g);
 }
 
@@ -5832,9 +5850,273 @@ guard_merge_result :: (repo: Git_Repository, result: *C.git_index, what: string)
     return finish_guard(*g);
 }
 
+// ---- What a stash may take away
+//
+// libgit2 1.9.7 makes stashes that leave something out, in more ways than one, and applies them over files that are in no commit. So
+// neither is left to what it's known to get wrong: whatever is on disk where a stash operation writes or removes has to be in the stash,
+// or be what's written. These only look, and don't follow a link.
+
+On_Disk :: enum { NOTHING; FILE; FOLDER; LINK; }
+
+look_on_disk :: (top: string, path: string) -> On_Disk {
+    on_disk := tprint("%1%2", top, path);
+    state := link_state(on_disk);
+    if state == .ABSENT return .NOTHING;
+    if state == .LINK return .LINK;
+    is_folder, exists := is_directory(on_disk);
+    return ifx !exists then On_Disk.NOTHING else ifx is_folder then .FOLDER else .FILE;
+}
+
+// Whether the file or link at `path` has the content of `id`: as it would be committed, or just as it is.
+has_content :: (repo: Git_Repository, top: string, path: string, there: On_Disk, id: *C.git_oid) -> bool {
+    actual: C.git_oid;
+    same :: () -> bool #expand { return memcmp(*`actual, `id, size_of(C.git_oid)) == 0; }
+    // This reads the link itself, on Windows too. It writes an object to do so, which nothing refers to.
+    if there == .LINK return C.git_blob_create_from_workdir(*actual, repo.handle, temp_c_string(path)) == 0 && same();
+    c_path := temp_c_string(path);
+    if C.git_repository_hashfile(*actual, repo.handle, c_path, .BLOB, null) == 0 && same() return true;
+    return C.git_repository_hashfile(*actual, repo.handle, c_path, .BLOB, "\0".data) == 0 && same();
+}
+
+// The first file or link in the folder `path` that `keeps` doesn't say yes to, or the folder itself if it can't be listed. "" if none.
+first_below :: (top: string, path: string, data: $T, keeps: (data: T, name: string, there: On_Disk) -> bool) -> string {
+    Looking :: struct { top: string; data: T; keeps: (data: T, name: string, there: On_Disk) -> bool; found: string; }
+    looking := Looking.{ top, data, keeps, "" };
+    listed := visit_files(tprint("%1%2", top, path), true, *looking, (info: *File_Visit_Info, looking: *Looking) {
+        if looking.found return;
+        name := info.full_name;
+        name.data += looking.top.count;
+        name.count -= looking.top.count;
+        if !looking.keeps(looking.data, name, ifx info.is_symlink then On_Disk.LINK else .FILE) looking.found = copy_temporary_string(name);
+    }, visit_files = true, visit_directories = false, visit_symlinks = true, follow_directory_symlinks = false);
+    return ifx !listed then path else looking.found;
+}
+
+// A file that libgit2 is told not to look at, by `git update-index --skip-worktree` or `--assume-unchanged`, and that's been edited all the
+// same. libgit2 1.9.7 leaves it out of a stash, and writes over it in a reset. "" if there's none, or `target` has the same.
+edited_though_marked :: (repo: Git_Repository, target: *C.git_tree, paths: [] string, assume_unchanged: u16) -> string {
+    index: *C.git_index;
+    if C.git_repository_index(*index, repo.handle) < 0 return "";
+    defer C.git_index_free(index);
+    top := workdir(repo);
+    for 0..cast(int) C.git_index_entrycount(index) - 1 {
+        entry := C.git_index_get_byindex(index, cast(u64) it);
+        if !(entry.flags & assume_unchanged) && !(entry.flags_extended & SKIP_WORKTREE) continue;
+        path := to_string(entry.path);
+        if entry.mode == cast(u32) Git_File_Mode.COMMIT || (paths.count && !array_find(paths, path)) continue;
+        there := look_on_disk(top, path);
+        if there == .NOTHING || (there != .FOLDER && has_content(repo, top, path, there, *entry.id)) continue;
+        written: *C.git_tree_entry;
+        if C.git_tree_entry_bypath(*written, target, entry.path) == 0 {
+            defer C.git_tree_entry_free(written);
+            if there != .FOLDER && has_content(repo, top, path, there, C.git_tree_entry_id(written)) continue;
+        }
+        return copy_temporary_string(path);
+    }
+    return "";
+}
+
+// What the reset after a stash would take away that the stash, or the reset itself, doesn't have. `target` is what it resets to. "" if
+// nothing. Only paths that differ between HEAD, the index and the disk can be that, and what's above and below them.
+left_out_of_stash :: (repo: Git_Repository, stash: Git_Oid, target: Git_Oid, options: Git_Stash_Options) -> string, Git_Error {
+    Looking :: struct {
+        repo: Git_Repository;
+        top: string;
+        index: *C.git_index;
+        trees: [3] *C.git_tree; // The stash's own, that of its untracked files if it has one, and what's reset to. What was staged doesn't count: a pop doesn't bring that back.
+    }
+    looking: Looking;
+    looking.repo = repo;
+    looking.top = workdir(repo);
+    defer for looking.trees if it C.git_tree_free(it);
+    commit: *C.git_commit;
+    code := C.git_commit_lookup(*commit, repo.handle, c_oid(*stash));
+    if code < 0 return "", make_error(code, "stash_save");
+    defer C.git_commit_free(commit);
+    code = C.git_commit_tree(*looking.trees[0], commit);
+    if code < 0 return "", make_error(code, "stash_save");
+    if C.git_commit_parentcount(commit) > 2 {
+        new_files: *C.git_commit;
+        code = C.git_commit_parent(*new_files, commit, 2);
+        if code < 0 return "", make_error(code, "stash_save");
+        defer C.git_commit_free(new_files);
+        code = C.git_commit_tree(*looking.trees[1], new_files);
+        if code < 0 return "", make_error(code, "stash_save");
+    }
+    object, peeled: *C.git_object;
+    code = C.git_object_lookup(*object, repo.handle, c_oid(*target), .ANY);
+    if code < 0 return "", make_error(code, "stash_save");
+    defer C.git_object_free(object);
+    code = C.git_object_peel(*peeled, object, .TREE);
+    if code < 0 return "", make_error(code, "stash_save");
+    looking.trees[2] = cast(*C.git_tree) peeled;
+    code = C.git_repository_index(*looking.index, repo.handle);
+    if code < 0 return "", make_error(code, "stash_save");
+    defer C.git_index_free(looking.index);
+
+    is_kept :: (looking: *Looking, path: string, there: On_Disk) -> bool {
+        auto_release_temp();
+        for looking.trees if it {
+            entry: *C.git_tree_entry;
+            if C.git_tree_entry_bypath(*entry, it, temp_c_string(path)) != 0 continue;
+            defer C.git_tree_entry_free(entry);
+            if C.git_tree_entry_type(entry) == .BLOB && has_content(looking.repo, looking.top, path, there, C.git_tree_entry_id(entry)) return true;
+        }
+        return false;
+    }
+    is_written :: (looking: *Looking, path: string) -> bool {
+        entry: *C.git_tree_entry;
+        if C.git_tree_entry_bypath(*entry, looking.trees[2], temp_c_string(path)) != 0 return false;
+        defer C.git_tree_entry_free(entry);
+        return C.git_tree_entry_type(entry) == .BLOB;
+    }
+    look_at :: (looking: *Looking, path: string) -> string {
+        there := look_on_disk(looking.top, path);
+        if there == {
+            case .FILE; #through;
+            case .LINK;
+                return ifx is_kept(looking, path, there) then "" else path;
+            case .FOLDER;
+                // It's left there if no file goes in its place, as a repository in the working tree is.
+                if is_written(looking, path) return first_below(looking.top, path, looking, is_kept);
+            case .NOTHING;
+                // A file where there was a folder. The reset takes it away even if it writes nothing there.
+                for 1..path.count - 1 if path[it] == #char "/" {
+                    above := string.{ it, path.data };
+                    kind := look_on_disk(looking.top, above);
+                    if (kind == .FILE || kind == .LINK) && !is_kept(looking, above, kind) return above;
+                }
+        }
+        return "";
+    }
+
+    opts: C.git_diff_options;
+    C.git_diff_options_init(*opts, C.GIT_DIFF_OPTIONS_VERSION);
+    opts.ignore_submodules = .ALL;
+    diffs: [2] *C.git_diff;
+    defer for diffs if it C.git_diff_free(it);
+    head := head_tree_or_null(repo);
+    defer if head C.git_tree_free(head);
+    code = C.git_diff_tree_to_index(*diffs[0], repo.handle, head, looking.index, *opts);
+    if code < 0 return "", make_error(code, "stash_save");
+    opts.flags |= cast(u32) C.git_diff_option_t.INCLUDE_TYPECHANGE;
+    if options.include_untracked || options.include_ignored opts.flags |= cast(u32) C.git_diff_option_t.INCLUDE_UNTRACKED;
+    if options.include_untracked || options.include_ignored opts.flags |= cast(u32) C.git_diff_option_t.RECURSE_UNTRACKED_DIRS;
+    if options.include_ignored opts.flags |= cast(u32) C.git_diff_option_t.INCLUDE_IGNORED;
+    if options.include_ignored opts.flags |= cast(u32) C.git_diff_option_t.RECURSE_IGNORED_DIRS;
+    code = C.git_diff_index_to_workdir(*diffs[1], repo.handle, looking.index, *opts);
+    if code < 0 return "", make_error(code, "stash_save");
+    for diff: diffs for 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
+        delta := C.git_diff_get_delta(diff, cast(u64) it);
+        path := to_string(delta.old_file.path);
+        if delta.status == .UNTRACKED && !options.include_untracked continue; // New files go only if they're stashed as such.
+        if options.paths.count && !array_find(options.paths, path) continue;
+        lost := look_at(*looking, path);
+        if lost return copy_temporary_string(lost), .{};
+    }
+    return "", .{};
+}
+
+// Removes this stash from the list, wherever it is by now, and no other. As libgit2's git_stash_drop does, but that goes by number, and
+// another process may have made a stash since: here it's looked for while the list is locked. False if it isn't there or can't be removed.
+take_back_stash :: (repo: Git_Repository, id: *Git_Oid) -> bool {
+    LIST :: "refs/stash";
+    change: *C.git_transaction;
+    if C.git_transaction_new(*change, repo.handle) < 0 return false;
+    defer C.git_transaction_free(change);
+    if C.git_transaction_lock_ref(change, LIST) < 0 return false;
+    log: *C.git_reflog;
+    if C.git_reflog_read(*log, repo.handle, LIST) < 0 return false;
+    defer C.git_reflog_free(log);
+    count := cast(int) C.git_reflog_entrycount(log);
+    for 0..count - 1 {
+        if memcmp(C.git_reflog_entry_id_new(C.git_reflog_entry_byindex(log, cast(u64) it)), id, size_of(Git_Oid)) != 0 continue;
+        if C.git_reflog_drop(log, cast(u64) it, 1) < 0 || C.git_transaction_set_reflog(change, LIST, log) < 0 return false;
+        if count == 1 {
+            if C.git_transaction_remove(change, LIST) < 0 return false;
+        } else if it == 0 {
+            newest := C.git_reflog_entry_id_new(C.git_reflog_entry_byindex(log, 0));
+            if C.git_transaction_set_target(change, LIST, newest, null, null) < 0 return false;
+        }
+        return C.git_transaction_commit(change) == 0;
+    }
+    return false;
+}
+
+// What's in no commit and isn't staged, at a path where applying a stash writes a file, or above or below one. "" if nothing. A file that
+// has what's written there already isn't in the way. `.FORCE` writes over files, as it says, but doesn't take folders away.
+in_the_way_of_stash :: (repo: Git_Repository, base: *C.git_tree, own: *C.git_tree, new_files: *C.git_tree, what: string, forced: bool) -> string, Git_Error {
+    if !base || !own return "", .{};
+    index: *C.git_index;
+    code := C.git_repository_index(*index, repo.handle);
+    if code < 0 return "", make_error(code, what);
+    defer C.git_index_free(index);
+    top := workdir(repo);
+
+    is_staged :: (index: *C.git_index, path: string, there := On_Disk.FILE) -> bool {
+        auto_release_temp();
+        return C.git_index_get_bypath(index, temp_c_string(path), 0) != null;
+    }
+    look_at :: (repo: Git_Repository, index: *C.git_index, top: string, path: string, id: *C.git_oid, forced: bool) -> string {
+        there := look_on_disk(top, path);
+        if there == {
+            case .FILE;
+                if !forced && !is_staged(index, path) && !has_content(repo, top, path, there, id) return path;
+            case .FOLDER;
+                return first_below(top, path, index, is_staged);
+            case .NOTHING;
+                for 1..path.count - 1 if path[it] == #char "/" {
+                    above := string.{ it, path.data };
+                    if look_on_disk(top, above) == .FILE && !is_staged(index, above) return above;
+                }
+        }
+        // A folder that's a file in the index: libgit2 may clear it to write what's in the stash.
+        for 1..path.count - 1 if path[it] == #char "/" {
+            above := string.{ it, path.data };
+            if is_staged(index, above) && look_on_disk(top, above) == .FOLDER return first_below(top, above, index, is_staged);
+        }
+        return ""; // A link is refused before this.
+    }
+
+    opts: C.git_diff_options;
+    C.git_diff_options_init(*opts, C.GIT_DIFF_OPTIONS_VERSION);
+    diffs: [2] *C.git_diff;
+    defer for diffs if it C.git_diff_free(it);
+    code = C.git_diff_tree_to_tree(*diffs[0], repo.handle, base, own, *opts);
+    if code < 0 return "", make_error(code, what);
+    if new_files {
+        code = C.git_diff_tree_to_tree(*diffs[1], repo.handle, null, new_files, *opts);
+        if code < 0 return "", make_error(code, what);
+    }
+    for diff: diffs if diff for 0..cast(int) C.git_diff_num_deltas(diff) - 1 {
+        delta := C.git_diff_get_delta(diff, cast(u64) it);
+        if delta.status == .DELETED || delta.new_file.mode == cast(u16) Git_File_Mode.COMMIT continue;
+        path := to_string(delta.new_file.path);
+        found := look_at(repo, index, top, path, *delta.new_file.id, forced);
+        if found return copy_temporary_string(found), .{};
+        // libgit2 leaves a marked file as it is, and a pop would then drop what the stash has for it.
+        staged := C.git_index_get_bypath(index, delta.new_file.path, 0);
+        if staged && ((staged.flags & ASSUME_UNCHANGED) || (staged.flags_extended & SKIP_WORKTREE)) {
+            there := look_on_disk(top, path);
+            if there != .FILE || !has_content(repo, top, path, there, *delta.new_file.id) {
+                return "", .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the stash changes '%', which is marked --skip-worktree or --assume-unchanged: take the mark away first", what, path) };
+            }
+        }
+        // A new file in a folder that's a file in the rest of the stash: libgit2 writes it, and then may put the other in the folder's place.
+        if diff == diffs[1] for 1..path.count - 1 if path[it] == #char "/" {
+            above := string.{ it, path.data };
+            entry: *C.git_tree_entry;
+            if C.git_tree_entry_bypath(*entry, own, temp_c_string(above)) != 0 continue;
+            defer C.git_tree_entry_free(entry);
+            if C.git_tree_entry_type(entry) == .BLOB return "", .{ .CONFLICT, .CHECKOUT, tprint("git2.%: the stash has both a file '%' and a new file '%', and only one can be written", what, above, path) };
+        }
+    }
+    return "", .{};
+}
+
 // Before applying a stash. What that writes is a merge of merges this can't repeat, so it's anything HEAD, the index or any of
 // the stash's commits names: renamed files are in HEAD, and a name's link only if they all say so.
-guard_stash :: (repo: Git_Repository, stash_index: int, what: string) -> Guard_Passed {
+guard_stash :: (repo: Git_Repository, stash_index: int, what: string, forced: bool) -> Guard_Passed {
     id: Git_Oid;
     found := false;
     for stashes(repo) if it.index == stash_index {
@@ -5880,6 +6162,11 @@ guard_stash :: (repo: Git_Repository, stash_index: int, what: string) -> Guard_P
     for 0..UNTRACKED - 1 if trees[it] scan_tree(*g, trees[it], .WRITTEN);
     scan_current(*g, .WRITTEN);
     if g.refusal.code == .OK scan_side_files(*g);
+    if g.refusal.code == .OK {
+        in_the_way, look_error := in_the_way_of_stash(repo, trees[1], trees[0], trees[UNTRACKED], what, forced);
+        if look_error.code != .OK g.refusal = look_error;
+        else if in_the_way g.refusal = .{ .CONFLICT, .CHECKOUT, tprint("git2.%: '%' is in the way of a file in the stash, and in no commit: move it first", what, in_the_way) };
+    }
     return finish_guard(*g);
 }
 

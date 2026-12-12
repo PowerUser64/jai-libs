@@ -167,6 +167,8 @@ matches_preset :: (ui: *Ui, index: int) -> bool {
     return true;
 }
 
+#scope_module
+
 // `text`, cut short with dots to fit `w` logical pixels. Temporary, if cut.
 fit_label :: (ui: *Ui, text: string, w: float64) -> string {
     if label_width(ui, text) <= w return text;

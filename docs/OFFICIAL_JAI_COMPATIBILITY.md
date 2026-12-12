@@ -6,7 +6,7 @@ it. This page records which patterns we may use, which we must not because the o
 behaves differently, and which are still unknown. The plan for a build system that works on both compilers is in
 [BUILD_PLAN.md](BUILD_PLAN.md).
 
-Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 16 (see
+Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 17 (see
 "Official compiler probes" under Sources). Much of the repository has been changed to follow it.
 
 ## How to read an entry
@@ -107,6 +107,8 @@ That `context.default_allocator` can be taken in `#run`, with `push_allocator`, 
 Round 16 had sqlite's ORM and the new shell, and the same probe, which passed. The integrity check passed, and there's no version. It's cited as **official compiler library trial report, round 16, 2026-12-12, linux-x64**. Its check of itself passed.
 In rounds 15 and 16, one test file of the ORM, `tests/agree.jai`, was refused with "Undeclared identifier 'n'", in text that a macro inserts with `#insert,scope(call)`. `n` is a variable of the caller's. **Inferred (round 16):** the call is `count_dynamic(db, Plain, sql_condition(Plain, "n = ? or n = ?", n, 5))`, a macro call as an argument of a polymorphic procedure's call. As an argument of a procedure that isn't polymorphic, and on a line of its own, `sql_condition` with variables works there. What exactly is refused isn't shown.
 
+Round 17 was a user's own project with jai-libs as a git submodule, 6 programs and 2 audio plugins, and the same probe, which passed. The integrity check passed, and there's no version. It's cited as **official compiler library trial report, round 17, 2026-12-12, linux-x64**. 8 of its 16 steps passed: the README's first program (zstd), blake3 with absolute paths, Faust with its LLVM from a build file, and a plugin built with `build_plugin`, which is right as CLAP and VST3. The other 8 have three causes, in entries 6 and 60.
+
 ### What works there
 
 **Verified (official compiler library trial report, round 8, 2026-12-11, linux-x64):** sherpa-onnx, midi, ebur128 and blake3, with the examples and tests that the trial's kit runs, and the bindings generator on the headers of
@@ -121,7 +123,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 3 | Program arguments after `--` | AVOID | every `-interp -- ...` command |
 | 4 | Metaprogram arguments after a lone `-`, read from `compile_time_command_line` | OK (probe: same as Jacket) | 0 |
 | 5 | The compiler is called `jaic` | AVOID (name) | 1,006 lines in 338 files |
-| 6 | `-import_dir`, `-exe`, `-output_path`, `-quiet` | OK | most commands |
+| 6 | `-import_dir`, `-exe`, `-output_path`, `-quiet` | OK, but a relative `-import_dir` goes by the source file's folder there, and not by the one where the compiler is started | most commands |
 | 7 | `-o`, `-check`, `-os`, `-cpu`, `-target` flags | AVOID | `-o` 34 lines, `-check` 5 |
 | 8 | `-release`, `-x64`, `-llvm`, `-no_cwd` flags | AVOID (official-only: Jacket rejects them) | 0 |
 | 9 | `jacket test`, `@test` with `Extensions/Testing` | AVOID | `@test` 1,689 / 199; `Extensions/Testing` 163 files |
@@ -308,7 +310,14 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
   Getting-Started.md:57-59 shows `-import_dir`; [raylib-jai] example_compiler.jai:321 passes `-import_dir`.
 - **Jacket, verified by probe P5:** accepts all of these. (`-exe` in Jacket may hold a folder, `-exe build/app`; the
   official `-exe` sets only the name: keep folders in `-output_path`.)
+- **A relative `-import_dir` goes by the folder of the source file, verified (official compiler library trial report, round 17, 2026-12-12, linux-x64):** `jai src/dates.jai -import_dir jai-libs/libs` gives "Unable to find a module called 'uniform' in any of the module search directories.", with "Searched path" and `src/jai-libs/libs`.
+  It was the same in three programs. With absolute paths one of the same folder compiled. Jacket goes by the folder where it's started. Where the source file is in that folder, both agree: `jai main.jai -import_dir jai-libs/bindings -exe main && ./main` works there, from a git submodule.
+  **The program lands beside the source file,** and not in the folder where the compiler is started (the same report, one case). **Instead:** absolute paths, or a build file that makes them from `#filepath`.
 - **Repo use:** `-import_dir` and `-exe` in most commands.
+
+- **The folders given with `-import_dir` are searched first, then `modules` beside the source file, then the compiler's own, verified** (the same report, by the list in the messages).
+  **A module of ours can have the name of one that's found there.** With an empty folder as import path, `#import "blake3"` isn't refused: what comes is "Undeclared identifier 'to_hex'", for a procedure of our blake3. So something else by that name was found. **Inferred (round 17):** it's one of the compiler's own modules.
+  A build file that appended our folders to `Build_Options.import_path` got that other module, and `-import_dir` got ours. **Instead:** put your own folders in front of those that are already in `import_path`. Whether more of our names are taken isn't known.
 
 ### 7. `-o`, `-check`, `-os`, `-cpu`: AVOID
 
@@ -905,7 +914,7 @@ and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line 
     **Inferred (round 11):** the names in the `#run` could come from that import. **Instead:** work out the constant in a module of its own, and import that under a name. opus's test does, and passes: **verified (official compiler library trial report, round 12, 2026-12-12, linux-x64)**.
 - **59.** With `sodium_lib :: C.sodium_lib;`, data declared `#elsewhere sodium_lib "symbol"`: "Internal compiler error: library_ident on this procedure did not resolve to a library!" **The cause isn't known.** It isn't the second name alone, nor an `#if` or `ifx` around the library:
   five probes with those, one shaped like sodium's test, compile and read the data (verified, official compiler probe report round 12, 2026-12-12, linux-x64; probes `library_data_*`). sodium's test was changed to declare the library in the same file, and passes.
-- **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named.
+- **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named. **In a shared library nothing complains while it's built:** a plugin with code that Faust had compiled ahead of time was built, and then couldn't be loaded, with "undefined symbol: tanf" (official compiler library trial report, round 17, 2026-12-12, linux-x64). **Inferred (round 17):** that code needs libm, and nothing named it (entry 18 has the form).
 
 ### 61. Module assembly: AVOID
 
