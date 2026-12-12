@@ -1,6 +1,6 @@
 // The plugin stage: libs/audio-plugin, from its modules to a CLAP, a VST3 and an LV2 plugin that a host loads. README.md, "The plugin
-// stage", says what each line means. run_libs.jai #loads this, and needs three lines for it: the #load, a call of plugin_worker, and a call
-// of try_the_plugin.
+// stage", says what each line means. run_libs.jai #loads this, and runs it for the
+// word audio-plugin: a process and a folder of its own, as for a library.
 
 PLUGIN :: "audio-plugin";
 
@@ -23,6 +23,7 @@ PLUGIN_FORMATS :: Plugin_Trial_Format.[
 PLUGIN_JACKET_EXPORTS :: string.["audio_plugin_clap_init", "audio_plugin_clap_deinit", "audio_plugin_clap_get_factory"];
 
 try_the_plugin :: () {
+    test_timeout_ms = 15_000;  // each takes far less than a second
     for PLUGIN_LIBRARIES {
         source := tprint("%libs/%", here, it);
         if !file_exists(source) { fail("%: libs/% isn't in the kit", PLUGIN, it); return; }

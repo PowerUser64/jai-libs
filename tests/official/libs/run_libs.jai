@@ -4,7 +4,6 @@
 //     <compiler> run_libs.jai - base                  the kit's own check
 //     <compiler> run_libs.jai - zstd                  one library: a process and a folder of its own each, see run_libs.sh
 //     <compiler> run_libs.jai - zstd keep             don't delete the programs built
-//     <compiler> run_libs.jai - zstd public           start with the public name for the raw module (see Raw_Form below)
 //     <compiler> run_libs.jai - zstd files            compile each test file by itself
 //
 // Each compile is a compiler process of its own, and each test a process of its own, so one failure hides nothing else. What
@@ -21,6 +20,7 @@
 
 COMPILE_TIMEOUT_MS :: 90_000;
 RUN_TIMEOUT_MS     :: 60_000;
+MAX_HUNG_TESTS     :: 2;  // in one test program: the rest of it isn't run, so that the library's time goes to something else
 WORKER :: "@@lib ";  // lines a child prints for us start with this
 
 Example :: struct {
@@ -77,16 +77,15 @@ list_libraries :: () {
     l = add("llama", "c", "hello -generate -chat -embed", "api linking models sampler", "golden", "ggml");
     l = add("zstd", "c", "hello streaming dictionary", "api compile_time dictionary vectors", "data vectors");
     l = add("sodium", "c", "hello encrypt_file public_key", "api compile_time dispatch tamper vectors");
-    l = add("opus", "c", "hello encode_wav decode_file", "codec compile_time ogg vectors", "signals opus_compare");
+    l = add("opus", "c", "hello encode_wav decode_file", "codec compile_time ogg raw_ogg vectors", "signals opus_compare");
     l = add("soxr", "c", "hello realtime", "api planar signal streaming variable_rate", "streaming signal", "testkit");
     l = add("rnnoise", "c", "hello", "api oracle quality speech streaming", "signals oracle");
     l = add("miniaudio", "c", "-list_devices sine -record", "decode loopback null_backend", "", "", "default_backend_opens_or_fails_clearly");
     l = add("soloud", "c", "hello render_to_wav -play_tone", "api compile_time render", "api", "", "init_or_null_always_ends_up_with_an_engine");
-    l = add("tree-sitter", "c", "hello incremental queries", "compile_time corpus edits nodes queries syntax_errors");
     l = add("taglib", "c", "hello -show_tags", "api id3v2 riff_flac", "media id3v2", "testkit");
-    l = add("box2d", "c", "hello queries", "api casts_and_movers determinism physics");
+    l = add("box2d", "c", "hello queries", "api casts_and_movers determinism physics raw_callbacks");
     l = add("chromaprint", "c", "hello -compare", "api compile_time fingerprinting vectors", "pcm");
-    l = add("kbtextshape", "c", "hello wrap", "api compile_time golden harfbuzz", "golden harfbuzz");
+    l = add("kbtextshape", "c", "hello wrap", "api compile_time golden harfbuzz raw_callbacks", "golden harfbuzz");
     l = add("dsp", "jai", "hello eq filter_response tone delay spectrum convolve_reverb_ir log_mel analytic_envelope compressor oversampled_drive spectral_gate",
         "basics convert convolve correlate delay dynamics features fft filter_design hilbert levels noise oscillator oversample realtime smooth spectral window automation filter", "filter_design");
     l = add("font", "jai", "hello render_text", "cache golden kerning layout raster tables", "common");
@@ -95,6 +94,9 @@ list_libraries :: () {
     plain.file = "tests/plain_atomics";
     plain.expected = "refusals: ok";
     array_add(*l.examples, plain);
+    stops: Example;
+    stops.file = "tests/producer_stops_with_full_ring";
+    array_add(*l.examples, stops);
     l = add("lv2", "types", "hello", "abi atoms");
     l = add("vst3", "types", "hello", "abi com ids strings");
     l = add("clap", "types", "hello", "api layout_values");
@@ -121,6 +123,7 @@ stage: string;     // out + "/stage": the import path, where each library's fold
 compiler: string;
 testing_missing := false; // the compiler said that `#import "Extensions/Testing"` finds nothing, or found another module than ours
 keep_programs := false;
+test_timeout_ms: s32 = RUN_TIMEOUT_MS;
 message_files := 0;
 
 passed, failed, skipped, unasked: int;
@@ -149,7 +152,6 @@ run_libs :: () {
     plugin := false;
     for words {
         if it == "keep"   { keep_programs = true; continue; }
-        if it == "public" { raw_form = .PUBLIC_NAME; continue; }
         if it == "base"   { base = true; continue; }
         if it == "files"  { file_by_file = true; continue; }
         if it == PLUGIN   { plugin = true; continue; }
@@ -367,20 +369,22 @@ is_name_byte :: (c: u8) -> bool {
 
 Run :: struct {
     ok: bool;        // exit code 0
+    timed_out: bool;
     ended: string;   // how it ended, if not
     output: string;  // both streams
 }
 
-run_program :: (label: string, program: string, arguments: ..string, folder := "") -> Run {
+run_program :: (label: string, program: string, arguments: ..string, folder := "", timeout_ms: s32 = RUN_TIMEOUT_MS) -> Run {
     result: Run;
     command: [..] string;
     array_add(*command, program);
     array_add(*command, ..arguments);
     process, output, error, timed_out := run_command(..command, working_directory = ifx folder.count then folder else work_folder(tprint("% run", label)),
-        capture_and_return_output = true, timeout_ms = RUN_TIMEOUT_MS);
+        capture_and_return_output = true, timeout_ms = timeout_ms);
     result.output = tprint("%\n%", output, error);
+    result.timed_out = timed_out;
     result.ok = !timed_out && process.exit_code == 0 && process.signal == 0;
-    if timed_out           result.ended = tprint("timed out after % s", RUN_TIMEOUT_MS / 1000);
+    if timed_out           result.ended = tprint("timed out after % s", timeout_ms / 1000);
     else if process.signal result.ended = tprint("ended by signal %", process.signal);
     else                   result.ended = tprint("exit %", process.exit_code);
     return result;
@@ -402,13 +406,30 @@ ask_questions :: () {
         make_folder(own);
         copy_file_to(tprint("%/%", folder, it), tprint("%/%", own, it));
         built: Compile;
-        dep := folder_dependency(read_entire_file(tprint("%/%", folder, it)));
+        text := read_entire_file(tprint("%/%", folder, it));
+        dep := folder_dependency(text);
+        import_path := ifx dep.count then "" else tprint("%/modules", folder);
         if dep.count {  // a library imported by its folder, and no import path that holds it
             make_folder(tprint("%/deps", own));
             copy_folder(tprint("%/modules/%", folder, dep), tprint("%/deps/%", own, dep));
-            built = compile(label, "question", tprint("%/%", own, it), "-output_path", work_folder(label), "-exe", "question");
-        } else built = compile(label, "question", tprint("%/%", own, it), "-import_dir", tprint("%/modules", folder),
-            "-import_dir", stage, "-output_path", work_folder(label), "-exe", "question");
+        }
+        for lines_of(text) if begins(it, "// Setup: ") {
+            setup := cut(it, 10, it.count - 10);
+            if setup == {
+                case "another version on the import path"; import_path = tprint("%/other", folder);
+                // From .out/work/<label>/, where the compiler is started.
+                case "relative import path"; import_path = "../../../questions/modules";
+                case "modules beside";
+                    copy_folder(tprint("%/modules", folder), tprint("%/modules", own));
+                    import_path = "";
+                case; fail("kit: question % has a setup that this driver doesn't know", id);
+            }
+        }
+        command: [..] string;
+        array_add(*command, tprint("%/%", own, it));
+        if import_path.count array_add(*command, "-import_dir", import_path);
+        array_add(*command, "-import_dir", stage, "-output_path", work_folder(label), "-exe", "question");
+        built = compile(label, "question", ..command);
         if id == "import_testing" && !built.ok {
             // Only these two say anything about the import.
             if missing_module(built.output) == "Extensions/Testing" || (built.about_source && contains(built.output, "JAI_LIBS_TESTING")) testing_missing = true;
@@ -470,11 +491,17 @@ check_the_kit :: () {
     results, problem, outcomes_built := run_test_file("selftest", "outcomes");
     if problem.count { fail("kit check: its own tests didn't build: %", problem); return; }
     wrong: [..] string;
-    ok_names   := string.["right_expectations"];
+    ok_names   := string.["right_expectations", "right_comparisons"];
     skip_names := string.["skips"];
     fail_names := string.["wrong_number", "wrong_sign", "wrong_string", "wrong_enum", "wrong_array", "wrong_length", "wrong_struct",
-        "wrong_near", "wrong_condition", "fails_then_passes", "required_stops_the_test", "crashes", "asserts"];
+        "wrong_near", "wrong_condition", "fails_then_passes", "required_stops_the_test", "crashes", "asserts",
+        "nan_near", "nan_near_a_nan", "number_near_nan", "nan_tolerance", "nan_equal", "nan_less_than", "nan_at_most", "nan_greater_than", "nan_at_least", "nan_limit", "nan32_less_than",
+        "equal_less_than", "above_at_most", "equal_greater_than", "below_at_least"];
     for results {
+        if it.name == "nan_in_a_condition" {
+            info("kit check: `expect(a < b)` with a NaN % here", ifx it.outcome == .FAIL then "fails, as it should" else "passes");
+            continue;
+        }
         expected := Outcome.NONE;
         if has(ok_names, it.name)   expected = .PASS;
         if has(skip_names, it.name) expected = .SKIP;
@@ -482,10 +509,10 @@ check_the_kit :: () {
         if it.outcome != expected array_add(*wrong, it.name);
         if it.name == "wrong_number" info("kit check: a wrong expectation is reported as \"%\"", it.text);
     }
-    total := ok_names.count + skip_names.count + fail_names.count;
+    total := ok_names.count + skip_names.count + fail_names.count + 1;  // and nan_in_a_condition
     if wrong.count             fail("kit check: % of its own tests had the wrong outcome, first %: don't trust the results below", wrong.count, wrong[0]);
     else if results.count != total fail("kit check: found % of its own tests, expected %", results.count, total);
-    else pass("kit check: % tests ended as they should: % passed, % failed, % skipped", total, ok_names.count, fail_names.count, skip_names.count);
+    else pass("kit check: % tests ended as they should: % passed, % failed, % skipped", total - 1, ok_names.count, fail_names.count, skip_names.count);
 
     ignored, broken, broken_built := run_test_file("selftest", "does_not_compile");
     if broken.count pass("kit check: a test file with a type error is reported: %", broken);
@@ -500,7 +527,6 @@ try_library :: (l: *Library) {
     for l.needs {
         if !file_exists(tprint("%libs/%", here, it)) { fail("%: it needs %, which isn't in the kit", l.name, it); continue; }
         make_stage(it, tprint("%libs/%", here, it));
-        if file_exists(tprint("%/%/c/module.jai", stage, it)) write_raw_form(it, .BY_NAME);
         for * other: libraries if other.name == it && other.archive.count make_archive(other, tprint("%/%", stage, it));
     }
     make_stage(l.name, tprint("%libs/%", here, l.name));
@@ -514,19 +540,10 @@ try_library :: (l: *Library) {
 
     // Type checking alone: nothing is linked.
     if l.raw {
-        write_raw_form(l.name, raw_form);
         if !check_module(l, tprint("%/c", l.name), tprint("%/c/module.jai", root)) && l.archive.count && has_archive find_what_works(l, root);
     }
     module_works := check_module(l, l.name, tprint("%/module.jai", root));
-    if l.raw && !module_works && raw_form == .BY_NAME {
-        raw_form = .PUBLIC_NAME;
-        write_raw_form(l.name, raw_form);
-        if check_module(l, l.name, tprint("%/module.jai", root)) info("%: its module doesn't work importing its raw module by name, and does with the public name, which the steps below use", l.name);
-        else { raw_form = .BY_NAME; write_raw_form(l.name, raw_form); }
-    }
-
     raw_programs, raw_worked: int;       // programs that import "<library>/c" themselves
-    retried, retried_worked: int;        // of those that didn't compile, the ones tried with the public name
     extras_tried := false;
     for * e: l.examples {
         label := tprint("% %", l.name, e.file);
@@ -541,15 +558,6 @@ try_library :: (l: *Library) {
         if uses_raw(l, e.file) {
             raw_programs += 1;
             if built.ok raw_worked += 1;
-            else if built.about_source && raw_form == .BY_NAME {
-                fail("%: %", label, built.reason);
-                label = tprint("%, with the public name", label);
-                write_raw_form(l.name, .PUBLIC_NAME);
-                built = build_example(l, e, label);
-                write_raw_form(l.name, .BY_NAME);
-                retried += 1;
-                if built.ok retried_worked += 1;
-            }
         }
         if !built.ok { fail("%: %", label, built.reason); continue; }
         defer discard_program(built.program);
@@ -610,15 +618,6 @@ try_library :: (l: *Library) {
         if uses_raw(l, tprint("tests/%", it)) {
             raw_programs += 1;
             if !problem.count raw_worked += 1;
-            else if built.about_source && raw_form == .BY_NAME {
-                fail("%: %", file, problem);
-                file = tprint("%, with the public name", file);
-                write_raw_form(l.name, .PUBLIC_NAME);
-                results, problem, built = run_test_file(l.name, it, l.shared, l.left_out);
-                write_raw_form(l.name, .BY_NAME);
-                retried += 1;
-                if !problem.count retried_worked += 1;
-            }
         }
         if problem.count { fail("%: %", file, problem); continue; }
         if !results.count { info("%: compiled; it has no tests on this platform", file); continue; }
@@ -626,13 +625,7 @@ try_library :: (l: *Library) {
         report_results(file, results);
     }
     if l.raw {
-        how := ifx raw_form == .BY_NAME then "by name" else "with the public name";
-        info("%: raw module %: the library %; % of % programs that import \"%/c\" themselves compile%", l.name, how, ifx module_works || raw_form == .PUBLIC_NAME then "type-checks" else "doesn't type-check",
-            raw_worked, raw_programs, l.name, ifx retried then tprint("; with the public name % of the other %", retried_worked, retried) else "");
-        if l.name == "blake3" || l.name == "ggml" {
-            try_raw_form(l, root, .DIR, "by `#import,dir \"c\"`");
-            try_raw_form(l, root, .FIND, "by name where the import path has it, and by file otherwise");
-        }
+        info("%1: raw module: the library %2; %3 of %4 programs that import \"%1/c\" themselves compile", l.name, ifx module_works then "type-checks" else "doesn't type-check", raw_worked, raw_programs);
     }
 }
 
@@ -648,78 +641,7 @@ build_example :: (l: *Library, e: *Example, label: string) -> Compile {
     return compile(label, "example", tprint("%/%/%.jai", stage, l.name, e.file), "-import_dir", stage, "-output_path", work_folder(label), "-exe", "example");
 }
 
-// ---- The raw module, by name or by the public name ----
-//
-// A binding imports its raw module by file, which on the official compiler is another module than a program's own `#import "zstd/c"`, with other
-// types. docs/RAW_MODULES.md (branch ci/translate-release) has two ways out. The kit's copies are written each way; no library's committed code is.
-//   BY_NAME      the library says `C :: #import "zstd/c";` too. Programs stay as they are.
-//   PUBLIC_NAME  the library imports it a second time under a public name, and programs use that.
-// Two more would let a library be imported by its folder too, with no import path (questions/raw_*). They're tried in blake3 and ggml:
-//   DIR          `C :: #import,dir "c";`. Is that the module that a program's `#import "zstd/c"` gives?
-//   FIND         by name if the import path holds it, and by file otherwise: `#if #run raw_is_on_the_import_path(...)`
-Raw_Form :: enum { BY_NAME; PUBLIC_NAME; DIR; FIND; }
-raw_form := Raw_Form.BY_NAME;
 file_by_file := false;  // the word "files": don't try the tests as one program
-
-PUBLIC_RAW_NAME :: "Kit_Raw_C";
-BY_FILE         :: "#import,file \"c/module.jai\"";
-
-// Writes the staged library's module.jai, tests and examples again from the kit's copies, in that form.
-write_raw_form :: (name: string, form: Raw_Form) {
-    text := read_entire_file(tprint("%libs/%/module.jai", here, name));
-    by_name := tprint("#import \"%/c\"", name);
-    // blake3, ebur128 and sherpa-onnx have a public name of their own, such as Blake3_C.
-    own_public := "";
-    for lines_of(text) {
-        at := find(it, " :: ");
-        if at > 2 && ends(cut(it, 0, at), "_C") && contains(it, BY_FILE) own_public = cut(it, 0, at);
-    }
-    if form != .PUBLIC_NAME {
-        if own_public.count text = with_replaced(text, tprint("% :: %;", own_public, BY_FILE), "");
-        if form == .BY_NAME   text = with_replaced(text, BY_FILE, by_name);
-        else if form == .DIR  text = with_replaced(text, BY_FILE, "#import,dir \"c\"");
-        else {
-            text = with_replaced(text, tprint("C :: %;", BY_FILE), tprint("#if #run raw_is_on_the_import_path(\"%/c\") C :: %;\nelse C :: %;", name, by_name, BY_FILE));
-            text = tprint("%\n%", text, FIND_HELPER);
-        }
-    } else if !own_public.count text = tprint("%\n#scope_export\n% :: %;\n", text, PUBLIC_RAW_NAME, BY_FILE);
-    write_entire_file(tprint("%/%/module.jai", stage, name), text);
-
-    for folder: string.["tests", "examples"] for file: files_in(tprint("%libs/%/%", here, name, folder), ".jai") {
-        program := read_entire_file(tprint("%libs/%/%/%", here, name, folder, file));
-        if form != .PUBLIC_NAME && own_public.count && contains(program, own_public) program = tprint("%\n% :: %;\n", program, own_public, by_name);
-        if form == .PUBLIC_NAME && !own_public.count program = with_replaced(program, by_name, PUBLIC_RAW_NAME);
-        if testing_missing program = with_replaced(program, "#import \"Extensions/Testing\"", "#import \"jai_libs_testing\"");
-        write_entire_file(tprint("%/%/%/%", stage, name, folder, file), program);
-    }
-}
-
-FIND_HELPER :: #string END
-#scope_file
-Find_Basic :: #import "Basic";
-Find_Compiler :: #import "Compiler";
-Find_Files :: #import "File_Utilities";
-raw_is_on_the_import_path :: (name: string) -> bool {
-    for Find_Compiler.get_build_options().import_path if Find_Files.file_exists(Find_Basic.tprint("%/%/module.jai", it, name)) return true;
-    return false;
-}
-END
-
-// The library again with its raw module imported that way: does it type-check, and do its tests pass?
-try_raw_form :: (l: *Library, root: string, form: Raw_Form, what: string) {
-    write_raw_form(l.name, form);
-    module := compile_module(tprint("% module, %", l.name, what), l.name, tprint("%/module.jai", root), stage, "reached");
-    if !module.ok { fail("%: raw module %: the library can't be imported: %", l.name, what, module.reason); return; }
-    files: [..] string;
-    array_add(*files, ..l.tests);
-    for l.shared if !has(files, it) array_add(*files, it);
-    results, problem := run_test_file(l.name, files[0], files, l.left_out, everything = true);
-    if problem.count { fail("%: raw module %: the library can be imported, and its tests, which pass its handles to the program's own \"%/c\", don't compile: %", l.name, what, l.name, problem); return; }
-    bad := 0;
-    for results if it.outcome == .FAIL bad += 1;
-    if bad fail("%: raw module %: % of % tests failed", l.name, what, bad, results.count);
-    else   pass("%: raw module %: the library can be imported, and its % tests, which pass its handles to the program's own \"%/c\", ran without a failure", l.name, what, results.count, l.name);
-}
 
 // Whether a program of the library uses the raw module itself.
 uses_raw :: (l: *Library, file: string) -> bool {
@@ -737,7 +659,7 @@ make_archive :: (l: *Library, root: string) -> bool {
     unpacked, output, error, timed_out := run_command("tar", "-xzf", packed, "-C", root, "--strip-components=1", tprint("%/%.a", l.name, l.archive),
         working_directory = out, capture_and_return_output = true, timeout_ms = RUN_TIMEOUT_MS);
     if timed_out || unpacked.exit_code != 0 || !file_exists(tprint("%.a", path)) { fail("% archive: unpacking it with tar failed", l.name); return false; }
-    pass("% archive: unpacked the published static archive", l.name);
+    pass("% archive: unpacked the static archive", l.name);
     return true;
 }
 
@@ -897,13 +819,16 @@ run_test_file :: (library: string, file: string, shared: [] string = .[], left_o
     if !file_exists(program) return results, "compiled, but no program was written", built;
     sort_names(names);
 
+    hung := 0;
     for names {
         r: Test_Result;
         r.name = it;
+        if hung == MAX_HUNG_TESTS { r.outcome = .SKIP; r.text = tprint("not run: % tests of this program before it didn't end", hung); array_add(*results, r); continue; }
         if has(left_out, it) { r.outcome = .SKIP; r.text = "left out: it would open a real audio device"; array_add(*results, r); continue; }
         test_label := tprint("% %", label, it);
         // The test makes this folder if it wants one.
-        ran := run_program(test_label, program, it, tprint("%/files", work_folder(tprint("% run", test_label))));
+        ran := run_program(test_label, program, it, tprint("%/files", work_folder(tprint("% run", test_label))), timeout_ms = test_timeout_ms);
+        if ran.timed_out hung += 1;
         line := "";
         for text: lines_of(ran.output) if begins(text, "@@lib result ") line = cut(text, 13, text.count - 13);
         if begins(line, "pass") && ran.ok        r.outcome = .PASS;

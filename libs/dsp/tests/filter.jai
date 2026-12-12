@@ -79,7 +79,7 @@ set_coefficients_keeps_the_state :: (t: *Test) {
     // And unlike starting again.
     fresh: Sos_Filter(float64);
     init(*fresh, b);
-    expect(abs(tick(*fresh, 0) - tick(*running, 0)) > 1.0e-6);
+    assert_that(abs(tick(*fresh, 0) - tick(*running, 0)), greater_than(1.0e-6));
 } @test
 
 lfilter_matches_scipy :: (t: *Test) {
@@ -151,7 +151,7 @@ filtfilt_has_zero_phase :: (t: *Test) {
     defer array_free(one);
     worst: float64;
     for 1000..2999 worst = max(worst, abs(one[it] - g * x[it]));
-    expect(worst > 0.1);
+    assert_that(worst, greater_than(0.1));
 } @test
 
 svf_matches_rbj :: (t: *Test) {
@@ -214,8 +214,8 @@ svf_stays_bounded_under_fast_cutoff_sweeps :: (t: *Test) {
         else biquad_peak = FLOAT64_INFINITY;
     }
     log("peak under the sweep: Svf %, direct-form Biquad %", svf_peak, biquad_peak);
-    expect(svf_peak < 4 * q, tprint("the Svf's output reached %", svf_peak));
-    expect(biquad_peak > 4 * q, tprint("the Biquad's output stayed within %: the sweep doesn't stress the filters", biquad_peak));
+    if !assert_that(svf_peak, less_than(4 * q)) print("the Svf's output reached %\n", svf_peak);
+    if !assert_that(biquad_peak, greater_than(4 * q)) print("the Biquad's output stayed within %: the sweep doesn't stress the filters\n", biquad_peak);
 
     // Swept through a buffer of cutoffs, the same.
     input, output, cutoff: [512] float32;
@@ -224,7 +224,7 @@ svf_stays_bounded_under_fast_cutoff_sweeps :: (t: *Test) {
         cutoff[i] = cast(float32) (ifx i % 2 then 19000 else 30);
     }
     process(*s, input, output, cutoff);
-    for output expect(abs(it) < 4 * q);
+    for output assert_that(abs(it), less_than(4 * q));
 } @test
 
 one_pole_is_3db_down_at_its_cutoff :: (t: *Test) {

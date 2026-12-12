@@ -12,16 +12,16 @@ follower_time_constants :: (t: *Test) {
     init(*f, RATE, attack_ms = 5, release_ms = 50);
     level: float64;
     for 1..240 level = tick(*f, 1); // 5 ms
-    expect(abs(level - (1 - exp(cast(float64) -1))) < 1.0e-12, tprint("after the attack time %", level));
+    if !assert_that(abs(level - (1 - exp(cast(float64) -1))), less_than(1.0e-12)) print("after the attack time %\n", level);
     for 1..240 level = tick(*f, 1);
-    expect(abs(level - (1 - exp(cast(float64) -2))) < 1.0e-12, tprint("after twice the attack time %", level));
+    if !assert_that(abs(level - (1 - exp(cast(float64) -2))), less_than(1.0e-12)) print("after twice the attack time %\n", level);
     start := level;
     for 1..2400 level = tick(*f, 0); // 50 ms
-    expect(abs(level - start * exp(cast(float64) -1)) < 1.0e-12, tprint("after the release time %", level));
+    if !assert_that(abs(level - start * exp(cast(float64) -1)), less_than(1.0e-12)) print("after the release time %\n", level);
     // A negative input counts by its size.
     reset(*f);
     for 1..240 level = tick(*f, -1);
-    expect(abs(level - (1 - exp(cast(float64) -1))) < 1.0e-12);
+    assert_that(abs(level - (1 - exp(cast(float64) -1))), less_than(1.0e-12));
     // Times of 0 follow at once.
     instant: Envelope_Follower(float64);
     expect_equal(tick(*instant, -0.25), 0.25);
@@ -49,8 +49,8 @@ follower_levels_on_a_sine :: (t: *Test) {
         high = max(high, peaks[i]);
         mean += levels[i] / 48;
     }
-    expect(high <= 0.5 && low > 0.49, tprint("peak follower from % to %", low, high));
-    expect(abs(mean - 0.5 / sqrt(2.0)) < 0.002, tprint("RMS %", mean));
+    if !assert_that(high, at_most(0.5)) || !assert_that(low, greater_than(0.49)) print("peak follower from % to %\n", low, high);
+    if !assert_that(abs(mean - 0.5 / sqrt(2.0)), less_than(0.002)) print("RMS %\n", mean);
     // process writes what tick would have.
     again: Envelope_Follower(float64);
     init(*again, RATE, attack_ms = 50, release_ms = 50, mode = .RMS);
@@ -73,18 +73,18 @@ follower_rms_window_reads_the_rms :: (t: *Test) {
         a = tick(*windowed, x);
         b = tick(*plain, x);
     }
-    expect(abs(a - 0.5 / sqrt(2.0)) < 0.002, tprint("windowed %", a));
-    expect(b > 0.45 && b < 0.5, tprint("without a window %", b));
+    if !assert_that(abs(a - 0.5 / sqrt(2.0)), less_than(0.002)) print("windowed %\n", a);
+    if !assert_that(b, greater_than(0.45)) || !assert_that(b, less_than(0.5)) print("without a window %\n", b);
 
     // A step of 1, with instant attack and release: sqrt(1 - exp(-t / window)).
     step: Envelope_Follower(float64);
     init(*step, RATE, attack_ms = 0, release_ms = 0, mode = .RMS, rms_window_ms = 10);
     level: float64;
     for 1..480 level = tick(*step, 1);
-    expect(abs(level - sqrt(1 - exp(cast(float64) -1))) < 1.0e-12, tprint("after the window %", level));
+    if !assert_that(abs(level - sqrt(1 - exp(cast(float64) -1))), less_than(1.0e-12)) print("after the window %\n", level);
     // And attack smooths that level, not its square: a level reset to 1 reads 1 at once on the same signal.
     reset(*step, 1);
-    expect(abs(tick(*step, 1) - 1) < 1.0e-12);
+    assert_that(abs(tick(*step, 1) - 1), less_than(1.0e-12));
     // A PEAK follower ignores rms_window_ms.
     peak: Envelope_Follower(float64);
     init(*peak, RATE, 0, 0, rms_window_ms = 10);
@@ -112,28 +112,28 @@ follower_rms_window_stays_within_its_ripple :: (t: *Test) {
             }
         }
         name := tprint("window % ms, % Hz, %/% ms", window_ms, frequency, times[0], times[1]);
-        expect(lowest >= low - 1.0e-9, tprint("%: % is under %", name, lowest, low));
-        expect(highest <= high + 1.0e-9, tprint("%: % is over %", name, highest, high));
+        if !assert_that(lowest, at_least(low - 1.0e-9)) print("%: % is under %\n", name, lowest, low);
+        if !assert_that(highest, at_most(high + 1.0e-9)) print("%: % is over %\n", name, highest, high);
     }
     // What the comment on Envelope_Follower says of two cases.
     near :: (frequency: float64, window_ms: float64) -> float64 {
         return sqrt(1 + 1 / sqrt(1 + 16 * PI64 * PI64 * frequency * frequency * window_ms * window_ms * 1.0e-6)) - 1;
     }
-    expect(near(1000, 50) < 0.0008 + 5.0e-5 && near(1000, 50) > 0.0008 - 5.0e-5, tprint("%", near(1000, 50)));
-    expect(near(100, 10) < 0.04 && near(100, 10) > 0.035, tprint("%", near(100, 10)));
+    if !assert_that(near(1000, 50), less_than(0.0008 + 5.0e-5)) || !assert_that(near(1000, 50), greater_than(0.0008 - 5.0e-5)) print("%\n", near(1000, 50));
+    if !assert_that(near(100, 10), less_than(0.04)) || !assert_that(near(100, 10), greater_than(0.035)) print("%\n", near(100, 10));
 } @test
 
 // set_times changes the rate, so the RMS window has to move with it.
 follower_set_times_moves_the_window :: (t: *Test) {
     f: Envelope_Follower(float64);
     init(*f, 48000, 5, 100, .RMS, rms_window_ms = 50);
-    expect(abs(f.window - exp(cast(float64) -1000 / (50 * 48000))) < 1.0e-15);
+    assert_that(abs(f.window - exp(cast(float64) -1000 / (50 * 48000))), less_than(1.0e-15));
     set_times(*f, 96000, 0, 0);
-    expect(abs(f.window - exp(cast(float64) -1000 / (50 * 96000))) < 1.0e-15, tprint("window %", f.window));
+    if !assert_that(abs(f.window - exp(cast(float64) -1000 / (50 * 96000))), less_than(1.0e-15)) print("window %\n", f.window);
     level: float64;
     reset(*f);
     for 1..4800 level = tick(*f, 1); // 50 ms at 96 kHz
-    expect(abs(level - sqrt(1 - exp(cast(float64) -1))) < 1.0e-11, tprint("after the window at the new rate %", level));
+    if !assert_that(abs(level - sqrt(1 - exp(cast(float64) -1))), less_than(1.0e-11)) print("after the window at the new rate %\n", level);
     // And a follower without a window keeps none.
     p: Envelope_Follower(float64);
     init(*p, 48000, 5, 100, .RMS);
@@ -148,5 +148,5 @@ follower_rms_window_reset_is_a_level :: (t: *Test) {
     reset(*f, 0.5);
     expect_equal(f.state, 0.5);
     expect_equal(f.mean_square, 0.25);
-    expect(abs(tick(*f, 0.5) - 0.5) < 1.0e-12); // Already there
+    assert_that(abs(tick(*f, 0.5) - 0.5), less_than(1.0e-12)); // Already there
 } @test

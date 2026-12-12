@@ -41,7 +41,7 @@ a_voice_in_noise_comes_out_cleaner :: (t: *Test) {
             require_equal(error, "");
             after := snr_db(out, clean, SR / 2);
             log("voice at % dB, seed %: % dB in, % dB out, % dB better", c.snr_in, seed, before, after, after - before);
-            expect(after - before >= c.min_gain, tprint("at % dB SNR (seed %), RNNoise improved it by % dB; expected at least %", c.snr_in, seed, after - before, c.min_gain));
+            if !assert_that(after - before, at_least(c.min_gain)) print("at % dB SNR (seed %), RNNoise improved it by % dB; expected at least %\n", c.snr_in, seed, after - before, c.min_gain);
         }
     }
 } @test
@@ -53,7 +53,7 @@ tones_and_chirps_are_removed_as_noise :: (t: *Test) {
         out := rnnoise(to_float32(noisy,, temp),, temp);
         drop := 10 * log10(mean_power(noisy, SR / 2) / mean_power(out, SR / 2));
         log("% at 10 dB SNR: % dB quieter", ifx which == 0 then "tones" else "chirp", drop);
-        expect(drop >= 25, tprint("expected RNNoise to treat steady tones and chirps as noise, at least 25 dB down; got %", drop));
+        if !assert_that(drop, at_least(25)) print("expected RNNoise to treat steady tones and chirps as noise, at least 25 dB down; got %\n", drop);
     }
 } @test
 
@@ -78,7 +78,7 @@ silence_stays_silent :: (t: *Test) {
     peak: float64 = 0;
     for out_all peak = max(peak, abs(it));
     log("-90 dB noise in, peak % out", peak);
-    expect(peak < 0.0001, tprint("near-silence in, peak % out", peak));
+    if !assert_that(peak, less_than(0.0001)) print("near-silence in, peak % out\n", peak);
 } @test
 
 voice_probability :: (t: *Test) {
@@ -88,8 +88,8 @@ voice_probability :: (t: *Test) {
         for *noise it.* *= level;
         mean, peak, over_half := vad_stats(to_float32(noise,, temp));
         log("noise at %: vad mean %, peak %, frames over 0.5: %", level, mean, peak, over_half);
-        expect(mean < 0.05, tprint("noise at %: mean voice probability %", level, mean));
-        expect(over_half <= 0.01, tprint("noise at %: % of frames have a voice probability over 0.5", level, over_half));
+        if !assert_that(mean, less_than(0.05)) print("noise at %: mean voice probability %\n", level, mean);
+        if !assert_that(over_half, at_most(0.01)) print("noise at %: % of frames have a voice probability over 0.5\n", level, over_half);
     }
     // The synthetic voice, clean and at 10 dB SNR, over frames in the middle of a syllable: high.
     clean := speech_like(5 * SR,, temp);
@@ -97,7 +97,7 @@ voice_probability :: (t: *Test) {
         signal := ifx snr == 1000 then clean else add_noise(clean, snr, 5,, temp);
         mean := voiced_vad(to_float32(signal,, temp));
         log("voice at % dB SNR: vad mean % in syllables", snr, mean);
-        expect(mean > 0.9, tprint("voice at % dB SNR: mean voice probability % in syllables", snr, mean));
+        if !assert_that(mean, greater_than(0.9)) print("voice at % dB SNR: mean voice probability % in syllables\n", snr, mean);
     }
 } @test
 

@@ -34,9 +34,9 @@ sine_survives_every_frame_size :: (t: *Test) {
         expect_near(zero_crossing_frequency(aligned, 48000), 1000, 0.05);
         expect_near(db(amplitude_at(aligned, 1000, 48000)), db(0.5), 0.5);
         snr := snr_db(want, aligned);
-        expect(snr > 20, tprint("% ms frames: SNR % dB", ms, snr));
+        if !assert_that(snr, greater_than(20)) print("% ms frames: SNR % dB\n", ms, snr);
         // Off by one sample of delay is about 6 dB worse at 1 kHz; off by 24, much worse.
-        expect(snr_db(want, array_view(decoded, delay + 960 + 24, aligned.count)) < 5);
+        assert_that(snr_db(want, array_view(decoded, delay + 960 + 24, aligned.count)), less_than(5));
     }
 } @test
 
@@ -87,8 +87,8 @@ stereo_keeps_channels_apart :: (t: *Test) {
     r2 := array_view(r, 2000, 40000);
     expect_near(db(amplitude_at(l2, 500, 48000)), db(0.4), 0.5);
     expect_near(db(amplitude_at(r2, 1500, 48000)), db(0.4), 0.5);
-    expect(amplitude_at(l2, 1500, 48000) < 0.01, "right's tone leaked into the left");
-    expect(amplitude_at(r2, 500, 48000) < 0.01, "left's tone leaked into the right");
+    if !assert_that(amplitude_at(l2, 1500, 48000), less_than(0.01)) print("right's tone leaked into the left\n");
+    if !assert_that(amplitude_at(r2, 500, 48000), less_than(0.01)) print("left's tone leaked into the right\n");
 } @test
 
 // Speech settings: SILK at 16 kHz keeps a 200 Hz buzz's level, and every frame the decoder calls voiced reports its
@@ -161,7 +161,7 @@ vbr_averages_the_bitrate :: (t: *Test) {
     for rate: int.[24000, 64000, 128000] {
         bytes := total(rate);
         kbps := bytes * 8 / 3.0 / 1000;
-        expect(abs(kbps - rate / 1000.0) < rate / 1000.0 * 0.15, tprint("asked for % bit/s, got % kbit/s", rate, kbps));
+        if !assert_that(abs(kbps - rate / 1000.0), less_than(rate / 1000.0 * 0.15)) print("asked for % bit/s, got % kbit/s\n", rate, kbps);
     }
 } @test
 
@@ -242,8 +242,8 @@ plc_fills_a_lost_packet :: (t: *Test) {
     lost := array_view(decoded, LOST * 960, 960);
     want := array_view(input, LOST * 960 - delay, 960);
     concealed_error := rms_difference(want, lost);
-    expect(concealed_error < 0.5 * rms(want), tprint("concealment is off by % rms, against % for silence", concealed_error, rms(want)));
-    expect(rms(lost) > 0.5 * rms(want), "the concealed packet is nearly silent");
+    if !assert_that(concealed_error, less_than(0.5 * rms(want))) print("concealment is off by % rms, against % for silence\n", concealed_error, rms(want));
+    if !assert_that(rms(lost), greater_than(0.5 * rms(want))) print("the concealed packet is nearly silent\n");
 } @test
 
 rms_difference :: (a: [] float32, b: [] float32) -> float64 {
@@ -300,7 +300,7 @@ fec_rebuilds_a_lost_packet :: (t: *Test) {
     fec_error, had_fec := run(input, true);
     plc_error := run(input, false);
     expect(had_fec, "the packet after the lost one carries no FEC data");
-    expect(fec_error < 0.7 * plc_error, tprint("FEC's relative error %, concealment's %", fec_error, plc_error));
+    if !assert_that(fec_error, less_than(0.7 * plc_error)) print("FEC's relative error %, concealment's %\n", fec_error, plc_error);
 } @test
 
 // The TOC table of RFC 6716, section 3.1: configurations 0-11 SILK, 12-15 hybrid, 16-31 CELT, with their bandwidths
@@ -428,7 +428,7 @@ surround_keeps_each_channel :: (t: *Test) {
         tail := array_view(x, 4800, 38400);
         expect_near(db(amplitude_at(tail, tones[c], 48000)), db(0.3), 1, );
         for other: tones if other != tones[c] && other > 100 && c != 5
-            expect(amplitude_at(tail, other, 48000) < 0.03, tprint("channel % has % Hz in it", c, other));
+            if !assert_that(amplitude_at(tail, other, 48000), less_than(0.03)) print("channel % has % Hz in it\n", c, other);
     }
 } @test
 

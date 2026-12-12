@@ -148,11 +148,11 @@ delay_is_what_flush_gives :: (t: *Test) {
     defer array_free(out);
     expect_equal(process(*r, input, *out), "");
     held := delay(r);
-    expect(held > 10, tprint("a 20-bit filter holds back more than % frames", held));
+    if !assert_that(held, greater_than(10)) print("a 20-bit filter holds back more than % frames\n", held);
     before := out.count;
     expect_equal(flush(*r, *out), "");
     flushed := out.count - before;
-    expect(abs(flushed - held) <= 1, tprint("delay said %, flush gave %", held, flushed));
+    if !assert_that(abs(flushed - held), at_most(1)) print("delay said %, flush gave %\n", held, flushed);
     expect_equal(out.count, 10884); // 10000 * 48000 / 44100 = 10884.35
 } @test
 
@@ -251,10 +251,10 @@ gain_and_channels :: (t: *Test) {
         a, b := (ys * cc - yc * sc) / d, (yc * ss - ys * sc) / d;
         return sqrt(a * a + b * b);
     }
-    expect(abs(amplitude(left, 1000) - 0.25) < 1.0e-4, tprint("left 1 kHz: %", amplitude(left, 1000)));
-    expect(abs(amplitude(right, 3000) - 0.125) < 1.0e-4, tprint("right 3 kHz: %", amplitude(right, 3000)));
-    expect(amplitude(left, 3000) < 1.0e-5, tprint("3 kHz leaked into the left: %", amplitude(left, 3000)));
-    expect(amplitude(right, 1000) < 1.0e-5, tprint("1 kHz leaked into the right: %", amplitude(right, 1000)));
+    if !assert_that(abs(amplitude(left, 1000) - 0.25), less_than(1.0e-4)) print("left 1 kHz: %\n", amplitude(left, 1000));
+    if !assert_that(abs(amplitude(right, 3000) - 0.125), less_than(1.0e-4)) print("right 3 kHz: %\n", amplitude(right, 3000));
+    if !assert_that(amplitude(left, 3000), less_than(1.0e-5)) print("3 kHz leaked into the left: %\n", amplitude(left, 3000));
+    if !assert_that(amplitude(right, 1000), less_than(1.0e-5)) print("1 kHz leaked into the right: %\n", amplitude(right, 1000));
 } @test
 
 // The engine soxr chooses: 32-bit with SIMD up to 20 bits; 64-bit above, with AVX where the CPU has it.

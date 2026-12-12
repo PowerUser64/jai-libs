@@ -289,6 +289,17 @@ list_probes :: (here: string) {
     add("diff_math_exp_official_form");
     add("diff_new_array_jacket_form");
     add("diff_new_array_official_form");
+    // Round 10: what the new build (build_new.jai) depends on.
+    add("run_parallel");
+    add("run_openat");
+    add("ws_intermediate_path");
+    add("header_filename");
+    add("thread_run_command");
+    add("ws_output_to_open_folder");
+    add("run_links");
+    add("process_group");
+    add("tracking_allocator");
+    add("return_invoker_nested");
 }
 
 #run run_all();
@@ -330,6 +341,7 @@ run_all :: () {
         if !is_wanted(probe.id, wanted) continue;
         out_dir := tprint("%/%", out_root, probe.id);
         make_directory_if_it_does_not_exist(out_dir);
+        make_directory_if_it_does_not_exist(tprint("%/.build", out_dir));  // for sources that a probe writes there
         exe := tprint("%/%", out_dir, probe.id);
         exe_windows := tprint("%.exe", exe);
         progress := tprint("%/progress.txt", out_dir);

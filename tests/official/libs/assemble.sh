@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Puts together the kit that goes to the machine with the official compiler, from one commit of this repository:
 #
-#   bash tests/official/libs/assemble.sh [--no-models] <commit> <new folder>
+#   bash tests/official/libs/assemble.sh [--no-models] [--rebuilt <folder>] <commit> <new folder>
 #
 # The folder then needs no network and no Jacket. The same commit gives the same files (compare SHA256SUMS). libraries.txt names the
 # libraries, the most wanted first, and what each needs of the others. What isn't in the repository is downloaded and checked against checksums the commit pins:
 #   the published static archives      <library>/tools/prebuilts.sha256
 #   whisper's model and recording      bindings/whisper/tools/fetch_model.jai
+# rebuilt_archives.txt names the archives that differ from the published ones, and aren't published yet. They come from the --rebuilt folder, as
+# <folder>/<library>/lib<library>.a, and are checked against that file too. FROM.txt and NOTICE.txt say so for each.
 # Downloads are kept in KIT_CACHE (default: ${TMPDIR:-/tmp}/jai-libs-kit-cache), named by checksum.
 #
 # Rounds 6 to 8, with sherpa-onnx and the bindings generator, came from this script at 37cc3e2 and 5e15280.
@@ -14,9 +16,10 @@
 set -euo pipefail
 export LC_ALL=C
 die() { echo "assemble.sh: $*" >&2; exit 1; }
-models=yes
+models=yes rebuilt=
 [ "${1:-}" != --no-models ] || { models=no; shift; }
-[ $# -eq 2 ] || die "usage: assemble.sh [--no-models] <commit> <new folder>"
+[ "${1:-}" != --rebuilt ] || { rebuilt=$(cd "$2" && pwd); shift 2; }
+[ $# -eq 2 ] || die "usage: assemble.sh [--no-models] [--rebuilt <folder>] <commit> <new folder>"
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 commit=$(git -C "$repo" rev-parse --verify "$1^{commit}") || die "no such commit: $1"
 [ ! -e "$2" ] || die "$2 exists already"
@@ -44,10 +47,16 @@ command rm "$kit/assemble.sh"
 for question in "$kit"/questions/*.jai; do
     case "$(basename "$question" .jai)" in
         glibc_version|import_testing) ;;
-        raw_module_*) command rm "$question" ;;
-        raw_*) ;;
+        # The form of raw.jai that the bindings have, and names in the generated modules.
+        raw_*|foreign_parameter_names|member_named_as_its_type|member_of_an_alias) ;;
+        # What audio-plugin depends on.
+        atomics_without_context|code_in_pushed_context|insert_load|methods_from_text|mxcsr_asm|mxcsr_intrinsic|plugin_struct_members|run_returns_nested) ;;
         *) command rm "$question" ;;
     esac
+done
+command rm -r "$kit/nan_blind.jai" "$kit/questions/modules/trial_lib" "$kit/questions/modules/trial_named" "$kit/questions/modules/Trial_Outer"
+for copy in modules other; do
+    cmp -s <(show bindings/zstd/raw.jai | sed 's/zstd/trial_raw/g') "$kit/questions/$copy/trial_raw/raw.jai" || die "questions/$copy/trial_raw/raw.jai isn't the bindings' raw.jai"
 done
 mkdir -p "$kit/licenses" "$kit/archives" "$kit/libs"
 show LICENSE > "$kit/licenses/jai-libs-LICENSE"
@@ -56,11 +65,11 @@ notice="$kit/licenses/NOTICE.txt"
 {
     echo "What this kit contains, and under which terms"
     echo
-    echo "The kit's own files (run_libs.jai, testing/, stubs/, questions/, selftest/, csrc/) are part of jai-libs: MIT, see jai-libs-LICENSE and"
+    echo "The kit's own files (run_libs.jai, plugin.jai, plugin/, testing/, stubs/, questions/, selftest/, csrc/) are part of jai-libs: MIT, see jai-libs-LICENSE and"
     echo "jai-libs-NOTICE. So is the Jai code of each library in libs/, except where its line below says otherwise."
     echo
-    echo "archives/*.tar.gz are static libraries that jai-libs publishes for Linux x64, each packed on its own with neutral headers, and otherwise"
-    echo "byte for byte as released (archives/FROM.txt has the checksums). They're upstream's code, under upstream's licenses, whose texts are in the"
+    echo "archives/*.tar.gz are static libraries for Linux x64, each packed on its own with neutral headers. They're the ones that jai-libs publishes, byte for"
+    echo "byte as released, except those marked NOT PUBLISHED below (archives/FROM.txt has the checksums). They're upstream's code, under upstream's licenses, whose texts are in the"
     echo "library's folder. Where a license asks for source, it's on the release page named, beside the library."
 } > "$notice"
 
@@ -69,24 +78,41 @@ notice="$kit/licenses/NOTICE.txt"
 for lib in $(cut -d' ' -f1 "$kit/libraries.txt") libs/testkit; do
     name=$(basename "$lib"); from="$work/$lib"
     git -C "$repo" archive "$commit" "$lib" | tar -x -C "$work"
+    # audio-plugin is tried by plugin.jai, with its gain example and the kit's own tests.
+    if [ "$name" = audio-plugin ]; then
+        mv "$from/examples/gain" "$work/gain"; command rm -rf "$from/examples" "$from/au" "$from/standalone" "$from/tests"
+    fi
     command rm -rf "$from/tools" "$from/vendor/include" "$from/tests/compile_fail" "$from/tests/mutants" "$from/tests/with_ffmpeg.jai" "$from/benches" \
         "$from/jacket.toml" "$from/jai-libs.toml" "$from/.gitignore" "$from/README.md"
     # Example programs in folders of their own belong to Jacket's project tool, or need a library that isn't here.
     if [ -d "$from/examples" ]; then find "$from/examples" -mindepth 1 -maxdepth 1 -type d -exec rm -r {} +; fi
+    if [ "$name" = audio-plugin ]; then mkdir "$from/examples"; mv "$work/gain" "$from/examples/gain"; fi
     cp -R "$from" "$kit/libs/$name"
     version=$(manifest "$lib" version)
     { echo; echo "libs/$name: $(manifest "$lib" license)"; } >> "$notice"
     if show "$lib/jai-libs.toml" | grep -q '^archive *='; then
-        sum=$(show "$lib/tools/prebuilts.sha256" | sed -n "s/^\\([0-9a-f]*\\)  $name-linux-x64.tar.gz\$/\\1/p")
-        [ -n "$sum" ] || die "$name has no published linux-x64 archive"
-        published=$(fetch "https://github.com/PowerUser64/jai-libs/releases/download/$name-$version/$name-linux-x64.tar.gz" "$sum")
         library=$name/lib/linux-x64/lib$name.a
         mkdir -p "$work/unpacked"
-        tar -xzf "$published" -C "$work/unpacked" "$library"
+        sum=$(show "$lib/tools/prebuilts.sha256" | sed -n "s/^\\([0-9a-f]*\\)  $name-linux-x64.tar.gz\$/\\1/p")
+        [ -n "$sum" ] || die "$name has no published linux-x64 archive"
+        new=$(show tests/official/libs/rebuilt_archives.txt | sed -n "s/^\\([0-9a-f]\\{64\\}\\)  $name  .*/\\1/p")
+        if [ -n "$new" ]; then
+            [ -n "$rebuilt" ] || die "$name's archive isn't the published one: name the folder that has it with --rebuilt"
+            echo "$new  $rebuilt/$name/lib$name.a" | sha256sum -c --status || die "$rebuilt/$name/lib$name.a doesn't have the checksum in rebuilt_archives.txt"
+            why=$(show tests/official/libs/rebuilt_archives.txt | sed -n "s/^$new  $name  //p")
+            mkdir -p "$(dirname "$work/unpacked/$library")"; cp "$rebuilt/$name/lib$name.a" "$work/unpacked/$library"
+            from_text="NOT PUBLISHED: $why The published one is in the release file with sha256 $sum"
+            notice_text="archives/$name-linux-x64.tar.gz is NOT PUBLISHED: $why It's built from the same upstream source as https://github.com/PowerUser64/jai-libs/releases/tag/$name-$version"
+        else
+            published=$(fetch "https://github.com/PowerUser64/jai-libs/releases/download/$name-$version/$name-linux-x64.tar.gz" "$sum")
+            tar -xzf "$published" -C "$work/unpacked" "$library"
+            from_text="from the release file with sha256 $sum"
+            notice_text="archives/$name-linux-x64.tar.gz is from https://github.com/PowerUser64/jai-libs/releases/tag/$name-$version"
+        fi
         python3 "$work/.github/exec-stack/check.py" "$work/unpacked/$library" > /dev/null || die "$library asks for an executable stack"
         tar -c --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=644 -C "$work/unpacked" "$library" | gzip -9n > "$kit/archives/$name-linux-x64.tar.gz"
-        echo "$(sha256sum "$work/unpacked/$library" | cut -d' ' -f1)  $library, from the release file with sha256 $sum" >> "$kit/archives/FROM.txt"
-        echo "    archives/$name-linux-x64.tar.gz is from https://github.com/PowerUser64/jai-libs/releases/tag/$name-$version" >> "$notice"
+        echo "$(sha256sum "$work/unpacked/$library" | cut -d' ' -f1)  $library, $from_text" >> "$kit/archives/FROM.txt"
+        echo "    $notice_text" >> "$notice"
     fi
     (cd "$kit" && find "libs/$name" -type f | grep -iE 'licen|copying|notice|OFL' | sort | sed 's/^/    /') >> "$notice" || true
 done
@@ -105,7 +131,7 @@ if [ $models = yes ]; then
         echo; echo "The licenses of the model were checked at those pages on 2026-12-11. llama has no model here: the page of the small ones it's tested with names no license."
     } >> "$notice"
 fi
-command rm -f "$kit/openai-whisper-license.sha256"
+command rm -f "$kit/openai-whisper-license.sha256" "$kit/rebuilt_archives.txt"
 
 # 4. Nothing from this machine, no stray build output, and the checksums.
 find "$kit" -type f -exec chmod 644 {} +

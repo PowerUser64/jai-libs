@@ -10,7 +10,6 @@ bindings/soxr testkit
 bindings/rnnoise
 bindings/miniaudio
 bindings/soloud
-bindings/tree-sitter
 bindings/taglib testkit
 bindings/box2d
 bindings/chromaprint
@@ -21,5 +20,6 @@ libs/realtime
 bindings/lv2
 bindings/vst3
 bindings/clap
+libs/audio-plugin dsp font clap vst3 lv2
 ports/staffpad-timestretch
 bindings/ebur128

@@ -14,3 +14,4 @@
 .build/
 !libs/libraries.txt
 !libs/*.sha256
+!libs/rebuilt_archives.txt

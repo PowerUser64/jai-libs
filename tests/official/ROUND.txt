@@ -1,4 +1,10 @@
-nan_condition_and_or
-nan_condition_if
-nan_condition_ifx_while
-nan_condition_not
+run_parallel
+run_openat
+ws_intermediate_path
+header_filename
+thread_run_command
+ws_output_to_open_folder
+run_links
+process_group
+tracking_allocator
+return_invoker_nested

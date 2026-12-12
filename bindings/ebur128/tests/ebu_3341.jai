@@ -34,13 +34,13 @@ case_3_relative_gate_drops_quiet_parts :: (t: *Test) {
     segments := Segment.[.{ 10, -36 }, .{ 60, -23 }, .{ 10, -36 }];
     expect_integrated(segments, -23);
     // Ungated, the -36 dBFS parts would pull it down by about half a LU.
-    expect(mean_level(segments) < -23.4, tprint("ungated %", mean_level(segments)));
+    if !assert_that(mean_level(segments), less_than(-23.4)) print("ungated %\n", mean_level(segments));
 } @test
 
 case_4_absolute_and_relative_gates :: (t: *Test) {
     segments := Segment.[.{ 10, -72 }, .{ 10, -36 }, .{ 60, -23 }, .{ 10, -36 }, .{ 10, -72 }];
     expect_integrated(segments, -23);
-    expect(mean_level(segments) < -23.9);
+    assert_that(mean_level(segments), less_than(-23.9));
 } @test
 
 case_5_loud_section_balances_quiet :: (t: *Test) {
@@ -78,7 +78,7 @@ case_6_five_channels :: (t: *Test) {
     set_channel(*flat, 4, .RIGHT);
     add_frames(*flat, samples);
     wrong := integrated_loudness(flat);
-    expect(wrong < -23.3, tprint("unweighted surrounds gave %", wrong));
+    if !assert_that(wrong, less_than(-23.3)) print("unweighted surrounds gave %\n", wrong);
 } @test
 
 // Short-term loudness of 20 times [1.34 s at -20 dBFS, 1.66 s at -30 dBFS] stays at -23 once 3 s have passed.
@@ -103,7 +103,7 @@ case_9_short_term_is_steady :: (t: *Test) {
     expect_near(low, -23, TOLERANCE);
     expect_near(high, -23, TOLERANCE);
     // Momentary loudness, over 400 ms, follows the steps instead.
-    expect(momentary_high > -21 && momentary_low < -29, tprint("momentary from % to %", momentary_low, momentary_high));
+    if !assert_that(momentary_high, greater_than(-21)) || !assert_that(momentary_low, less_than(-29)) print("momentary from % to %\n", momentary_low, momentary_high);
 } @test
 
 // A 3 s burst at -23 dBFS between silences, wherever it falls between readings: read ten times a second, the highest
@@ -113,7 +113,7 @@ case_10_short_term_maximum :: (t: *Test) {
         expect_near(highest_short_term(offset, 100), -23, TOLERANCE);
     }
     // Read once a second, half a second off, the meter misses it by 0.8 LU.
-    expect(highest_short_term(0.5, 1000) < -23.5);
+    assert_that(highest_short_term(0.5, 1000), less_than(-23.5));
 } @test
 
 highest_short_term :: (offset: float64, interval_ms: int) -> float64 {
@@ -164,7 +164,7 @@ case_13_momentary_maximum :: (t: *Test) {
             defer close(*coarse);
             missed: float64 = -FLOAT64_INFINITY;
             for readings(*coarse, late, interval_ms = 100) missed = max(missed, it.momentary);
-            expect(missed < -23.5, tprint("got %", missed));
+            assert_that(missed, less_than(-23.5));
         }
     }
 } @test
@@ -181,7 +181,7 @@ expect_true_peak :: (amplitude: float64, fraction: float64, phase: float64, want
     add_frames(*meter, array_view(samples, 0, half));
     add_frames(*meter, array_view(samples, half, samples.count - half));
     got := peak_to_db(last_true_peak(meter, 0));
-    expect(got >= want_db - 0.4 && got <= want_db + 0.2, tprint("true peak % dBTP, expected % +0.2/-0.4", got, want_db), loc = loc);
+    if !assert_that(got, at_least(want_db - 0.4), loc = loc) || !assert_that(got, at_most(want_db + 0.2), loc = loc) print("true peak % dBTP, expected % +0.2/-0.4\n", got, want_db);
 
     // The sample peak is the largest sample, computed here independently.
     largest: float64;
@@ -202,5 +202,5 @@ case_15_to_19_true_peak :: (t: *Test) {
     meter := measure(samples, 1, .TRUE_PEAK);
     defer close(*meter);
     expect_near(peak_to_db(sample_peak(meter, 0)), -9.03, 0.01);
-    expect(true_peak(meter, 0) - sample_peak(meter, 0) > 0.12);
+    assert_that(true_peak(meter, 0) - sample_peak(meter, 0), greater_than(0.12));
 } @test

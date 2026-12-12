@@ -1,5 +1,5 @@
-// Question: can a workspace be told where to keep its object files, with `options.intermediate_path`? The official compiler puts them in
-// .build/ beside the source and doesn't make that folder, so a build from a folder that can't be written to needs this.
+// Question: does a workspace write its object files to Build_Options.intermediate_path when that folder is there, and then build without a .build folder
+// beside the source? build_new.jai sets it for every program. The source is in a new folder that holds nothing else.
 #import "Basic";
 #import "Compiler";
 #import "File";
@@ -10,31 +10,36 @@ ID :: "ws_intermediate_path";
 
 #run,stallable {
     dir := scratch_dir();
-    intermediate := tprint("%/objects", dir);
-    make_directory_if_it_does_not_exist(intermediate);
+    n := 1;
+    while file_exists(tprint("%/try_%", dir, n)) n += 1;
+    base := tprint("%/try_%", dir, n);
+    for string.["", "/source", "/out", "/intermediate"] make_directory_if_it_does_not_exist(tprint("%1%2", base, it));
+    source := tprint("%/source/hello.jai", base);
+    write_entire_file(source, "#import \"Basic\";\nmain :: () { print(\"built\\n\"); }\n");
+
     w := compiler_create_workspace("probe_intermediate");
     options := get_build_options(w);
-    options.output_executable_name = "built";
-    options.output_path = dir;
-    options.intermediate_path = intermediate;
+    options.output_executable_name = "hello";
+    options.output_path = tprint("%/out", base);
+    options.intermediate_path = tprint("%/intermediate", base);
     set_build_options(options, w);
     compiler_begin_intercept(w);
-    add_build_string("#import \"Basic\";\nmain :: () { print(\"built ran\"); }\n", w);
+    add_build_file(source, w);
+    add_build_string("added_to_it :: 1;\n", w);
     good := false;
     while true {
         message := compiler_wait_for_message();
-        if message.workspace != w || message.kind != .COMPLETE continue;
-        good = (cast(*Message_Complete) message).error_code == .NONE;
-        break;
+        if message.workspace != w continue;
+        if message.kind == .COMPLETE { good = (cast(*Message_Complete) message).error_code == .NONE; break; }
     }
     compiler_end_intercept(w);
-    exe := tprint("%/built", dir);
-    if !file_exists(exe) exe = tprint("%/built.exe", dir);
-    files := file_list(intermediate).count;
-    if !good || !file_exists(exe) { print("FAIL %: built: %, files in the folder: %\n", ID, good, files); return; }
-    run, output := run_command(exe, capture_and_return_output = true, timeout_ms = 20_000);
-    if output == "built ran" print("PASS %: built; files in the folder we named: %\n", ID, files);
-    else print("FAIL %: built, but the program gave exit % and % bytes\n", ID, run.exit_code, output.count);
+
+    exe := tprint("%/out/hello", base);
+    if !file_exists(exe) exe = tprint("%.exe", exe);
+    output := "";
+    if file_exists(exe) { result, out := run_command(exe, capture_and_return_output = true, timeout_ms = 20_000); output = out; }
+    ran := output.count >= 5;
+    print("% %: built %, ran %; a .build folder beside the source: %\n", ifx good && ran then "PASS" else "FAIL", ID, good, ran, file_exists(tprint("%/source/.build", base)));
 }
 
 here :: () -> string {

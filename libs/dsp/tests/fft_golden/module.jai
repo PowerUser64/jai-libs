@@ -40,7 +40,10 @@ expect_close :: (got: [] $T, want: [] float64, rtol: float64, atol: float64, wha
     for want {
         g := cast(float64) got[it_index];
         excess := abs(g - it) - (atol + rtol * abs(it));
-        if !(excess <= worst_excess) || (isnan(g) && worst < 0) {
+        // As an `if`'s whole condition, for a NaN: on the official compiler `!(excess <= worst_excess)` would be false.
+        within := false;
+        if excess <= worst_excess within = true;
+        if !within || (isnan(g) && worst < 0) {
             worst_excess = ifx isnan(g) then FLOAT64_MAX else excess;
             worst = it_index;
         }

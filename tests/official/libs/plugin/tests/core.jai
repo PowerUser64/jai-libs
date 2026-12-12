@@ -39,7 +39,7 @@ samples_go_through_the_core :: (t: *Test) {
     deliver(*runner, *event);
     finish_block(*runner);
     worst := max(off_by(input, output, HALF, 0, 100), off_by(input, output, 1, 100));
-    expect(worst < 1.0e-6, tprint("off by %", worst));
+    assert_that(worst, less_than(1.0e-6));
     destroy_instance(instance);
 } @test
 

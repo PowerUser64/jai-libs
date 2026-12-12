@@ -5,7 +5,7 @@
 #import "Extensions/Testing";
 Raw :: #import "box2d/c";
 
-Raw_Calls :: struct { overlap, cast, plane, filter, pre_solve, pre_continuous, tree_query, tree_ray, tree_box, enqueue, finish: int; }
+Raw_Calls :: struct { overlap, ray, plane, filter, pre_solve, pre_continuous, tree_query, tree_ray, tree_box, enqueue, finish: int; }
 
 // A dynamic circle just above a static box: they touch at once.
 Raw_Scene :: struct { world: Raw.WorldId; ball: Raw.BodyId; }
@@ -47,12 +47,12 @@ queries_call_back :: (t: *Test) {
     Raw.World_OverlapShape(s.world, .{}, *proxy, filter, overlap, *calls);
     expect_equal(calls.overlap, 4);
 
-    cast_hit: Raw.CastResultCallbackFcn = (shape: Raw.ShapeId, point: Raw.Pos, normal: Raw.Vec2, fraction: float32, user: *void) -> float32 #c_call { (cast(*Raw_Calls) user).cast += 1; return 1; };
+    cast_hit: Raw.CastResultCallbackFcn = (shape: Raw.ShapeId, point: Raw.Pos, normal: Raw.Vec2, fraction: float32, user: *void) -> float32 #c_call { (cast(*Raw_Calls) user).ray += 1; return 1; };
     Raw.World_CastRay(s.world, .{0, 10}, .{0, -20}, filter, cast_hit, *calls);
-    expect_equal(calls.cast, 2);
+    expect_equal(calls.ray, 2);
     small := Raw.MakeProxy(*point, 1, 0.1);
     Raw.World_CastShape(s.world, .{0, 10}, *small, .{0, -20}, filter, cast_hit, *calls);
-    expect_equal(calls.cast, 4);
+    expect_equal(calls.ray, 4);
 
     plane: Raw.PlaneResultCallbackFcn = (shape: Raw.ShapeId, result: *Raw.PlaneResult, user: *void) -> bool #c_call { (cast(*Raw_Calls) user).plane += 1; return true; };
     mover := Raw.Capsule.{.{5, 0.3}, .{5, 1}, 0.3};
