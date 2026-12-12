@@ -93,9 +93,9 @@ Bessel_Norm :: enum u8 {
 // assert(abs(magnitude_db(eq, 1000, 48000) - 6) < 1.0e-9);
 // ```
 design_rbj :: (kind: Dsp_Filter_Kind, frequency: float64, rate: float64, q: float64 = SQRTH, gain_db: float64 = 0.0) -> Biquad_Coefficients, error: string {
-    if !(rate > 0) return .{}, "dsp.design_rbj: rate must be positive";
-    if !(frequency > 0 && frequency < rate / 2) return .{}, "dsp.design_rbj: frequency must lie between 0 and rate / 2";
-    if !(q > 0) return .{}, "dsp.design_rbj: q must be positive";
+    if !(rate == rate && rate > 0) return .{}, "dsp.design_rbj: rate must be positive";
+    if !(frequency == frequency && frequency > 0 && frequency < rate / 2) return .{}, "dsp.design_rbj: frequency must lie between 0 and rate / 2";
+    if !(q == q && q > 0) return .{}, "dsp.design_rbj: q must be positive";
 
     w0 := TAU64 * frequency / rate;
     cw := cos(w0);
@@ -227,7 +227,7 @@ design_butterworth :: (order: int, cutoff: float64, rate: float64, kind := Dsp_F
 design_chebyshev1 :: (order: int, ripple_db: float64, cutoff: float64, rate: float64, kind := Dsp_Filter_Kind.LOWPASS, upper: float64 = 0.0) -> Sos, error: string {
     error := check_iir("design_chebyshev1", order, cutoff, rate, kind, upper);
     if error return .{}, error;
-    if !(ripple_db > 0) return .{}, "dsp.design_chebyshev1: ripple_db must be positive";
+    if !(ripple_db == ripple_db && ripple_db > 0) return .{}, "dsp.design_chebyshev1: ripple_db must be positive";
     zpk: Zpk;
     eps := sqrt(pow(cast(float64) 10, 0.1 * ripple_db) - 1);
     mu := asinh_f64(1 / eps) / order;
@@ -248,7 +248,7 @@ design_chebyshev1 :: (order: int, ripple_db: float64, cutoff: float64, rate: flo
 design_chebyshev2 :: (order: int, attenuation_db: float64, cutoff: float64, rate: float64, kind := Dsp_Filter_Kind.LOWPASS, upper: float64 = 0.0) -> Sos, error: string {
     error := check_iir("design_chebyshev2", order, cutoff, rate, kind, upper);
     if error return .{}, error;
-    if !(attenuation_db > 0) return .{}, "dsp.design_chebyshev2: attenuation_db must be positive";
+    if !(attenuation_db == attenuation_db && attenuation_db > 0) return .{}, "dsp.design_chebyshev2: attenuation_db must be positive";
     zpk: Zpk;
     de := 1 / sqrt(pow(cast(float64) 10, 0.1 * attenuation_db) - 1);
     mu := asinh_f64(1 / de) / order;
@@ -308,7 +308,7 @@ kaiser_attenuation :: (taps: int, transition: float64, rate: float64) -> float64
 // ```
 kaiser_order :: (attenuation_db: float64, transition: float64, rate: float64) -> taps: int, beta: float64 {
     a := abs(attenuation_db);
-    if a < 8 || !(transition > 0) || !(rate > 0) return 0, 0;
+    if a < 8 || !(transition == transition && transition > 0) || !(rate == rate && rate > 0) return 0, 0;
     n := (a - 7.95) / 2.285 / (PI64 * (transition / (rate / 2))) + 1;
     taps := cast(int) n;
     if cast(float64) taps < n taps += 1;
@@ -347,10 +347,10 @@ fir_windowed :: (window: [] float64, cutoff: float64, rate: float64, kind := Dsp
     lo := cutoff / nyquist;
     hi := upper / nyquist;
     band := kind == .BANDPASS || kind == .BANDSTOP;
-    if !(rate > 0) return .[], "dsp.fir_windowed: rate must be positive";
+    if !(rate == rate && rate > 0) return .[], "dsp.fir_windowed: rate must be positive";
     if kind != .LOWPASS && kind != .HIGHPASS && !band return .[], "dsp.fir_windowed: kind must be LOWPASS, HIGHPASS, BANDPASS or BANDSTOP";
-    if !(lo > 0 && lo < 1) return .[], "dsp.fir_windowed: cutoff must lie between 0 and rate / 2";
-    if band && !(hi > lo && hi < 1) return .[], "dsp.fir_windowed: upper must lie between cutoff and rate / 2";
+    if !(lo == lo && lo > 0 && lo < 1) return .[], "dsp.fir_windowed: cutoff must lie between 0 and rate / 2";
+    if band && !(hi == hi && hi > lo && hi < 1) return .[], "dsp.fir_windowed: upper must lie between cutoff and rate / 2";
     pass_nyquist := kind == .HIGHPASS || kind == .BANDSTOP;
     if pass_nyquist && taps % 2 == 0 return .[], "dsp.fir_windowed: a highpass or bandstop FIR needs an odd number of taps";
 
@@ -621,11 +621,11 @@ add_pole :: (zpk: *Zpk, p: Zc) {
 // storage: automation can reach Nyquist.
 check_iir :: ($name: string, order: int, cutoff: float64, rate: float64, kind: Dsp_Filter_Kind, upper: float64) -> string {
     if order < 1 || order > MAX_IIR_ORDER return #run sprint("dsp.%: order must be from 1 to %", name, MAX_IIR_ORDER);
-    if !(rate > 0) return #run sprint("dsp.%: rate must be positive", name);
+    if !(rate == rate && rate > 0) return #run sprint("dsp.%: rate must be positive", name);
     if kind != .LOWPASS && kind != .HIGHPASS && kind != .BANDPASS && kind != .BANDSTOP
         return #run sprint("dsp.%: kind must be LOWPASS, HIGHPASS, BANDPASS or BANDSTOP", name);
-    if !(cutoff > 0 && cutoff < rate / 2) return #run sprint("dsp.%: cutoff must lie between 0 and rate / 2", name);
-    if (kind == .BANDPASS || kind == .BANDSTOP) && !(upper > cutoff && upper < rate / 2)
+    if !(cutoff == cutoff && cutoff > 0 && cutoff < rate / 2) return #run sprint("dsp.%: cutoff must lie between 0 and rate / 2", name);
+    if (kind == .BANDPASS || kind == .BANDSTOP) && !(upper == upper && upper > cutoff && upper < rate / 2)
         return #run sprint("dsp.%: upper must lie between cutoff and rate / 2", name);
     return "";
 }

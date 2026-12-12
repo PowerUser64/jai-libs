@@ -14,14 +14,11 @@
 
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The raw C API. `h.state` passes straight to it.
-// The same module again, under a name for users. Importing it from outside, by another path, gives other types on the
-// official compiler.
-Blake3_C :: #import,file "c/module.jai";
+// The same module as `#import "blake3/c"`, where that can be found: see raw.jai.
+Blake3_C :: C;
 
 // The size of a [Blake3_Key], in bytes.
 BLAKE3_KEY_LEN :: C.KEY_LEN;

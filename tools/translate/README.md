@@ -143,7 +143,7 @@ The `ifx` rule (`IFX_LITERALS`) as the example. `return ifx yes then 2 else 0;` 
 
 A workspace takes 100 to 300 MB, which isn't given back before the process ends, and each program is compiled three times. One process over the whole repository before its first
 conversion took 31 GB. So the command refuses more than 40 programs without `-large`. On Linux it also stops compiling once it has taken 6 GB, what users import first: the programs that are left are
-listed as `failed`, and count as not known. With `-large` there's no such bound, and sqlite with all its tests took 23 GB.
+listed as `failed`, and count as not known. **On macOS and Windows there's no such bound**: there it only counts programs. With `-large` there's no such bound, and sqlite with all its tests took 23 GB.
 
 | Run | Memory | Time |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 // Test support for dsp's FFT-side tests: reads golden/fft_spectral.txt (written by tools/oracle/fft_spectral.py) and
 // compares arrays with a tolerance. Everything it returns is in temporary storage.
 
-#import "dsp"; // before Math, whose `Complex` would otherwise win
+#import "dsp";
 #import "Basic";
 #import "File";
 #import "Math";
@@ -50,7 +50,7 @@ expect_close :: (got: [] $T, want: [] float64, rtol: float64, atol: float64, wha
     return expect(false, tprint("%: point % is %, want % (rtol %, atol %)", what, worst, formatFloat(got_value, mode = .SCIENTIFIC, trailing_width = 12), formatFloat(want[worst], mode = .SCIENTIFIC, trailing_width = 12), formatFloat(rtol, mode = .SCIENTIFIC), formatFloat(atol, mode = .SCIENTIFIC)), loc = loc);
 }
 
-expect_close :: (got: [] Complex($T), want: [] Complex64, rtol: float64, atol: float64, what: string, loc := #caller_location) -> bool {
+expect_close :: (got: [] Dsp_Complex($T), want: [] Complex64, rtol: float64, atol: float64, what: string, loc := #caller_location) -> bool {
     g: [] T;
     g.data = cast(*T) got.data;
     g.count = got.count * 2;

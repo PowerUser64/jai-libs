@@ -5,7 +5,7 @@
 //     jaic tools/official_status/status.jai - -digest <folder>   # print the digest of a library's code, for rounds.txt
 //
 // It runs tools/translate on one library after another, each in a process of its own (5.3 GB for sqlite, the largest), which asks Jacket's compiler. That needs the
-// archives of the libraries in NEEDS_ARCHIVE: `jaic build.jai -interp -- libs ffmpeg git2 sherpa-onnx sqlite zstd`. The rest comes from facts.txt and rounds.txt.
+// archive of every library that has one: `jaic build.jai -interp -- libs`. The rest comes from facts.txt and rounds.txt.
 //
 // Line numbers aren't on the page, so moving code doesn't make the check fail.
 #import "Basic";
@@ -17,8 +17,6 @@
 #import "String";
 #import "System";
 #load "../sha256.jai";
-
-NEEDS_ARCHIVE :: string.["ffmpeg", "git2", "sherpa-onnx", "sqlite", "zstd"];
 
 #run,stallable {
     set_build_options_dc(.{do_output = false});
@@ -85,7 +83,7 @@ make_page :: (write: bool) {
 
 // Runs tools/translate on one library, and keeps what it says about the code that users import.
 ask :: (library: *Library) {
-    if array_find(NEEDS_ARCHIVE, library.name) && !file_exists(tprint("%/lib", library.folder)) fail("% has no lib/: its archive is needed to ask the compiler", library.name);
+    if contains(read_entire_file(tprint("%/jai-libs.toml", library.folder)), "\narchive") && !file_exists(tprint("%/lib", library.folder)) fail("% has no lib/: its archive is needed to ask the compiler", library.name);
     folder := tprint("%/tools/official_status/.build", root);
     make_directory_if_it_does_not_exist(folder, recursive = true);
     report := tprint("%/%.report", folder, library.name);

@@ -87,7 +87,7 @@ close :: (s: *Stft) {
 }
 
 // The spectrum of one frame of `n_fft` samples, windowed, into `bins` (n_fft / 2 + 1 of them). Allocates nothing.
-transform_frame :: (s: *Stft($T), samples: [] T, bins: [] Complex(T)) {
+transform_frame :: (s: *Stft($T), samples: [] T, bins: [] Dsp_Complex(T)) {
     n := s.options.n_fft;
     assert(n > 0, "dsp.transform_frame: the Stft isn't initialized; use init");
     assert(samples.count == n, "dsp.transform_frame: the frame has % samples; n_fft is %", samples.count, n);
@@ -97,7 +97,7 @@ transform_frame :: (s: *Stft($T), samples: [] T, bins: [] Complex(T)) {
 
 // The windowed frame whose spectrum is `bins`: the inverse FFT times the window, ready to overlap-add. Allocates
 // nothing.
-inverse_frame :: (s: *Stft($T), bins: [] Complex(T), samples: [] T) {
+inverse_frame :: (s: *Stft($T), bins: [] Dsp_Complex(T), samples: [] T) {
     n := s.options.n_fft;
     assert(n > 0, "dsp.inverse_frame: the Stft isn't initialized; use init");
     assert(samples.count == n, "dsp.inverse_frame: the frame has % samples; n_fft is %", samples.count, n);
@@ -137,7 +137,7 @@ inverse_frame :: (s: *Stft($T), bins: [] Complex(T), samples: [] T) {
 // ```
 Stft_Stream :: struct(T: Type = float32) {
     #assert(T == float32 || T == float64) "dsp.Stft_Stream: T must be float32 or float64";
-    bins: [] Complex(T); // n_fft / 2 + 1: the current frame's spectrum, yours to read and change
+    bins: [] Dsp_Complex(T); // n_fft / 2 + 1: the current frame's spectrum, yours to read and change
 
     // Private to the module.
     stft: Stft(T);
@@ -196,7 +196,7 @@ init :: (s: *Stft_Stream($T), options: Stft_Options, analysis_only := false) {
     if !analysis_only {
         noise := stream_noise_gain(options);
         limit := ifx T == float32 then STREAM_NOISE_LIMIT_FLOAT32 else STREAM_NOISE_LIMIT_FLOAT64;
-        if !(noise <= limit) {
+        if !(noise == noise && noise <= limit) {
             assert(false, "dsp.init: an Stft_Stream(%) with a % window, n_fft % and hop % can't give its input back: its worst sample amplifies noise by %, and the limit is %. Use a smaller hop, or analysis_only = true if it's only for analyze", T, options.window, options.n_fft, options.hop, noise, limit);
             return;
         }
@@ -206,7 +206,7 @@ init :: (s: *Stft_Stream($T), options: Stft_Options, analysis_only := false) {
     init(*s.stft, options);
     n := options.n_fft;
     hop := options.hop;
-    s.bins = NewArray(n / 2 + 1, Complex(T));
+    s.bins = NewArray(n / 2 + 1, Dsp_Complex(T));
     s.input = NewArray(n, T);
     s.overlap = NewArray(n, T);
     s.frame = NewArray(n, T, false);
@@ -290,15 +290,15 @@ stft_frame_count :: (sample_count: int, options: Stft_Options) -> int {
 // for s[10] if abs(it) > abs(s[10][peak]) peak = it_index;
 // assert(peak == 32); // 1000 Hz is bin 1000 / (8000 / 256)
 // ```
-stft :: (x: [] $T, options := Stft_Options.{}) -> Dsp_Frames(Complex(T)) #modify {
+stft :: (x: [] $T, options := Stft_Options.{}) -> Dsp_Frames(Dsp_Complex(T)) #modify {
     return T == float32 || T == float64, "dsp.stft: x must be float32 or float64";
 } {
-    result: Dsp_Frames(Complex(T));
+    result: Dsp_Frames(Dsp_Complex(T));
     result.allocator = context.allocator;
     n := options.n_fft;
     result.width = n / 2 + 1;
     result.count = stft_frame_count(x.count, options);
-    result.data = NewArray(result.count * result.width, Complex(T), false);
+    result.data = NewArray(result.count * result.width, Dsp_Complex(T), false);
 
     s: Stft(T);
     init(*s, options);
@@ -318,7 +318,17 @@ stft :: (x: [] $T, options := Stft_Options.{}) -> Dsp_Frames(Complex(T)) #modify
 // `librosa.istft(frames, hop_length, win_length, window, center, length)`. `length`, if not negative, is the number
 // of samples to return (cut or padded with zeros); otherwise as many as the frames cover, less the centring pad.
 // Allocates the result from `context.allocator`.
-istft :: (frames: Dsp_Frames(Complex($T)), options := Stft_Options.{}, length := -1) -> [] T {
+istft :: (frames: Dsp_Frames(Complex32), options := Stft_Options.{}, length := -1) -> [] float32 {
+    return inverse_of_frames(frames, options, length, float32);
+} @UseResult
+
+istft :: (frames: Dsp_Frames(Complex64), options := Stft_Options.{}, length := -1) -> [] float64 {
+    return inverse_of_frames(frames, options, length, float64);
+} @UseResult
+
+// Two procedures above, and one here, rather than `frames: Dsp_Frames(Dsp_Complex($T))`, a `$T` inside two types: in round 9 a call of
+// that didn't compile on the official compiler. The report doesn't hold its message, so the cause is a guess.
+inverse_of_frames :: (frames: Dsp_Frames(Dsp_Complex(T)), options: Stft_Options, length: int, $T: Type) -> [] T {
     n := options.n_fft;
     hop := options.hop;
     assert(frames.count == 0 || frames.width == n / 2 + 1, "dsp.istft: the frames have % bins; n_fft % needs %", frames.width, n, n / 2 + 1);

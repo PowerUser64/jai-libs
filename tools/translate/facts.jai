@@ -371,6 +371,10 @@ note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
         binary := cast(*Compiler.Code_Binary_Operator) node;
         if binary.operator_type != .IS_NOT_EQUAL || !binary.left || !binary.left.type return;
         type := ifx is_float(binary.left.type) then Compared.FLOAT else .NO_FLOAT;
+        // A distinct float may have operators of its own, and compares as a float without them.
+        under := binary.left.type;
+        while under && under.type == .VARIANT under = (cast(*Type_Info_Variant) under).variant_of;
+        if type == .NO_FLOAT && is_float(under) type = .UNKNOWN;
         found, before := table_find(*f.compared, key);
         table_set(*f.compared, key, ifx found && before != type then Compared.UNKNOWN else type);
         return;

@@ -76,7 +76,7 @@ It's in `Blake3_C`, the one name it adds to a plain import. `h.state` passes str
 Blake3_C.hasher_update(*h.state, data.data, xx data.count);
 ```
 
-`#import "blake3/c"` also finds these declarations. With Jacket its types are the same ones. With the official compiler they aren't, and `h.state` doesn't pass to them, so use `Blake3_C`.
+`#import "blake3/c"` is the same module, if the import path has this binding. If you import the binding by its folder, use `Blake3_C`, or `#import,dir "<folder>/c"`.
 
 The wrappers don't see raw initialization, and start a `Hasher` afresh if only `Blake3_C.hasher_init(*h.state)` has run on it. So a `Hasher` started with raw calls should stay with raw calls.
 

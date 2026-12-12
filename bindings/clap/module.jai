@@ -20,9 +20,7 @@
 
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The CLAP version these headers are, as text. [clap_version_is_compatible] checks a version a host or plugin gives.
 CLAP_VERSION_TEXT :: "1.2.11";

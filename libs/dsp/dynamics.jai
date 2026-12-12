@@ -50,7 +50,7 @@ init :: (f: *Envelope_Follower($T), sample_rate: float64, attack_ms: float64, re
 
 // Changes the sample rate and the attack and release times, in milliseconds, keeping the level and `rms_window_ms`.
 set_times :: (f: *Envelope_Follower($T), sample_rate: float64, attack_ms: float64, release_ms: float64) {
-    assert(sample_rate > 0, "dsp.set_times: the sample rate must be above 0, not %", sample_rate);
+    assert(sample_rate == sample_rate && sample_rate > 0, "dsp.set_times: the sample rate must be above 0, not %", sample_rate);
     f.attack = cast(T) time_coefficient(attack_ms, sample_rate);
     f.release = cast(T) time_coefficient(release_ms, sample_rate);
     f.window = ifx f.mode == .RMS then cast(T) time_coefficient(f.rms_window_ms, sample_rate) else 0;
