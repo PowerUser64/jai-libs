@@ -1,6 +1,6 @@
 // Tests that an example folder's own jai-libs.toml is what gets its libraries, on the platform it runs on, from nothing:
-//   jaic check.jai -interp -- <empty scratch folder>
-// Give an absolute path: -interp starts in this file's folder. It needs git and a network. Each case is a fresh clone of this
+//   jaic tests/example_deps/check.jai -exe .build/example_deps_check && .build/example_deps_check <empty scratch folder> [new]
+// With `new` it asks build_new.jai, which takes build.jai's place later. Give an absolute path. It needs git and a network. Each case is a fresh clone of this
 // checkout's HEAD commit, so commit what you want tested. The cases that remove an entry are what make the others mean something.
 #import "Basic";
 #import "File";
@@ -35,12 +35,23 @@ check :: (condition: bool, what: string, detail := "") {
     else fail("%: %", what, detail);
 }
 
+new_build := false;
+
+// The only place that knows how the build is started.
+build_command :: (args: [] string) -> [] string {
+    command: [..] string;
+    if new_build array_add(*command, "jaic", "build_new.jai", "-");
+    else         array_add(*command, "jaic", "build.jai", "-interp", "--");
+    array_add(*command, ..args);
+    return command;
+}
+
+// Where the two say the same thing in other words.
+either :: (old: [] string, new: [] string) -> [] string { return ifx new_build then new else old; }
+
 // The build system, in a clone: a command that must work, saying all of `says`.
 works :: (clone: string, what: string, args: [] string, says: [] string = .[]) {
-    command: [..] string;
-    array_add(*command, "jaic", "build.jai", "-interp", "--");
-    array_add(*command, ..args);
-    ran := run(clone, ..command);
+    ran := run(clone, ..build_command(args));
     if !ran.ok { fail("% should have worked:\n%", what, ran.output); return; }
     for says if !contains(ran.output, it) { fail("% should say \"%\":\n%", what, it, ran.output); return; }
     print("ok    %\n", what);
@@ -48,10 +59,7 @@ works :: (clone: string, what: string, args: [] string, says: [] string = .[]) {
 
 // A command that must fail, saying all of `says`.
 refused :: (clone: string, what: string, args: [] string, says: [] string) {
-    command: [..] string;
-    array_add(*command, "jaic", "build.jai", "-interp", "--");
-    array_add(*command, ..args);
-    ran := run(clone, ..command);
+    ran := run(clone, ..build_command(args));
     if ran.ok { fail("% should have failed:\n%", what, ran.output); return; }
     for says if !contains(ran.output, it) { fail("% should say \"%\":\n%", what, it, ran.output); return; }
     print("ok    %\n", what);
@@ -84,6 +92,14 @@ remove_need :: (clone: string, manifest: string, need: string) {
     write_entire_file(path, replace(text, entry, ""));
 }
 
+// The old build reads every file in examples/, and the new one compiles those that the manifest lists, and sees what each brings in.
+add_example :: (clone: string, library: string, name: string) {
+    path := tprint("%/bindings/%/jai-libs.toml", clone, library);
+    text := read_entire_file(path);
+    if !contains(text, "\nrun = [") { fail("% has no `run = [`", path); return; }
+    write_entire_file(path, replace(text, "\nrun = [", tprint("\nrun = [\"%\", ", name)));
+}
+
 libs_fetch_only_what_the_library_imports :: () {
     clone := fresh_clone();
     works(clone, "libs rnnoise", .["libs", "rnnoise"]);
@@ -100,24 +116,32 @@ libs_fetch_only_what_the_library_imports :: () {
 examples_fetch_what_their_folders_list :: () {
     clone := fresh_clone();
     works(clone, "libs rnnoise", .["libs", "rnnoise"]);
-    works(clone, "examples rnnoise, with only rnnoise here", .["examples", "rnnoise"], .["rnnoise runs resample/resample", "rnnoise builds denoise_wav/denoise_wav"]);
+    works(clone, "examples rnnoise, with only rnnoise here", .["examples", "rnnoise"], either(
+        .["rnnoise runs resample/resample", "rnnoise builds denoise_wav/denoise_wav"],
+        .["example bindings/rnnoise/examples/resample/resample: builds and runs", "example bindings/rnnoise/examples/denoise_wav/denoise_wav: builds"]));
     check(has_archive(clone, "soxr"), "it fetched soxr");
 
     clone = fresh_clone();
     works(clone, "libs midi", .["libs", "midi"]);
     check(!has_archive(clone, "miniaudio"), "midi by itself needs nothing fetched");
-    works(clone, "examples midi, with nothing here", .["examples", "midi"], .["midi runs audio_plugin_events/audio_plugin_events"]);
+    works(clone, "examples midi, with nothing here", .["examples", "midi"], either(
+        .["midi runs audio_plugin_events/audio_plugin_events"],
+        .["example libs/midi/examples/audio_plugin_events/audio_plugin_events: builds and runs"]));
     check(has_archive(clone, "miniaudio"), "it fetched what audio-plugin needs");
 
     clone = fresh_clone();
     works(clone, "libs staffpad-timestretch", .["libs", "staffpad-timestretch"]);
-    works(clone, "examples staffpad-timestretch, with nothing here", .["examples", "staffpad-timestretch"], .["staffpad-timestretch builds plugin/build"]);
+    works(clone, "examples staffpad-timestretch, with nothing here", .["examples", "staffpad-timestretch"], either(
+        .["staffpad-timestretch builds plugin/build"],
+        .["example ports/staffpad-timestretch/examples/plugin/build: builds"]));
 }
 
 offline_says_what_is_missing :: () {
     clone := fresh_clone();
     works(clone, "libs rnnoise", .["libs", "rnnoise"]);
-    refused(clone, "examples rnnoise offline, with soxr missing", .["examples", "rnnoise", "offline"], .["soxr", "offline nothing can be downloaded", "With a network, run:"]);
+    refused(clone, "examples rnnoise offline, with soxr missing", .["examples", "rnnoise", "offline"], either(
+        .["soxr", "offline nothing can be downloaded", "With a network, run:"],
+        .["soxr", "offline nothing can be downloaded", "With a network, "]));
     check(!has_archive(clone, "soxr"), "that fetched nothing");
 }
 
@@ -127,17 +151,22 @@ a_missing_entry_fails :: () {
     remove_need(clone, "bindings/rnnoise/examples/resample/jai-libs.toml", "soxr");
     remove_need(clone, "bindings/rnnoise/examples/denoise_wav/jai-libs.toml", "soxr");
     works(clone, "libs rnnoise", .["libs", "rnnoise"]);
-    refused(clone, "examples rnnoise, with soxr taken out of its folders", .["examples", "rnnoise"], .["imports soxr", "soxr: the archive for this platform isn't here"]);
+    refused(clone, "examples rnnoise, with soxr taken out of its folders", .["examples", "rnnoise"], either(
+        .["imports soxr", "soxr: the archive for this platform isn't here"],
+        .["brings in soxr, which bindings/rnnoise/examples/resample/jai-libs.toml doesn't list", "soxr: the archive for this platform isn't here"]));
     check(!has_archive(clone, "soxr"), "soxr really wasn't here");
 
     clone = fresh_clone();
     remove_need(clone, "libs/midi/examples/audio_plugin_events/jai-libs.toml", "audio-plugin");
-    refused(clone, "examples midi, with audio-plugin taken out of its folder", .["examples", "midi"], .["imports audio-plugin"]);
+    refused(clone, "examples midi, with audio-plugin taken out of its folder", .["examples", "midi"], either(
+        .["imports audio-plugin"], .["brings in audio-plugin, which libs/midi/examples/audio_plugin_events/jai-libs.toml doesn't list"]));
 
     clone = fresh_clone();
     write_entire_file(tprint("%/bindings/rnnoise/examples/uses_soxr.jai", clone), "#import \"rnnoise\";\n#import \"soxr\";\nmain :: () {}\n");
+    if new_build add_example(clone, "rnnoise", "uses_soxr");
     works(clone, "libs rnnoise", .["libs", "rnnoise"]);
-    refused(clone, "a single file importing another library", .["examples", "rnnoise"], .["imports soxr", "is a folder with its own"]);
+    refused(clone, "a single file importing another library", .["examples", "rnnoise"], either(
+        .["imports soxr", "is a folder with its own"], .["brings in soxr, which bindings/rnnoise/jai-libs.toml doesn't list"]));
 
     clone = fresh_clone();
     path := tprint("%/bindings/rnnoise/examples/resample/jai-libs.toml", clone);
@@ -180,7 +209,7 @@ the_import_check_reads_code :: () {
     ];
     for harmless {
         write_entire_file(file, it);
-        ran := run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
+        ran := run(clone, ..build_command(.["examples", "rnnoise"]));
         check(!contains(ran.output, "uses_soxr.jai imports"), tprint("the import check leaves alone: %", trim(it)), ran.output);
     }
     file_delete(file);
@@ -189,12 +218,12 @@ the_import_check_reads_code :: () {
     nested := tprint("%/bindings/rnnoise/examples/parts/uses_soxr.jai", clone);
     make_directory_if_it_does_not_exist(path_strip_filename(nested));
     write_entire_file(nested, "#import \"soxr\";\n");
-    ran := run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
+    ran := run(clone, ..build_command(.["examples", "rnnoise"]));
     check(!contains(ran.output, "uses_soxr.jai imports"), "the import check leaves alone: a file below examples/ using examples/modules", ran.output);
     // modules/soxr.jai counts as much as modules/soxr/module.jai.
     delete_directory_tree(tprint("%/soxr", modules));
     write_entire_file(tprint("%/soxr.jai", modules), "\n");
-    ran = run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
+    ran = run(clone, ..build_command(.["examples", "rnnoise"]));
     check(!contains(ran.output, "uses_soxr.jai imports"), "the import check leaves alone: an import of modules/soxr.jai", ran.output);
     delete_directory_tree(modules);
     refused(clone, "the import check finds: a file below examples/ with no modules/ to use", .["examples", "rnnoise"], .["parts/uses_soxr.jai imports soxr"]);
@@ -202,7 +231,7 @@ the_import_check_reads_code :: () {
 
     // What the lexer objects to, the compiler may not: either way its message says which file it's in.
     write_entire_file(file, "#import \"rnnoise\";\nmain :: () { print(\"%\\%\"); }\n");
-    ran = run(clone, "jaic", "build.jai", "-interp", "--", "examples", "rnnoise");
+    ran = run(clone, ..build_command(.["examples", "rnnoise"]));
     check(!contains(ran.output, "unknown string escape") || contains(ran.output, "that's in"), "a message from the lexer names its file", ran.output);
     check(!contains(ran.output, "unknown string escape") || contains(ran.output, "uses_soxr.jai, which this reads"), "the right file", ran.output);
     file_delete(file);
@@ -247,6 +276,52 @@ the_import_check_reads_code :: () {
     refused(clone, "a single file importing a library its library needs only on Windows", .["examples", "sherpa-onnx"], .["uses_onnxruntime.jai imports onnxruntime", "doesn't need on every platform"]);
 }
 
+// The new build learns from the compiler what a program brings in. So it needs none of the old one's care with comments and strings, and it doesn't see a file that no program compiles.
+the_compiler_sees_imports :: () {
+    clone := fresh_clone();
+    works(clone, "libs rnnoise soxr", .["libs", "rnnoise", "soxr"]);
+    add_example(clone, "rnnoise", "uses_soxr");
+    file := tprint("%/bindings/rnnoise/examples/uses_soxr.jai", clone);
+    for string.[
+        "#import\t\"soxr\";\n",
+        "#import \"Basic\"; #import \"soxr\";\n",
+        "S :: #import \"soxr/c\";\n",
+        "S :: #import,file \"../../soxr/module.jai\";\n",
+        "S :: #import,dir \"../../soxr\";\n",
+    ] {
+        write_entire_file(file, tprint("%main :: () {}\n", it));
+        refused(clone, tprint("the build finds: %", trim(it)), .["imports", "rnnoise"], .["brings in soxr, which bindings/rnnoise/jai-libs.toml doesn't list"]);
+    }
+    for string.[
+        "// #import \"soxr\";\n",
+        "/* #import \"soxr\"; */\n",
+        "T :: #string END\n#import \"soxr\";\nEND\n",
+        "T :: \"#import \\\"soxr\\\"\";\n",
+    ] {
+        write_entire_file(file, tprint("%main :: () {}\n", it));
+        works(clone, tprint("the build leaves alone: %", trim(it)), .["imports", "rnnoise"]);
+    }
+    // From modules/ beside the program, which the compiler searches first, so it isn't the library.
+    modules := tprint("%/bindings/rnnoise/examples/modules", clone);
+    make_directory_if_it_does_not_exist(tprint("%/soxr", modules), recursive = true);
+    write_entire_file(file, "#import \"soxr\";\nmain :: () {}\n");
+    refused(clone, "the build finds: an import past an empty modules/soxr", .["imports", "rnnoise"], .["brings in soxr"]);
+    write_entire_file(tprint("%/soxr/module.jai", modules), "\n");
+    works(clone, "the build leaves alone: an import from modules/", .["imports", "rnnoise"]);
+    delete_directory_tree(modules);
+    write_entire_file(file, "main :: () {}\n");
+
+    // The library's own module, and a file that it loads from vendor/.
+    vendored := tprint("%/bindings/rnnoise/vendor/v.jai", clone);
+    make_directory_if_it_does_not_exist(path_strip_filename(vendored));
+    write_entire_file(vendored, "#import \"soxr\";\n");
+    works(clone, "the build leaves alone: a vendored file nothing loads", .["imports", "rnnoise"]);
+    module_path := tprint("%/bindings/rnnoise/module.jai", clone);
+    module_text := read_entire_file(module_path);
+    write_entire_file(module_path, tprint("%\n#load \"vendor/../vendor/v.jai\";\n", module_text));
+    refused(clone, "the build finds: an import in a file the module loads from vendor/", .["imports", "rnnoise"], .["brings in soxr, which bindings/rnnoise/jai-libs.toml doesn't list"]);
+}
+
 // PACKAGE.txt says what an example folder needs, and says nothing of one needing only its library.
 package_note_on_example_needs :: () {
     #if OS != .WINDOWS {
@@ -269,6 +344,7 @@ main :: () {
     args := get_command_line_arguments();
     if args.count < 2 { print("give an empty scratch folder\n"); exit(2); }
     scratch = args[1];
+    new_build = args.count > 2 && args[2] == "new";
     set_working_directory(tprint("%../..", #filepath));
     repo = copy_string(get_working_directory());
     make_directory_if_it_does_not_exist(scratch, recursive = true);
@@ -277,7 +353,8 @@ main :: () {
     examples_fetch_what_their_folders_list();
     offline_says_what_is_missing();
     a_missing_entry_fails();
-    the_import_check_reads_code();
+    if new_build the_compiler_sees_imports();
+    else         the_import_check_reads_code();
     package_note_on_example_needs();
 
     print("\n");
