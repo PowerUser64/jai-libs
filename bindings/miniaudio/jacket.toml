@@ -1,6 +1,6 @@
 [project]
 entry = "examples/list_devices.jai"
-import-path = [".."]
+import-path = ["..", "../../libs"] # ../../libs for testkit, which the tests use
 
 [test]
 paths = ["."]

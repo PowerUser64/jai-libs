@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 #import,dir "fft_golden";
 
@@ -40,7 +41,7 @@ convolve_closed_forms :: (t: *Test) {
     tri := convolve_fft(ones, ones);
     defer array_free(tri);
     want := float64.[1, 2, 3, 4, 3, 2, 1];
-    for tri expect(abs(it - want[it_index]) < 1.0e-14);
+    for tri assert_that(abs(it - want[it_index]), less_than(1.0e-14));
     empty := convolve_direct(float64.[], x);
     defer array_free(empty);
     expect(empty.count == 0);
@@ -81,15 +82,15 @@ partitioned_convolver_matches_direct_convolution :: (t: *Test) {
         worst: float64;
         for i: 0..n - 1 {
             want := ifx i >= block then reference[i - block] else 0;
-            worst = max(worst, abs(cast(float64) y[i] - want));
+            worst = max_or_nan(worst, abs(cast(float64) y[i] - want));
         }
-        expect(worst < 2.0e-5, tprint("block %: worst error %", block, worst));
+        if !assert_that(worst, less_than(2.0e-5)) print("block %: worst error %\n", block, worst);
         // After reset the convolver gives the same output again, in place this time.
         reset(*c);
         z := NewArray(n, float32,, temp);
         memcpy(z.data, x.data, n * size_of(float32));
         process(*c, z, z);
-        for z expect(abs(it - y[it_index]) < 1.0e-6);
+        for z assert_that(abs(it - y[it_index]), less_than(1.0e-6));
     }
 } @test
 
@@ -100,7 +101,7 @@ partitioned_convolver_zero_value_and_close :: (t: *Test) {
     init(*c, float64.[0.5, 0.5], 4); // again: re-initializes
     out: [8] float64;
     process(*c, .[1.0, 0, 0, 0, 0, 0, 0, 0], out);
-    expect(abs(out[4] - 0.5) < 1.0e-15 && abs(out[5] - 0.5) < 1.0e-15 && abs(out[6]) < 1.0e-15);
+    assert_that(abs(out[4] - 0.5), less_than(1.0e-15)); assert_that(abs(out[5] - 0.5), less_than(1.0e-15)); assert_that(abs(out[6]), less_than(1.0e-15));
     close(*c);
     close(*c);
     expect(c.block_size == 0);
@@ -134,7 +135,7 @@ convolver_zero_latency_is_the_convolution :: (t: *Test) {
             at += count;
             n += 1;
         }
-        for y expect(abs(it - want[it_index]) < 1.0e-10, tprint("block size %, sample %: % not %", block_size, it_index, it, want[it_index]));
+        for y { if !assert_that(abs(it - want[it_index]), less_than(1.0e-10)) print("block size %, sample %: % not %\n", block_size, it_index, it, want[it_index]); }
     }
 
     // In place, then reset and again, and float32.
@@ -151,7 +152,7 @@ convolver_zero_latency_is_the_convolution :: (t: *Test) {
             process(*c, part, part);
             at += count;
         }
-        for y expect(abs(it - want[it_index]) < 1.0e-10);
+        for y assert_that(abs(it - want[it_index]), less_than(1.0e-10));
         reset(*c);
     }
     f: Partitioned_Convolver(float32);
@@ -161,7 +162,7 @@ convolver_zero_latency_is_the_convolution :: (t: *Test) {
     input := float32.[1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     output: [10] float32;
     process(*f, input, output);
-    for hf expect(abs(output[it_index] - it) < 1.0e-5, tprint("sample %: %", it_index, output[it_index]));
+    for hf { if !assert_that(abs(output[it_index] - it), less_than(1.0e-5)) print("sample %: %\n", it_index, output[it_index]); }
 
     // The ordinary kind still says its latency.
     late: Partitioned_Convolver(float64);

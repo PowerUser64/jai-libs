@@ -132,6 +132,8 @@ On Linux, the workflow builds the archives on Ubuntu 22.04, so they're expected 
 
 ### What has been run
 
+The tests that need speech models don't run in this binding's CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
+
 | Platform | Status |
 |---|---|
 | linux-x64 | Tests pass, including real inference with every model below, and transcripts identical to upstream's own shared library on the same input |

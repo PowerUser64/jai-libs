@@ -2,6 +2,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "chromaprint";
 
 identical_input_gives_identical_output :: (t: *Test) {
@@ -98,7 +99,7 @@ similar_audio_scores_high :: (t: *Test) {
         expect_equal(error, "");
         score := similarity(original, fp.raw);
         print("%: %\n", label, score);
-        expect(score >= minimum, tprint("%: score %", label, score));
+        if !assert_that(score, at_least(minimum)) print("%: score %\n", label, score);
     }
 
     quieter := scaled(song, 3, 10);
@@ -122,12 +123,12 @@ similar_audio_scores_high :: (t: *Test) {
     expect_equal(cut_error, "");
     score, offset := similarity(original.raw, cut_fp.raw);
     print("three seconds cut: % at offset %\n", score, offset);
-    expect(score >= 0.85, tprint("cut: score %", score));
+    if !assert_that(score, at_least(0.85)) print("cut: score %\n", score);
     // 3 seconds at 44100 Hz is 3 * 11025 / 1365 = 24.2 items in.
     expect(offset >= 23 && offset <= 25, tprint("cut: offset %", offset));
     // And not aligned, it scores like other audio.
     unaligned := similarity(original.raw, cut_fp.raw, max_offset = 0);
-    expect(unaligned < CHROMAPRINT_MATCH_SCORE, tprint("cut, unaligned: score %", unaligned));
+    if !assert_that(unaligned, less_than(CHROMAPRINT_MATCH_SCORE)) print("cut, unaligned: score %\n", unaligned);
 } @test
 
 unrelated_audio_scores_low :: (t: *Test) {
@@ -154,12 +155,12 @@ unrelated_audio_scores_low :: (t: *Test) {
     for i: 0..SONGS - 1 {
         for j: i + 1..SONGS - 1 {
             score := similarity(prints[i].raw, prints[j].raw);
-            highest = max(highest, score);
-            expect(score < CHROMAPRINT_MATCH_SCORE, tprint("songs % and %: score %", i, j, score));
+            highest = max_or_nan(highest, score);
+            if !assert_that(score, less_than(CHROMAPRINT_MATCH_SCORE)) print("songs % and %: score %\n", i, j, score);
         }
         score := similarity(prints[i].raw, noise_print.raw);
-        highest = max(highest, score);
-        expect(score < CHROMAPRINT_MATCH_SCORE, tprint("song % and noise: score %", i, score));
+        highest = max_or_nan(highest, score);
+        if !assert_that(score, less_than(CHROMAPRINT_MATCH_SCORE)) print("song % and noise: score %\n", i, score);
     }
     print("highest score between unrelated audio: %\n", highest);
 } @test

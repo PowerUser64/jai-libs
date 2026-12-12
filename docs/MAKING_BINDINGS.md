@@ -191,6 +191,8 @@ opens_and_closes :: (t: *Test) {
 - Cover error paths, not only success.
 - Don't use the network or commit media. Generate data in the test, and have anything needing a large download skip itself with a clear message.
 
+Compare floats with `assert_that(error, less_than(0.01))`, `at_most`, `greater_than`, `at_least` or `expect_near`, and not with `expect(error < 0.01)`: on the official compiler that one can't fail with a NaN. `tests/nan` says where a test does it. Nor with `if error > 0.01 expect(false)`, which a NaN passes everywhere, and for the worst of many use testkit's `max_or_nan`, as `max` loses a NaN. Where none can come, `if a == b` may stay with `// no NaN: why` on its line. A limit written as a sum of plain numbers is a float32, so write `at_most(cast(float64) 1 + 1.0e-12)`.
+
 For float comparisons, golden files, oracle data, a test folder, skips and audio measurements, use [libs/testkit](../libs/testkit/README.md) rather than writing them again: add `"../../libs"` to `import-path` in the binding's `jacket.toml`, `libs/testkit/**` to its workflow's paths, and `#import "testkit";` beside `Extensions/Testing`. In particular:
 
 - `expect_all_close(got, want, .{ absolute = 1.0e-6, relative = 1.0e-5 })` reports the worst element and how many are off; `.{ ulps = 4 }` counts in the element type.
@@ -314,6 +316,7 @@ The test for every decision: would someone who didn't know this wraps C guess it
 - **The raw module.** On Jacket, a module is the same however it's imported. The official compiler takes `#import "sqlite/c"` and `#import,file "c/module.jai"` for two modules with types of their own, so a program's raw call can't take the library's handle. On Jacket `raw.jai` imports by file. On the official compiler it imports by name if the first `sqlite/c` on the import path is this library's own folder, with links resolved, and by file otherwise and when it can't tell. Of seven forms tried on the official compiler (round 9, linux-x64), only a search of the import path gave one module to a program that uses an import path and to one that imports the library by its folder. With an import path that holds it, write `#import "sqlite/c"`; with the library imported by folder, `#import,dir "deps/sqlite/c"`.
 - Public signatures don't name `C.*` types, except in an advanced section marked as such.
 - Don't put raw names at the top level, because they'd show up in plain imports.
+- What's public is listed in `tests/exports/lists/`, and CI compares. After adding or removing a public name, run `jaic tests/exports/check.jai - -write mylib` and read the diff: an import's name or a helper in it belongs under `#scope_module`. Each `#load`ed file starts public, and its scopes don't reach back into `module.jai`.
 
 ### Lifetime
 

@@ -1,0 +1,19 @@
+== blake3
+BLAKE3_KEY_LEN
+BLAKE3_OUT_LEN
+Blake3_C
+Blake3_Digest
+Blake3_Key
+Hasher
+blake3_version
+derive_key
+equal
+finalize
+hash
+hash_keyed
+init
+init_derive_key
+init_keyed
+reset
+to_hex
+update

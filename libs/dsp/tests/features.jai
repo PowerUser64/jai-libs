@@ -24,11 +24,11 @@ mel_filterbank_matches_librosa :: (t: *Test) {
     hz := float64.[0, 440, 999, 1000, 1001, 4000, 11025];
     mels := golden("mel.hz_to_mel");
     for hz {
-        expect(abs(hz_to_mel(it) - mels[it_index]) < 1.0e-12, tprint("hz_to_mel(%)", it));
-        expect(abs(mel_to_hz(hz_to_mel(it)) - it) < 1.0e-9, tprint("round trip %", it));
+        if !assert_that(abs(hz_to_mel(it) - mels[it_index]), less_than(1.0e-12)) print("hz_to_mel(%)\n", it);
+        if !assert_that(abs(mel_to_hz(hz_to_mel(it)) - it), less_than(1.0e-9)) print("round trip %\n", it);
     }
     htk := golden("mel.hz_to_mel_htk");
-    for f: float64.[0, 440, 1000, 11025] expect(abs(hz_to_mel(f, htk = true) - htk[it_index]) < 1.0e-10);
+    for f: float64.[0, 440, 1000, 11025] assert_that(abs(hz_to_mel(f, htk = true) - htk[it_index]), less_than(1.0e-10));
 } @test
 
 mel_filterbank_ranges_cover_the_weights :: (t: *Test) {
@@ -88,11 +88,11 @@ whisper_log_mel_matches_whisper :: (t: *Test) {
 power_to_db_floors :: (t: *Test) {
     v := float64.[1, 10, 100, 0, 1.0e-20];
     power_to_db(v, top_db = 25);
-    expect(abs(v[0]) < 1.0e-12 && abs(v[1] - 10) < 1.0e-12 && abs(v[2] - 20) < 1.0e-12);
-    expect(abs(v[3] - (-5)) < 1.0e-12 && abs(v[4] - (-5)) < 1.0e-12);
+    assert_that(abs(v[0]), less_than(1.0e-12)); assert_that(abs(v[1] - 10), less_than(1.0e-12)); assert_that(abs(v[2] - 20), less_than(1.0e-12));
+    assert_that(abs(v[3] - (-5)), less_than(1.0e-12)); assert_that(abs(v[4] - (-5)), less_than(1.0e-12));
     u := float64.[0, 1];
     power_to_db(u, top_db = -1);
-    expect(abs(u[0] + 100) < 1.0e-12 && u[1] == 0);
+    assert_that(abs(u[0] + 100), less_than(1.0e-12)); expect(u[1] == 0);
 } @test
 
 WHISPER_BANK :: #run make_mel_filterbank(float32, 16000, 400, 80);

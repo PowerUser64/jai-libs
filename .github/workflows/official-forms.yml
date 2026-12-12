@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - name: The check finds every case in its fixtures, and nothing else there
-        run: jaic .github/official-forms/check.jai -interp -- self-test
+        run: |
+          jaic .github/official-forms/check.jai -exe .build/official_forms
+          ./.build/official_forms self-test
       - name: No such form in the repository
-        run: jaic .github/official-forms/check.jai -interp -- check
+        run: ./.build/official_forms check

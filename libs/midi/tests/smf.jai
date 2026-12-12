@@ -3,6 +3,7 @@
 #import "String";
 #import "File";
 #import "Extensions/Testing";
+#import "testkit";
 #import "midi";
 #load "fixtures/expected.jai";
 
@@ -161,7 +162,7 @@ reads_files_mido_wrote :: (t: *Test) {
                 seconds := ticks_to_seconds(maps[ti], cast(float64) it.tick);
                 expect_near(seconds, want.seconds, 1.0e-9);
                 expect_near(seconds_to_ticks(maps[ti], seconds), cast(float64) it.tick, 1.0e-6);
-                last_seconds = max(last_seconds, seconds);
+                last_seconds = max_or_nan(last_seconds, seconds);
             }
         }
         expect_equal(index, fixture.events.count);
