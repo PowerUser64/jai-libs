@@ -5,10 +5,10 @@
 //     ```jai,no_run      is only type-checked
 //     ```jai,ignore      is skipped
 //
-// All of a library's go into one program, each in a file of its own that the program imports, so none sees another's names. Each is run in a process of its own. The file has an example on the lines
+// All of a library's that are run go into one program, and those that aren't into another that's never linked, each in a file of its own that the program imports, so none sees another's names. Each is run in a process of its own. The file has an example on the lines
 // that it has in the library, and its name says which file that is, so a message about zstd-module-line-62.jai:64 is about line 64 of zstd's module.jai.
 //
-// If that program doesn't compile, each example is type-checked by itself, to tell which are wrong. The others are then built and run without them.
+// If such a program doesn't compile, each example is type-checked by itself, to tell which are wrong. The others are then built and run without them.
 
 Doc_Example :: struct {
     line: int;               // of the opening fence, from 1
