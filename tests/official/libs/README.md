@@ -99,7 +99,8 @@ sherpa-onnx's stages are these lines: 1 is `module`; 2 is `example hello`, with 
 | `library clap`, `vst3`, `lv2` | Builds a shared library with that format alone, straight from the source, and reads from the file what it exports | It didn't compile, link, or export the entry points. The `INFO` line counts what else it exports, without naming it |
 | `tests/entry.jai` | Loads those with `dlopen` and calls the entry points as a C host does. Nothing of audio-plugin is in that program | The library itself |
 | `build_plugin` | Runs the example's own `build.jai`, for `Gain.clap`, `Gain.vst3` and `Gain.lv2` in one library, and reads what they export | Building bundles. If linking failed, it tries again without the list of what to export that `build_plugin` gives the linker there, to tell the two apart |
-| `tests/clap.jai`, `vst3.jai`, `lv2.jai` | The library's own test host loads each, checks the parameter, and that a ramp comes out at half its level at -6.0206 dB, from the right sample on, with the state's documented bytes | The adapter, or the test host |
+| `build_plugin, named "Gain 1.0"` | The same plugin under a name with a dot in it | Something takes the dot for the start of the library's ending, and a file's own text names a file that isn't there |
+| `tests/clap.jai`, `vst3.jai`, `lv2.jai` | The library's own test host loads each, checks the parameter, and that a ramp comes out at half its level at -6.0206 dB, from the right sample on (in LV2, from the right run on), and that the state is saved as the documented bytes and loaded again | The adapter, or the test host |
 
 If `build_plugin` fails, the last step uses bundles put together from the libraries of the step before, and an `INFO` line says so.
 
@@ -203,8 +204,8 @@ that `assemble.sh` now leaves out.)
 | blake3 | 30 | 0 | 0 |
 | generator | 25 | 0 | 0 |
 
-The plugin stage came after that run. With it, the kit without models gives 238 PASS, 0 FAIL, 20 SKIP on the release. The questions and the stage also pass on the source build, and linked with lld as above: 8 questions and 47 lines of the stage are
-new, and what needs a model skips. Broken on purpose, a gain 0.1% too high fails 6 of its tests, an entry point under another name 7 lines, and with `build_plugin` broken the rest still runs.
+The plugin stage came after that run. With it, the kit without models gives 244 PASS, 0 FAIL, 20 SKIP on the release. The questions and the stage also pass on the source build, and linked with lld as above: 8 questions and 53 lines of the stage are
+new, and what needs a model skips. Broken on purpose, a gain 0.1% too high fails its sound tests, LV2 without its state one, an entry point under another name 7 lines, and with `build_plugin` broken the rest still runs.
 
 Tests run, against `jacket test` for the same library:
 

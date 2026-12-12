@@ -5,8 +5,7 @@
 #import "audio-plugin";
 #import "Extensions/Testing";
 #load "../gain_struct.jai";
-
-HALF :: 0.49999999501;      // 10^(-6.0206/20)
+#load "../signals.jai";
 
 the_note_becomes_a_parameter :: (t: *Test) {
     class := make_plugin_class(Gain);
@@ -39,11 +38,7 @@ samples_go_through_the_core :: (t: *Test) {
     advance(*runner, 100);
     deliver(*runner, *event);
     finish_block(*runner);
-    worst: float64 = 0;
-    for output {
-        factor := ifx it_index < 100 then HALF else cast(float64) 1;
-        worst = max(worst, abs(cast(float64) it - cast(float64) input[it_index] * factor));
-    }
+    worst := max(off_by(input, output, HALF, 0, 100), off_by(input, output, 1, 100));
     expect(worst < 1.0e-6, tprint("off by %", worst));
     destroy_instance(instance);
 } @test

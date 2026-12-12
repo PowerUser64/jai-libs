@@ -67,6 +67,7 @@ try_the_plugin :: () {
         info("%: the host's tests below use bundles that this kit put together from the libraries above", PLUGIN);
         for PLUGIN_FORMATS if built[it_index] bundle_by_hand(it.name, trial);
     }
+    build_with_a_dot(trial);
     for PLUGIN_FORMATS {
         if bundles || built[it_index] run_plugin_tests(it.name);
         else skipped_step("% tests/%.jai: there's no library to load", PLUGIN, it.name);
@@ -112,17 +113,17 @@ build_one_format :: (f: Plugin_Trial_Format, trial: string) -> bool {
 build_with_build_plugin :: (trial: string) -> bool {
     label := tprint("% build_plugin", PLUGIN);
     folder := tprint("%/audio-plugin/examples/gain", stage);
-    worked, linking := run_the_build_script(label, folder);
+    worked, linking := run_the_build_script(label, folder, "Gain");
     if !worked {
         // If linking failed, was it for the list?
         if !linking return false;
         module := tprint("%/audio-plugin/build/module.jai", stage);
         text := read_entire_file(module);
-        LINE :: "if !limit_exports(intermediate, *link) return false;";
+        LINE :: "problem = limit_exports(intermediate, *link);";
         if !contains(text, LINE) return false;
         write_entire_file(module, with_replaced(text, LINE, ""));
         label = tprint("%, without a list of what to export", label);
-        worked = run_the_build_script(label, folder);
+        worked = run_the_build_script(label, folder, "Gain");
         if !worked return false;
     }
 
@@ -145,16 +146,40 @@ build_with_build_plugin :: (trial: string) -> bool {
     return true;
 }
 
-run_the_build_script :: (label: string, folder: string) -> ok: bool, linking_failed: bool {
+run_the_build_script :: (label: string, folder: string, name: string) -> ok: bool, linking_failed: bool {
     built := compile(label, "", tprint("%/build.jai", folder), "-import_dir", stage, "-output_path", work_folder(label), "-exe", "worker");
     if !built.ok { fail("%: %", label, built.reason); return false, begins(built.reason, "linking failed"); }
-    for string.["Gain.clap", "Gain.vst3", "Gain.lv2"] if !file_exists(tprint("%/%", folder, it)) {
+    for string.[".clap", ".vst3", ".lv2"] if !file_exists(tprint("%1/%2%3", folder, name, it)) {
         save_messages(label, built.output);
-        fail("%: it ran, and wrote no %", label, it);
+        fail("%1: it ran, and wrote no %2%3", label, name, it);
         return false, false;
     }
-    pass("%: wrote Gain.clap, Gain.vst3 and Gain.lv2", label);
+    pass("%1: wrote %2.clap, %2.vst3 and %2.lv2", label, name);
     return true, false;
+}
+
+// A name with a dot in it, which is where the library's ending might be taken to start. Who looks at the names: hosts, in the files' own
+// text.
+build_with_a_dot :: (trial: string) {
+    label := tprint("% build_plugin, named \"Gain 1.0\"", PLUGIN);
+    folder := tprint("%/dotted", trial);
+    make_folder(folder);
+    write_entire_file(tprint("%/dotted.jai", folder), "#load \"../gain_struct.jai\";\n#insert #run export_plugin(Gain, .{formats = .[.CLAP, .VST3, .LV2]});\n");
+    write_entire_file(tprint("%/build.jai", folder), "#import \"audio-plugin/build\";\n#run build_plugin(.{source = \"dotted.jai\", name = \"Gain 1.0\"});\n");
+    worked := run_the_build_script(label, folder, "Gain 1.0");
+    if !worked return;
+    wanted := string.[
+        "Gain 1.0.vst3/Contents/Resources/moduleinfo.json", "\"Name\": \"Gain 1.0\"",
+        "Gain 1.0.lv2/manifest.ttl",                        "<Gain%201.0.so>",
+        "Gain 1.0.lv2/manifest.ttl",                        "<Gain%201.0.ttl>",
+    ];
+    for i: 0..wanted.count/2 - 1 {
+        text := read_entire_file(tprint("%/%", folder, wanted[2*i]));
+        if contains(text, wanted[2*i + 1]) pass("%: % says %", label, wanted[2*i], wanted[2*i + 1]);
+        else                               fail("%: % doesn't say %", label, wanted[2*i], wanted[2*i + 1]);
+    }
+    for string.["Gain 1.0.vst3/Contents/x86_64-linux/Gain 1.0.so", "Gain 1.0.lv2/Gain 1.0.so", "Gain 1.0.lv2/Gain 1.0.ttl"]
+        if !file_exists(tprint("%/%", folder, it)) fail("%: it wrote no %", label, it);
 }
 
 // The bundles from the one-format libraries, beside which the plugin's own compile left what goes with them.
