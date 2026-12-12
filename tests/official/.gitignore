@@ -13,6 +13,7 @@
 .out/
 .build/
 !libs/libraries.txt
+!math_values.py
 !libs/sources.txt
 !libs/left_out.txt
 !libs/chosen_tests.txt

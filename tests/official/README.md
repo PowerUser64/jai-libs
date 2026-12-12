@@ -614,8 +614,8 @@ Prepared, not yet run on the official compiler. `test_runner_process` loads the 
 
 | Probe | Asks | Jacket 0.45.0 | Official |
 | --- | --- | --- | --- |
-| `cast_before_shift` | which comes first in `cast(u64)a << 9`, the cast or the shift? On Jacket the shift does, in a's own type, and bits are lost. uniform's | @CBS@ |  |
-| `custom_allocator_modes` | does an allocator procedure of our own work as uniform's scratch memory does: called for ALLOCATE, RESIZE and FREE with these five | @CAM@ |  |
+| `cast_before_shift` | which comes first in `cast(u64)a << 9`, the cast or the shift? On Jacket the shift does, in a's own type, and bits are lost. uniform's | INFO: the shift comes first, giving 0 |  |
+| `custom_allocator_modes` | does an allocator procedure of our own work as uniform's scratch memory does: called for ALLOCATE, RESIZE and FREE with these five | PASS |  |
 | `test_runner_process` | does the new build's test runner work in a compiled program here? Several threads each start tests with posix_spawn, each in a process group of its own, wait with waitid without | PASS: 31 of 31 |  |
 
 ### Round 11: Math, and float constants
