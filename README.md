@@ -105,7 +105,7 @@ Published packages can be older than this table. Those of box2d, kbtextshape and
 
 ## Licenses
 
-What you ship when you use each library, from its `jai-libs.toml` and the license files in its folder (mostly `vendor/`). **LGPL** marks the libraries under that license, whose section 6 is about programs that contain them; the releases with a `-source.tar.gz` hold upstream's exact source. Each library's README has the detail.
+What you ship when you use each library, from its `jai-libs.toml` and the license files in its folder (mostly `vendor/`). **LGPL** marks the libraries under that license, whose section 6 is about programs that contain them; the releases with a `-source.tar.gz` hold upstream's exact source. Each library's README has the detail. Where a row has libstdc++ or libgcc, a part of each can have terms of its own: see [NOTICE](NOTICE).
 
 | Library | License of what you ship | Source in release |
 |---|---|---|
