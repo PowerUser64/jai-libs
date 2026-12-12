@@ -1,6 +1,6 @@
 # The libraries on the official Jai compiler
 
-Written by `tools/official_status/status.jai`: don't edit it. Change `facts.txt` or `rounds.txt` there, and run `jaic tools/official_status/status.jai - -write`.
+Written by `tools/official_status/status.jai`: don't edit it. Change `facts.txt` or `rounds.txt` there, and run `tools/official_status/status.sh -write`.
 CI fails when this page isn't what that program would write.
 
 Where the answers come from:

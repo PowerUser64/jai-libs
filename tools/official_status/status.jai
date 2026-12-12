@@ -4,19 +4,22 @@
 //     jaic tools/official_status/status.jai - -write             # write the page
 //     jaic tools/official_status/status.jai - -digest <folder>   # print the digest of a library's code, for rounds.txt
 //
-// It runs tools/translate on one library after another, each in a process of its own (5.3 GB for sqlite, the largest), which asks Jacket's compiler. That needs the
-// archive of every library that has one: `jaic build.jai -interp -- libs`. The rest comes from facts.txt and rounds.txt.
+// What tools/translate says about each library comes from the reports that ask.jai writes, one library a compiler run. They have to be newer than the code. So for the first two, use
+//
+//     tools/official_status/status.sh            # asks about every library, then checks
+//     tools/official_status/status.sh -write     # asks about every library, then writes the page
+//
+// That needs the archive of every library that has one: `jaic build.jai -interp -- libs`. The rest comes from facts.txt and rounds.txt.
 //
 // Line numbers aren't on the page, so moving code doesn't make the check fail.
 #import "Basic";
 #import "Compiler";
 #import "File";
 #import "File_Utilities";
-#import "Process";
 #import "Sort";
 #import "String";
-#import "System";
 #load "../sha256.jai";
+#load "library_files.jai";
 
 #run,stallable {
     set_build_options_dc(.{do_output = false});
@@ -59,7 +62,8 @@ make_page :: (write: bool) {
         }
     }
     if libraries.count < 30 fail("only % libraries found", libraries.count);
-    for libraries ask(it);
+    newest := newest_code();
+    for libraries read_report(it, newest);
     for facts if it[0] == "fact" add_fact(it);
     for facts if it[0] == "who" && !who_used[it_index] fail("facts.txt: nothing is reported any more for: % / %", it[1], it[2]);
     for rounds if !find(it[1]) fail("rounds.txt: no library %", it[1]);
@@ -73,7 +77,7 @@ make_page :: (write: bool) {
         old, ok := read_entire_file(path, log_errors = false);
         if !ok fail("no docs/OFFICIAL_STATUS.md");
         else if replace(old, "\r\n", "\n") != page {
-            fail("docs/OFFICIAL_STATUS.md is out of date: run tools/official_status/status.jai with -write, and read what changed");
+            fail("docs/OFFICIAL_STATUS.md is out of date: run tools/official_status/status.sh -write, and read what changed");
             show_difference(old, page);
         }
     }
@@ -81,26 +85,33 @@ make_page :: (write: bool) {
     else print("official status: % libraries, %\n", libraries.count, ifx write then "written" else "up to date");
 }
 
-// Runs tools/translate on one library, and keeps what it says about the code that users import.
-ask :: (library: *Library) {
+Newest :: struct { time: Apollo_Time; path: string; }
+
+// Of the code that users import, in any library, as they use each other, and of what asks.
+newest_code :: () -> Newest {
+    newest: Newest;
+    look :: (newest: *Newest, path: string) {
+        time, size, ok := file_modtime_and_size(path);
+        if ok && (!newest.path || time > newest.time) { newest.time = time; newest.path = copy_string(path); }
+    }
+    for library: libraries for imported_files(library.folder) look(*newest, tprint("%/%", library.folder, it));
+    for folder: string.["tools/translate", "tools/official_status"]
+        for file_list(tprint("%/%", root, folder), recursive = false) if ends_with(it, ".jai") && path_filename(it) != "status.jai" look(*newest, it);
+    look(*newest, tprint("%/tools/translate/kept.txt", root));
+    return newest;
+}
+
+// What ask.jai learned about the code that users import.
+read_report :: (library: *Library, newest: Newest) {
     if contains(read_entire_file(tprint("%/jai-libs.toml", library.folder)), "\narchive") && !file_exists(tprint("%/lib", library.folder)) fail("% has no lib/: its archive is needed to ask the compiler", library.name);
-    folder := tprint("%/tools/official_status/.build", root);
-    make_directory_if_it_does_not_exist(folder, recursive = true);
-    report := tprint("%/%.report", folder, library.name);
-    file_delete(report);
-    stray := tprint("%/tools/translate/moduleinfo.json", root);   // audio-plugin's #run writes it in the working folder
-    had_stray := file_exists(stray);
-    defer if !had_stray && file_exists(stray) file_delete(stray);
-    // Not the tests and examples: they aren't on the page, and of audio-plugin's there are more than the translator compiles in one process.
-    command: [..] string;
-    array_add(*command, get_path_of_running_executable(), tprint("%/tools/translate/translate.jai", root), "-", "-quiet", "-no_problems", "-report", report);
-    for imported_files(library.folder) array_add(*command, tprint("%/%", library.folder, it));
-    result, out, err := run_command(..command,
-        working_directory = folder, capture_and_return_output = true);
+    report := report_path(root, library.name);
     text, ok := read_entire_file(report, log_errors = false);
-    if !ok {
-        // The compiler can end while it compiles a program, also with 0. Then nothing is known about the library, and the others are still looked at.
-        print("tools/translate wrote no report for %: exit code %\n%\n", library.name, result.exit_code, err);
+    if !ok { fail("% hasn't been asked about: run tools/official_status/status.sh", library.name); return; }
+    time := file_modtime_and_size(report);
+    if time < newest.time { fail("what was asked about % is older than %: run tools/official_status/status.sh", library.name, newest.path); return; }
+    if text == NOT_DONE {
+        // Then nothing is known about the library, and the others are still looked at.
+        print("tools/translate wrote no report for %: see what ask.jai printed\n", library.name);
         add_problem(library, false, "`tools/translate` ended before it could say anything about it", "nobody yet");
         return;
     }
@@ -171,20 +182,6 @@ read_fields :: (name: string) -> [..] Fields {
         else array_add(*result, fields);
     }
     return result;
-}
-
-// The .jai files that users import, relative to the folder.
-imported_files :: (folder: string) -> [] string {
-    relative: [..] string;
-    for file_list(folder, recursive = true, follow_directory_symlinks = false) {
-        path := replace(it, "\\", "/");
-        rest := slice(path, folder.count + 1, path.count - folder.count - 1);
-        if !ends_with(rest, ".jai") continue;
-        skip := false;
-        for split(rest, "/") if array_find(string.["tests", "tools", "examples", "benches", "lib", "target"], it) || begins_with(it, ".") skip = true;
-        if !skip array_add(*relative, rest);
-    }
-    return quick_sort(relative, compare_strings);
 }
 
 // Of what users import: names and contents, whatever the line ends. Lines that are only a comment, empty lines and the message about a missing archive don't count.
@@ -308,7 +305,7 @@ MEANINGS :: string.[
 HEAD :: #string END
 # The libraries on the official Jai compiler
 
-Written by `tools/official_status/status.jai`: don't edit it. Change `facts.txt` or `rounds.txt` there, and run `jaic tools/official_status/status.jai - -write`.
+Written by `tools/official_status/status.jai`: don't edit it. Change `facts.txt` or `rounds.txt` there, and run `tools/official_status/status.sh -write`.
 CI fails when this page isn't what that program would write.
 
 Where the answers come from:
