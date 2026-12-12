@@ -11,7 +11,7 @@
 #   - the latest packages that need each other fit together, type-checked for all five targets, which takes no Mac (packages_fit.sh);
 #   - packages downloaded through it compile and run, with no checkout of this repository (tests/packages/check.jai), on the platforms that AUTOMATIC_CHECK names;
 #   - it takes back nothing that the index has that's out now: no library, version or source archive is gone, and none goes back (compare_index.py);
-#   - trunk has nothing newer that the index is made from (newest.py). If it has, that push started a run of its own, and this one leaves it to that;
+#   - trunk has nothing newer that the index is made from (newest.py). If it has, that push started a run of its own, which publishes if it can, and this one leaves it to that;
 #   - and something has changed. If not, it ends here, and that's no failure either.
 # decide.py looks at the first two, at what it takes back and at whether something has changed. Only the publish job can write, no package's code runs in it, and it's for trunk only.
 #
@@ -178,7 +178,7 @@ jobs:
           python3 -I .github/index/newest.py "$(git rev-parse FETCH_HEAD)" || code=$?
           case "$code/$GITHUB_EVENT_NAME" in
             0/*) echo "go=true" >> "$GITHUB_OUTPUT" ;;
-            3/push) echo "::notice::Trunk has something newer, whose own run of this workflow publishes the index" ;;
+            3/push) echo "::warning::Trunk has something newer, whose own run of this workflow publishes the index if it can" ;;
             3/*) echo "::error::Trunk has something newer. Start a new run from it."; exit 1 ;;
             *) exit 1 ;;
           esac

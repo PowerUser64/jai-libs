@@ -3,6 +3,7 @@
 # What a version needs and its license can: the manifest is newer than the release's own text. That's only shown. make_index.py goes by the checkout it runs in, so one from an older
 # commit loses what came since, and verify_index.py can't see that, as everything it lists is there.
 # Usage: compare_index.py <new index.json> <the index that's out> [<library>|<library>@<version>,...]
+# If the repository is renamed or moves, every URL changes and this refuses every library: on that day, this script has to be changed too.
 # The exit code is 0 for an index that's new and takes nothing back, 3 if it's the same as the one that's out, and 1 if it can't be published.
 # The last argument names what's meant to be gone, and must be exactly that: `midi` for the whole library, `midi@0.1.0` for one version of it.
 import json, sys

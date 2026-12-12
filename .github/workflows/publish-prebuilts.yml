@@ -473,10 +473,11 @@ jobs:
             sleep 15
           done
           # Pushes made with this workflow's token start nothing by themselves.
-          if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}"; fi
           # From a branch this only tries the index: the merge to trunk publishes it. On trunk the push above is this workflow's own, so it starts nothing, and this has to.
           if [ "${{ github.ref }}" = refs/heads/trunk ]; then
             gh workflow run index.yml --ref trunk -f check=automatic -f publish=true
           else
             gh workflow run index.yml --ref "${{ github.ref_name }}" -f check=none -f publish=false
           fi
+          # After the index, so that a failure to start this leaves that started.
+          if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}"; fi
