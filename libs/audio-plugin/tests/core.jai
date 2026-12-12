@@ -256,10 +256,10 @@ the_audio_allocator_counts_allocations :: (t: *Test) {
 } @test
 
 decibels :: (t: *Test) {
-    expect(abs(db_to_amplitude(-6.0206) - 0.5) < 1.0e-6);
+    expect(below(abs(db_to_amplitude(-6.0206) - 0.5), 1.0e-6));
     expect_equal(db_to_amplitude(0), 1.0);
-    expect(abs(db_to_amplitude(20) - 10) < 1.0e-5);
-    expect(abs(amplitude_to_db(0.5) - -6.0206) < 1.0e-4);
+    expect(below(abs(db_to_amplitude(20) - 10), 1.0e-5));
+    expect(below(abs(amplitude_to_db(0.5) - -6.0206), 1.0e-4));
 } @test
 
 denormals_flush_inside_process_only :: (t: *Test) {
@@ -285,5 +285,16 @@ denormals_flush_inside_process_only :: (t: *Test) {
     expect_equal(after & AUDIO_FLOAT_FLAGS, 0);
     // Outside, a denormal stays one.
     product := input[0] * tester.drive;
-    expect(product > 0, "denormals were left flushing after the block");
+    expect(above(product, 0), "denormals were left flushing after the block");
+} @test
+
+a_nan_fails_the_tests_own_comparisons :: (t: *Test) {
+    zero: float64 = 0;
+    nan := zero / zero;
+    expect(!below(nan, 1) && !below(1, nan) && !above(nan, 1) && !above(1, nan));
+    expect(below(1, 2) && !below(2, 2) && above(2, 1) && !above(2, 2));
+    expect(worse(1.0, 2.0) == 2 && worse(2.0, 1.0) == 2);
+    // A NaN stays, whatever comes after it.
+    worst := worse(worse(zero, nan), 1);
+    expect(!(worst == worst));
 } @test

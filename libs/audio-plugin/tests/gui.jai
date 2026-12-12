@@ -102,11 +102,11 @@ deterministic_math_is_close_to_libm :: (t: *Test) {
     // same everywhere, which the golden images check.
     for i: 0..100 {
         x: float64 = -7.0 + i * 0.14;
-        expect(abs(det_sin(x) - sin(x)) < 1.0e-9, tprint("det_sin(%)", x));
-        expect(abs(det_cos(x) - cos(x)) < 1.0e-9, tprint("det_cos(%)", x));
+        expect(below(abs(det_sin(x) - sin(x)), 1.0e-9), tprint("det_sin(%)", x));
+        expect(below(abs(det_cos(x) - cos(x)), 1.0e-9), tprint("det_cos(%)", x));
         y := det_sin(x * 1.3);
         z := det_cos(x * 0.7);
-        expect(abs(det_atan2(y, z) - atan2(y, z)) < 2.0e-5, tprint("det_atan2(%, %)", y, z));
+        expect(below(abs(det_atan2(y, z) - atan2(y, z)), 2.0e-5), tprint("det_atan2(%, %)", y, z));
     }
 }  @test
 
@@ -235,7 +235,7 @@ wheel_and_double_click :: (t: *Test) {
     defer { destroy_editor(e); destroy_instance(instance); }
     // A notch is 0.02 of the range: 1.44 dB.
     wheel(e, KNOB_X, KNOB_Y, 1);
-    expect(abs(host.values[0] - -4.56) < 1.0e-9, tprint("%", host.values[0]));
+    expect(below(abs(host.values[0] - -4.56), 1.0e-9), tprint("%", host.values[0]));
     expect(host.log.count == 3 && host.log[0] == "begin 0" && host.log[2] == "end 0", tprint("%", host.log));
     // Steps (third knob, cell 4 at x 332..388): one step a notch.
     wheel(e, 360, KNOB_Y, 1);

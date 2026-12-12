@@ -14,6 +14,7 @@
 #import "Extensions/Testing";
 #import "audio-plugin";
 #import "audio-plugin/standalone";
+#load "../../tests/helper/near.jai";
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";
 
@@ -111,7 +112,7 @@ check_halved :: (t: *Test, input: [] float, output: [] float, input_frames: int,
     first_wrong := -1;
     for i: 0..input.count - 1 {
         want := input[i] * 0.49999999501;
-        if abs(output[i] - want) > 1.0e-6 { wrong += 1; if first_wrong < 0 first_wrong = i; }
+        if !below(abs(output[i] - want), 1.0e-6) { wrong += 1; if first_wrong < 0 first_wrong = i; }
     }
     expect_equal(wrong, 0, tprint("first wrong sample %: % for %", first_wrong, ifx first_wrong >= 0 then output[first_wrong] else 0, ifx first_wrong >= 0 then input[first_wrong] * 0.5 else 0));
     // Then silence, once the file has run out.

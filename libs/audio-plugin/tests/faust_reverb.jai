@@ -207,7 +207,7 @@ check_decay :: (plugin: Clap_Instance, f: float64, crossover: float64, damping: 
     lo, hi := t60_range(f, crossover, damping, t60dc, t60m);
     frames := cast(int) (SR * (1.2 * hi + 0.5));
     got := measure_t60(run(plugin, impulse(frames), impulse(frames)), f);
-    expect(got >= (1 - T60_TOLERANCE) * lo && got <= (1 + T60_TOLERANCE) * hi,
+    expect(above(got, (1 - T60_TOLERANCE) * lo) && below(got, (1 + T60_TOLERANCE) * hi),
            tprint("at % Hz (crossover %, damping %, low % s, mid % s) T60 is % s; the loops give % to % s", f, crossover, damping, t60dc, t60m, got, lo, hi), loc = loc);
     print("T60 at % Hz (crossover %, damping %, low % s, mid % s): % s, the loops % to % s\n", f, crossover, damping, t60dc, t60m, got, lo, hi);
     return got;
@@ -273,8 +273,8 @@ reverb_has_no_dry_signal_at_mix_100 :: () {
     silent := true;
     worst: float64;
     for 0..3839 if long.left[it] != 0 || long.right[it] != 0 silent = false;
-    for 3840..23999 worst = max(worst, abs(cast(float64) long.left[it] - short.left[it - 3840]), abs(cast(float64) long.right[it] - short.right[it - 3840]));
-    shifted := worst < STAYNORMAL_BOUND;
+    for 3840..23999 worst = worse(worst, worse(abs(cast(float64) long.left[it] - short.left[it - 3840]), abs(cast(float64) long.right[it] - short.right[it - 3840])));
+    shifted := below(worst, STAYNORMAL_BOUND);
     expect(silent, "pre-delay 100 ms: the output isn't silent for the 80 ms input delay");
     expect(shifted, tprint("pre-delay 100 ms: the response differs by up to % from pre-delay 20 ms's moved 3840 samples later", formatFloat(worst, mode = .SCIENTIFIC)));
     print("pre-delay 20 ms: the first wet sample is %\n", first);
@@ -334,8 +334,8 @@ reverb_damping_shortens_the_high_band :: () {
     set_decay(plugin, 100, 4000, 3, 3);
     high := check_decay(plugin, 4000, 100, 4000, 3, 3);
     // The octave around 4 kHz spans 1.2 to 1.9 s of loop T60s; at 4 kHz itself they're near 1.5 s, half of 3.
-    expect(abs(t60_of_loop(0, 4000, 100, 4000, 3, 3) - 1.5) < 0.1, tprint("the formula gives % s at the damping frequency", t60_of_loop(0, 4000, 100, 4000, 3, 3)));
-    expect(high < 0.7 * mid, tprint("damping at 4 kHz: T60 is % s at 4 kHz against % s at 500 Hz", high, mid));
+    expect(below(abs(t60_of_loop(0, 4000, 100, 4000, 3, 3) - 1.5), 0.1), tprint("the formula gives % s at the damping frequency", t60_of_loop(0, 4000, 100, 4000, 3, 3)));
+    expect(below(high, 0.7 * mid), tprint("damping at 4 kHz: T60 is % s at 4 kHz against % s at 500 Hz", high, mid));
 }
 
 // Silence into a fresh instance: exact zeros until the loops' 1e-20 offset comes round (STAYNORMAL_FROM), then under
@@ -354,11 +354,11 @@ reverb_silence_in_is_silence_out :: () {
     peak: float64;
     for ch: [] float.[fresh.left, fresh.right] for ch {
         if it_index < STAYNORMAL_FROM && it != 0 exact = false;
-        peak = max(peak, abs(cast(float64) it));
+        peak = worse(peak, abs(cast(float64) it));
         if !is_clean(it) clean = false;
     }
     expect(exact, tprint("silence into a fresh instance isn't exactly 0 for its first % samples", STAYNORMAL_FROM));
-    expect(peak < STAYNORMAL_BOUND, tprint("silence into a fresh instance gives up to % out", formatFloat(peak, mode = .SCIENTIFIC)));
+    expect(below(peak, STAYNORMAL_BOUND), tprint("silence into a fresh instance gives up to % out", formatFloat(peak, mode = .SCIENTIFIC)));
     expect(clean, "silence in gives a NaN, infinity or denormal out");
     print("silence in: exact 0 for % samples, then up to %\n", STAYNORMAL_FROM, formatFloat(peak, mode = .SCIENTIFIC));
 
@@ -389,10 +389,10 @@ reverb_tail_ends_clean :: () {
     for ch: [] float.[out.left, out.right] for ch if !is_clean(it) clean = false;
     expect(clean, "the tail has a NaN, infinity or denormal");
     early, late: float64;
-    for cast(int) SR..cast(int) (2 * SR) - 1 early = max(early, abs(cast(float64) out.left[it]));
-    for frames - cast(int) SR..frames - 1 late = max(late, abs(cast(float64) out.left[it]));
-    expect(early > 0.01, tprint("just after the noise the tail peaks at only %", early));
-    expect(late < 1.0e-6, tprint("after 30 s the tail still peaks at %", late));
+    for cast(int) SR..cast(int) (2 * SR) - 1 early = worse(early, abs(cast(float64) out.left[it]));
+    for frames - cast(int) SR..frames - 1 late = worse(late, abs(cast(float64) out.left[it]));
+    expect(above(early, 0.01), tprint("just after the noise the tail peaks at only %", early));
+    expect(below(late, 1.0e-6), tprint("after 30 s the tail still peaks at %", late));
     print("tail: % just after, % after 30 s\n", early, formatFloat(late, mode = .SCIENTIFIC));
 }
 
@@ -421,8 +421,8 @@ reverb_in_other_formats :: () {
         for 1..959 if l[it] != 0 || r[it] != 0 ok = false;
         expect(ok, tprint("%: an impulse at the defaults gives % and %, then not silence until 960", format, l[0], r[0]));
         late: float;
-        for 960..l.count - 1 late = max(late, abs(l[it]));
-        expect(late > 1.0e-4, tprint("%: no reverberation", format));
+        for 960..l.count - 1 late = worse(late, abs(l[it]));
+        expect(above(late, 1.0e-4), tprint("%: no reverberation", format));
     }
     frames := 8 * BLOCK;
     {

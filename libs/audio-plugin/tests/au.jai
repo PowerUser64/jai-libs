@@ -98,14 +98,14 @@ au_minus_six_db_halves_the_signal :: () {
 
     expect_equal(set_param_now(unit, au_GAIN_PARAM, -6.0206), 0);
     value := param_value(unit, au_GAIN_PARAM);
-    expect(abs(value - -6.0206) < 1.0e-5, tprint("reads back %", value));
+    expect(below(abs(value - -6.0206), 1.0e-5), tprint("reads back %", value));
     expect_equal(process(unit, .[left, right], .[out_left, out_right]), 0);
     worst := 0.0;
     for 0..255 {
-        worst = max(worst, abs(out_left[it] - 0.5 * left[it]));
-        worst = max(worst, abs(out_right[it] - 0.5 * right[it]));
+        worst = worse(worst, abs(out_left[it] - 0.5 * left[it]));
+        worst = worse(worst, abs(out_right[it] - 0.5 * right[it]));
     }
-    expect(worst < 1.0e-6, tprint("off by % from half", worst));
+    expect(below(worst, 1.0e-6), tprint("off by % from half", worst));
 }
 
 au_an_automation_point_lands_on_its_sample :: () {
@@ -118,7 +118,7 @@ au_an_automation_point_lands_on_its_sample :: () {
     expect_equal(process(unit, .[input, input], .[output, output]), 0);
     for 0..511 {
         want := ifx it >= 100 && it < 300 then input[it] * 0.5 else input[it];
-        if abs(output[it] - want) > 1.0e-6 { expect(false, tprint("sample % is %, want %", it, output[it], want)); break; }
+        if !below(abs(output[it] - want), 1.0e-6) { expect(false, tprint("sample % is %, want %", it, output[it], want)); break; }
     }
     // Events are for one render: the next one has none, and keeps the last value.
     expect_equal(process(unit, .[input, input], .[output, output]), 0);
@@ -135,10 +135,10 @@ au_a_ramp_moves_between_its_ends :: () {
     set_param_now(unit, au_GAIN_PARAM, -60);
     expect_equal(ramp_param(unit, au_GAIN_PARAM, -60, 0, 64, 128), 0);
     expect_equal(process(unit, .[ones, ones], .[output, output]), 0);
-    expect(abs(output[0] - 0.001) < 1.0e-6, tprint("before: %", output[0]));
+    expect(below(abs(output[0] - 0.001), 1.0e-6), tprint("before: %", output[0]));
     // At sample 128, half way: -30 dB, 0.0316228.
-    expect(abs(output[128] - 0.0316228) < 1.0e-5, tprint("middle: %", output[128]));
-    expect(abs(output[255] - 1) < 1.0e-6, tprint("after: %", output[255]));
+    expect(below(abs(output[128] - 0.0316228), 1.0e-5), tprint("middle: %", output[128]));
+    expect(below(abs(output[255] - 1), 1.0e-6), tprint("after: %", output[255]));
     rising := true;
     for 1..255 if output[it] < output[it - 1] rising = false;
     expect(rising, "the ramp went down somewhere");
@@ -165,7 +165,7 @@ au_state_round_trips_through_class_info :: () {
     input := au_ramp(64);
     output := NewArray(64, float,, temp);
     process(b, .[input, input], .[output, output]);
-    expect(abs(output[63] - input[63] * pow(10.0, -12.0 / 20.0)) < 1.0e-6, tprint("% after loading", output[63]));
+    expect(below(abs(output[63] - input[63] * pow(10.0, -12.0 / 20.0)), 1.0e-6), tprint("% after loading", output[63]));
 }
 
 au_foreign_and_bad_states_are_refused :: () {
@@ -261,7 +261,7 @@ au_editor_opens_and_drags :: () {
     send_mouse(editor, .MOVE, 62, 34, 1100);
     send_mouse(editor, .RELEASE, 62, 34, 1150);
     value := param_value(unit, au_GAIN_PARAM);
-    expect(abs(value - 21) < 1.0e-4, tprint("after the drag the unit says Gain is %, want 21", value));
+    expect(below(abs(value - 21), 1.0e-4), tprint("after the drag the unit says Gain is %, want 21", value));
 }
 
 }   // #if OS == .MACOS

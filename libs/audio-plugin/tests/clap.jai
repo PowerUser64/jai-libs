@@ -11,6 +11,7 @@
 #import "Extensions/Testing";
 #import "audio-plugin/host";
 AP :: #import "audio-plugin";
+#load "helper/near.jai";
 
 GAIN_ID :: "org.jai-libs.audio-plugin.gain";
 PROBE_ID :: "org.jai-libs.audio-plugin.probe";
@@ -186,12 +187,12 @@ minus_six_db_halves_the_signal :: () {
     expect(process(plugin, .[left, right], .[out_left, out_right]));
     worst := 0.0;
     for 0..255 {
-        worst = max(worst, abs(out_left[it] - 0.5 * left[it]));
-        worst = max(worst, abs(out_right[it] - 0.5 * right[it]));
+        worst = worse(worst, abs(out_left[it] - 0.5 * left[it]));
+        worst = worse(worst, abs(out_right[it] - 0.5 * right[it]));
     }
-    expect(worst < 1.0e-6, tprint("off by % from half", worst));
+    expect(below(worst, 1.0e-6), tprint("off by % from half", worst));
     value := param_value(plugin, GAIN_PARAM);
-    expect(abs(value - -6.0206) < 1.0e-9, tprint("the host reads %", value));
+    expect(below(abs(value - -6.0206), 1.0e-9), tprint("the host reads %", value));
 }
 
 an_automation_point_lands_on_its_sample :: () {
@@ -207,12 +208,12 @@ an_automation_point_lands_on_its_sample :: () {
     expected := ramp(512);
     for 0..511 {
         want := ifx it >= 100 && it < 300 then expected[it] * 0.5 else expected[it];
-        if abs(output[it] - want) > 1.0e-6 { expect(false, tprint("sample % is %, want %", it, output[it], want)); break; }
+        if !below(abs(output[it] - want), 1.0e-6) { expect(false, tprint("sample % is %, want %", it, output[it], want)); break; }
     }
-    expect(abs(output[99] - expected[99]) < 1.0e-7);
-    expect(abs(output[100] - expected[100] * 0.5) < 1.0e-6);
-    expect(abs(output[299] - expected[299] * 0.5) < 1.0e-6);
-    expect(abs(output[300] - expected[300]) < 1.0e-7);
+    expect(below(abs(output[99] - expected[99]), 1.0e-7));
+    expect(below(abs(output[100] - expected[100] * 0.5), 1.0e-6));
+    expect(below(abs(output[299] - expected[299] * 0.5), 1.0e-6));
+    expect(below(abs(output[300] - expected[300]), 1.0e-7));
 }
 
 values_read_back_as_text :: () {
@@ -275,7 +276,7 @@ state_round_trips :: () {
     output := NewArray(64, float,, temp);
     process(b, .[input, input], .[output, output]);
     amplitude := pow(10.0, -3.25 / 20.0);
-    expect(abs(output[63] - input[63] * amplitude) < 1.0e-6, tprint("% after loading", output[63]));
+    expect(below(abs(output[63] - input[63] * amplitude), 1.0e-6), tprint("% after loading", output[63]));
     resaved := save_state(b);
     defer array_free(resaved);
     expect(cast(string) resaved == cast(string) saved, "saving a loaded state gives other bytes");
