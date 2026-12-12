@@ -11,13 +11,25 @@ RESERVED_WORDS :: string.[
     "enum_flags", "operator", "push_context", "interface", "size_of", "type_of", "type_info", "code_of", "initializer_of", "is_constant", "null", "true", "false", "void", "context",
 ];
 
-// The places where a line declares or uses one: ` continue :: ...`, ` ZSTD_e_continue :: continue;`, `(case: s32`, `, case: s32`. Comments aren't looked at.
-find_reserved_name :: (line: string) -> start: int, word: string {
+without_comment :: (line: string) -> string {
     code := line;
     comment := find_index_from_left(code, "//");
     if comment >= 0 code.count = comment;
+    return code;
+}
+
+// The places where a line declares or uses one as a name: ` continue :: ...`, `{ case :: 1; }`, `(case: s32`, `, case: s32`, `using case: X`, ` ZSTD_e_continue :: continue;`, `X :: E.case;`.
+// Comments and strings aren't looked at.
+find_reserved_name :: (line: string) -> start: int, word: string {
+    code := without_comment(line);
     i := 0;
     while i < code.count {
+        if code[i] == #char "\"" {   // a string
+            i += 1;
+            while i < code.count && code[i] != #char "\"" i += ifx code[i] == #char "\\" then 2 else 1;
+            i += 1;
+            continue;
+        }
         if !is_name_start(code[i]) { i += 1; continue; }
         start := i;
         while i < code.count && is_name_part(code[i]) i += 1;
@@ -25,9 +37,13 @@ find_reserved_name :: (line: string) -> start: int, word: string {
         if !array_find(RESERVED_WORDS, word) continue;
         before := trim(slice(code, 0, start));
         after := trim_left(slice(code, i, code.count - i));
-        declared := begins_with(after, ":") && (!before || before[before.count - 1] == #char "(" || before[before.count - 1] == #char ",");
-        value := begins_with(after, ";") && ends_with(before, " ::") && word != "null" && word != "true" && word != "false" && word != "void";
-        if declared || value return start, word;
+        last := ifx before then before[before.count - 1] else 0;
+        a_name_may_start := !before || last == #char "(" || last == #char "," || last == #char "{" || last == #char ";" || before == "using" || ends_with(before, " using")
+            || ends_with(before, "(using") || ends_with(before, "{using");
+        if begins_with(after, ":") && a_name_may_start return start, word;
+        if last == #char "." return start, word;   // a member
+        is_value := word == "null" || word == "true" || word == "false" || word == "void" || word == "context";
+        if begins_with(after, ";") && ends_with(before, " ::") && !is_value return start, word;
     }
     return -1, "";
 }
