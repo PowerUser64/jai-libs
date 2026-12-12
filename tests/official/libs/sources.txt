@@ -1,4 +1,4 @@
 # Libraries whose folder comes from another commit than the kit's, as their branch isn't merged: <folder> <commit> <branch>. assemble.sh takes them from there, and FROM.txt in the kit says so.
 # The kit's own files for them (steps/, chosen_tests.txt) are in this commit. When a branch is merged, take its line away.
-libs/shell 201b9d6 ci/shell-uniform
+libs/shell c93e131 ci/shell-uniform
 bindings/sqlite 229ec08 ci/orm-json-values-official
