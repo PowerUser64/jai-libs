@@ -13,15 +13,23 @@ Only what can break a program or matters for your files, newest first. Versions 
 - **`apply` deletes the file that a patch copies from** (`git diff -C`), with `.WORKDIR` and `.BOTH`. The content is in the copy.
 - **On disks that ignore case, as on Windows and macOS, `apply` deletes a file** where the patch needs a folder of that name.
 - **`stash_save` can leave out an edit, and then reset the file,** if the edit keeps the file's size and was made within the same few milliseconds as the checkout before it. After `merge`, `cherry_pick`, `revert`, a rebase step, `apply`, `reset(.MIXED)` and `read_tree`, such an edit goes unseen, and the next checkout can write over it.
-- **`stash_pop` and `stash_apply` delete an untracked file** in a folder that the stash makes a file, where `core.ignorecase` is on, as by default on Windows and macOS. It's in no commit.
-- **`stash_save` loses what's on disk where a symbolic link is staged and the last commit has a file, or the other way round,** where `core.ignorecase` is on. The stash leaves it out, and the file is reset.
-- **`stash_save` with `paths` loses a file that's out of the index and still on disk,** as after `git rm --cached`. The stash takes it for deleted, and the file is reset.
+- **`stash_save` loses a file that's out of the index and still on disk,** as local settings are after `git rm --cached`, if the last commit has it. The stash leaves it out, and the file is reset or deleted. That happens if the file is ignored, if nothing else in its folder is tracked, or if it's one of `paths`.
+- **`stash_save` loses a file where the last commit has a folder of that name,** and what's in a folder where it has a file, if they're new and not stashed as such.
+- **`stash_save` and then `stash_pop` lose a file if a change of its name's case is staged,** such as `readme` to `README`, where `core.ignorecase` is on, as by default on Windows and macOS.
+- **`stash_save` loses what's on disk where a symbolic link is staged and the last commit has a file, or the other way round,** where `core.ignorecase` is on.
+- **`stash_pop` and `stash_apply` write over an ignored file, or a folder of ignored files,** where the stash has a file that isn't in the index. A new `.env` is replaced by the stashed one. If the last commit has stopped tracking the file since, it needn't be ignored.
+- **`stash_pop` and `stash_apply` delete an untracked file** in a folder that the stash makes a file, where `core.ignorecase` is on, and in one that took the place of a tracked file, if the stash has such a folder too.
 - **`apply` makes an executable file one that isn't,** if the patch doesn't say its mode. That loses no content.
 
-`git` does none of this: it refuses the patches and stashes that would lose something, copies files without deleting them, stashes edits and links as they are, and keeps the mode. Now this does the same, except that it refuses most patches that copy, and stashes where a path has become a link or a file where it was the other. What that means for your code:
+None of these happens now: the call does what it should, or fails and changes nothing. `git` isn't the measure for all of them:
+
+- **Where `git` stashes or applies something and this refuses:** patches that copy a file, in most cases. Stashes with a file that's out of the index as above, with a staged change of case, or with a link that has become a file, or the other way round.
+- **Where `git` loses a file and this refuses:** `git stash` too loses new files that took the place of a tracked file or folder, and `git stash pop` writes over ignored files if what's stashed there was staged.
+
+What that means for your code:
 
 - `apply` fails where it returned `.OK` before: with `.APPLY_FAIL` if a file or what's staged isn't what the patch needs, and with `.CONFLICT` if there's a file in the way on disk, or a folder with other files in it. Nothing is changed then. Check its error, if you didn't.
-- `stash_save`, `stash_apply` and `stash_pop` fail with `.CONFLICT` where they'd lose one of those files. Nothing is changed then, and the stash is still there. Stage, commit or move the file that the error names.
+- `stash_save`, `stash_apply` and `stash_pop` fail with `.CONFLICT` where they'd lose a file. Nothing is changed then: `stash_save` has made no stash, and the others have kept theirs. Commit the file that the error names, or move it away. `.FORCE` in `stash_apply` and `stash_pop` still writes over files, but not over folders.
 - Patches that copy a file are refused in most cases: make them without `-C`.
 - A patch with no files in it does nothing. With `.INDEX` it used to write the index, and with that what you'd staged: call `write`.
 - If `apply` fails with `.INDEX` or `.BOTH`, the `Git_Index` is as it was before. It used to keep half of the patch, which the next `write` saved.
