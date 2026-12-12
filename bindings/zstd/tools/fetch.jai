@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs zstd` runs this. VERSION is the release tag's version: release zstd-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "1.6.0-1";
+VERSION :: "1.6.0-2";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
