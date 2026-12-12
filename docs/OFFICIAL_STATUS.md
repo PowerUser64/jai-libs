@@ -18,11 +18,11 @@ Where the answers come from:
 | Standing | Libraries | Means |
 | --- | --- | --- |
 | Works | 24 | The official compiler type-checked all of it, and ran its tests and examples without a failure. Tests that were skipped are counted on its line |
-| Worked with other code | 3 | The same, but with code that isn't quite what's here. Its line says what differs |
+| Worked with other code | 4 | The same, but with code that isn't quite what's here. Its line says what differs |
 | Works in part | 9 | Some of it ran there, and something is missing or failed, or its main use was never tried, or not checked in a way that can be relied on. Its line says what |
 | Nothing found | 0 | No rule found a reason why it wouldn't work. **Nobody has tried it there** |
 | Unknown | 0 | Something in it may not work there, and nothing has shown either way |
-| Doesn't work | 1 | It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile |
+| Doesn't work | 0 | It can't be imported there, or most of it doesn't compile. For a library that nobody has tried, something in it is known not to compile |
 
 ## The libraries
 
@@ -61,7 +61,7 @@ Where the answers come from:
 | font | Works | Round 13, linux-x64. Tests: 21 passed, 0 failed, 0 skipped. `hello` and `render_text` ran. Its main job is checked by comparing pixels with FreeType's and with stored images. Archive: none | — | — |
 | midi | Works | Round 13, linux-x64. Tests: 38 passed, 0 failed, 0 skipped. `hello`, `dump_smf` and `write_melody` ran. Its main job is checked by comparing messages, files and packets byte for byte. Archive: none | — | — |
 | realtime | Works | Round 11, linux-x64. Tests: 28 passed, 0 failed, 0 skipped. `hello` and `producer_consumer` ran. Its main job is checked by ten million whole numbers passed between threads, in order. Archive: none | — | — |
-| shell | Doesn't work | Nothing has run there | delete_directory_tree is Jacket's (2 places)<br>the module "Extensions/Regex" is Jacket's<br>the module "Extensions/Io" is Jacket's<br>an `ifx` between whole numbers where another type is wanted (2 places) | ci/shell-cmd<br>ci/uniform<br>ci/shell-cmd<br>`tools/translate -write` |
+| shell | Worked with other code | Round 14, linux-x64. Tests: 58 passed, 0 failed, 51 skipped. `log_grep` and `own_commands` were compiled and linked, but not run. 50 of the tests are the library's own, and eight the trial's. Its main job is checked by exit codes, and by comparing text and bytes that went through real programs. It ran with the trial's own module in place of Jacket's `Extensions/Testing`. Skipped, to be safe on the computer it ran on: most tests that start other programs than `sh` and the tests' helper, that leave something running for a while, or that signal a process by a number. So ending a whole process tree, named pipes, and signals to a program that has jobs weren't tried. Archive: none. **A good deal has changed, and hasn't been tried there: whose jobs are signalled and who collects them (`fork`, SIGCHLD), several threads with one job, locks of its own, how pipes are made and waited for, and errors that outlive temporary storage. The text commands and how a command is put together are nearly the same** | — | — |
 | testkit | Works in part | Round 13, linux-x64. Tests: 41 passed, 0 failed, 2 skipped. `hello` ran, and its checks take no NaN as close. Its main job is checked by signals with known levels and frequencies, and by numbers on both sides of a tolerance. It ran with the trial's own module in place of Jacket's `Extensions/Testing`. Skipped, as they should be: the two tests of skipping. Archive: none | the module "Extensions/Testing" is Jacket's | ci/build-port-2 |
 | uniform | Works | Round 13, linux-x64. Tests: 44 passed, 0 failed, 0 skipped. `hello` ran. Its main job is checked by comparing its answers with RE2's. Archive: none | — | — |
 | staffpad-timestretch | Works | Round 13, linux-x64. Tests: 22 passed, 0 failed, 0 skipped. `hello` and `streaming` ran, and `stretch_wav` was only linked. Its main job is checked by 60 outputs that have to be Audacity's, bit for bit. Archive: none | — | — |

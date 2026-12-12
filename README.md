@@ -15,7 +15,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | Games and fonts | [box2d](bindings/box2d/), [kbtextshape](bindings/kbtextshape/), [font](libs/font/) |
 | Scripts and tests | [shell](libs/shell/), [testkit](libs/testkit/) |
 
-**Look at a library's [status](#libraries) first:** taglib and shell aren't ready for use, and git2's package can lose files.
+**Look at a library's [status](#libraries) first:** taglib isn't ready for use, and git2's package can lose files.
 
 - **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
@@ -113,7 +113,7 @@ Libraries written in Jai, in [libs/](libs/):
 | [font](libs/font/) | 🟢 | ✅ | - | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | ✅ | - | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
 | [realtime](libs/realtime/) | 🟢 | ✅ | - | Lock-free building blocks for audio threads |
-| [shell](libs/shell/) | 🔴 | ❔ | Deprecated: its API is going away. Don't start new programs with it. | Shell-script-like programs: commands, pipes, redirection and globbing |
+| [shell](libs/shell/) | 🟢 | ✅ | The package, 0.1.0, is an older and larger library with another API. | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
 | [testkit](libs/testkit/) | 🟡 | ⚠️ | Made for this repository's own tests, so its API can change with them. | Shared test helpers |
 | [uniform](libs/uniform/) | 🟢 | ✅ | - | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
 
@@ -161,7 +161,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it works with an unpublished ffmpeg package. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
-| [shell](libs/shell/) | ❔ | Untested. The library that will replace it isn't merged yet, and passed the 58 tests that ran there. |
+| [shell](libs/shell/) | ✅ | Commands, pipes, redirection, timeouts and the text commands work. Ending whole process trees, named pipes, `fork`, an ignored SIGCHLD, and several threads with one job are untested. |
 | [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models. **The 32-bit models, which are the default here, are untested,** and so are text to speech, keywords and speaker identification, which compile. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
@@ -210,7 +210,8 @@ What your program contains when you use a library. **LGPL** marks those that ask
 | vst3 | BSD-3-Clause; no right to the VST name or logo | |
 | whisper | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | zstd | BSD-3-Clause, chosen from BSD-3-Clause or GPL-2.0; divsufsort MIT | |
-| audio-plugin, dsp, midi, realtime, shell, testkit | MIT | |
+| audio-plugin, dsp, midi, realtime, testkit | MIT | |
+| shell | MIT; uniform and its parts as below | |
 | font | MIT; Noto Sans OFL-1.1 | |
 | uniform | MIT; parts translated from RE2 BSD-3-Clause; Lucent notice; Unicode License for its tables | |
 | staffpad-timestretch | **GPL-2.0-or-later. This one is different: [read what it asks of a program that uses it](ports/staffpad-timestretch/README.md#license) before you import it**; PFFFT BSD-style. No other library imports it | |
