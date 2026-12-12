@@ -24,4 +24,7 @@ jobs:
         run: jaic tests/exports/check.jai
       - name: No test that a NaN would pass
         if: ${{ !cancelled() }}
-        run: jaic tests/nan/check.jai
+        # It needs about 9.5 GB, of the machine's 16. The compiler keeps what each workspace took, so watch "Maximum resident set size" as libraries are added.
+        run: |
+          measure=; if [ -x /usr/bin/time ]; then measure='/usr/bin/time -v'; fi
+          $measure jaic tests/nan/check.jai
