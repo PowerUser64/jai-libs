@@ -456,7 +456,7 @@ DESCRIBE_TABLE :: string.[
             FROM pragma_index_list('%TABLE%') AS il
             WHERE il.origin = 'c' AND (il.name IN (%INDEXES%) OR il."unique" OR NOT (il.partial OR EXISTS (SELECT 1 FROM pragma_index_info(il.name) WHERE cid = -2)))
             ORDER BY il.name)
-    SQL,
+SQL,
     "SELECT 'strict=' || strict || ' without_rowid=' || wr FROM pragma_table_list('%TABLE%')",
 ];
 

@@ -51,13 +51,15 @@ constant_check_code :: (type: *Type_Info, call: Code, procedure: string, paramet
     Print.print_expression(*b, argument);
     text := builder_to_string(*b);
     location := make_location(argument);
-    print_to_builder(*b, "#if is_constant(#insert,scope(call) %1) { #run check_json_constant(cast,no_check(s64) (#insert,scope(call) %1), (#insert,scope(call) %1) < 0, %2, %3, ", quoted_jai(tprint("%;", text)), quoted_jai(text), quoted_jai(procedure));
+    print_to_builder(*b, "#if is_constant(#insert,scope(call) %1) { #run check_json_constant(cast,no_check(s64) (#insert,scope(call) %1), (#insert,scope(call) %1) < 0, %4, %2, %3, ", quoted_jai(tprint("%;", text)), quoted_jai(text), quoted_jai(procedure), argument.kind == .CAST || begins_with(trim_left(text, "( "), "-"));
     print_to_builder(*b, "%, %, %); }\n", quoted_jai(location.fully_pathed_filename), location.line_number, location.character_number);
     return builder_to_string(*b);
 }
 
-check_json_constant :: (value: s64, below_zero: bool, text: string, procedure: string, file: string, line: int, character: int) {
-    if value >= 0 || below_zero return;
+check_json_constant :: (value: s64, below_zero: bool, says_its_sign: bool, text: string, procedure: string, file: string, line: int, character: int) {
+    if value >= 0 return;
+    // On the official compiler 2^63 is below zero here, so there only a minus or a cast says that it's a negative number. See filter.jai, check_constant.
+    #if #exists(BUILD_OS) { if below_zero return; } else { if says_its_sign return; }
     number := cast,no_check(u64) value;
     compiler_report(file, line, character, tprint("%: `%` is %, which is 2^63 or more, and a constant without a type gets here as the s64 %. Write cast(u64) %, or % if that is what is meant", procedure, text, number, value, text, value));
 }
