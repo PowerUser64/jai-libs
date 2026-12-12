@@ -25,7 +25,7 @@ Run them from this folder.
 
 `tools/build_libs.jai` compiles zlib, runs dav1d's meson and FFmpeg's `./configure` and `make`, and makes one archive of the three. The archives have 16 to 35 MB.
 
-- **Linux:** the published archives are built with `-- zig` and `-- zig-arm64`, for glibc 2.28. A plain `cc` works too. Releases after 9.1-2 need nothing from libgcc on x64, which the official Jai compiler doesn't link: FFmpeg's own 128-bit arithmetic is used, and the script checks it.
+- **Linux:** the published archives are built with `cc` on Ubuntu 22.04, and link with glibc 2.28 and later. 2.27 lacks `fcntl64`. They also name `stat64`, `fstat64` and `lstat64`, which `libc.so.6` has only since 2.33, but before that they're in `libc_nonshared.a`, which every link gets. `-- zig` and `-- zig-arm64` build for 2.28 on any machine. Releases after 9.1-2 need nothing from libgcc on x64, which the official Jai compiler doesn't link: FFmpeg's own 128-bit arithmetic is used, and the script checks it.
 - **Windows:** it's built with `--toolchain=msvc` and `/MD`.
 - **zlib's names** are all `ffmpeg_z_...`, so it can't clash with another zlib or be replaced by one. The script edits the unpacked `zconf.h` for that, and fails if the archive defines an ordinary zlib name.
 - **dav1d's names** aren't changed: 2,132 global `dav1d_...` would clash with another dav1d in the same program. No other library here has one.
