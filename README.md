@@ -97,7 +97,7 @@ Ports to Jai, in [ports/](ports/):
 - **sherpa-onnx:** the tests that need speech models don't run in CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
 - **shell:** it's being replaced by a smaller library for running commands and handling text. Programs written for this one will have to change.
 - **soloud:** two bugs of SoLoud's own remain: 3D distance gain is applied twice, and the Doppler effect is reversed.
-- **sqlite:** SQLite itself is solid. The ORM has known bugs, such as dropping `AUTOINCREMENT` when it rebuilds a table, and `u64` values of 2^63 or more that match the wrong rows. Fixes are being written.
+- **sqlite:** SQLite itself is solid. The ORM is new, and nobody outside this repository has used it. The published package, 3.54.1-1, has bugs that are fixed here: it drops `AUTOINCREMENT` when it rebuilds a table, some filters find or delete the wrong rows, and an update can leave a row that can't be read. The fixes are still being checked, so there may be more.
 - **taglib:** only MP3, WAV and FLAC files are tested, and it writes to your files.
 - **testkit:** it will change when the new build system takes over the tests.
 
