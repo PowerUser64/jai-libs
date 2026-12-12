@@ -1,6 +1,6 @@
 """Builds libraries' archives from source with the old build and with build_new.jai, and compares what comes out. It goes when the old build does.
 
-    python3 -I tests/source/compare.py <output folder, not there yet> <library>... [jobs=<n>]
+    python3 -I tests/source/compare.py <output folder, not there yet> <library>... [jobs=<n>] [before=<commit>]
 
 It wants a checkout that nothing else uses: it deletes these libraries' lib/ and .build/, but for what was downloaded. For each library it runs
 
@@ -16,6 +16,8 @@ repository in a folder whose path is as long as that of the new build's copy. Wi
 
 If even that differs between two old builds, members' names and the symbols that each defines and wants must be the same, and it says SYMBOLS ONLY.
 
+With before=<commit>, the old build runs first with every library's tools/ and the repository's as they were at that commit, and must give what it gives now.
+
 It also fails if the new build changed a file that's in git, which the old one didn't.
 """
 import hashlib, platform, re, shutil, subprocess, sys
@@ -26,7 +28,8 @@ WINDOWS = sys.platform == "win32"
 ARM = platform.machine().lower() in ("arm64", "aarch64")
 HOST = "windows-x64" if WINDOWS else ("macos" if sys.platform == "darwin" else "linux") + ("-arm64" if ARM else "-x64")
 out = Path(sys.argv[1]).resolve()
-options = [a for a in sys.argv[2:] if "=" in a]
+options = [a for a in sys.argv[2:] if "=" in a and not a.startswith("before=")]
+earlier = next((a[7:] for a in sys.argv[2:] if a.startswith("before=")), None)
 names = [a for a in sys.argv[2:] if "=" not in a]
 failed = []
 
@@ -124,9 +127,18 @@ def symbols(path):
 
 def compare(name, folder):
     shared = wants_shared(folder)
-    before = subprocess.run(["git", "status", "--porcelain"], cwd=REPO, capture_output=True, text=True, check=True).stdout
+    if earlier:
+        scripts = [str(p.relative_to(REPO).as_posix()) for p in REPO.glob("bindings/*/tools")] + ["tools"]
+        subprocess.run(["git", "checkout", "-q", earlier, "--", *scripts], cwd=REPO, check=True)
+        try: first = build("old-before", name, folder, shared)
+        finally: subprocess.run(["git", "checkout", "-q", "HEAD", "--", *scripts], cwd=REPO, check=True)
+        if first is None: return f"the old build failed, with the scripts of {earlier}"
     old = build("old", name, folder, shared)
     if old is None: return "the old build failed"
+    if earlier:
+        what = lambda files: {f: describe(b) if WINDOWS and f.endswith(".lib") else b for f, b in files.items()}
+        if what(first) != what(old): return f"the old build gives something else than with the scripts of {earlier}"
+        print(f"SAME AS BEFORE {name}: the old build, with its scripts now and at {earlier}" + (", but for times" if WINDOWS else ""))
     after_old = subprocess.run(["git", "diff"], cwd=REPO, capture_output=True, check=True).stdout
     new = build("new", name, folder, shared)
     if new is None: return "the new build failed, and the old one didn't"

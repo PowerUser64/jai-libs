@@ -22,11 +22,12 @@ jobs:
           - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash, python: python3}
           - {os: windows-2025, plat: windows-x64, shell: pwsh, python: python}
         group:
+          # `before` for those whose scripts this branch has changed.
           - {name: small, libraries: blake3 box2d chromaprint ebur128 git2 kbtextshape miniaudio opus rnnoise sodium soloud soxr sqlite taglib tree-sitter zstd}
-          - {name: ggml, libraries: ggml whisper llama}
-          - {name: onnxruntime, libraries: onnxruntime sherpa-onnx}
+          - {name: ggml, libraries: ggml whisper llama, before: before=15d8340}
+          - {name: onnxruntime, libraries: onnxruntime sherpa-onnx, before: before=15d8340}
           - {name: ffmpeg, libraries: ffmpeg}
-          - {name: faust, libraries: llvm-faust faust}
+          - {name: faust, libraries: llvm-faust faust, before: before=15d8340}
     name: ${{ matrix.group.name }} ${{ matrix.platform.plat }}
     runs-on: ${{ matrix.platform.os }}
     timeout-minutes: 340
@@ -35,6 +36,7 @@ jobs:
         shell: ${{ matrix.platform.shell }}
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
       - uses: ./.github/actions/setup
         with:
           ffmpeg-tools: ${{ matrix.group.name == 'ffmpeg' }}
@@ -52,7 +54,7 @@ jobs:
         run: ${{ matrix.platform.python }} -I tests/source/check.py "$(${{ matrix.platform.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check"
       - name: The same archives as the old build's
         if: ${{ !cancelled() }}
-        run: ${{ matrix.platform.python }} -I tests/source/compare.py "${{ runner.temp }}/compared" ${{ matrix.group.libraries }} jobs=4
+        run: ${{ matrix.platform.python }} -I tests/source/compare.py "${{ runner.temp }}/compared" ${{ matrix.group.libraries }} jobs=4 ${{ matrix.group.before }}
       - name: What the builds printed
         if: failure()
         uses: actions/upload-artifact@v4
