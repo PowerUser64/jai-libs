@@ -66,6 +66,7 @@ Translation :: struct {
     edits: [..] Edit;  // in the order of the text
     changes: [..] Change;
     problems: [..] Problem;
+    asks_compiler: bool;   // something in it may be a problem, though the text gives no reason to say so
 }
 
 // Is the problem certain, or only possible? Nothing found at all doesn't mean a file works on the official compiler: only running it there shows that.
@@ -118,6 +119,7 @@ Wanted :: enum u8 { NOTHING; SYSTEMS; CODE; }
 
 wanted_facts :: (text: string, replacements: [] Replacement = .[]) -> Wanted {
     t := translate_text(text, options = .{replacements = replacements});
+    if t.asks_compiler return .CODE;
     wanted := Wanted.NOTHING;
     for t.changes {
         if it.rule == .RETURN_FORWARD return .CODE;

@@ -24,7 +24,7 @@ main :: () {
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/zstd.h", "vendor/include/zdict.h", "vendor/include/zstd_errors.h");
     array_add(*o.extra_clang_arguments, "-DZSTD_STATIC_LINKING_ONLY", "-DZDICT_STATIC_LINKING_ONLY");
-    o.footer = "#scope_file\n#load \"link.jai\";\n";
+    o.footer = "#scope_file\n#import \"Math\"; // S32_MAX\n#load \"link.jai\";\n";
     if !generate_bindings(o, "c/module.jai") exit(1);
     fix_ternaries("c/module.jai");
     fix_constants("c/module.jai");
@@ -42,6 +42,8 @@ fix_ternaries :: (path: string) {
     FROM :: "ZSTD_HASHLOG_MAX :: (ZSTD_WINDOWLOG_MAX < 30) ? ZSTD_WINDOWLOG_MAX : 30;";
     TO :: "ZSTD_HASHLOG_MAX :: ifx ZSTD_WINDOWLOG_MAX < 30 then ZSTD_WINDOWLOG_MAX else 30;";
     text = replace(text, FROM, TO);
+    // C's null procedures come out as integers.
+    text = replace(text, "ZSTD_defaultCMem: ZSTD_customMem : .{(0), (0), (0)};", "ZSTD_defaultCMem: ZSTD_customMem : .{};");
     for line: split(text, "\n") {
         code := line;
         comment := find_index_from_left(code, "//");

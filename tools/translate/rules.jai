@@ -59,14 +59,22 @@ Rule :: enum u8 {
     // By tokens: the checks stand outside procedures, where the compiler shows nothing, and the form is always the same.
     LAYOUT_CHECK;
 
-    // `return ifx c then 2 else 0;` from a procedure that returns a u8 -> `return cast(u8) (ifx c then 2 else 0);`. An `ifx` between integer literals is an s64 on
-    // the official compiler, wherever it stands, and an s64 doesn't become a smaller or an unsigned integer by itself. Jacket gives the literals the type the
+    // `return ifx c then 2 else 0;` from a procedure that returns a u8 -> `return ifx c then cast(u8) 2 else 0;`. An `ifx` between integer constants is an s64 on the
+    // official compiler, wherever it stands, and an s64 doesn't become a smaller or an unsigned integer by itself. Jacket gives the constants the type the
     // place wants, or the one beside them. "Number signedness mismatch. Type wanted: u8; type given: s64.": in a return (round 7, question ifx_literals), in
-    // `type: u32 = ifx ...` (round 7, midi/ump.jai:103), and in `w |= ... | (ifx ...)` (round 6, midi/ump.jai:291). The cast is a form both take: sherpa-onnx's
-    // config.jai has `cast(s32) ifx ...`, and that module type-checks there (round 7).
-    // By the compiler, which knows the type Jacket gave it. Code it didn't check is reported, and so is a polymorphic body, where the type differs. A
-    // floating-point type is reported too: no probe has tried one.
+    // `type: u32 = ifx ...` (round 7, midi/ump.jai:103), and in `w |= ... | (ifx ...)` (round 6, midi/ump.jai:291). With a cast of the first value it passes:
+    // `(ifx m.detach then cast(u32) 2 else 0)` in midi/ump.jai:291 (round 8). The second is cast too unless it's a plain number, and each `ifx` inside another has its own.
+    // By the compiler, which knows what is a constant, and the type Jacket gave the `ifx`. Where it wasn't asked, what looks like constants in the text is reported, and so
+    // is a polymorphic body, where the type differs. Where a float or a distinct type is wanted, it's reported: no probe has tried one.
     IFX_LITERALS;
+
+    // `x != x`, the test for NaN -> `!(x == x)`. Round 8, probes nan_from_bits_float64 and the other nan_* ones that compare at run time: with a NaN, `x != x` is false as a
+    // value ("x!=x false, if x!=x true, x==x false, !(x==x) true"). Both compilers agree on the result, which is the same as `x != x` for everything but a NaN.
+    // It's done where it stands as a condition of its own too: that's right there, but what `x != x || y` does wasn't asked.
+    // Only a whole operand against an equal one, of names, members, indexes, numbers, casts and arithmetic. With a call in it, which may do something each time, it's reported.
+    // `<`, `<=`, `>` and `>=` with a NaN are wrong there as values too, and nothing is known to write instead.
+    // By tokens: without the types, an integer may be compared with itself, and that is false in both forms.
+    NAN_COMPARISON;
 
     // `cast(Type) info` from a `*Type_Info`: reported. Round 6, generator/compare.jai:137: "Invalid cast." "Source type is *Type_Info." What works on both is
     // `(cast(*Type) *info).*`, where `info` is a variable (round 7, probe type_from_type_info). It needs something with an address, and whether a parameter has one
@@ -154,6 +162,8 @@ Translator :: struct {
     procedures: [] *Procedure;   // by the index of the `{` of the body
     braces: [] Brace;            // what each `{` opens, where that was found out before reaching it
     ifx_done: int;               // the end of the last ifx between literals
+    declared_read: bool;
+    declared: Table(string, bool);   // the names the file declares, and whether any is a constant. Read when first asked for
     skip_to: int;                // the layout checks before this token have been dealt with
     needs_layout_helper: bool;
     layout_check, layout_of: string;   // the helper's names
@@ -197,6 +207,7 @@ apply_rules :: (t: *Translator) {
         array_free(t.procedures);
         array_free(t.braces);
         array_free(t.stack);
+        deinit(*t.declared);
     }
 
     chain_depth := -1;   // the level at which an #if chain just ended, which an `else` may continue
@@ -281,6 +292,7 @@ apply_rules :: (t: *Translator) {
                     starts = true;
                 case "(";
                     if may_be_parameters(s, i) read_procedure(t, i);
+                case "!="; rule_nan(t, i);
                 case "<<<="; #through;
                 case ">>>=";
                     problem(t, .PROBABLY_MISSING, .JACKET_ONLY, i, tprint("the operator % is Jacket's (entry 24)", token.text));
@@ -755,74 +767,174 @@ rule_backtick :: (t: *Translator, at: int) {
 
 rule_ifx :: (t: *Translator, at: int) {
     s := t.syntax;
-    // One between literals inside another goes with that one.
-    end, literals := read_ifx(s, at);
-    if !literals || at < t.ifx_done return;
-    t.ifx_done = end;
+    if at < t.ifx_done return;   // one inside another goes with that one
+    arms := read_ifx(s, at);
+    likely := min(how_constant(s, arms.first, arms.first_end), ifx arms.second then how_constant(s, arms.second, arms.end) else .SURE);
+    if likely == .NO return;
 
-    from, to := at, end;
-    parenthesized := false;
-    while is(s, from - 1, "(") && s.match[from - 1] == to && !is_call_bracket(s, from - 1) { from -= 1; to += 1; parenthesized = true; }
-    if is(s, from - 1, ")") && is_cast(s, s.match[from - 1]) return;       // `cast(u32) (ifx ...)` has its type
-    if is(s, from - 1, ":=") && is(s, to, ";") return;                     // an s64 on both
+    from, to := at, arms.end;
+    while is(s, from - 1, "(") && s.match[from - 1] == to && !is_call_bracket(s, from - 1) { from -= 1; to += 1; }
+    if is(s, from - 1, ")") && is_cast(s, s.match[from - 1]) return;       // `cast(u32) ifx ...` has its type
+    if (is(s, from - 1, ":=") || is(s, from - 1, "::")) && is(s, to, ";") return;   // an s64 on both
     if is(s, from - 1, "<<") || is(s, from - 1, ">>") || is(s, from - 1, "<<=") || is(s, from - 1, ">>=") return;   // how far: any integer does
 
-    type := "";
-    if t.facts type = ifx_type(t.facts, s.tokens[at]);
+    known, type := false, "";
+    if t.facts known, type = ifx_type(t.all_facts, t.facts, s.tokens[at]);
+    if known && !type return;   // not constants
+    if !known {
+        if likely != .SURE {
+            // Nothing in the text says it's a constant. Asking means compiling, so not for what is only a variable here.
+            if !has_variable(t, arms.first, arms.end) t.result.asks_compiler = true;
+            return;
+        }
+        t.ifx_done = arms.end;
+        problem(t, .UNDECIDED, .IFX_LITERALS, at, "an ifx between integer constants is an s64 on the official compiler, and gets its type from its place on Jacket: in code the compiler didn't check");
+        return;
+    }
+    t.ifx_done = arms.end;
     if type == "s64" || type == "other" return;
-    if !type || type == "differs" {
-        why := ifx type then "in a polymorphic procedure, or with a type that differs" else "in code the compiler didn't check";
-        problem(t, .UNDECIDED, .IFX_LITERALS, at, tprint("an ifx between integer literals is an s64 on the official compiler, and gets its type from its place on Jacket: %", why));
+    if type == "differs" {
+        problem(t, .UNDECIDED, .IFX_LITERALS, at, "an ifx between integer constants is an s64 on the official compiler, and gets its type from its place on Jacket: in a polymorphic procedure, or with a type that differs");
         return;
     }
-    if begins_with(type, "float") {
-        problem(t, .UNPROBED, .IFX_LITERALS, at, tprint("an ifx between integer literals is a % here on Jacket and an s64 on the official compiler, which may not convert it: write the literals as floats", type));
+    if type == "distinct" || begins_with(type, "float") {
+        problem(t, .UNPROBED, .IFX_LITERALS, at, tprint("an ifx between integer constants is an s64 on the official compiler, which may not become the % type that is wanted here", ifx type == "distinct" then "distinct" else type));
         return;
     }
-    if parenthesized edit(t, .IFX_LITERALS, s.tokens[from].start, s.tokens[from].start, sprint("cast(%) ", type));
-    else {
-        edit(t, .IFX_LITERALS, s.tokens[at].start, s.tokens[at].start, sprint("cast(%) (", type));
-        edit(t, .IFX_LITERALS, s.tokens[end - 1].end, s.tokens[end - 1].end, ")");
-    }
-    changed(t, .IFX_LITERALS, at, tprint("an ifx between integer literals -> cast(%) (ifx ...)", type));
+    cast_values(t, arms, type);
+    changed(t, .IFX_LITERALS, at, tprint("an ifx between integer constants -> its values cast to %", type));
 }
 
-// Where the `ifx` at `at` ends, and whether each of its values is an integer literal, a name that looks like a constant, or an `ifx` of such.
-read_ifx :: (s: *Syntax, at: int) -> end: int, literals: bool {
-    first := -1;
+// Is one of these names, not in capitals, declared in the file as a variable, a parameter or a member, and never as a constant?
+has_variable :: (t: *Translator, from: int, to: int) -> bool {
+    s := t.syntax;
+    if !t.declared_read {
+        t.declared_read = true;
+        for s.tokens {
+            if it.kind != .WORD continue;
+            constant := is(s, it_index + 1, "::");
+            if !constant && !is(s, it_index + 1, ":") && !is(s, it_index + 1, ":=") continue;
+            found, before := table_find(*t.declared, it.text);
+            table_set(*t.declared, it.text, constant || (found && before));
+        }
+    }
+    for i: from..to-1 {
+        if kind_of(s, i) != .WORD || is(s, i - 1, ".") continue;
+        word := s.tokens[i].text;
+        if word == "it" || word == "it_index" return true;
+        found, constant := table_find(*t.declared, word);
+        if found && !constant && !in_capitals(word) return true;
+    }
+    return false;
+}
+
+cast_values :: (t: *Translator, arms: Ifx_Arms, type: string) {
+    s := t.syntax;
+    if is(s, arms.first, "ifx") cast_values(t, read_ifx(s, arms.first), type);
+    else cast_value(t, arms.first, arms.first_end, type);
+    if !arms.second return;
+    if is(s, arms.second, "ifx") cast_values(t, read_ifx(s, arms.second), type);
+    else if !is_plain_number(s, arms.second, arms.end) cast_value(t, arms.second, arms.end, type);
+}
+
+cast_value :: (t: *Translator, from: int, to: int, type: string) {
+    s := t.syntax;
+    // `cast(u8) 1 << 9` would be `(cast(u8) 1) << 9`.
+    whole := is_plain_number(s, from, to) || is(s, from, "(") && s.match[from] == to - 1;
+    if !whole {
+        whole = true;
+        for from..to-1 if kind_of(s, it) != .WORD && !is(s, it, ".") whole = false;   // E.X
+    }
+    edit(t, .IFX_LITERALS, s.tokens[from].start, s.tokens[from].start, sprint("cast(%) %", type, ifx whole then "" else "("));
+    if !whole edit(t, .IFX_LITERALS, s.tokens[to - 1].end, s.tokens[to - 1].end, ")");
+}
+
+// Tokens. `second` is 0 without an `else`.
+Ifx_Arms :: struct { first, first_end, second, end: int; }
+
+read_ifx :: (s: *Syntax, at: int) -> Ifx_Arms {
+    arms: Ifx_Arms;
     i := at + 1;
-    while i < s.tokens.count {
-        if is(s, i, "then") { first = i; break; }
-        if closes_here(s, i) || is(s, i, ";") || is(s, i, "else") return i, false;
+    while i < s.tokens.count && !is(s, i, "then") {
+        if closes_here(s, i) || is(s, i, ";") || is(s, i, "else") { arms.first = i; arms.first_end = i; arms.end = i; return arms; }   // without a `then`: nothing here reads that
         i = ifx opens_here(s, i) then s.match[i] + 1 else i + 1;
     }
-    if first < 0 return i, false;
-    literals, first_end := read_arm(s, first + 1);
-    if !is(s, first_end, "else") return first_end, literals;
-    second, end := read_arm(s, first_end + 1);
-    return end, literals && second;
+    arms.first = i + 1;
+    arms.first_end = arm_end(s, arms.first);
+    arms.end = arms.first_end;
+    if is(s, arms.first_end, "else") {
+        arms.second = arms.first_end + 1;
+        arms.end = arm_end(s, arms.second);
+    }
+    return arms;
 }
 
-read_arm :: (s: *Syntax, from: int) -> literal: bool, end: int {
-    if is(s, from, "ifx") { end, literals := read_ifx(s, from); return literals, end; }
-    end := from;
-    while end < s.tokens.count {
-        if closes_here(s, end) || is(s, end, ";") || is(s, end, ",") || is(s, end, ",,") || is(s, end, "else") || is(s, end, "then") break;
-        end = ifx opens_here(s, end) then s.match[end] + 1 else end + 1;
+arm_end :: (s: *Syntax, from: int) -> int {
+    if is(s, from, "ifx") return read_ifx(s, from).end;
+    i := from;
+    while i < s.tokens.count {
+        if closes_here(s, i) || is(s, i, "{") || is(s, i, ";") || is(s, i, ",") || is(s, i, ",,") || is(s, i, "..") || is(s, i, "else") || is(s, i, "then") break;
+        i = ifx opens_here(s, i) then s.match[i] + 1 else i + 1;
     }
-    a, b := from, end;
-    if is(s, a, "-") a += 1;
-    if is(s, a, "#char") return b == a + 2, end;
-    if b != a + 1 return false, end;
-    text := s.tokens[a].text;
-    if kind_of(s, a) == .NUMBER {
-        if begins_with(text, "0x") || begins_with(text, "0b") return true, end;
-        for text if it == #char "." || it == #char "e" || it == #char "E" || it == #char "h" return false, end;
-        return true, end;
+    return i;
+}
+
+// `3`, `-3` or `#char "a"`.
+is_plain_number :: (s: *Syntax, from: int, to: int) -> bool {
+    at := ifx is(s, from, "-") then from + 1 else from;
+    if is(s, at, "#char") return to == at + 2;
+    return to == at + 1 && kind_of(s, at) == .NUMBER;
+}
+
+// By the text alone, can these tokens be an integer constant?
+How_Constant :: enum u8 { NO; POSSIBLE; SURE; }
+
+how_constant :: (s: *Syntax, from: int, to: int) -> How_Constant {
+    if to <= from return .NO;
+    if is(s, from, "ifx") {
+        arms := read_ifx(s, from);
+        return min(how_constant(s, arms.first, arms.first_end), ifx arms.second then how_constant(s, arms.second, arms.end) else .SURE);
     }
-    if kind_of(s, a) != .WORD return false, end;
-    for text if it >= #char "a" && it <= #char "z" return false, end;
-    return true, end;
+    if is(s, from, ".") return .NO;   // an enum's value
+    result := How_Constant.SURE;
+    i := from;
+    while i < to {
+        token := *s.tokens[i];
+        if token.kind == {
+            case .NUMBER;
+                if !is_integer(token.text) return .NO;
+            case .STRING;
+                return .NO;
+            case .DIRECTIVE;
+                if token.text != "#char" return .NO;
+                i += 1;
+            case .WORD;
+                if token.text == "size_of" && is(s, i + 1, "(") { i = s.match[i + 1] + 1; continue; }
+                if token.text == "true" || token.text == "false" || token.text == "null" || token.text == "cast" || token.text == "xx" || token.text == "inline" return .NO;
+                last := i;
+                while is(s, last + 1, ".") && kind_of(s, last + 2) == .WORD last += 2;
+                i = last;
+                if is(s, i + 1, "(") || is(s, i + 1, "[") || is(s, i + 1, ".{") || is(s, i + 1, ".[") return .NO;
+                if !in_capitals(s.tokens[last].text) result = .POSSIBLE;
+            case .PUNCTUATION;
+                found := false;
+                for string.["+", "-", "*", "/", "%", "|", "&", "^", "~", "<<", ">>", "(", ")"] if it == token.text found = true;
+                if !found return .NO;
+        }
+        i += 1;
+    }
+    return result;
+}
+
+is_integer :: (text: string) -> bool {
+    if begins_with(text, "0x") || begins_with(text, "0b") return true;
+    for text if it == #char "." || it == #char "e" || it == #char "E" || it == #char "h" return false;
+    return true;
+}
+
+in_capitals :: (name: string) -> bool {
+    for name if it >= #char "a" && it <= #char "z" return false;
+    return true;
 }
 
 // Does the `(` at `i` belong to a call or a cast, rather than stand around an expression?
@@ -838,8 +950,113 @@ is_call_bracket :: (s: *Syntax, i: int) -> bool {
 // Is the `(` at `i` the one of `cast(T)` or `cast,trunc(T)`?
 is_cast :: (s: *Syntax, i: int) -> bool {
     j := i - 1;
-    while is(s, j - 1, ",") j -= 2;
-    return is(s, j, "cast");
+    while !is(s, j, "cast") {
+        if !is(s, j - 1, ",") return false;   // a flag before this one, as in `cast,no_check,trunc(T)`
+        j -= 2;
+    }
+    return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// NAN_COMPARISON
+
+rule_nan :: (t: *Translator, at: int) {
+    s := t.syntax;
+    from, left_calls  := operand_start(s, at);
+    to,   right_calls := operand_end(s, at);
+    if from == at || to == at + 1 || at - from != to - at - 1 return;
+    for 0..at-from-1 {
+        a, b := *s.tokens[from + it], *s.tokens[at + 1 + it];
+        if a.kind != b.kind || a.text != b.text return;
+    }
+    // A pointer or a literal isn't a NaN.
+    if is(s, from, "*") || at - from == 1 && kind_of(s, from) != .WORD return;
+    if left_calls || right_calls {
+        problem(t, .REJECTED, .NAN_COMPARISON, at, "x != x is false for a NaN as a value on the official compiler: put the value in a variable, and write !(x == x)");
+        return;
+    }
+    edit(t, .NAN_COMPARISON, s.tokens[from].start, s.tokens[from].start, "!(");
+    edit(t, .NAN_COMPARISON, s.tokens[at].start, s.tokens[at].end, "==");
+    edit(t, .NAN_COMPARISON, s.tokens[to - 1].end, s.tokens[to - 1].end, ")");
+    changed(t, .NAN_COMPARISON, at, "x != x -> !(x == x)");
+}
+
+// What binds tighter than a comparison on both compilers. Bit operators aren't here: a float has none.
+is_arithmetic :: (s: *Syntax, i: int) -> bool { return is(s, i, "+") || is(s, i, "-") || is(s, i, "*") || is(s, i, "/"); }
+
+is_keyword :: (s: *Syntax, i: int) -> bool {
+    for string.["if", "ifx", "then", "else", "while", "for", "return", "case", "defer", "xx", "inline", "no_inline", "using", "struct", "union", "enum", "push_context"] if is(s, i, it) return true;
+    return false;
+}
+
+// The first token of the operand that ends before the operator at `at`, and whether there's a call in it.
+operand_start :: (s: *Syntax, at: int) -> start: int, calls: bool {
+    calls := false;
+    i := at;
+    while i > 0 {
+        p := i - 1;
+        if closes_here(s, p) {
+            open := s.match[p];
+            if is(s, open, ".{") || is(s, open, ".[") || is(s, open, "{") break;
+            if has_call(s, open, p) calls = true;
+            i = open;
+            // `cast(T) x` and `f(x)`: the word before it belongs to it.
+            if is(s, open, "(") && is_cast(s, open) { while !is(s, i, "cast") i -= 1; }
+            continue;
+        }
+        kind := kind_of(s, p);
+        if kind == .WORD || kind == .NUMBER {
+            if is_keyword(s, p) break;
+            // Two operands in a row: `for x y != y`.
+            if i < at && (kind_of(s, i) == .WORD && !is(s, i, "cast") || kind_of(s, i) == .NUMBER) break;
+        } else if !(is(s, p, ".") || is(s, p, ".*") || is_arithmetic(s, p)) break;
+        i = p;
+    }
+    return i, calls;
+}
+
+// Just after the last token of the operand that starts after the operator at `at`.
+operand_end :: (s: *Syntax, at: int) -> end: int, calls: bool {
+    calls := false;
+    complete := false;   // could the operand end here?
+    i := at + 1;
+    while i < s.tokens.count {
+        if opens_here(s, i) {
+            if is(s, i, ".{") || is(s, i, ".[") || is(s, i, "{") break;
+            if complete && is(s, i, "(") && !(kind_of(s, i - 1) == .WORD || is(s, i - 1, ")") || is(s, i - 1, "]")) break;
+            if has_call(s, i, s.match[i]) calls = true;
+            was_cast := is(s, i, "(") && is_cast(s, i);
+            i = s.match[i] + 1;
+            complete = !was_cast;
+            continue;
+        }
+        kind := kind_of(s, i);
+        if kind == .WORD || kind == .NUMBER {
+            if is_keyword(s, i) || complete && !is(s, i - 1, ".") break;   // what follows the condition of an `if` without braces
+            complete = !is(s, i, "cast");
+        } else if is(s, i, ".*") {
+        } else if is(s, i, ".") || is_arithmetic(s, i) complete = false;
+        else if is(s, i, ",") && is(s, i - 1, "cast") || (is(s, i, ",") && is_cast_flag(s, i)) { i += 2; continue; }   // cast,trunc(T)
+        else break;
+        i += 1;
+    }
+    return i, calls;
+}
+
+is_cast_flag :: (s: *Syntax, comma: int) -> bool {
+    i := comma;
+    while is(s, i, ",") i -= 2;
+    return is(s, i + 1, "cast") && i + 1 != comma;
+}
+
+// Is the bracket at `open` a call's, or is there one inside?
+has_call :: (s: *Syntax, open: int, close: int) -> bool {
+    for i: open..close-1 {
+        if !is(s, i, "(") || is_cast(s, i) continue;
+        if kind_of(s, i - 1) == .WORD && !is_keyword(s, i - 1) return true;
+        if is(s, i - 1, ")") && !is_cast(s, s.match[i - 1]) || is(s, i - 1, "]") return true;
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
