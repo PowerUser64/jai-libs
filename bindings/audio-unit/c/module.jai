@@ -22,7 +22,6 @@ AudioUnitParameterID :: u32;
 AudioUnitParameterValue :: float32;
 AudioUnitRenderActionFlags :: u32;
 AudioUnitParameterUnit :: u32;
-AudioUnitParameterOptionFlags :: u32;
 AUParameterEventType :: u32;
 MusicDeviceInstrumentID :: u32;
 MusicDeviceGroupID :: u32;
@@ -131,7 +130,7 @@ AudioUnitParameterInfo :: struct {
     minValue: AudioUnitParameterValue;
     maxValue: AudioUnitParameterValue;
     defaultValue: AudioUnitParameterValue;
-    flags: AudioUnitParameterOptionFlags;
+    flags: u32;                                 // kAudioUnitParameterFlag_...; Apple names the type AudioUnitParameterOptions
 }
 
 AudioUnitParameterStringFromValue :: struct {

@@ -1,6 +1,6 @@
 // What the headers of the macOS SDK say about every declaration in c/module.jai, written by tools/layout.jai. Don't edit:
 // CI writes it again on macos-arm64 and macos-x64 and fails if it differs. The README says what a Mac has confirmed so far.
-// 24 structs and unions, 95 fields, 40 other types, 105 constants, 38 procedures, 3 global variables.
+// 24 structs and unions, 95 fields, 39 other types, 105 constants, 38 procedures, 3 global variables.
 #import "Basic";
 #import "Extensions/Testing";
 Au_C :: #import "audio-unit/c";
@@ -19,7 +19,6 @@ layout_matches_the_sdk :: (t: *Test) {
     check_type(Au_C.AudioUnitParameterValue, "float32", "AudioUnitParameterValue");
     check_type(Au_C.AudioUnitRenderActionFlags, "u32", "AudioUnitRenderActionFlags");
     check_type(Au_C.AudioUnitParameterUnit, "u32", "AudioUnitParameterUnit");
-    check_type(Au_C.AudioUnitParameterOptionFlags, "u32", "AudioUnitParameterOptionFlags");
     check_type(Au_C.AUParameterEventType, "u32", "AUParameterEventType");
     check_type(Au_C.MusicDeviceInstrumentID, "u32", "MusicDeviceInstrumentID");
     check_type(Au_C.MusicDeviceGroupID, "u32", "MusicDeviceGroupID");
