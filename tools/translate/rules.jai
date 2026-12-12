@@ -60,6 +60,7 @@ Rule :: enum u8 {
     // layout_helper_wrong_offset_reject pass, and sherpa-onnx, ebur128 and blake3 type-check with it. There's no alignment in
     // `type_info`, so it's read off where the struct starts after a single byte. Any other use of the two is reported.
     // By tokens: the checks stand outside procedures, where the compiler shows nothing, and the form is always the same.
+    // Only for structs and unions that stand in the same file, and their own members. `align_of` an enum or a number, and a member that comes through `using`, are reported.
     LAYOUT_CHECK;
 
     // `return ifx c then 2 else 0;` from a procedure that returns a u8 -> `return ifx c then cast(u8) 2 else 0;`. An `ifx` between integer constants is an s64 on the
@@ -169,7 +170,7 @@ Translator :: struct {
     declared: Table(string, bool);   // the names the file declares, and whether any is a constant. Read when first asked for
     skip_to: int;                // the layout checks before this token have been dealt with
     needs_layout_helper: bool;
-    layout_check, layout_of: string;   // the helper's names
+    layout_check, layout_of, layout_basic: string;   // the helper's names
     scope: string;               // the last scope directive outside procedures. "" for none
     guarded := -1;               // the first token of the last statement under an #if without braces
 }
@@ -456,11 +457,84 @@ read_layout_assert :: (s: *Syntax, at: int) -> Layout_Assert, ok: bool {
         if comma + 2 != close || kind_of(s, comma + 1) != .STRING || s.tokens[comma + 1].text[0] != #char "\"" return a, false;
         a.member = s.tokens[comma + 1].text;
     } else if comma != close return a, false;
+    // The helper is for structs and unions, and finds their own members. One that comes through `using` isn't among them. So the type has to stand in this file, to see that.
+    if a.kind != .SIZE {
+        open := struct_body(s, i + 2, comma);
+        member := ifx a.member then slice(a.member, 1, a.member.count - 2) else "";
+        if open < 0 { if !is_math_vector(s, a.type, member) return a, false; }
+        else if member && !has_own_member(s, open, member) return a, false;
+    }
     if !a.type || !is(s, close + 1, "==") || kind_of(s, close + 2) != .NUMBER return a, false;
     a.number = s.tokens[close + 2].text;
     a.last = close + 3;
     if outer >= 0 { if a.last != outer return a, false; a.last += 1; }
     return a, is(s, a.last, ";");
+}
+
+// The `{` of the struct or union that the tokens name, as `T` or `T.inner`, if it stands in this file. -1 if not, or for another type.
+struct_body :: (s: *Syntax, from: int, to: int) -> int {
+    open := -1;
+    body_from, body_to := 0, s.tokens.count;
+    i := from;
+    while i < to {
+        if kind_of(s, i) != .WORD return -1;
+        open = struct_named(s, s.tokens[i].text, body_from, body_to);
+        if open < 0 return -1;
+        body_from, body_to = open + 1, s.match[open];
+        i += 1;
+        if i < to && !is(s, i, ".") return -1;
+        i += 1;
+    }
+    return open;
+}
+
+// The library's Math module has these, and a binding can use one under another name, as box2d's `Vec2 :: Vector2;`. They have their members themselves.
+is_math_vector :: (s: *Syntax, type: string, member: string) -> bool {
+    name := type;
+    for s.tokens if it.kind == .WORD && it.text == type && is(s, it_index + 1, "::") && kind_of(s, it_index + 2) == .WORD {
+        last := it_index + 2;
+        while is(s, last + 1, ".") && kind_of(s, last + 2) == .WORD last += 2;   // Math.Vector2
+        if is(s, last + 1, ";") name = s.tokens[last].text;
+        break;
+    }
+    members := "";
+    if name == "Vector2" members = "xy";
+    else if name == "Vector3" members = "xyz";
+    else if name == "Vector4" || name == "Quaternion" members = "xyzw";
+    else return false;
+    if member.count > 1 return false;
+    if member for members if it == member[0] return true;
+    return member.count == 0;
+}
+
+// Does the member stand directly in the struct whose `{` is given?
+has_own_member :: (s: *Syntax, open: int, member: string) -> bool {
+    body_to := s.match[open];
+    i := open + 1;
+    while i < body_to {
+        // The braces of an #if hold members of the struct around them.
+        if is(s, i, "#if") {
+            while i < body_to && !is(s, i, "{") && !is(s, i, ";") i += 1;
+            i += 1;
+            continue;
+        }
+        if kind_of(s, i) == .WORD && s.tokens[i].text == member && (is(s, i - 1, "{") || is(s, i - 1, ";") || is(s, i - 1, "}") || is(s, i - 1, "using") || is(s, i - 1, ",") || is(s, i - 1, "#as") || kind_of(s, i - 1) == .NOTE)
+            && (is(s, i + 1, ":") || is(s, i + 1, ":=") || is(s, i + 1, ",")) return true;
+        i = ifx opens_here(s, i) then s.match[i] + 1 else i + 1;
+    }
+    return false;
+}
+
+// The `{` of `NAME :: struct {`, `NAME: union {` or the like, between two tokens. -1 without one.
+struct_named :: (s: *Syntax, name: string, from: int, to: int) -> int {
+    for i: from..to-1 {
+        if kind_of(s, i) != .WORD || s.tokens[i].text != name || !(is(s, i + 1, "::") || is(s, i + 1, ":")) continue;
+        if !is(s, i + 2, "struct") && !is(s, i + 2, "union") continue;
+        j := i + 3;
+        while j < to && !is(s, j, "{") && !is(s, j, ";") j = ifx opens_here(s, j) then s.match[j] + 1 else j + 1;
+        if is(s, j, "{") return j;
+    }
+    return -1;
 }
 
 text_of :: (s: *Syntax, from: int, to: int) -> string {
@@ -491,7 +565,7 @@ rule_layout :: (t: *Translator, at: int) -> bool {
 
     if !t.needs_layout_helper {
         t.needs_layout_helper = true;
-        t.layout_check, t.layout_of = layout_names(s);
+        t.layout_check, t.layout_of, t.layout_basic = layout_names(s);
     }
     newline := ifx uses_crlf(s.text, s.tokens[at].start) then "\r\n" else "\n";
     indent := line_indent(s.text, s.tokens[at].start);
@@ -540,18 +614,18 @@ is_blank :: (text: string) -> bool {
 }
 
 // The names of the helper, which are in file scope but mustn't be ones the file has already. If it has this very helper, it's used again.
-layout_names :: (s: *Syntax) -> check: string, of: string {
-    check, of := "check_layout", "Layout_Of";
+layout_names :: (s: *Syntax) -> check: string, of: string, basic: string {
+    check, of, basic := "check_layout", "Layout_Of", "Layout_Basic";
     attempt := 1;
     while true {
-        if contains(s.text, tprint(LAYOUT_MARK, check)) return check, of;
+        if contains(s.text, tprint(LAYOUT_MARK, check)) return check, of, basic;
         used := false;
-        for s.tokens if it.kind == .WORD && (it.text == check || it.text == of) { used = true; break; }
-        if !used return check, of;
+        for s.tokens if it.kind == .WORD && (it.text == check || it.text == of || it.text == basic) { used = true; break; }
+        if !used return check, of, basic;
         attempt += 1;
-        check, of = sprint("check_layout_%", attempt), sprint("Layout_Of_%", attempt);
+        check, of, basic = sprint("check_layout_%", attempt), sprint("Layout_Of_%", attempt), sprint("Layout_Basic_%", attempt);
     }
-    return check, of;
+    return check, of, basic;
 }
 
 add_layout_helper :: (t: *Translator) {
@@ -561,7 +635,7 @@ add_layout_helper :: (t: *Translator) {
     if s.text && s.text[s.text.count - 1] != #char "\n" append(*b, "\n");
     if t.scope != "#scope_file" append(*b, "#scope_file\n");
     append(*b, "\n");
-    append(*b, replace(replace(LAYOUT_HELPER, "check_layout", t.layout_check), "Layout_Of", t.layout_of));
+    append(*b, replace(replace(replace(LAYOUT_HELPER, "check_layout", t.layout_check), "Layout_Of", t.layout_of), "Layout_Basic", t.layout_basic));
     text := builder_to_string(*b);
     if contains(s.text, "\r\n") text = replace(text, "\n", "\r\n");
     edit(t, .LAYOUT_CHECK, s.text.count, s.text.count, text);
@@ -1338,7 +1412,8 @@ mark_struct :: (t: *Translator, at: int) {
 rule_scope :: (t: *Translator, at: int) {
     s := t.syntax;
     in_procedure := nearest_procedure(t).kind == .PROCEDURE;
-    if !in_procedure && t.stack.count == 1 t.scope = s.tokens[at].text;
+    // Inside an #if, whether it counts after it isn't clear, so it's taken for neither.
+    if !in_procedure t.scope = ifx t.stack.count == 1 then s.tokens[at].text else "?";
     if !in_procedure return;
     if !t.stack[t.stack.count - 1].in_macro {
         // The official compiler's message says "only at toplevel", but only macros were probed.

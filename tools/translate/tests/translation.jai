@@ -9,7 +9,7 @@
 #import "File_Utilities";
 #import "Extensions/Testing";
 
-FIXTURES :: string.["assert", "returns", "returns_by_text", "returns_defer", "returns_defer_by_text", "align", "scopes", "new", "new_of_its_own", "libraries", "ifx", "ifx_limits", "invoker", "formats", "circular", "nan", "layout", "layout_names", "layout_again", "problems_by_text"];
+FIXTURES :: string.["assert", "returns", "returns_by_text", "returns_defer", "returns_defer_by_text", "align", "scopes", "new", "new_of_its_own", "libraries", "ifx", "ifx_limits", "invoker", "formats", "circular", "nan", "layout", "layout_names", "layout_again", "layout_types", "problems_by_text"];
 
 // Empty: as it should be.
 OUTCOMES :: #run,stallable run_fixtures();
