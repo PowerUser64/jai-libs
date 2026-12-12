@@ -80,8 +80,8 @@ constant_number :: (text: string, name: string) -> int {
 }
 
 // Two constants that are errors once a compiler looks at them, which Jacket does only where they're used.
-// ZSTD_SRCSIZEHINT_MAX is C's INT_MAX, written as S32_MAX, which is in Math. ZSTD_defaultCMem has two null procedures and a
-// null pointer, written as zeros.
+// ZSTD_SRCSIZEHINT_MAX is C's INT_MAX, written as S32_MAX, a name of another module: it's written as the number, with the same type.
+// ZSTD_defaultCMem has two null procedures and a null pointer, written as zeros.
 fix_constants :: (path: string) {
     text, ok := read_entire_file(path);
     if !ok {
@@ -94,5 +94,15 @@ fix_constants :: (path: string) {
         exit(1);
     }
     text = replace(text, FROM, "ZSTD_defaultCMem: ZSTD_customMem : .{};");
-    write_entire_file(path, tprint("#import \"Math\";\n\n%", text));
+    INT_MAX_FROM :: "ZSTD_SRCSIZEHINT_MAX :: S32_MAX;";
+    if !contains(text, INT_MAX_FROM) {
+        print("expected \"%\" in the output\n", INT_MAX_FROM);
+        exit(1);
+    }
+    text = replace(text, INT_MAX_FROM, "ZSTD_SRCSIZEHINT_MAX: s32 : 2147483647;");
+    if contains(text, "S32_MAX") || contains(text, "S64_MAX") || contains(text, "U32_MAX") || contains(text, "U64_MAX") {
+        print("a limit by a name that this module doesn't declare in %\n", path);
+        exit(1);
+    }
+    write_entire_file(path, text);
 }
