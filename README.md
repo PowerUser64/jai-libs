@@ -24,10 +24,10 @@ The Status column says whether to use a library yet:
 - 🟡 **Use with care:** it works, but its tests are thin for what it does, important parts are missing, it has a known problem you may meet, or a coming change will break programs that use it.
 - 🔴 **Don't use it yet:** it can lose data, give wrong results or fail in ordinary use, or it's about to be replaced.
 
-The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only. It's about the code in this repository. Published packages can be older:
+The Official compiler column says how a library did when it was last tried on the official Jai compiler, which has been on Linux x64 only. It's about the code in this repository, or, where the list below says so, about that code with changes that weren't merged yet. Published packages can be older:
 
-- ✅ **Works:** everything that was tried there passed, and it did its main job there, checked against known results. Some tests were skipped, some number checks couldn't have noticed a NaN, and what wasn't tried is listed below for the libraries where it matters. Two of them, sherpa-onnx and vst3, have changed a little since.
-- ⚠️ **Partly:** some of it ran, but something failed or didn't compile, or its main job wasn't tried or wasn't checked well enough.
+- ✅ **Works:** everything that was tried there passed, and it did its main job there, checked against known results. Some tests were skipped, some number checks couldn't have noticed a NaN, and what wasn't tried is listed below for the libraries where it matters.
+- ⚠️ **Partly:** some of it ran, but something failed or didn't compile, or its main job wasn't tried. Or it passed, or some of it ran, only with changes or an archive that weren't out yet: the list below says which.
 - ❌ **Not yet:** it, or most of it, didn't compile. Where that has been changed since, the change hasn't been tried there yet.
 - ❔ **Not tried:** nothing of it has run there.
 
@@ -39,19 +39,19 @@ Bindings, in [bindings/](bindings/):
 
 | Library | Status | Official compiler | What it is |
 |---|:---:|:---:|---|
-| [audio-unit](bindings/audio-unit/) | 🟡 | ❔ | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
+| [audio-unit](bindings/audio-unit/) | 🟡 | ⚠️ | Apple's Audio Unit v2 C API, the parts plugins need (macOS) |
 | [blake3](bindings/blake3/) | 🟢 | ⚠️ | BLAKE3 hashing, MACs and key derivation |
 | [box2d](bindings/box2d/) | 🟢 | ⚠️ | Box2D 2D rigid-body physics |
 | [chromaprint](bindings/chromaprint/) | 🟢 | ✅ | Chromaprint audio fingerprinting |
 | [clap](bindings/clap/) | 🟢 | ✅ | CLAP plugin API, as Jai types |
-| [ebur128](bindings/ebur128/) | 🟢 | ⚠️ | libebur128 loudness, loudness range and true peak (EBU R 128) |
-| [faust](bindings/faust/) | 🟢 | ❔ | Faust: compiling and running Faust audio programs |
-| [ffmpeg](bindings/ffmpeg/) | ⭐ | ❔ | FFmpeg decoding, encoding, muxing, scaling and resampling |
+| [ebur128](bindings/ebur128/) | 🟢 | ✅ | libebur128 loudness, loudness range and true peak (EBU R 128) |
+| [faust](bindings/faust/) | 🟢 | ⚠️ | Faust: compiling and running Faust audio programs |
+| [ffmpeg](bindings/ffmpeg/) | ⭐ | ⚠️ | FFmpeg decoding, encoding, muxing, scaling and resampling |
 | [ggml](bindings/ggml/) | 🟢 | ✅ | ggml tensor library, shared by whisper and llama |
-| [git2](bindings/git2/) | 🟡 | ❔ | libgit2: Git repositories, history, diffs, clone, fetch and push |
+| [git2](bindings/git2/) | 🟡 | ⚠️ | libgit2: Git repositories, history, diffs, clone, fetch and push |
 | [kbtextshape](bindings/kbtextshape/) | 🟡 | ⚠️ | kb_text_shape text shaping for every script |
 | [llama](bindings/llama/) | 🟢 | ⚠️ | llama.cpp: running LLMs on the CPU |
-| [llvm-faust](bindings/llvm-faust/) | 🟢 | ❔ | LLVM, as used by libfaust: IR, object files and JIT |
+| [llvm-faust](bindings/llvm-faust/) | 🟢 | ⚠️ | LLVM, as used by libfaust: IR, object files and JIT |
 | [lv2](bindings/lv2/) | 🟢 | ✅ | LV2 plugin API, as Jai types |
 | [miniaudio](bindings/miniaudio/) | 🟡 | ✅ | miniaudio audio devices: playback, capture and decoding |
 | [onnxruntime](bindings/onnxruntime/) | 🟢 | ✅ | ONNX Runtime (CPU): running ONNX models |
@@ -59,14 +59,14 @@ Bindings, in [bindings/](bindings/):
 | [rnnoise](bindings/rnnoise/) | 🟢 | ✅ | RNNoise noise suppression for voice |
 | [sherpa-onnx](bindings/sherpa-onnx/) | 🟡 | ✅ | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
 | [sodium](bindings/sodium/) | 🟢 | ✅ | libsodium encryption, signatures, key exchange and password hashing |
-| [soloud](bindings/soloud/) | 🟡 | ⚠️ | SoLoud sound playback, mixing and synthesis |
+| [soloud](bindings/soloud/) | 🟡 | ✅ | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | ✅ | libsoxr sample-rate conversion |
-| [sqlite](bindings/sqlite/) | 🟡 | ❔ | SQLite, with an ORM, full-text search and user functions |
+| [sqlite](bindings/sqlite/) | 🟡 | ⚠️ | SQLite, with an ORM, full-text search and user functions |
 | [taglib](bindings/taglib/) | 🟡 | ✅ | TagLib audio metadata reading and writing |
-| [tree-sitter](bindings/tree-sitter/) | 🟢 | ⚠️ | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
+| [tree-sitter](bindings/tree-sitter/) | 🟢 | ✅ | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
 | [vst3](bindings/vst3/) | 🟢 | ✅ | VST3 C API, as Jai types |
 | [whisper](bindings/whisper/) | 🟢 | ✅ | whisper.cpp speech to text |
-| [zstd](bindings/zstd/) | 🟢 | ❌ | Zstandard compression |
+| [zstd](bindings/zstd/) | 🟢 | ✅ | Zstandard compression |
 
 Libraries written in Jai, in [libs/](libs/):
 
@@ -78,20 +78,20 @@ Libraries written in Jai, in [libs/](libs/):
 | [midi](libs/midi/) | 🟢 | ✅ | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
 | [realtime](libs/realtime/) | 🟢 | ✅ | Lock-free building blocks for audio threads |
 | [shell](libs/shell/) | 🔴 | ❔ | Shell-script-like programs: commands, pipes, redirection and globbing |
-| [testkit](libs/testkit/) | 🟡 | ❔ | Shared test helpers |
-| [uniform](libs/uniform/) | 🟢 | ❔ | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
+| [testkit](libs/testkit/) | 🟡 | ⚠️ | Shared test helpers |
+| [uniform](libs/uniform/) | 🟢 | ⚠️ | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
 
 Ports to Jai, in [ports/](ports/):
 
 | Library | Status | Official compiler | What it is |
 |---|:---:|:---:|---|
-| [staffpad-timestretch](ports/staffpad-timestretch/) | 🟢 | ⚠️ | StaffPad's time stretching and pitch shifting, from Audacity |
+| [staffpad-timestretch](ports/staffpad-timestretch/) | 🟢 | ✅ | StaffPad's time stretching and pitch shifting, from Audacity |
 
 ### Why some are 🟡 or 🔴
 
 - **audio-plugin:** its plugins pass the formats' validators, but nobody has confirmed yet that they work in a real DAW. Audio Units lack transport, sidechain and resizing.
 - **audio-unit:** it has only what plugins need, and not all of it has been checked against Apple's SDK.
-- **git2:** an edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. A stash can also lose a file's text in a rare case where `core.ignorecase` is on. A fix for the first is being finished.
+- **git2:** the published version, 1.9.7-3, can lose files. An edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. And `apply` deletes a file that isn't what the patch says it removes, and with `.INDEX` replaces what's staged at a path that the patch adds. Both are fixed here, for the next release. Still open: a rare case of `apply` to the working tree on disks that ignore case, as on Windows and macOS, and a stash that can lose a file's text where `core.ignorecase` is on.
 - **kbtextshape:** some punctuation in mixed-direction text and some joined emoji come out wrong, as they do upstream.
 - **miniaudio:** its tests use a null device, so playing and recording on real hardware is untested.
 - **sherpa-onnx:** the tests that need speech models don't run in CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
@@ -101,29 +101,34 @@ Ports to Jai, in [ports/](ports/):
 - **taglib:** only MP3, WAV and FLAC files are tested, and it writes to your files.
 - **testkit:** it will change when the new build system takes over the tests.
 
-### Why some are ⚠️ or ❌, and what ✅ leaves out
+### Why some are ⚠️, and what ✅ leaves out
 
-This says what happened on the official compiler the last time each was tried. Changes made since haven't been tried there.
+This says what happened on the official compiler the last time each was tried, which was on 2026-12-12. Changes made since haven't been tried there.
 
-⚠️ and ❌:
+⚠️, where everything passed:
 
-- **audio-plugin:** in round 10, with changes that weren't merged then, the gain example worked as an LV2 plugin. As CLAP it was built, and then most tests ended without a result. The VST3 part didn't compile.
-- **blake3** and **box2d:** in round 10 everything passed, with archives that weren't published then. The archives published before that didn't link there. That's the only reason.
-- **dsp:** in round 10 most of it worked. `istft` didn't compile, and some tests failed because `pow` and `atan2` seem to be less exact there.
-- **ebur128:** in round 10 nothing failed, but the checks of its loudness readings couldn't have noticed a NaN, so they don't show that the readings were right.
-- **kbtextshape:** in round 10 most of its tests didn't compile, because of one line in them. It ran with an archive that wasn't published then.
-- **llama:** in round 10 no model was loaded. Running one is its main job, so this isn't only a limit, as for the libraries with ✅ below.
-- **soloud:** in round 10 the tests of its sound didn't compile, because of one line in them.
-- **staffpad-timestretch:** in round 10 it ran, but its output wasn't bit for bit what Audacity's is, and one example didn't compile.
-- **tree-sitter:** in round 9 its queries didn't compile. It wasn't in round 10.
-- **zstd:** in round 10 one line of its raw C module didn't compile, and everything needs that module.
+- **blake3**, **box2d**, **faust**, **kbtextshape** and **llvm-faust:** but with archives that weren't published then. Those published before don't link there, or probably don't. faust also needed a change that wasn't merged then, and without it most of it doesn't compile.
+- **testkit:** but with a change that wasn't merged then. Without it, its comparisons within a tolerance seem to take a NaN as close there.
+
+⚠️, for another reason:
+
+- **audio-plugin:** with changes that weren't merged then, the gain example worked as CLAP, VST3 and LV2. Some numbers are rounded another way in text: 1.25 is "1.3" there. No window was opened, and no real DAW tried it.
+- **audio-unit:** Audio Units are for macOS, and it was tried on Linux, so only its declarations were checked.
+- **dsp:** with a change that wasn't merged then, one test of 147 failed, by the last bit of a number.
+- **ffmpeg:** with changes and an archive that weren't out then, it decoded, encoded and converted. One line, in `frame_at`, was refused, and so was the test file that needs it. Without the changes nothing of it compiles.
+- **git2:** with changes and an archive that weren't out then, 36 tests passed. One line, for patches with unusual characters, was refused, and so was the test file that needs it. SSH and HTTPS weren't tried. Without the changes none of its tests compile.
+- **llama:** no model was loaded. Running one is its main job, so this isn't only a limit, as for the libraries with ✅ below.
+- **sqlite:** with changes that weren't merged then, SQLite itself, vector search and the ORM's migrations worked. Most of the test files didn't compile, and most of the ORM didn't. Without the changes nothing of it compiles.
+- **uniform:** its answers were right. One test failed: after a very large pattern was closed, some memory was still held, and it isn't known for sure why.
 
 ✅, with parts that weren't tried:
 
-- **miniaudio:** no real audio device was opened. It played and recorded on null devices, which are part of miniaudio.
-- **sherpa-onnx:** it transcribed a recording exactly and found the speech in one. Text to speech, keyword spotting, streaming recognition and speaker identification compiled, but weren't run.
+- **miniaudio** and **soloud:** no real audio device was opened. miniaudio played and recorded on null devices, which are part of it.
+- **sherpa-onnx:** it transcribed a recording, whole and in pieces, and found the speech in one. Text to speech, keyword spotting and speaker identification compiled, but weren't run.
 
-Published packages can be older than this table. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules.
+❔ **shell:** what's here wasn't tried. Of its replacement, which wasn't merged then, the module and two examples compiled, and 8 tests passed. The other tests didn't compile, because of three things in a program that they share.
+
+Published packages can be older than this table. Those of chromaprint, clap, ebur128, lv2, midi, miniaudio, realtime, soxr, staffpad-timestretch, vst3 and zstd that were out on 2026-12-12 are from before the changes that make them compile on the official compiler. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules.
 
 ## Licenses
 
