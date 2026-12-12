@@ -10,8 +10,8 @@ Run them from this folder.
 |---|---|---|
 | `jacket test` | Runs the tests | Jacket and a linker |
 | `jaic tools/build_libs.jai -interp -- force` | Builds the archive from source | `cc` and `ar` on Linux, Xcode Command Line Tools on macOS, a Visual Studio prompt on Windows |
-| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from `vendor/include/ebur128.h` | libclang |
-| `jaic tools/make_shared.jai -interp` | Makes the shared library for `#run`, on Linux | Zig |
+| `jaic tools/generate.jai -interp` | Writes `c/module.jai` from `vendor/include/ebur128.h` | libclang, `llvm-nm`, a C compiler, and the archive in `lib/` |
+| `jaic tools/make_shared.jai -interp` | Makes the shared library for `#run`, on Linux | Zig, or `cc` with `-- local`, for this machine only |
 
 ## How it's built
 
