@@ -27,7 +27,7 @@ Running :: #import "System";
 text_is_comparable :: () -> bool { return on_jacket() && HOST == "linux-x64"; }
 
 // Jacket's module calls libclang, which Jacket has beside its compiler, and a program that it has built doesn't look there. On Linux it looks for a file with the name that's inside the library, such as
-// libclang.so.23.1, and Jacket's is called libclang.so, so a link in this run's folder has that name. On macOS it's Xcode's, and it hasn't been tried whether a program finds it.
+// libclang.so.23.1, and Jacket's is called libclang.so, so a link in this run's folder has that name. On macOS it's Xcode's. By Jacket's source a program is linked so that it finds that one, which hasn't been tried.
 // Returns which environment variable it has changed, and what that was.
 let_it_find_libclang :: (program: string) -> variable: string, before: string, problem: string {
     folder := environment("JAIC_NATIVE_LIBS");
@@ -61,12 +61,13 @@ let_it_find_libclang :: (program: string) -> variable: string, before: string, p
 // "" if that isn't why, or if it can't be told.
 why_no_generator_here :: () -> string {
     #if OS == .MACOS {
-        developer := environment("DEVELOPER_DIR");      // which goes before what xcode-select has chosen
-        if !developer.count {
-            selected, found := resolved_path("/var/db/xcode_select_link");
-            if !found return "";
-            developer = copy_string(selected);
+        // In the order in which Jacket 0.45.0 looks: what the user says, what xcode-select has chosen, and the usual places.
+        developer := environment("DEVELOPER_DIR");
+        if !developer.count for string.["/var/db/xcode_select_link", "/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools"] {
+            there, found := resolved_path(it);
+            if found { developer = copy_string(there); break; }
         }
+        if !developer.count return "";
         for string.["Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib", "usr/lib/libclang.dylib"] {     // in an Xcode, and in the command line tools
             path := copy_string(tprint("%/%", developer, it));
             text, read := read_entire_file(path, log_errors = false);

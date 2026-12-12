@@ -5,23 +5,27 @@ set -euo pipefail
 usual=clang_createIndex needed=clang_getFullyQualifiedName     # as in build_new/generated_files.jai
 where=${1:-/Applications}
 in_file() { LC_ALL=C grep -qaF "$2" "$1" && echo yes || echo no; }      # as the build looks for it
-exported() { { nm -gU "$1" 2>/dev/null || true; } | grep -c " _$2\$" | sed 's/^0$/no/; s/^[1-9].*/yes/' || true; }
-selected=$(xcode-select -p)
-echo "selected: $selected"
-best= wrong=0 seen=" "
+# The linker of that Xcode decides, as it does for a generator.
+links() { echo "int $2(void); int main(void) { return $2(); }" | DEVELOPER_DIR=$1 cc -x c - -x none "$3" -o "$work/a.out" > "$work/said" 2>&1 && echo yes || echo no; }
+work=$(mktemp -d)
+echo "selected: $(xcode-select -p)"
+best= disagree=0 seen=" "
 for x in $(ls -d "$where"/Xcode*.app | sort -V); do
     x=$(cd "$x" && pwd -P)
     case "$seen" in *" $x "*) continue;; esac
     seen="$seen$x "
-    library=$x/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib
+    developer=$x/Contents/Developer
+    library=$developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib
     if [ ! -f "$library" ]; then echo "$x: no libclang"; continue; fi
-    has=$(exported "$library" $needed)
-    echo "$x: exports $usual: $(exported "$library" $usual), $needed: $has. In the file: $(in_file "$library" $usual), $(in_file "$library" $needed)"
-    # Otherwise what's found means nothing, or the build would say something else than is so.
-    if [ "$(exported "$library" $usual)$(in_file "$library" $usual)" != yesyes ] || [ "$has" != "$(in_file "$library" $needed)" ]; then echo "FAIL the two ways to look disagree"; wrong=1; fi
-    if [ "$has" = yes ]; then best=$x/Contents/Developer; fi
+    can=$(links "$developer" $usual "$library")
+    if [ "$can" = no ]; then echo "$x: nothing links with its libclang:"; cat "$work/said"; fi
+    has=$(links "$developer" $needed "$library")
+    echo "$x: $usual links: $can, $needed links: $has. In the file: $(in_file "$library" $usual), $(in_file "$library" $needed)"
+    # Then the build can't tell why a generator doesn't link, or would tell something that isn't so.
+    if [ "$can$(in_file "$library" $usual)" != yesyes ] || [ "$has" != "$(in_file "$library" $needed)" ]; then echo "FAIL what links and what the build finds in the file disagree"; disagree=1; fi
+    if [ "$can$has" = yesyes ]; then best=$developer; fi
 done
-[ $wrong = 0 ]
+# First for the steps that follow, so that they say something also when this one fails.
 if [ -n "$best" ]; then
     echo "generators can run with $best"
     sudo xcode-select -s "$best"
@@ -30,3 +34,4 @@ else
     echo "no Xcode here has it"
     echo "NO_GENERATOR_HERE=1" >> "$GITHUB_ENV"
 fi
+exit $disagree
