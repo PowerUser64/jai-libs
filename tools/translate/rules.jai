@@ -13,6 +13,9 @@ Rule :: enum u8 {
     // By the compiler where it checked the code: it knows what the call returns. Elsewhere (a branch of #if for a system it wasn't asked
     // about, or no facts at all) a procedure that returns several values, none with a default, settles it: a single call there can
     // only be forwarding. With defaults the call may return just one, which is fine on both, so it's reported instead.
+    // The new variables live until the procedure's `defer`s have run, so what those read by name mustn't find them. A macro called before can leave a `defer` too. So
+    // they're called `result` or what the procedure names its results only where the compiler shows that nothing of the kind is there. Elsewhere it's
+    // `forwarded_result`, and if the file has that anywhere, in a string even, it's reported.
     RETURN_FORWARD;
 
     // A variadic parameter on a `#c_call` procedure with a body: reported. Item 4.1: "#c_call procedures cannot take varargs unless they are
@@ -352,6 +355,12 @@ current_os :: (t: *Translator) -> int {
     return ifx frame.in_statement_if then frame.os & frame.statement_os else frame.os;
 }
 
+// Did the compiler check this code for every system it can be compiled for? If one wasn't asked about, or its compile failed, the types there may be others.
+facts_are_complete :: (t: *Translator) -> bool {
+    if !t.facts return false;
+    return (current_os(t) & (OS_WINDOWS | OS_LINUX | OS_MACOS) & ~t.facts.known) == 0;
+}
+
 push :: (t: *Translator, open: int, os: int, surely: int) {
     parent := *t.stack[t.stack.count - 1];
     frame := Frame.{kind = .BLOCK, open = open, os = os, in_macro = parent.in_macro, jacket_only = parent.jacket_only, surely = surely};
@@ -606,7 +615,7 @@ rule_return :: (t: *Translator, at: int) {
 
     // How many values the expression gives. 0: not known.
     values := 0;
-    if t.facts values = returned_values(t.facts, s.tokens[at]);
+    if facts_are_complete(t) values = returned_values(t.facts, s.tokens[at]);
     if values == 1 return;
 
     if to_invoker {
@@ -637,10 +646,19 @@ rule_return :: (t: *Translator, at: int) {
     names.allocator = temp;
     outermost := frame;
     for t.stack if it.kind == .PROCEDURE && it.procedure { outermost = *it; break; }
+    first, last := outermost.procedure.parameters, s.match[outermost.open];
+    hidden_readers := !facts_are_complete(t) || !was_checked(t.facts, s.tokens[at]) || may_read_names_later(t, first, last);
     for 0..count-1 {
         name := p.return_names[it];
         if !name name = name_for(s, p, it);
-        array_add(*names, fresh_name(s, name, outermost.procedure.parameters, s.match[outermost.open], p, names));
+        if !hidden_readers { array_add(*names, fresh_name(s, name, first, last, p, names)); continue; }
+        name = tprint("forwarded_%", name);
+        for names if it == name name = tprint("%_%", name, it_index + 2);
+        if contains(s.text, name) {
+            problem(t, .UNDECIDED, .RETURN_FORWARD, at, tprint("forwards several values, and the new variables for them might be read by a defer, a macro or inserted text: % is in the file already", name));
+            return;
+        }
+        array_add(*names, name);
     }
     list := join(..names, ", ",, temp);
 
@@ -659,6 +677,18 @@ rule_return :: (t: *Translator, at: int) {
         edit(t, .RETURN_FORWARD, semicolon.end, semicolon.end, sprint("%return %;", separator, list));
     }
     changed(t, .RETURN_FORWARD, at, tprint("return of a call that gives % values -> destructured first", values));
+}
+
+// Could something in the procedure read a variable by its name after this `return`, or otherwise than by a word we see? A `defer`, also one that a macro leaves; inserted
+// text; the expansion of a loop. Only for code the compiler checked: elsewhere any call may be a macro's.
+may_read_names_later :: (t: *Translator, from: int, to: int) -> bool {
+    s := t.syntax;
+    for i: from..to {
+        if is(s, i, "defer") || is(s, i, "`defer") || is(s, i, "#insert") return true;
+        if is(s, i, "for") && table_find_pointer(*t.all_facts.macros, "for_expansion") return true;
+        if kind_of(s, i) == .WORD && is(s, i + 1, "(") && table_find_pointer(*t.all_facts.macros, s.tokens[i].text) return true;
+    }
+    return false;
 }
 
 // For a value the procedure doesn't name: `result` for the first, and for another what its type says it is.
@@ -782,6 +812,7 @@ rule_ifx :: (t: *Translator, at: int) {
     known, type := false, "";
     if t.facts known, type = ifx_type(t.all_facts, t.facts, s.tokens[at]);
     if known && !type return;   // not constants
+    if known && !facts_are_complete(t) { known = false; likely = .SURE; }
     if !known {
         if likely != .SURE {
             // Nothing in the text says it's a constant. Asking means compiling, so not for what is only a variable here.
@@ -789,7 +820,7 @@ rule_ifx :: (t: *Translator, at: int) {
             return;
         }
         t.ifx_done = arms.end;
-        problem(t, .UNDECIDED, .IFX_LITERALS, at, "an ifx between integer constants is an s64 on the official compiler, and gets its type from its place on Jacket: in code the compiler didn't check");
+        problem(t, .UNDECIDED, .IFX_LITERALS, at, "an ifx between integer constants is an s64 on the official compiler, and gets its type from its place on Jacket: in code the compiler didn't check, or not for every system");
         return;
     }
     t.ifx_done = arms.end;
@@ -1069,7 +1100,7 @@ rule_type_cast :: (t: *Translator, at: int) {
     while is(s, i, ",") i += 2;
     if !is(s, i, "(") || !is(s, i + 1, "Type") || s.match[i] != i + 2 return;
     known, from_pointer := false;
-    if t.facts known, from_pointer = cast_to_type(t.facts, s.tokens[at]);
+    if facts_are_complete(t) known, from_pointer = cast_to_type(t.facts, s.tokens[at]);
     if !known problem(t, .UNDECIDED, .TYPE_CAST, at, "a cast to Type, which the official compiler refuses from a *Type_Info, in code the compiler didn't check");
     else if from_pointer problem(t, .REJECTED, .TYPE_CAST, at, "a cast to Type from a pointer to its Type_Info: with the pointer in a variable, (cast(*Type) *info).* works on both");
 }
@@ -1477,7 +1508,7 @@ rule_replacement :: (t: *Translator, at: int) -> bool {
 whose_procedure :: (t: *Translator, at: int) -> Whose {
     s := t.syntax;
     first := expression_start(s, at);
-    if t.facts {
+    if facts_are_complete(t) {
         whose := called_procedure(t.all_facts, t.facts, s.tokens[first]);
         if whose != .UNKNOWN return whose;
     }

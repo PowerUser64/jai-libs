@@ -1,0 +1,66 @@
+// translator-verify/repro/01_return_defer: `count, ok := p(3)` here makes the macro in the `defer` print other values
+#import "Basic";
+p :: (x: int) -> int, bool { return x, x > 0; }
+result := 7;
+seen: [..] int;
+show :: () #expand { array_add(*seen, `count, ifx `ok then 1 else 0); }
+log_result :: () #expand { array_add(*seen, `result); }
+leave_one :: () #expand { `defer array_add(*seen, `result); }
+macro :: () -> count: int, ok: bool { count, ok := 5, false; { defer show(); return p(3); } }
+text :: () -> count: int, ok: bool { count := 6; { defer #insert "array_add(*seen, count);"; return p(3); } }
+global :: () -> int, bool { defer log_result(); return p(3); }
+hidden :: () -> int, bool { leave_one(); return p(3); }
+nested :: () -> int, bool {
+    defer log_result();
+    inner :: () -> int, bool { return p(4); }
+    if result == 7 return inner();
+    return p(5);
+}
+// Nothing here can read them.
+plain :: (x: int) -> int, bool { y := p(x); return p(y); }
+
+check :: () -> bool {
+    macro(); text(); global(); hidden();
+    nested(); plain(1);
+    wanted := int.[5, 0, 6, 7, 7, 7];
+    if seen.count != wanted.count return false;
+    for wanted if seen[it_index] != it return false;
+    return true;
+}
+#assert #run check();
+#if CPU == .CUSTOM { elsewhere :: () -> int, bool { some_macro(); return p(3); } }   // for no target that is asked about
+main :: () { }
+---- after ----
+// translator-verify/repro/01_return_defer: `count, ok := p(3)` here makes the macro in the `defer` print other values
+#import "Basic";
+p :: (x: int) -> int, bool { return x, x > 0; }
+result := 7;
+seen: [..] int;
+show :: () #expand { array_add(*seen, `count, ifx `ok then 1 else 0); }
+log_result :: () #expand { array_add(*seen, `result); }
+leave_one :: () #expand { `defer array_add(*seen, `result); }
+macro :: () -> count: int, ok: bool { count, ok := 5, false; { defer show(); forwarded_count, forwarded_ok := p(3); return forwarded_count, forwarded_ok; } }
+text :: () -> count: int, ok: bool { count := 6; { defer #insert "array_add(*seen, count);"; forwarded_count, forwarded_ok := p(3); return forwarded_count, forwarded_ok; } }
+global :: () -> int, bool { defer log_result(); forwarded_result, forwarded_ok := p(3); return forwarded_result, forwarded_ok; }
+hidden :: () -> int, bool { leave_one(); forwarded_result, forwarded_ok := p(3); return forwarded_result, forwarded_ok; }
+nested :: () -> int, bool {
+    defer log_result();
+    inner :: () -> int, bool { forwarded_result, forwarded_ok := p(4); return forwarded_result, forwarded_ok; }
+    if result == 7 { forwarded_result, forwarded_ok := inner(); return forwarded_result, forwarded_ok; }
+    forwarded_result, forwarded_ok := p(5);
+    return forwarded_result, forwarded_ok;
+}
+// Nothing here can read them.
+plain :: (x: int) -> int, bool { y := p(x); result, ok := p(y); return result, ok; }
+
+check :: () -> bool {
+    macro(); text(); global(); hidden();
+    nested(); plain(1);
+    wanted := int.[5, 0, 6, 7, 7, 7];
+    if seen.count != wanted.count return false;
+    for wanted if seen[it_index] != it return false;
+    return true;
+}
+#assert #run check();
+#if CPU == .CUSTOM { elsewhere :: () -> int, bool { some_macro(); forwarded_result, forwarded_ok := p(3); return forwarded_result, forwarded_ok; } }   // for no target that is asked about
+main :: () { }

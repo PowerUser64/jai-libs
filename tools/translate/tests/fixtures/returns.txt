@@ -256,7 +256,7 @@ check :: () -> bool {
     c, d = differs("text");     assert(c == 4 && d == "text");
     e, f, g := three();         assert(e == 1 && f == 2 && g.code == 3);
     e, f = more_than_wanted();  assert(e == 1 && f == 2);
-    assert(call(() -> (int, string) { result, result_2 := pair(); return result, result_2; }) == 7);
+    assert(call(() -> (int, string) { forwarded_result, forwarded_result_2 := pair(); return forwarded_result, forwarded_result_2; }) == 7);
     return true;
 }
 #assert #run check();

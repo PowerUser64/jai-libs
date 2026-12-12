@@ -105,7 +105,7 @@ translate_text :: (text: string, path := "", options := Options.{}) -> Translati
     if options.facts t.facts = find_file(options.facts, path);
     t.replacements = options.replacements;
     t.systems = options.systems;
-    if t.facts && t.facts.systems t.systems &= t.facts.systems | ~options.facts.asked;   // about the others, nothing is known
+    if t.facts t.systems &= t.facts.systems | ~t.facts.known;   // a system for which nothing compiled may load it too
     apply_rules(*t);
 
     result.ok = true;

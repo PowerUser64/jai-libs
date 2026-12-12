@@ -15,9 +15,9 @@
 
 Facts :: struct {
     files: [..] *File_Facts;
-    asked: int;            // the systems of the targets compiled for
     own: Table(string, bool);   // the names of the procedures in all these files
     constants: Table(string, bool);   // the constants in all these files and the structs in them, by name: whether one of that name is an s64
+    macros: Table(string, bool);      // the names of all macros seen, the standard library's too
     failed: [..] string;   // "file for target", for each program that didn't compile
 }
 
@@ -31,6 +31,7 @@ Program :: struct {
 File_Facts :: struct {
     path: string;
     systems: int;                   // OS_WINDOWS, OS_LINUX and OS_MACOS, for the targets that loaded it, whether or not they then compiled
+    known: int;                     // the systems for which a program with this file compiled: nothing is missing here for those, even if they don't load it
     returns: Table(s64, int);       // by the place of `return`: how many values the single expression returned gives. 0: not said. -1: it differs
     calls: Table(s64, string);      // by the place a call starts: the name of the procedure, if its first overload is the standard library's, or "" if it's the program's
     ifxes: Table(s64, string);      // by the place of an `ifx` between integer constants that have no type of their own: the type Jacket gives it. "differs" in a polymorphic body, "other" for
@@ -51,7 +52,11 @@ gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import
     for program: programs {
         needed := program.only_for.count == 0;
         for program.only_for { f := find_file(facts, it); if !f || !f.systems needed = true; }
-        if needed for targets gather_from(facts, program, it, import_path);
+        if !needed continue;
+        compiled := 0;
+        loaded: [..] *File_Facts;
+        for targets if gather_from(facts, program, it, import_path, *loaded) compiled |= system_of(it.os);
+        for loaded it.known |= compiled;
     }
 }
 
@@ -71,7 +76,8 @@ normalized_path :: (path: string) -> string {
 
 #scope_file
 
-gather_from :: (facts: *Facts, program: Program, target: Target, import_path: [] string) {
+// Says whether it compiled.
+gather_from :: (facts: *Facts, program: Program, target: Target, import_path: [] string, loaded: *[..] *File_Facts) -> bool {
     w := Compiler.compiler_create_workspace("translate");
     options := Compiler.get_build_options();
     options.output_type = .NO_OUTPUT;
@@ -90,7 +96,7 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
 
     Compiler.compiler_begin_intercept(w);
     system := system_of(target.os);
-    facts.asked |= system;
+    compiled := true;
     if program.imported Compiler.add_build_string(tprint("Imported :: #import,file \"%\";\nmain :: () { }\n", program.files[0]), w);
     else for program.files Compiler.add_build_file(it, w);
     while true {
@@ -98,7 +104,8 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
         if message.workspace != w continue;
         if message.kind == .COMPLETE {
             complete := cast(*Compiler.Message_Complete) message;
-            if complete.error_code != .NONE array_add(*facts.failed, sprint("% for % %", program.files[0], target.os, target.cpu));
+            compiled = complete.error_code == .NONE;
+            if !compiled array_add(*facts.failed, sprint("% for % %", program.files[0], target.os, target.cpu));
             break;
         }
         if message.kind == .FILE {
@@ -107,6 +114,7 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
                 f := find_file(facts, file.fully_pathed_filename);
                 if !f f = add_file(facts, file.fully_pathed_filename);
                 f.systems |= system;
+                array_add_if_unique(loaded, f);
             }
         }
         if message.kind == .TYPECHECKED {
@@ -124,6 +132,7 @@ gather_from :: (facts: *Facts, program: Program, target: Target, import_path: []
     }
     Compiler.compiler_end_intercept(w);
     Compiler.compiler_destroy_workspace(w);
+    return compiled;
 }
 
 #scope_module
@@ -149,6 +158,11 @@ called_procedure :: (facts: *Facts, f: *File_Facts, token: Token) -> Whose {
     if !found return .UNKNOWN;
     if !name return .PROGRAM;
     return ifx table_find_pointer(*facts.own, name) then Whose.UNKNOWN else .STANDARD;
+}
+
+// Did the compiler check the code that this `return` is in, for some target?
+was_checked :: (f: *File_Facts, token: Token) -> bool {
+    return table_find_pointer(*f.returns, place(token.line, ifx begins_with(token.text, "`") then token.column + 1 else token.column)) != null;
 }
 
 ifx_type :: (facts: *Facts, f: *File_Facts, token: Token) -> known: bool, type: string {
@@ -223,6 +237,7 @@ collect_members :: (node: *Compiler.Code_Node, names: *[..] string) {
 }
 
 note_header :: (facts: *Facts, header: *Compiler.Code_Procedure_Header) {
+    if header.name && (header.procedure_flags & .MACRO) && !table_find_pointer(*facts.macros, header.name) table_add(*facts.macros, copy_string(header.name), true);
     if !header.name || !header.enclosing_load || is_standard(header.enclosing_load.fully_pathed_filename) return;
     if !table_find_pointer(*facts.own, header.name) table_add(*facts.own, copy_string(header.name), true);
 }
@@ -271,6 +286,7 @@ note_node :: (facts: *Facts, node: *Compiler.Code_Node, polymorphic: bool) {
     call := cast(*Compiler.Code_Procedure_Call) node;
     called := call.resolved_procedure_expression;
     if !called || called.kind != .PROCEDURE_HEADER || !called.enclosing_load return;
+    note_header(facts, cast(*Compiler.Code_Procedure_Header) called);
     standard := is_standard(called.enclosing_load.fully_pathed_filename);
     table_set(*f.calls, key, ifx standard then copy_string((cast(*Compiler.Code_Procedure_Header) called).name) else "");
 }

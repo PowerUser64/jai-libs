@@ -25,6 +25,8 @@ Result :: struct {
     two_modules: string;
     asked_report, build_report: string;
     kept_first: string;
+    one_system: string;
+    one_system_code: s32;
     kept_code, kept_changed_code: s32;
     too_many: s32;
 }
@@ -41,6 +43,18 @@ MODULE_AFTER :: #string END
 END
 
 OWN :: "delete_directory_tree :: (x: int) -> bool { return true; }\nmain :: () { delete_directory_tree(1); }\n";
+
+// translator-verify/repro/05_facts_of_one_system: Word is a u32 on Windows.
+ONE_SYSTEM :: #string END
+#if OS == .WINDOWS { Word :: u32; two :: () -> int { return 1; } } else { Word :: u64; two :: () -> int, string { return 1, "one"; } }
+pick :: (c: bool) -> Word { return ifx c then 1 else 2; }
+defaults :: () -> a: int, b: string = "none" { return two(); }
+#if OS == .LINUX   { for_linux :: (c: bool) -> u8 { return ifx c then 1 else 2; } }
+#if OS == .WINDOWS { for_windows :: (c: bool) -> u8 { return ifx c then 1 else 2; } }
+main :: () { }
+END
+ONE_SYSTEM_AFTER :: #run ifx OS == .LINUX then replace(ONE_SYSTEM, "for_linux :: (c: bool) -> u8 { return ifx c then 1", "for_linux :: (c: bool) -> u8 { return ifx c then cast(u8) 1")
+                         else ifx OS == .WINDOWS then replace(ONE_SYSTEM, "for_windows :: (c: bool) -> u8 { return ifx c then 1", "for_windows :: (c: bool) -> u8 { return ifx c then cast(u8) 1") else ONE_SYSTEM;
 
 KEPT_PROBE :: "#system_library \"m\";\nmain :: () { }\n";
 
@@ -128,6 +142,12 @@ only_probes_may_be_kept :: (t: *Test) {
         _, refused := read_kept_text(it);
         expect(refused.count > 0, it);
     }
+} @test
+
+// What only this system was asked about isn't certain for the others, except in code that's only for this one.
+facts_of_one_system_are_not_enough :: (t: *Test) {
+    expect_equal(RESULT.one_system, ONE_SYSTEM_AFTER);
+    expect_equal(RESULT.one_system_code, 1);
 } @test
 
 // Compiling a build program would run it, and end this one when it calls `exit`.
@@ -235,7 +255,7 @@ run_commands :: () -> Result {
     r.for_windows = get(tprint("%/systems/windows.jai", base));
     r.for_macos = get(tprint("%/systems/macos.jai", base));
 
-    run_command_line(.["-quiet", "-no_problems", "-host_only", "-report", tprint("%/asked.txt", base), tprint("%/libs/Four", root), tprint("%/libs/Five", root)]);
+    run_command_line(.["-quiet", "-no_problems", "-report", tprint("%/asked.txt", base), tprint("%/libs/Four", root), tprint("%/libs/Five", root)]);
     r.asked_report = get(tprint("%/asked.txt", base));
 
     // In the place of a file that kept.txt has.
@@ -245,6 +265,10 @@ run_commands :: () -> Result {
     r.kept_first = get(probe);
     put(probe, "main :: () { }\n");
     r.kept_changed_code = run_command_line(.["-quiet", "-text_only", "-write", probe]);
+
+    put(tprint("%/one/main.jai", base), ONE_SYSTEM);
+    r.one_system_code = run_command_line(.["-quiet", "-no_problems", "-host_only", "-write", tprint("%/one", base)]);
+    r.one_system = get(tprint("%/one/main.jai", base));
 
     put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#run,stallable { exit(0); }\nmain :: () { }\n");
     run_command_line(.["-quiet", "-no_problems", "-report", tprint("%/build.txt", base), tprint("%/build", base)]);
@@ -263,7 +287,7 @@ run_commands :: () -> Result {
         facts: Translate.Facts;
         program: Translate.Program;
         array_add(*program.files, path);
-        Translate.gather_facts(*facts, .[program], .[.{OS, CPU}], .[]);
+        Translate.gather_facts(*facts, .[program], Translate.DEFAULT_TARGETS, .[]);
         return Translate.translate_text(text, path, .{facts = *facts, replacements = .[.{"delete_directory_tree", "Ours.delete_tree"}]});
     }
     r.replaced = replace_in(tprint("%/replace.jai", base), "#import \"File_Utilities\";\nOurs :: struct { delete_tree :: (path: string) -> bool { return true; } }\nmain :: () { delete_directory_tree(\"x\"); }\n").text;
