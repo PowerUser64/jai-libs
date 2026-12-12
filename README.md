@@ -77,7 +77,7 @@ jai main.jai -import_dir jai-libs/bindings -exe main && ./main
 ```
 
 - **These steps are tested with Jacket in the official compiler's place,** and not with that compiler itself. What works there [differs by library](#official-compiler).
-- **Libraries written in Jai alone** need only the repository: everything in `libs/` and `ports/`, and clap, lv2, vst3 and audio-unit.
+- **Libraries written in Jai alone** need only the repository: everything in `libs/` but audio-plugin, which needs miniaudio, and staffpad-timestretch, clap, lv2, vst3 and audio-unit.
 - **If a library needs others,** `needs` in its `jai-libs.toml` names them. Do the same for each that has a compiled part.
 
 Each library's page has an example, its API, and its limits. You can also use a [package](#packages) without cloning, or a [submodule](#the-repository-in-your-project).
