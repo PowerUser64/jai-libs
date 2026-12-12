@@ -107,7 +107,7 @@ jobs:
       - name: Validate Delay.clap, which reports latency, with clap-validator
         run: ./.build/clap-validator/clap-validator validate tests/latency/Delay.clap
       # A measurement, not a check: Null.clap writes silence and never reads its input, so the ratio this test reports
-      # for it is clap-validator's own work (see the README). Three times, since it's a timing.
+      # for it is clap-validator's own work (see MAINTAINING.md). Three times, since it's a timing.
       - name: Measure clap-validator's denormals test with a plugin that does nothing
         run: |
           jaic tests/null/build.jai -import_dir ..

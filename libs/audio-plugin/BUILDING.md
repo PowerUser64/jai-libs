@@ -15,7 +15,9 @@ What `build_plugin` writes and refuses, and the official Jai compiler. For the r
 | `<name>`, or `<name>.exe` | [The standalone program](STANDALONE.md), compiled for itself |
 | `<name>-licenses/` | The text of the font's license, which goes along with the plugin |
 
-It finds `libs/` and `bindings/` of a clone by itself. `import_dirs` in `Plugin_Build` adds folders, if you've moved the libraries apart, and `link_args` adds arguments for the linker, as `-link_arg` takes them.
+It finds `libs/` and `bindings/` of a clone by itself, and looks there first. **So don't give a module of your own the name of one of these,** such as `font`: your plugin would get this one. `import_dirs` in `Plugin_Build` adds folders, if you've moved the libraries apart, and `link_args` adds arguments for the linker, as `-link_arg` takes them.
+
+**On Linux, a plugin that calls what none of its libraries has fails its build,** and the message names it. The linker doesn't mind, and a host can't load such a plugin, or crashes when it makes the call. The build says nothing if it can't know which files the loader will take, such as when the plugin names folders of its own for them. `check_symbols = false` in `Plugin_Build` turns this off, for a plugin that uses something of its host's. [build/symbols.jai](build/symbols.jai) has the rules.
 
 ## Building again
 
@@ -42,7 +44,7 @@ The work folder, `.build/<name>` in the output folder, follows the same rules fo
 
 | What | State with the official compiler |
 |---|---|
-| A plugin with code that Faust generated | Builds, but didn't load: `undefined symbol: tanf`, as the math library isn't linked. The line `#if OS == .LINUX faust_dsp_m :: #system_library,link_always "libm";` in your copy of `faust/dsp.jai` should link it, but that's untested there |
+| A plugin with code that Faust generated | Was built, but didn't load: `undefined symbol: tanf`, as the math library wasn't linked. `tools/faust_aot.jai` now writes its name into `faust/dsp.jai`, and the examples have it, but that's untested there. If your copy of that file is older, add `#if OS == .LINUX faust_dsp_m :: #system_library,link_always "libm";` |
 | Editor windows, real DAWs, the standalone program | Untested |
 | Windows and macOS | Untested |
 

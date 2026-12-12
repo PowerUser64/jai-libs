@@ -133,7 +133,7 @@ Build them from this folder, such as `jaic examples/gain/build.jai -import_dir .
 
 ## With the official compiler
 
-On Linux x64, the gain example works as CLAP, VST3 and LV2. A plugin with code from Faust builds, but didn't load there. Editor windows, DAWs, Windows and macOS are untested. [The details](BUILDING.md#the-official-jai-compiler).
+On Linux x64, the gain example works as CLAP, VST3 and LV2. A plugin with code from Faust was built, but didn't load there. That's fixed, and the fix is untested there. Editor windows, DAWs, Windows and macOS are untested. [The details](BUILDING.md#the-official-jai-compiler).
 
 ## Testing
 

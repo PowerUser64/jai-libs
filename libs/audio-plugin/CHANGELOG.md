@@ -4,6 +4,8 @@ Only what can break a program, newest first. Versions are those of the packages.
 
 ## After 0.1.0-3
 
+- **On Linux, a plugin that calls what none of its libraries has fails its build.** Before, only the host found out. `check_symbols = false` in `Plugin_Build` turns that off: see [What a build makes](BUILDING.md#what-a-build-makes).
+- **With the official compiler, a build takes this library's own modules first,** such as `font` and `dsp`, before yours of the same name.
 - **A failed `build_plugin` is a compile error.** On Jacket it ends the `#run`, so a script that looked at the result and went on doesn't go on any more.
 - **A build deletes no bundle,** and refuses what it can't write safely: links inside a bundle, a name with a path separator, and on macOS unsigned files where `codesign` takes them for programs. So a build that worked before can be refused: see [Building again](BUILDING.md#building-again).
 - **`is_finite_value` is now `is_number`.**
