@@ -38,7 +38,7 @@ generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
         return;
     }
     if only_check {
-        for replaced fail(tprint("%/%", l.folder, it), "it isn't what the generator writes: see above. Run the same command without `check` to replace it");
+        for replaced fail(tprint("%/%", l.folder, it), "it isn't what the generator writes: see above. Run the same command without `check` to have that");
         return;
     }
     for replaced {
@@ -46,7 +46,7 @@ generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
         if ok problem = replace_generated(l.folder, it, text);
         else  problem = "what came out can't be read";
         if problem.count { fail(tprint("%/%", l.folder, it), problem); continue; }
-        pass(tprint("%/%: replaced. Read what changed, and run: test %", l.folder, it, l.name));
+        pass(tprint("%/%: written. Read what changed, and run: test %", l.folder, it, l.name));
     }
 }
 

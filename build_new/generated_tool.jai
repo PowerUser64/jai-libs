@@ -38,6 +38,13 @@ main :: () {
         print("REPLACE %\n", it);
     }
     for theirs if !has(ours, it) {
+        if it == RAW_MODULE {
+            new, new_read := read_entire_file(tprint("%/%", copy, it));
+            if !new_read { print("PROBLEM %/% can't be read\n", copy, it); continue; }
+            check_generated_text(it, new);
+            print("% is new, with % declarations\nREPLACE %\n", it, declarations(new).count, it);
+            continue;
+        }
         if may_be_generated(it) print("PROBLEM its generator writes %, which isn't in the library. If it belongs there, make it first, with this line in it: % Don't edit.\n", it, GENERATED_MARK);
         else                    print("PROBLEM its generator leaves % behind. A file that it only needs as it runs goes in .build\n", it);
     }

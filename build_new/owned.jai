@@ -207,16 +207,19 @@ copy_into_run :: (run: Owned, name: string, source: string) -> problem: string {
 }
 
 // Replaces a file that a library's generator writes. It must be there already, and be a generated one: a generator can't make a file that was written by hand its own.
+// Only the raw module may be missing, as it is in a new binding.
 replace_generated :: (library: string, name: string, text: string) -> problem: string {
     o := owned(library, .GENERATED);
     problem := request_problem(o, .WRITE, name);
     if problem.count return problem;
     path := tprint("%/%/%", owned_root, library, name);
     if !file_exists(tprint("%/%/tools/generate.jai", owned_root, library)) return tprint("% has no generator, so % was written by hand", library, path);
-    if kind_of(o, name) != .FILE return tprint("% isn't there, or isn't a file", path);
-    old, ok := read_entire_file(path);
-    if !ok return tprint("can't read %", path);
-    if !is_generated(name, old) return tprint("% doesn't say that it's generated, so it may have been written by hand", path);
+    if kind_of(o, name) != .NOTHING || name != RAW_MODULE {
+        if kind_of(o, name) != .FILE return tprint("% isn't there, or isn't a file", path);
+        old, ok := read_entire_file(path);
+        if !ok return tprint("can't read %", path);
+        if !is_generated(name, old) return tprint("% doesn't say that it's generated, so it may have been written by hand", path);
+    }
     problem = write_file_at(o, name, text);
     return problem;
 }

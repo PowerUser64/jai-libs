@@ -265,6 +265,8 @@ generated_files :: (in_library: string, run: Owned) {
     check(holds(replace_generated(library, "c/module.jai", "new"), "has no generator") && text_of(raw) == "old", "a raw module in a library with no generator was written by hand");
     put(tprint("%/tools/generate.jai", in_library), "");
     check(replace_generated(library, "c/module.jai", "new") == "" && text_of(raw) == "new" && names_beside(raw) == 1, "with one, it's replaced");
+    file_delete(raw);
+    check(replace_generated(library, "c/module.jai", "new") == "" && text_of(raw) == "new" && names_beside(raw) == 1, "and made when it isn't there");
     more := copy_string(tprint("%/more.jai", in_library));
     check(holds(replace_generated(library, "more.jai", "new"), "isn't there") && !file_exists(more), "a file that isn't there isn't made");
     put(more, "by hand");
