@@ -5,7 +5,7 @@ Anchor :: enum {
 }
 
 // See comile.jai and match.jai for details
-// jai-libs: github.com/rluba/uniform at 9059cd1, with the changes listed in ../README.md, each marked "jai-libs" where it is
+// jai-libs: github.com/rluba/uniform at 9059cd1, with the changes listed in ../MAINTAINING.md, each marked "jai-libs" where it is
 
 #scope_module
 
