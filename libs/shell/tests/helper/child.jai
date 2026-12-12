@@ -194,8 +194,21 @@ main :: () {
         case "stage-to-my-stdout";
             // A Jai stage writes to this program's stdout, and nobody reads that.
             endless :: (input: *Shell_Reader, output: *Shell_Writer, data: *int) -> string { while write(output, "y\n") {} return ""; }
+            a_word :: (input: *Shell_Reader, output: *Shell_Writer, data: *int) -> string { write(output, "hi\n"); return ""; }
             nothing: int;
             p := to_pipeline(stage(endless, *nothing, "endless"));
+            #if OS != .WINDOWS {
+                if rest[1] == "a word" {
+                    // There isn't room for a single byte, and all that the stage has to say is three.
+                    p = to_pipeline(stage(a_word, *nothing, "a_word"));
+                    filling := talloc_string(4096);
+                    memset(filling.data, #char "x", filling.count);
+                    os_prepare_stoppable_write(1);
+                    while child_write(1, filling.data, 4096) > 0 {}
+                    while child_write(1, filling.data, 1) > 0 {}
+                    os_give_away(1);
+                }
+            }
             p.timeout_ms = 300;
             began := current_time_monotonic();
             result, error := run(p);

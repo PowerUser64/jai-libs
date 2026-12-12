@@ -27,11 +27,14 @@ os_pipe :: () -> read_end: Fd, write_end: Fd, error: string {
     #if OS == .LINUX {
         if c_pipe2(*fds, O_CLOEXEC) != 0 return INVALID_FD, INVALID_FD, tprint("can't make a pipe: %", os_error_text());
     } else {
+        signals: Sigset;
+        hold_signals(*signals);
         take_lock(*starting_or_piping);
         made := c_pipe(*fds) == 0;
         reason := ifx made then "" else os_error_text();
         if made for fds c_fcntl(it, F_SETFD, cast(s32) FD_CLOEXEC);
         give_lock(*starting_or_piping);
+        c_pthread_sigmask(SIG_SETMASK, *signals, null);
         if !made return INVALID_FD, INVALID_FD, tprint("can't make a pipe: %", reason);
     }
     read_end, read_error := above_standard(fds[0]);
@@ -112,15 +115,17 @@ os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Wri
     item := Poll_Fd.{fd = fd, events = POLLOUT};
     was_ready := false;
     // A pipe end of this program's own doesn't block. This program's stdout isn't its own to set, and a write there lasts until somebody has
-    // read. So it's only written to when there's room, and no more than there's sure to be room for.
-    at_most := ifx stop then room_when_ready(fd, count) else count;
+    // read. So it's only written to when there's room, and no more than there's sure to be room for, however little is left to write.
+    at_once := ifx stop then room_when_ready(fd) else 0;
     while done < count {
-        if at_most < count {
+        next := count - done;
+        if at_once > 0 {
+            next = min(next, at_once);
             if stop.* return .STOPPED, "";
             item.revents = 0;
             if c_poll(*item, 1, POLL_TICK_MS) <= 0 continue;
         }
-        n := c_write(fd, data + done, cast(u64) min(count - done, at_most));
+        n := c_write(fd, data + done, cast(u64) next);
         if n >= 0 { done += n; was_ready = false; continue; }
         code := errno();
         if code == EINTR continue;
@@ -134,18 +139,18 @@ os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Wri
     return .ALL, "";
 }
 
-// How much can be written to a handle that blocks, without waiting, once poll says that it's ready: `count` if it never waits for a
-// reader, or if it doesn't block. (Someone else who writes to the same pipe just then can still take the room.)
-room_when_ready :: (fd: Fd, count: int) -> int {
+// For a handle where a write waits for somebody to read: how much can be written without waiting, once poll says that it's ready. 0 for any other,
+// and for one that doesn't block. (Someone else who writes to the same pipe just then can still take the room.)
+room_when_ready :: (fd: Fd) -> int {
     flags := c_fcntl(fd, F_GETFL);
-    if flags < 0 || (flags & O_NONBLOCK) return count;
+    if flags < 0 || (flags & O_NONBLOCK) return 0;
     info: POSIX.stat_t;
-    if POSIX.fstat(fd, *info) != 0 return count;
+    if POSIX.fstat(fd, *info) != 0 return 0;
     kind := info.st_mode & S_IFMT;
-    if kind == S_IFIFO || kind == S_IFSOCK return min(count, PIPE_ROOM);
+    if kind == S_IFIFO || kind == S_IFSOCK return PIPE_ROOM;
     // A terminal that has been stopped with Ctrl-S. On macOS poll can't be asked about one.
-    #if OS == .LINUX { if c_isatty(fd) == 1 return min(count, 256); }
-    return count;
+    #if OS == .LINUX { if c_isatty(fd) == 1 return 256; }
+    return 0;
 }
 
 // Unblocks a thread in os_read_stoppable: nothing to do here, since those wake up by themselves.
@@ -353,9 +358,16 @@ os_spawn :: (program: string, argv: [] string, environment: [] string, use_envir
     signals: Sigset;
     if group begin_starting(*signals);
     path := temp_c_string(program);
-    #if OS != .LINUX take_lock(*starting_or_piping);
+    #if OS != .LINUX {
+        signals_before: Sigset;
+        hold_signals(*signals_before);
+        take_lock(*starting_or_piping);
+    }
     code := c_posix_spawn(*pid, path, *actions, *attributes, c_argv.data, envp);
-    #if OS != .LINUX give_lock(*starting_or_piping);
+    #if OS != .LINUX {
+        give_lock(*starting_or_piping);
+        c_pthread_sigmask(SIG_SETMASK, *signals_before, null);
+    }
     if group {
         if code == 0 && group.id == 0 {
             group.id = pid;
@@ -584,11 +596,17 @@ passing_on: s32;    // how many handlers are looking at the list
 set_up_in: s32;     // the process that the handlers and the list are for: a process forked from it has copies of both, and none of its jobs
 starting_or_piping: s32;    // a lock, where a pipe's ends can't be made so that no new process gets them
 
-begin_starting :: (saved: *Sigset) {
+// This thread takes none of the signals that are passed on, until its mask is as `saved` again. Also while it holds starting_or_piping: the
+// handler waits for whoever is starting something, and that one could be waiting for the lock.
+hold_signals :: (saved: *Sigset) {
     held: Sigset;
     c_sigemptyset(*held);
     for FORWARDED c_sigaddset(*held, it);
     c_pthread_sigmask(SIG_BLOCK, *held, saved);
+}
+
+begin_starting :: (saved: *Sigset) {
+    hold_signals(saved);
     while true {
         atomic_add(*starting, 1);
         if compare_and_swap(*ending, 0, 0) break;

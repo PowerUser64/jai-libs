@@ -77,7 +77,7 @@ Libraries written in Jai, in [libs/](libs/):
 | [font](libs/font/) | 🟢 | ✅ | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | ✅ | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
 | [realtime](libs/realtime/) | 🟢 | ✅ | Lock-free building blocks for audio threads |
-| [shell](libs/shell/) | 🟡 | ❔ | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
+| [shell](libs/shell/) | 🟡 | ⚠️ | Running programs: commands, pipes, redirection, timeouts and jobs, and text commands such as grep and sort |
 | [testkit](libs/testkit/) | 🟡 | ⚠️ | Shared test helpers |
 | [uniform](libs/uniform/) | 🟢 | ⚠️ | Regular expressions in linear time, from rluba/uniform, a port of RE2 |
 

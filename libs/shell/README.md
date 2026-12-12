@@ -52,9 +52,10 @@ compile-checked there.
 The process layer runs against a real child process on every platform, including `CreateProcessW`, command-line quoting,
 `.cmd` files and PATHEXT on Windows. See [Differences between platforms](#differences-between-platforms).
 
-**The official Jai compiler:** tried once, on linux-x64 (round 11, 2026-12-12). All of the module type-checked, both examples compiled and
-linked, and eight tests that start only `/bin/sh` passed. They aren't the ones here: these didn't compile there, for a form in their helper
-that has been changed since. The module needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io`
+**The official Jai compiler:** tried on linux-x64, last in round 13 (2026-12-12), in a state from before the changes to jobs, forks and threads.
+All of the module type-checked, and both examples compiled and linked. 53 tests passed: 45 of those here, and eight others that start only
+`/bin/sh`. Two didn't end, as they read the stdin of whoever started them. They no longer do, which hasn't been tried there. About half of the
+tests haven't run there, most of them because they start other programs or signal processes. The module needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io`
 (`interrupts.jai`). The tests need a module with the procedures of Jacket's `Extensions/Testing`.
 
 ## Getting it
@@ -196,6 +197,9 @@ temporary storage.
 `c.stdin = from_file(path) | from_text(text) | NULL_DEVICE`. `c.stdout = to_file(path) | append_to(path) |
 NULL_DEVICE | TO_STDERR`. `c.stderr = to_file(..) | append_to(..) | NULL_DEVICE | TO_STDOUT (2>&1) | INHERIT | CAPTURE`.
 
+A first stage with no `stdin` reads this program's own, as in a shell, whether it's a program or a Jai stage. If that's open and nobody ever
+writes to it, as it can be when a build or another tool started this program, the stage waits for ever. Give it `NULL_DEVICE` if there's nothing to read.
+
 A child's stderr is this program's stderr, as in a shell, with nothing in between: colours stay on, and whatever it
 leaves running goes on writing there. Use `c.stderr = CAPTURE` for a command you're probing: nothing is shown,
 `result.stderr` has all of it (free with `free_result`), and error messages carry its end. A capture is read to its end,
@@ -275,7 +279,8 @@ on Windows. A plain `run` has no need and stays in this program's group.
 - **How exact:** it's acted on within 10 ms or so. On Windows it can be 50 ms more if all processes have ended and something
   they left behind holds a pipe, and 200 ms if that goes on writing: whether a pipe has a writer can't be told there, only whether
   data still comes.
-- A timeout also bounds Jai stages blocked on a pipe, or on this program's stdin or stdout. They're given 1 s more, as after a kill. A stage busy in its own procedure can't
+- A timeout also ends a Jai stage that waits for a pipe, or for this program's stdin or stdout, however much or little it still has to write.
+  It's given 1 s more, as after a kill. (If another process writes to the same stdout at that moment, it can still be held up.) A stage busy in its own procedure can't
   be stopped from outside and is waited for.
 
 ### Pipelines and Jai stages
@@ -361,8 +366,9 @@ Each one runs with no arguments and cleans up after itself.
   leaking into other children.
 - **Failures** (`tests/failures.jai`): `/dev/full`, a folder as input, few descriptors (set in the test's own child), standard
   handles closed at the start, NULs, timeouts, descriptors given back, `exit_on_error`, `trace`, `die`, `prompt`, colours and
-  signals, named pipes, and what's only catching up after a timeout. The tests were checked with 133 mutations of the library on Linux, of which seven
-  survive. Three change nothing but speed at most: the child's signal mask, which was empty already, how `tail` clamps, and looking at a
+  signals, named pipes, and what's only catching up after a timeout. Before the last changes, the tests were checked with 133 mutations of the library on Linux, of which seven
+  survive, and those changes with 29 of their own, of which one does: a signal handler that has a job's number in its hands just as the job is
+  collected. Of the seven, three change nothing but speed at most: the child's signal mask, which was empty already, how `tail` clamps, and looking at a
   long line again. One matters only on macOS (SIGPIPE on a named pipe). The others need a moment that no test can choose: `errno` lost
   under `-interp` just after an interrupted read, a process that ends by itself while it's being killed, and a kill in the instant between
   someone's coming to a named pipe and the start of its program.

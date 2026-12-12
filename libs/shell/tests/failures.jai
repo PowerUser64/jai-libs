@@ -568,12 +568,14 @@ an_error_outlives_the_callers_temporary_storage :: (t: *Test) {
 
 a_timeout_ends_a_stage_that_nobody_reads :: (t: *Test) {
     child := build_child(t);
-    said := inside(tprint("%/said", scratch(t)));
+    dir := scratch(t);
     // The second program has the first one's stdout, and doesn't read it.
-    began := current_time_monotonic();
-    _, error := run(cmd(child, "stage-to-my-stdout", said) | cmd(child, "sleep", "8000"));
-    expect_equal(error, "");
-    expect_equal(read_text(said), "TIMED_OUT in time");
+    for string.["endless", "a word"] {
+        said := inside(tprint("%/said%", dir, it_index));
+        _, error := run(cmd(child, "stage-to-my-stdout", said, it) | cmd(child, "sleep", "5000"));
+        expect_equal(error, "");
+        expect_equal(read_text(said), "TIMED_OUT in time", it);
+    }
 } @test @timeout(60)
 
 writing_nothing_is_not_the_end :: (t: *Test) {
@@ -624,6 +626,9 @@ utf_8_and_utf_16 :: (t: *Test) {
     free(text);
     #if OS == .WINDOWS {
         fails_with(to_pipeline(cmd(child, "args", "\xFF")), "isn't valid UTF-8");
+        p := to_pipeline(sort());
+        p.stdin = from_file("\xFF");
+        fails_with(p, "isn't valid UTF-8");
         // 20,000 characters of three bytes each are within what Windows allows.
         long := talloc_string(60_000);
         for 0..19_999 memcpy(long.data + it * 3, "日".data, 3);
