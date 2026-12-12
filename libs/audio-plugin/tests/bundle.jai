@@ -340,6 +340,13 @@ what_keeps_a_bundle_from_being_signed :: (t: *Test) {
 } @test
 
 #if OS != .WINDOWS {
+    // Also what it prints is given back: this test fails if a call leaves memory behind.
+    whether_a_program_succeeds :: (t: *Test) {
+        expect(succeeds("sh", "-c", "echo out; echo err >&2"));
+        expect(!succeeds("sh", "-c", "echo out; echo err >&2; exit 1"));
+        expect(!succeeds("sh", "-c", "kill -9 $$"));
+    } @test
+
     two_names_of_one_file :: (t: *Test) {
         dir := scratch(t);
         a, b, c := tprint("%/a", dir), tprint("%/b", dir), tprint("%/c", dir);
@@ -366,8 +373,7 @@ what_keeps_a_bundle_from_being_signed :: (t: *Test) {
         one := tprint("%/one", dir);
         write_entire_file(inside(one), broken);
         expect(codesign_finds_signature(one), "codesign shows no signature of a changed program");
-        result := run_command("codesign", "--verify", one, capture_and_return_output = true,, temp);
-        expect(result.exit_code != 0, "the changed program's signature holds");
+        expect(!succeeds("codesign", "--verify", one), "the changed program's signature holds");
 
         check :: (dir: string, n: int, place: Place, signed: string, broken: string) {
             bundle := tprint("%/%/Gain.clap", dir, n);

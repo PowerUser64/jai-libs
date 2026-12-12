@@ -551,12 +551,14 @@ stop_counting_sizes :: () -> int {
     return frame_changes;
 }
 
-frame_observer: *void;
-frame_changes: int;
-frame_changed :: (self: *void, _cmd: *void, notification: *void) #c_call { frame_changes += 1; }
-
 // Closes the editor's window; the view, which the window held, is freed, and frees its editor.
 close :: (editor: *Au_Editor) {
     if editor.window { send(editor.view, "removeFromSuperview"); send(editor.window, "close"); send(editor.window, "release"); }
     editor.* = .{};
 }
+
+#scope_file
+
+frame_observer: *void;
+frame_changes: int;
+frame_changed :: (self: *void, _cmd: *void, notification: *void) #c_call { frame_changes += 1; }

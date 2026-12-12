@@ -1,15 +1,71 @@
+# Tests sherpa-onnx on every platform, with real models. It's _binding.yml with the models added: a change to that file would start
+# every library's workflow.
+#
+# Windows steps use pwsh: under bash, `link` is Git's /usr/bin/link.exe, which comes before MSVC's on PATH.
 name: sherpa-onnx
 on:
   push:
     branches: [trunk, "ci/ort-windows"]
-    paths: ["bindings/sherpa-onnx/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/sherpa-onnx/**", "libs/testkit/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/sherpa-onnx/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/sherpa-onnx/**", "libs/testkit/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  binding:
-    uses: ./.github/workflows/_binding.yml
-    with: {lib: sherpa-onnx}
+  plan:
+    uses: ./.github/workflows/_platforms.yml
+
+  test:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    env:
+      ARCHIVES: bindings/sherpa-onnx/lib/${{ matrix.plat }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore a built archive
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.ARCHIVES }}
+          # Covers the committed archive and the checksums too, so publishing can never leave an older archive in use.
+          key: sherpa-onnx-${{ matrix.os }}-${{ hashFiles('bindings/sherpa-onnx/tools/**', format('bindings/sherpa-onnx/lib/{0}/**', matrix.plat), 'tools/**') }}
+      - uses: ./.github/actions/setup
+      # int8 models can give other text on other processors, so a difference has to be tied to one. What probably matters is VNNI.
+      - name: Print the processor
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux)   lscpu | grep -i 'model name\|^flags' | sed 's/^Flags:.*\(avx[^ ]*vnni[^ ]*\).*/with \1/; s/^Flags:.*/no x64 VNNI/' ;;
+            macOS)   sysctl -n machdep.cpu.brand_string ;;
+            Windows) powershell -NoProfile -Command "(Get-CimInstance Win32_Processor).Name" ;;
+          esac
+      - name: Provide the archive
+        id: provide
+        run: jaic build.jai -interp -- libs sherpa-onnx
+      # Saved now rather than at the end, so that a failing test doesn't mean building it all again.
+      - name: Save the built archive
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.ARCHIVES }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - uses: ./.github/sherpa-models
+      - uses: ./.github/sherpa-models
+        with: {keywords: "true"}
+      - name: Run the examples
+        run: jaic build.jai -interp -- examples sherpa-onnx
+      # Runs whether or not an example failed, so one run shows both.
+      - name: Run the tests
+        if: ${{ !cancelled() && steps.provide.outcome == 'success' }}
+        env: {JAI_LIBS_REQUIRE_TEST_MODELS: 1}   # a test whose model isn't there fails, rather than skips
+        run: jaic build.jai -interp -- test sherpa-onnx

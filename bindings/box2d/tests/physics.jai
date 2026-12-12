@@ -370,7 +370,7 @@ pre_solve_can_cancel_contacts :: (t: *Test) {
     for 1..120 step(world, 1.0 / 60);
     expect(state.calls > 0);
     expect(state.same_context);
-    expect(position(ghost).y < -1, tprint("the ghost is at %", position(ghost)));
+    if !assert_that(position(ghost).y, less_than(-1)) print("the ghost is at %\n", position(ghost));
     expect_near(position(solid).y, 1, 0.01);
 
     clear_pre_solve(world);
@@ -401,7 +401,7 @@ custom_filter_decides_pairs :: (t: *Test) {
     });
     for 1..120 step(world, 1.0 / 60);
     expect(pass.asked > 0);
-    expect(position(a).y < -1, tprint("a is at %", position(a)));
+    if !assert_that(position(a).y, less_than(-1)) print("a is at %\n", position(a));
     expect_near(position(b).y, 1, 0.01);
 } @test
 

@@ -105,7 +105,7 @@ cross_correlation_finds_the_delay :: (t: *Test) {
         expect_equal(d.samples, lag);
         expect_close(d.fractional, cast(float64) lag, .{ absolute = 0.05 }, tprint("lag %", lag));
         // Correlation over the overlap against both whole energies: a little under 1 by what was cut off.
-        expect(d.correlation > 0.95 && d.correlation <= 1 + 1.0e-12, tprint("lag %: correlation %", lag, d.correlation));
+        if !assert_that(d.correlation, greater_than(0.95)) || !assert_that(d.correlation, at_most(cast(float64) 1 + 1.0e-12)) print("lag %: correlation %\n", lag, d.correlation);
     }
 
     silent: [100] float64;
@@ -131,14 +131,45 @@ a_fraction_of_a_sample :: (t: *Test) {
 snr_of_a_known_error :: (t: *Test) {
     reference := NewArray(1000, float64,, temp);
     got := NewArray(1000, float64,, temp);
+    noise: float64 = 0.01;  // not a literal in the ifx, which is a float32 on the official compiler
     for 0..999 {
         reference[it] = ifx it % 2 then 1.0 else -1.0;
-        got[it] = reference[it] + (ifx it % 3 then 0.01 else -0.01);
+        got[it] = reference[it] + (ifx it % 3 then noise else -noise);
     }
     // Signal energy 1000, noise energy 1000 * 1e-4: 40 dB.
     expect_close(signal_snr_db(got, reference), 40, .{ absolute = 1.0e-9 });
     expect_equal(signal_snr_db(reference, reference), FLOAT64_INFINITY);
     expect_equal(signal_snr_db(float32.[1], float32.[0]), -FLOAT64_INFINITY);
+} @test
+
+// By its bits: a comparison that's wrong with a NaN can't say so.
+is_a_nan :: (x: float64) -> bool { return float_census(float64.[x]).nans == 1; }
+
+no_level: float64;
+
+a_nan_in_a_signal_shows_in_every_measurement :: (t: *Test) {
+    nan := no_level / no_level;
+    clean := tone(1000, 1000, 0.5);
+    for at: s64.[0, 500, 999] {
+        bad := tone(1000, 1000, 0.5);
+        bad[at] = nan;
+        expect(is_a_nan(signal_rms(bad)), "rms");
+        expect(is_a_nan(signal_rms_db(bad)), "rms in dB");
+        expect(is_a_nan(signal_peak(bad)), "peak");
+        expect(is_a_nan(signal_peak_db(bad)), "peak in dB");
+        expect(is_a_nan(signal_dc_offset(bad)), "offset");
+        expect(is_a_nan(signal_zero_crossing_frequency(bad, RATE)), "zero crossings");
+        frequency, amplitude := signal_dominant_frequency(bad, RATE);
+        expect(is_a_nan(frequency) && is_a_nan(amplitude), "dominant frequency");
+        expect(is_a_nan(signal_snr_db(bad, clean)), "snr of a bad signal");
+        expect(is_a_nan(signal_snr_db(clean, bad)), "snr against a bad reference");
+        for swapped: 0..1 {
+            d := ifx swapped then signal_delay(bad, clean, 4) else signal_delay(clean, bad, 4);
+            expect(is_a_nan(d.fractional) && is_a_nan(d.correlation), "delay");
+        }
+    }
+    expect(is_a_nan(level_db(nan)), "level");
+    expect(is_a_nan(signal_peak(float32.[0.5, cast(float32) nan, 0.25])), "a float32's peak");
 } @test
 
 floats_are_classed_by_their_bits :: (t: *Test) {

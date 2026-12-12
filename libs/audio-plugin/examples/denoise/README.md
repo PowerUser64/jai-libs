@@ -1,22 +1,40 @@
-# Denoise: RNNoise as a plugin
+# Denoise
 
-[denoise.jai](denoise.jai) is a noise suppressor for voice, [RNNoise](../../../../bindings/rnnoise/README.md) 0.2 through `bindings/rnnoise`, built as a CLAP, VST3 and (on macOS) Audio Unit plugin with this library. Each channel of the stereo input gets its own denoiser. One parameter, **Mix** (0 to 100 %, default 100), blends the denoised signal with the input, which is delayed to line up with it.
+An audio plugin that takes noise out of a voice, with [RNNoise](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/rnnoise) 0.2, as CLAP, VST3 and, on macOS, Audio Unit. It's an example of [audio-plugin](../../README.md), in one file, [denoise.jai](denoise.jai).
 
-- **Latency:** 1440 samples (30 ms) at 48 kHz, `RNNOISE_STREAM_LATENCY`, reported through the core's `latency` procedure, so hosts compensate. RNNoise itself accounts for 960 of them (it looks a frame ahead); the rest is one 10 ms frame of buffering, which lets the plugin take blocks of any size.
-- **48 kHz only.** RNNoise has no other rate. At any other rate the plugin passes its input through unchanged and reports no latency. To use it at 44.1 kHz, resample around it, as `bindings/rnnoise/examples/resample` does with bindings/soxr.
-- **Real time:** nothing is allocated on the audio thread; the denoisers are made in `activate`.
-- It's a speech model: music, tones and other steady sounds are mostly removed as noise.
+It's made for speech: **music and steady tones are mostly removed as noise.**
 
-From `libs/audio-plugin`:
+| Parameter | Range | What it does |
+|---|---|---|
+| Mix | 0 to 100%, at first 100% | How much of the cleaned sound is heard. The rest is the input, in time with it |
+
+## Build
+
+From `libs/audio-plugin`, in a clone of [jai-libs](https://github.com/PowerUser64/jai-libs), with Jacket and a linker:
 
 ```sh
-jaic examples/denoise/build.jai -import_dir ..        # writes Denoise.clap, Denoise.vst3, Denoise.component on macOS
-(cd examples/denoise && jacket test)                  # through the test host, in every format
-jaic examples/denoise/tools/validate.jai -interp      # clap-validator, pluginval and Steinberg's validator, once fetched
+jaic ../../build.jai -interp -- libs rnnoise         # once: downloads the compiled RNNoise
+jaic examples/denoise/build.jai -import_dir ..       # Denoise.clap, Denoise.vst3, and Denoise.component on macOS
 ```
 
-It needs bindings/rnnoise's archive for the platform in `bindings/rnnoise/lib/`: from the repository's root, `jaic build.jai -interp -- libs rnnoise`. On Linux the plugin is linked with `--exclude-libs,ALL`, so RNNoise's symbols stay private to it. The AU is `aufx vw9c Jail`.
+## Good to know
 
-**Tests** ([tests/denoise.jai](tests/denoise.jai)): in every format, the reported latency is 1440 at 48 kHz and 0 at 44.1 kHz, at Mix 100 % each channel's output is bindings/rnnoise's own streaming `denoise` on the same input, sample for sample (and that binding's tests check RNNoise against upstream's `rnnoise_demo` bit for bit), and at 44.1 kHz it's the input. Through CLAP only: blocks of 480 and of mixed sizes as well as 512, the input exactly 1440 samples late at Mix 0 %, and silence staying silent at Mix 0 %. CI runs them with clap-validator, pluginval and Steinberg's validator in [audio-plugin-denoise.yml](../../../../.github/workflows/audio-plugin-denoise.yml), plus `auval` on macOS.
+- **It works only at 48 kHz,** as RNNoise does. At any other rate it passes the sound through unchanged, and reports no latency. To use it at 44.1 kHz, convert around it, as [this example](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/rnnoise/examples/resample) does.
+- **Latency:** 1440 samples (30 ms) at 48 kHz, which it reports, so hosts with delay compensation line it up. RNNoise needs 960 of them, and the rest lets the plugin take blocks of any size.
+- **Stereo:** each channel is cleaned by itself.
+- **Audio thread:** nothing is allocated there.
 
-**License:** this example is MIT. A build also contains RNNoise and its built-in model, BSD-3-Clause, and the editor's Noto Sans, SIL OFL 1.1. [NOTICE](NOTICE) has the details, and the build writes both license texts into `Denoise-licenses/` beside the plugin; they must go with a distributed build.
+## Testing
+
+The tests load the built plugin as a host does. The sound must be RNNoise's, sample for sample, the latency as reported, and the sound unchanged at 44.1 kHz. CI also runs clap-validator, pluginval, Steinberg's validator, and `auval` on macOS.
+
+| Command, from `libs/audio-plugin` | What it does |
+|---|---|
+| `(cd examples/denoise && jacket test)` | Runs the tests |
+| `jaic examples/denoise/tools/validate.jai -interp` | Runs the validators. Get them first, with the scripts in `libs/audio-plugin/tools/` that its messages name |
+
+On Linux the plugin is linked with `--exclude-libs,ALL`, so that RNNoise's names stay inside it. The Audio Unit is `aufx vw9c Jail`.
+
+## License
+
+This example is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE). A build also contains RNNoise and its model, under the BSD-3-Clause license, and the font Noto Sans, under the SIL Open Font License 1.1. **If you give a build to others, give them `Denoise-licenses/` too,** which the build writes beside the plugin. [NOTICE](NOTICE) has the details.

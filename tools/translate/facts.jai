@@ -81,18 +81,33 @@ gather_facts :: (facts: *Facts, programs: [] Program, targets: [] Target, import
         needed := program.only_for.count == 0;
         for program.only_for { f := find_file(facts, it); if !f || !f.systems needed = true; }
         if !needed continue;
-        compiled := 0;
-        loaded: [..] *File_Facts;
-        // This system first. A program that fails here is left at that: it wouldn't tell enough about the others, and Jacket 0.45.0 can end the whole process when it compiles
-        // such a one for another system (two libraries that read files in a `#run` behind an `#if`).
-        host_failed := false;
-        for targets if it.os == OS {
-            if gather_from(facts, program, it, import_path, *loaded) compiled |= system_of(it.os);
-            else host_failed = true;
-        }
-        if !host_failed for targets if it.os != OS && gather_from(facts, program, it, import_path, *loaded) compiled |= system_of(it.os);
-        for loaded it.known |= compiled;
+        one: Gathering;
+        one.facts, one.program, one.import_path = facts, program, import_path;
+        compiled := compile_for_each(targets, *one, (target: Target, one: *Gathering) -> bool {
+            return gather_from(one.facts, one.program, target, one.import_path, *one.loaded);
+        });
+        for one.loaded it.known |= compiled;
     }
+}
+
+Gathering :: struct {
+    facts: *Facts;
+    program: Program;
+    import_path: [] string;
+    loaded: [..] *File_Facts;
+}
+
+// Returns the systems for which `compile` succeeded. This system comes first, and a program that fails here is left at that: it wouldn't tell enough about the others, and
+// Jacket 0.45.0 can end the whole process when it compiles such a one for another system (two libraries that read files in a `#run` behind an `#if`).
+compile_for_each :: (targets: [] Target, data: *$T, compile: (target: Target, data: *T) -> bool) -> systems: int {
+    compiled := 0;
+    host_failed := false;
+    for targets if it.os == OS {
+        if compile(it, data) compiled |= system_of(it.os);
+        else host_failed = true;
+    }
+    if !host_failed for targets if it.os != OS && compile(it, data) compiled |= system_of(it.os);
+    return compiled;
 }
 
 PROGRAMS_FOLDER :: #run normalized_path(tprint("%.build/programs", #filepath));

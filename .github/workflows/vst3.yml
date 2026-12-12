@@ -43,4 +43,4 @@ jobs:
       - name: Check the reference against this platform's C compiler
         if: ${{ !cancelled() }}
         working-directory: bindings/vst3
-        run: jaic tools/check_abi.jai -interp
+        run: jaic tools/check_abi.jai -exe .build/check_abi.exe && ./.build/check_abi.exe

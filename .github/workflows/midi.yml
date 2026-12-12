@@ -1,13 +1,13 @@
 # libs/midi: pure Jai, so like dsp it tests directly rather than through _binding.yml.
 # A push to ci/midi runs Linux only unless its commit message holds [all platforms], as _binding.yml does.
-# examples/audio_plugin_events imports libs/audio-plugin, so changes to that library's events run this too.
+# examples/audio_plugin_events imports libs/audio-plugin, which imports libs/dsp, so changes to their modules run this too.
 name: midi
 on:
   push:
     branches: [trunk, "ci/midi"]
-    paths: ["libs/midi/**", "libs/audio-plugin/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
+    paths: ["libs/midi/**", "libs/testkit/**", "libs/audio-plugin/*.jai", "libs/dsp/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/midi/**", "libs/audio-plugin/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
+    paths: ["libs/midi/**", "libs/testkit/**", "libs/audio-plugin/*.jai", "libs/dsp/*.jai", ".github/workflows/midi.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

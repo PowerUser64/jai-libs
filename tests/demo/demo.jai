@@ -29,11 +29,11 @@
 //
 // Build and run it from the repo root with `jaic build.jai -interp -- demo`. It writes to out/ beside the program
 // (tests/demo/out/), and runs from any folder. To include speech, pass the models folder, or set SHERPA_ONNX_MODELS to
-// it (`tools/fetch_model.jai` in bindings/sherpa-onnx downloads them):
+// it (`tools/fetch_model.jai` in bindings/sherpa-onnx downloads them, under the names `offline` and `voice`):
 //     tests/demo/demo.bin bindings/sherpa-onnx/models
 // whisper also needs its model, in bindings/whisper/models or WHISPER_MODELS (`tools/fetch_model.jai` there). Without
-// them that part is skipped, and the last lines say so. CI doesn't fetch the voice, whose license isn't stated, so it
-// skips it there; sherpa-onnx's and whisper's inference run in CI in the integration test.
+// them that part is skipped, and the last lines say so. With JAI_LIBS_REQUIRE_MODELS set, as in the integration workflow, it
+// fails instead.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -63,6 +63,7 @@ Midi   :: #import "midi";
 Testkit :: #import "testkit";
 #import "ffmpeg"; // imported plainly: `for frame: audio_frames(*media)` needs it
 #load "../loudness_match.jai";
+#load "../number_checks.jai";
 
 RATE :: 48000;
 FPS  :: 25;
@@ -117,6 +118,7 @@ check :: (ok: bool, format: string, args: ..Any) {
 }
 
 skip :: (what: string) {
+    if environment_variable("JAI_LIBS_REQUIRE_MODELS") fail("%, and JAI_LIBS_REQUIRE_MODELS is set", what);
     print("skip         %\n", what);
     array_add(*skips, copy_string(what));
 }
@@ -202,18 +204,18 @@ add_narration :: (song: [] float32) -> [] float32 {
     check(mixed.count == music.count && music.count >= song.count, "the mix has % samples, % without the speech, and the melody %", mixed.count, music.count, song.count);
     lag := Testkit.signal_delay(array_view(song, 0, RATE), array_view(music, 0, RATE), 20);
     // SoLoud gives the melody back one sample late.
-    check(lag.correlation > 0.99 && abs(lag.samples) <= 1, "the music in the mix isn't the melody: correlation % at % samples", lag.correlation, lag.samples);
+    check(is_above(lag.correlation, 0.99) && abs(lag.samples) <= 1, "the music in the mix isn't the melody: correlation % at % samples", lag.correlation, lag.samples);
     added := NewArray(mixed.count, float32);
     defer array_free(added);
     for * added it.* = mixed[it_index] - music[it_index];
     length := cast(int) (NARRATION_SECONDS * RATE);
     match := loudness_match(added, length, NARRATION_EIGHTHS);
     after: float32;
-    for length + RATE / 20..added.count - 1 after = max(after, abs(added[it]));
+    for length + RATE / 20..added.count - 1 after = Testkit.max_or_nan(after, abs(added[it]));
     peak := Testkit.signal_peak(added);
     print("soloud       mixed % samples offline; the speech adds up to %, as loud in each eighth as it should be (cosine %)\n", mixed.count, peak, match);
-    check(peak > 0.1 && match > 0.995, "the speech is not in the mix: it adds up to %, and matches the narration by %", peak, match);
-    check(after < 0.001, "the speech goes on too long: % after it should have ended", after);
+    check(is_above(peak, 0.1) && is_above(match, 0.995), "the speech is not in the mix: it adds up to %, and matches the narration by %", peak, match);
+    check(is_below(after, 0.001), "the speech goes on too long: % after it should have ended", after);
     return mixed;
 }
 
@@ -364,11 +366,11 @@ catalog :: (path: string, mp4_digest: string, opus_digest: string, frames: int) 
     NAMES :: string.["A4", "C5", "E5", "A5", "G5", "E5", "D5", "E5"];
     rows, rows_error := Sqlite.query_all(db, Row, "select name, hz, seconds from notes order by position");
     check(!rows_error.code && rows.count == NAMES.count, "the catalog holds % notes, not %", rows.count, NAMES.count);
-    for rows check(it.name == NAMES[it_index] && abs(it.hz - key_hz(MELODY_KEYS[it_index])) < 0.01 && abs(it.seconds - MELODY_BEATS[it_index] * 0.35) < 1.0e-6,
+    for rows check(it.name == NAMES[it_index] && is_below(abs(it.hz - key_hz(MELODY_KEYS[it_index])), 0.01) && is_below(abs(it.seconds - MELODY_BEATS[it_index] * 0.35), 1.0e-6),
                    "the catalog's note % is %, % Hz, % s", it_index, it.name, it.hz, it.seconds);
     summary, query_error := Sqlite.query_row(db, Summary, "select count(*) as notes, sum(seconds) as seconds, (select name from notes order by hz desc limit 1) as highest from notes");
     if query_error.code fail("catalog query: %", query_error.message);
-    check(summary.notes == 8 && abs(summary.seconds - 3.5) < 1.0e-6 && summary.highest == "A5", "the catalog has % notes, % s long, the highest %", summary.notes, summary.seconds, summary.highest);
+    check(summary.notes == 8 && is_below(abs(summary.seconds - 3.5), 1.0e-6) && summary.highest == "A5", "the catalog has % notes, % s long, the highest %", summary.notes, summary.seconds, summary.highest);
     files, files_error := Sqlite.query_value(db, string, "select group_concat(path || ' ' || blake3 || ' ' || video_frames, ', ') from (select * from files order by path)");
     check(!files_error.code && files == tprint("song.mp4 % %, song.opus % 0", mp4_digest, frames, opus_digest), "the catalog's files are %", files);
     print("sqlite       % notes, % s long, highest note %, and both digests, all read back\n", summary.notes, formatFloat(summary.seconds, trailing_width = 2, zero_removal = .NO), summary.highest);
@@ -378,7 +380,7 @@ key_hz :: (key: int) -> float64 { return 440 * pow(2.0, (key - 69) / 12.0); }
 
 // Only with models: speak a sentence, then recognize what was spoken.
 speak_and_listen :: (folder: string) {
-    voice := tprint("%/vits-piper-en_US-amy-low", folder);
+    voice := tprint("%/vits-piper-en_US-kristin-medium", folder);
     ears  := tprint("%/sherpa-onnx-zipformer-small-en-2023-06-26", folder);
     if !file_exists(voice) || !file_exists(ears) {
         skip(tprint("sherpa-onnx's voice and recognizer: no models in %, so no sentence is spoken or transcribed", folder));
@@ -387,6 +389,11 @@ speak_and_listen :: (folder: string) {
     SENTENCE :: "the quick brown fox jumps over the lazy dog";
     tts_config, tts_config_error := Sherpa.tts_config_from_folder(voice);
     if tts_config_error fail("voice: %", tts_config_error);
+    // The words it says, as phonemes: sherpa-onnx's tests have them too. And no randomness, so that it's heard the same each
+    // time; the C API takes 0 for "the default".
+    tts_config.model.vits.lexicon = tprint("%bindings/sherpa-onnx/tests/lexicon.txt", REPO);
+    tts_config.model.vits.noise_scale = 1.0e-20;
+    tts_config.model.vits.noise_scale_w = 1.0e-20;
     tts, tts_error := Sherpa.open_tts(tts_config);
     if tts_error fail("voice: %", tts_error);
     defer Sherpa.close(*tts);
@@ -430,7 +437,7 @@ write_score :: (path: string) {
     for back.tracks[0].events if it.kind == .MIDI {
         seconds := Midi.ticks_to_seconds(map, cast(float64) it.tick);
         if Midi.is_note_on(it.message) {
-            check(notes < MELODY_KEYS.count && it.message.key == MELODY_KEYS[notes] && it.tick == beat * 480 && abs(seconds - beat * 0.35) < 1.0e-4,
+            check(notes < MELODY_KEYS.count && it.message.key == MELODY_KEYS[notes] && it.tick == beat * 480 && is_below(abs(seconds - beat * 0.35), 1.0e-4),
                   "%'s note % is key % at tick %, % s", path, notes, it.message.key, it.tick, seconds);
             beat += MELODY_BEATS[notes];
             notes += 1;
@@ -450,8 +457,8 @@ normalize_loudness :: (song: [] float32) {
     gain := cast(float32) pow(10.0, (LOUDNESS_TARGET - before.integrated) / 20);
     for * song it.* *= gain;
     after, after_error := Loudness.measure_loudness(song, channels = 1, sample_rate = RATE);
-    check(after_error.kind == .NONE && abs(after.integrated - LOUDNESS_TARGET) <= 0.05, "the mix measures % LUFS, not %", after.integrated, LOUDNESS_TARGET);
-    check(after.sample_peak <= 1, "setting the loudness would clip: peak %", after.sample_peak);
+    check(after_error.kind == .NONE && is_at_most(abs(after.integrated - LOUDNESS_TARGET), 0.05), "the mix measures % LUFS, not %", after.integrated, LOUDNESS_TARGET);
+    check(is_at_most(after.sample_peak, 1), "setting the loudness would clip: peak %", after.sample_peak);
     print("ebur128      the mix was % LUFS; now % LUFS, peak % dBFS\n", formatFloat(before.integrated, trailing_width = 1), formatFloat(after.integrated, trailing_width = 1), formatFloat(20 * log(after.sample_peak) / log(10.0), trailing_width = 1));
 }
 
@@ -463,8 +470,8 @@ check_wav :: (path: string, song: [] float32) {
     if error.kind != .NONE fail("miniaudio cannot read %: %", path, Audio.error_text(error));
     check(decoded.frames == song.count && decoded.channels == 1 && decoded.sample_rate == RATE, "miniaudio read % frames of % channels at %", decoded.frames, decoded.channels, decoded.sample_rate);
     worst: float64;
-    for decoded.samples worst = max(worst, abs(it - song[it_index]));
-    check(worst <= 2.0 / 32768, "the WAV differs from the mix by %", worst);
+    for decoded.samples worst = Testkit.max_or_nan(worst, abs(it - song[it_index]));
+    check(is_at_most(worst, 2.0 / 32768), "the WAV differs from the mix by %", worst);
     print("miniaudio    % read % back: % frames, within % of 16 bits\n", Audio.miniaudio_version(), path, decoded.frames, formatFloat(worst * 32768, trailing_width = 2));
 }
 
@@ -500,8 +507,8 @@ preview :: (song: [] float32) {
     elapsed := seconds_since_init() - started;
     Audio.stop(*device);
     // The device keeps time, so a second of audio can't go in much less than a second.
-    check(p.position >= RATE && elapsed >= 0.9, "the null device played % samples in % s", p.position, elapsed);
-    check(memcmp(p.played.data, song.data, size_of(type_of(p.played))) == 0 && Testkit.signal_peak(p.played) > 0.05, "the null device wasn't given the mix's first second");
+    check(p.position >= RATE && is_at_least(elapsed, 0.9), "the null device played % samples in % s", p.position, elapsed);
+    check(memcmp(p.played.data, song.data, size_of(type_of(p.played))) == 0 && is_above(Testkit.signal_peak(p.played), 0.05), "the null device wasn't given the mix's first second");
     print("miniaudio    played the first second on \"%\" in % s\n", device.playback_name, formatFloat(elapsed, trailing_width = 2));
 }
 
@@ -591,7 +598,7 @@ waveform_contrast :: (path: string, song: [] float32) -> mean: float64, worst: f
         here := brightness(luma, array_view(song, n * PER_FRAME, PER_FRAME)) - ground;
         sum += here;
         other += brightness(luma, array_view(song, (n + 3) * PER_FRAME, PER_FRAME)) - ground;
-        worst = min(worst, here);
+        worst = Testkit.min_or_nan(worst, here);
         n += 1;
     }
     if !n fail("% has no video frames", path);
@@ -624,7 +631,7 @@ cd_copy :: (song: [] float32, path: string) {
     // All of it, rounded to the nearest whole sample at the new rate.
     check(!error && cd.count == (song.count * CD_RATE + RATE / 2) / RATE, "soxr made % samples from %: %", cd.count, song.count, error);
     summary, loudness_error := Loudness.measure_loudness(cd, channels = 1, sample_rate = CD_RATE);
-    check(loudness_error.kind == .NONE && abs(summary.integrated - LOUDNESS_TARGET) <= 0.1, "the 44.1 kHz copy measures % LUFS, not %", summary.integrated, LOUDNESS_TARGET);
+    check(loudness_error.kind == .NONE && is_at_most(abs(summary.integrated - LOUDNESS_TARGET), 0.1), "the 44.1 kHz copy measures % LUFS, not %", summary.integrated, LOUDNESS_TARGET);
     write_error := Sherpa.write_wave(path, cd, CD_RATE);
     if write_error fail("cannot write %: %", path, write_error);
     decoded, read_error := Audio.decode_audio_file(path);
@@ -637,7 +644,7 @@ cd_copy :: (song: [] float32, path: string) {
     }
     difference := 10 * log(off / total) / log(10.0);
     print("soxr         % resampled the mix to 44.1 kHz, still % LUFS, and within % dB of it sample for sample: %\n", Soxr.soxr_version(), formatFloat(summary.integrated, trailing_width = 2), formatFloat(difference, trailing_width = 1), path);
-    check(total > 0 && difference < -50, "the 44.1 kHz copy isn't the mix: they differ by % dB", difference);
+    check(is_above(total, 0) && is_below(difference, -50), "the 44.1 kHz copy isn't the mix: they differ by % dB", difference);
 }
 
 // Only with whisper's model: whisper transcribes what sherpa-onnx's voice said, at its 16 kHz (by soxr if need be).
@@ -761,14 +768,14 @@ main :: () {
     melody := compose(envelope);
     defer array_free(melody);
     peak: float32;
-    for melody peak = max(peak, abs(it));
+    for melody peak = Testkit.max_or_nan(peak, abs(it));
     print("faust        % rendered % samples, peak %\n", Faust.faust_version(), melody.count, peak);
-    check(peak >= 0.2, "the melody is silent");
+    check(is_at_least(peak, 0.2), "the melody is silent");
     start := 0;
     for MELODY {
         count := cast(int) (it.beats * SECONDS_PER_BEAT * RATE);
         hz := Testkit.signal_dominant_frequency(array_view(melody, start, count), RATE);
-        check(abs(hz - key_hz(MELODY_KEYS[it_index])) < 0.5, "note % plays at % Hz, not %", it_index, hz, key_hz(MELODY_KEYS[it_index]));
+        check(is_below(abs(hz - key_hz(MELODY_KEYS[it_index])), 0.5), "note % plays at % Hz, not %", it_index, hz, key_hz(MELODY_KEYS[it_index]));
         start += count;
     }
     write_score(mid_path);
@@ -798,15 +805,15 @@ main :: () {
     check(abs(decoded.audio_samples_seen - expected) <= 2048, "decoded % audio samples, expected about %", decoded.audio_samples_seen, expected);
     contrast := title_contrast(mp4_path);
     print("font         % drew the title; in the decoded video it is % levels brighter than behind it\n", Font.font_version(), formatFloat(contrast, trailing_width = 0));
-    check(contrast >= 100, "the title is lost in the video: only % levels brighter", contrast);
+    check(is_at_least(contrast, 100), "the title is lost in the video: only % levels brighter", contrast);
     mean, worst, elsewhere := waveform_contrast(mp4_path, song);
     print("ffmpeg       the waveform is % levels brighter than the rest of the decoded picture, and at least % in every frame; % where a later moment's would be\n",
           formatFloat(mean, trailing_width = 1), formatFloat(worst, trailing_width = 1), formatFloat(elsewhere, trailing_width = 1));
-    check(mean > 90 && worst > 40 && elsewhere < 30, "the waveform isn't in the video, where the mix puts it");
+    check(is_above(mean, 90) && is_above(worst, 40) && is_below(elsewhere, 30), "the waveform isn't in the video, where the mix puts it");
 
     likeness, backwards := compare_by_sound(song, mp4_path);
     print("chromaprint  % the MP4 sounds % alike to the mix, and % alike to it played backwards\n", Print.chromaprint_version(), likeness, backwards);
-    check(likeness >= 0.8 && backwards < likeness, "the encoded audio no longer sounds like the mix");
+    check(is_at_least(likeness, 0.8) && is_below(backwards, likeness), "the encoded audio no longer sounds like the mix");
 
     opus_error := Opus.write_ogg_opus(opus_path, song, RATE, 1);
     if opus_error.kind fail("cannot write %: %", opus_path, Opus.error_text(opus_error));
@@ -816,7 +823,7 @@ main :: () {
     lag := Testkit.signal_delay(song, heard, 40);
     level := Testkit.signal_rms(heard) / Testkit.signal_rms(song);
     print("opus         % wrote %; FFmpeg decodes it to the mix (correlation %, % samples late, level %)\n", Opus.opus_version(), opus_path, formatFloat(lag.correlation, trailing_width = 4), lag.samples, formatFloat(level, trailing_width = 3));
-    check(heard.count == song.count && lag.samples == 0 && lag.correlation > 0.95 && abs(level - 1) < 0.1, "the Opus file isn't the mix: % samples, % late, correlation %, level %", heard.count, lag.samples, lag.correlation, level);
+    check(heard.count == song.count && lag.samples == 0 && is_above(lag.correlation, 0.95) && is_below(abs(level - 1), 0.1), "the Opus file isn't the mix: % samples, % late, correlation %, level %", heard.count, lag.samples, lag.correlation, level);
     // Ogg Opus keeps the exact length (RFC 7845), to the millisecond; the MP4 holds whole video frames.
     song_ms := song.count * 1000 / RATE;
     opus_ms := tag(opus_path, song);

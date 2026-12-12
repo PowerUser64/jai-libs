@@ -1,0 +1,1 @@
+The certificate and key are for tests/submodule/download.jai and tests/build/check.py: a server on 127.0.0.1 that nothing should trust. The key is public, so never trust the certificate. It's valid until 2126.

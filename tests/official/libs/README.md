@@ -10,9 +10,10 @@ run, and whether each of its tests passes. It needs no network and no Jacket.
 | `midi` | Pure Jai: no C, so a failure is the language or the standard library |
 | `ebur128` | A small C binding with enums, macros over `for`, and polymorphic procedures with `#modify` |
 | `blake3` | The smallest C binding |
+| `sqlite` | One large C file, and an ORM that does most of its work while compiling: type info and notes into code, filters from syntax trees, a JSON reader and writer |
 | `audio-plugin` | Plugins for audio programs: shared libraries, exported data, calls from C on any thread. With it `dsp`, `font`, `clap`, `vst3` and `lv2` |
 
-It ran on the official compiler in rounds 6, 7 and 8 (below). What has changed since has run on Jacket only. **The plugin stage is new: it has never run there.**
+The first four ran on the official compiler in rounds 6, 7 and 8 (below). sqlite hasn't run there yet. The plugin stage ran there in round 11, from the kit of ci/round-11. What has changed since has run on Jacket only.
 
 ## Put the kit together
 
@@ -25,8 +26,9 @@ The same commit gives the same files. What isn't in the repository is downloaded
 `licenses/NOTICE.txt` says where each part comes from and under which terms.
 
 The kit's one compiled file is `archives/sherpa-onnx-linux-x64.tar.gz`, the static archive this project publishes, with at most one byte changed (below): building
-sherpa-onnx and ONNX Runtime there isn't practical. `ebur128` and `blake3` are built on the spot from upstream's C files with the
-compiler's own `BuildCpp` module, which needs a C compiler. BLAKE3 is built without its SIMD versions.
+sherpa-onnx and ONNX Runtime there isn't practical. `ebur128`, `blake3` and `sqlite` are built on the spot from upstream's C files with the
+compiler's own `BuildCpp` module, which needs a C compiler. BLAKE3 is built without its SIMD versions, and SQLite without the vec1 extension, so nothing
+here searches vectors.
 
 `assemble.sh` leaves out the questions that have been answered, and clears the executable-stack mark in sherpa-onnx's archive if the published one has
 it: that changes one byte, which it checks, and `archives/FROM.txt` says so. The probes that go with it come from `../assemble_round.sh`.
@@ -80,6 +82,7 @@ compiled from a place under `.out/` where the kit has made it.
 | `module x without link.jai's compile-time checks` | (sherpa-onnx) The same with `c/link.jai`, which runs code while compiling, replaced by one `#library` line. |
 | `x/c: it can be imported without ...` | After a raw module failed: the first copy that compiles, without its layout checks, without `c/link.jai`'s compile-time checks, or without both. The later steps use that copy. |
 | `example` | It didn't compile, didn't link, or didn't run: the line says which. For linking, it names undefined symbols. If an archive doesn't link, `csrc/crt_extras.c` is added to the staged copy, with what a C compiler's own link supplies (`__dso_handle`, `atexit`, `__popcountdi2`), and the later steps use that. |
+| `step` | (the ORM) That small program didn't compile, didn't run, or found something wrong, which it says. |
 | `tests/file.jai` | The file didn't compile. |
 | `tests/file.jai: test` | That test failed: the place and the first failed check, or how its process ended. |
 
@@ -110,6 +113,18 @@ If `build_plugin` fails, the last step uses bundles put together from the librar
   asks for a `main`, and loads only in a program that lets others see its own. The kit's programs do, as that compiler links with `-export-dynamic`, and pluginval doesn't. So the lines `needs no main` look for it.
 - which names besides the exported ones other libraries can see. The official Runtime_Support marks `__jai_runtime_init` and `__jai_runtime_fini` for export. If all of a library's procedures could be seen, a host written in Jai could lend its own to the plugin.
 - whether the list of what to export, `--version-script`, reaches lld as it's written. Other linker arguments do, in public code.
+
+**sqlite** is four modules, each with a heading of its own, in the order in which they build on each other:
+
+1. `sqlite`: the archive, the raw module, the binding, its examples and tests.
+2. `sqlite/orm/json`: the ORM's JSON code, with its tests. It needs no database.
+3. `sqlite/orm`: first the whole module, then 15 programs in `steps/sqlite_orm/`, from the simplest on, then the ORM's own example and tests. Steps 1 to 5 use no filter and no
+   JSON, 6 is a `@json` member, 7 to 14 are filters and what else reads syntax trees, and 15 is a value written into raw SQL. The `query_holes` programs compare every case of those with the output Jacket gives. If
+   the whole module doesn't type-check, the steps show how much of it works. If `#code` can't be read there, steps 1 to 6 still pass.
+4. `sqlite/vector`: only whether it type-checks.
+
+Left out are the tests that expect a compile error with Jacket's wording, those that need vec1, and the two files only Jacket can compile: `json/tests/compare.jai`, which runs beside Jacket's own
+JSON module, and `tests/raw_module_by_path.jai`.
 
 ## The generator stage
 

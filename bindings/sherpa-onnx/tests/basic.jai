@@ -4,6 +4,7 @@
 #import "Math";
 #import "String";
 #import "Extensions/Testing";
+#import "testkit";
 #import "sherpa-onnx";
 
 reports_the_pinned_versions :: (t: *Test) {
@@ -59,7 +60,7 @@ reads_a_handmade_wav :: (t: *Test) {
     require(error == "");
     expect_equal(wave.sample_rate, 8000);
     require(wave.samples.count == samples.count);
-    for samples expect(abs(wave.samples[it_index] - cast(float32) it / 32768) < 0.00001);
+    for samples assert_that(abs(wave.samples[it_index] - cast(float32) it / 32768), less_than(0.00001));
 } @test
 
 writes_the_standard_format :: (t: *Test) {
@@ -94,8 +95,8 @@ wav_round_trip_through_a_file :: (t: *Test) {
     expect_equal(wave.sample_rate, rate);
     require(wave.samples.count == tone.count);
     worst: float32;
-    for tone worst = max(worst, abs(wave.samples[it_index] - it));
-    expect(worst < 2.0 / 32768, tprint("worst sample error %", worst));
+    for tone worst = max_or_nan(worst, abs(wave.samples[it_index] - it));
+    if !assert_that(worst, less_than(2.0 / 32768)) print("worst sample error %\n", worst);
 } @test
 
 close_is_safe_after_close :: (t: *Test) {
@@ -136,8 +137,8 @@ multi_channel_round_trip :: (t: *Test) {
     expect_equal(wave.sample_rate, 22050);
     require(wave.channels.count == 2);
     require(wave.channels[1].count == 4);
-    for left expect(abs(wave.channels[0][it_index] - it) < 0.001);
-    for right expect(abs(wave.channels[1][it_index] - it) < 0.001);
+    for left assert_that(abs(wave.channels[0][it_index] - it), less_than(0.001));
+    for right assert_that(abs(wave.channels[1][it_index] - it), less_than(0.001));
 
     too_short := float32.[0.25];
     channels[1] = too_short;
@@ -205,16 +206,24 @@ folder_finds_a_transducer :: (t: *Test) {
     config, error := offline_config_from_folder(dir);
     expect_equal(error, "");
     m := config.model_config;
-    expect_equal(m.transducer.encoder, tprint("%/encoder-1.int8.onnx", dir));
+    expect_equal(m.transducer.encoder, tprint("%/encoder-1.onnx", dir));
     expect_equal(m.transducer.decoder, tprint("%/decoder-1.onnx", dir)); // only the plain one exists
-    expect_equal(m.transducer.joiner, tprint("%/joiner-1.int8.onnx", dir));
+    expect_equal(m.transducer.joiner, tprint("%/joiner-1.onnx", dir));
     expect_equal(m.tokens, tprint("%/tokens.txt", dir));
 
-    plain := offline_config_from_folder(dir, prefer_int8 = false);
-    expect_equal(plain.model_config.transducer.encoder, tprint("%/encoder-1.onnx", dir));
+    quantized := offline_config_from_folder(dir, prefer_int8 = true);
+    expect_equal(quantized.model_config.transducer.encoder, tprint("%/encoder-1.int8.onnx", dir));
+    expect_equal(quantized.model_config.transducer.decoder, tprint("%/decoder-1.onnx", dir)); // only the plain one exists
 
     online := online_config_from_folder(tprint("%/", dir)); // a trailing slash is fine
+    expect_equal(online.model_config.transducer.joiner, tprint("%/joiner-1.onnx", dir));
+    online = online_config_from_folder(dir, prefer_int8 = true);
     expect_equal(online.model_config.transducer.joiner, tprint("%/joiner-1.int8.onnx", dir));
+
+    spotter := keyword_config_from_folder(dir);
+    expect_equal(spotter.model_config.transducer.encoder, tprint("%/encoder-1.onnx", dir));
+    spotter = keyword_config_from_folder(dir, prefer_int8 = true);
+    expect_equal(spotter.model_config.transducer.encoder, tprint("%/encoder-1.int8.onnx", dir));
 } @test
 
 folder_finds_other_kinds :: (t: *Test) {
@@ -262,6 +271,12 @@ folder_finds_other_kinds :: (t: *Test) {
     expect_equal(e.model.vits.model, tprint("%/en_US-amy-low.onnx", piper));
     expect_equal(e.model.vits.lexicon, tprint("%/lexicon-en-us.txt", piper));
     expect(contains(e.rule_fsts, "rule.fst") && contains(e.rule_fsts, ",") && contains(e.rule_fsts, "date.fst"));
+
+    both := named(base, "vits-piper-both", "voice.onnx", "voice.int8.onnx", "tokens.txt");
+    voice := tts_config_from_folder(both);
+    expect_equal(voice.model.vits.model, tprint("%/voice.onnx", both));
+    voice = tts_config_from_folder(both, prefer_int8 = true);
+    expect_equal(voice.model.vits.model, tprint("%/voice.int8.onnx", both));
 
     kokoro := named(base, "kokoro-en", "model.onnx", "voices.bin", "tokens.txt");
     e, tts_error = tts_config_from_folder(kokoro);
@@ -384,8 +399,8 @@ resampling_keeps_the_pitch :: (t: *Test) {
     expect(abs(crossings - 440) <= 2, tprint("% cycles in a second", crossings));
 
     peak: float32;
-    for out peak = max(peak, abs(it));
-    expect(abs(peak - 0.5) < 0.05, tprint("peak %", peak));
+    for out peak = max_or_nan(peak, abs(it));
+    if !assert_that(abs(peak - 0.5), less_than(0.05)) print("peak %\n", peak);
 
     bad, bad_error := open_resampler(0, 8000);
     expect(bad_error.count > 0);
@@ -430,7 +445,11 @@ speaker_manager_with_made_up_embeddings :: (t: *Test) {
     require(matches.count == 2);
     expect_equal(matches[0].name, "alice");
     expect_equal(matches[1].name, "bob");
-    expect(abs(matches[0].score - 0.8) < 0.01, tprint("score %", matches[0].score));
+    if !assert_that(abs(matches[0].score - 0.8), less_than(0.01)) print("score %\n", matches[0].score);
+
+    // Its cosine with alice is 0.8, and that's what the threshold is compared with.
+    expect(verify_speaker(m, "alice", between, 0.75));
+    expect(!verify_speaker(m, "alice", between, 0.85));
 
     samples: [2][] float32;
     samples[0] = alice;

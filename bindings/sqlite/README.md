@@ -95,6 +95,19 @@ Three promises hold everywhere:
 - **Raw SQL is always available.** `Orm_Database` is a `Sqlite_Db`, so `exec`, `prepare` and `query_all` work on it, and every SQL string the ORM runs can be seen with `to_sql`, `filter_sql` and `create_table_sql`.
 - **Errors are values.** Everything that can fail returns a `Sqlite_Error` last, with a message naming the table, column and SQL where they apply, as in `users.nick: the value is NULL, but the member is not Orm_Nullable`. No row found is not an error: `find` returns `found`.
 
+### Known problems
+
+In the published version, 3.54.1-1, and here. Fixes are written and not merged yet:
+
+- **An update can leave a row that can't be read any more:** `it.small += 10` on a `u8` of 250 stores 260, and every later `select` that reads that row fails. `select id from t where small not between 0 and 255` finds such rows.
+- **A `u64` of 2^63 or more** is compared and written as the negative number with its bits. So a filter can match the wrong rows, and `delete_by_id(db, T, big)` can delete the row with the id -1.
+- **A rebuild of a table** by `plan_schema` and `apply_plan` drops `AUTOINCREMENT`. The table then gives the ids of deleted rows to new ones.
+- **A whole `@json` column that holds one value** is its JSON text in an order, `length`, `sum`, `min`, `max` and the like. So 10 comes before 9, a text is two characters longer for its quotes, and `delete_where(db, T, #code length(it.name) > 4)` deletes "abc" too.
+- **A `float32` column** can get a number from `it.ratio = 0.1` in `update_where` and `upsert` that no `float32` is. `it.ratio == x` doesn't find that row then.
+- **`any_of()` of an empty list,** joined to another condition, adds nothing: `q & any_of(..none)` gives every row of `q`. That's here only. In the published version it's an SQL error.
+
+SQLite itself and the [binding's own API](#the-bindings-api) don't have these.
+
 ### Connections
 
 | | |
@@ -157,7 +170,7 @@ SQL :: #run create_table_sql(User);  // The text, for logs and migration files.
 | `@flatten` | struct member | Its members become `member_field` columns. `using` flattens without the prefix |
 | `@as_text` | enum member | Store the name rather than the number. Renaming a value is then a data migration |
 | `@as_blob` | `[N] int or float` member | A little-endian blob with a length check |
-| `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it |
+| `@json` | member | JSON text with a `json_valid` check. Filters can reach inside it. See [JSON columns](#json-columns) |
 | `@u64_bits` | `u64` member | Accept storing the bit pattern. Without it, a `u64` is a compile error, since SQL would see 2^64-1 as -1 |
 | `@renamed_from(old)` | member | Tells the planner this is a rename. Renames are never guessed |
 | `@vector(N,cos)`, `@vector(N,l2)` | `[N] float32` member | Stored in a vec1 table of its own and searchable with `nearest_models`: see [Vector members](#vector-members). Add `,none` for an index of `none`. Works inside `using` and `@flatten` structs |
@@ -183,6 +196,116 @@ Member types:
 | A struct with `SQL_TYPE`, `sql_encode` and `sql_decode` | as it says | Your own codec. Anything it allocates is yours to free |
 
 Anything else, such as pointers, `Any` or `[..] T`, is a compile error naming the member, unless it has `@json` or `@ignore`.
+
+### JSON columns
+
+A `@json` member is stored as JSON text in one column, with an `@json(...)` note of its own on any member inside it:
+
+```jai
+Mode  :: enum u8 { LIGHT; DARK; }
+Prefs :: struct @json(rename_all=camelCase) {
+    font_size: int = 12;                // "fontSize"
+    mode: Mode;                         // "DARK"
+    theme: string = "plain"; @json(default,alias=skin)
+    tags: [] string;         @json(skip_serializing_if=empty)
+    cache: string;           @json(skip)
+}
+
+Profile :: struct @table(profiles) {
+    id:     s64;                 @primary_key
+    prefs:  Prefs;               @json
+    backup: Orm_Nullable(Prefs); @json
+    sizes:  [] int;              @json
+}
+```
+
+It stores structs, with everything in them, fixed arrays, `[] T`, `[..] T`, strings, integers, `float32`, `float64`, `bool`, enums by name, `enum_flags` by number, and a `#type,distinct` as its base. A `using` member is an object under its own name, and an `Orm_Nullable` inside the JSON is an object with `value` and `has_value`. A [`Table(string, T)`](#tables-in-json) is an object, and an [`Orm_Json`](#json-of-any-shape) is any JSON. Pointers, procedures, `Any`, `Type`, unions, tables with other keys, 128-bit integers and `Apollo_Time` stop the build, with the member's name.
+
+| Note | On | Meaning |
+|---|---|---|
+| `@json(rename=x)` | member | Its key. Quote a name with a comma or a space: `rename="a, b"` |
+| `@json(alias=x)` | member | One more key to read it from. Repeatable |
+| `@json(default)` | member, struct | May be missing, and then keeps its initializer. Without it, a missing key is an error, so give it to a member you add to a struct that's already stored |
+| `@json(skip)`, `skip_serializing`, `skip_deserializing` | member | Left out both ways, when writing, or when reading |
+| `@json(skip_serializing_if=empty)`, `=zero`, `=null` | member | Left out when it's an empty string, array or table, a zero, or an `Orm_Json` that is null, and reads back as that. A filter sees NULL |
+| `@json(as_number)` | enum member, or array or table of them | Stored as the number |
+| `@json(rename_all=rule)` | enum member, or array or table of them | The case of the enum's names: `DARK_MODE` as `dark-mode` with `kebab-case`. If two get the same name, the build stops. The rules are those below |
+| `@json(flatten)` | struct member | Its members go into the object around it |
+| `@json(rename_all=rule)` | struct | `camelCase`, `snake_case`, `kebab-case`, `PascalCase`, `SCREAMING_SNAKE_CASE`, `SCREAMING-KEBAB-CASE`, `lowercase` or `UPPERCASE` |
+| `@json(deny_unknown_fields)` | struct | An unknown key is an error. Otherwise it's passed over |
+| `@json(transparent)` | struct with one member | Stored as that member, without an object. So it has no other option, and its member none about a key |
+
+Options combine with commas. An option that isn't in the table, or that is for another kind of member, stops the build. `@json` on the column itself takes none.
+
+- **What can't be read is an error** that names the place: `profiles.prefs: the JSON could not be read as a Prefs: prefs.fontSize: expected an integer, not a string (at byte 12)`. Reading is strict: no comments, trailing commas or bad UTF-8, no key of the struct twice, and at most 256 levels. Keys the struct doesn't have are passed over, repeated or not, unless it's `deny_unknown_fields`.
+- **Every finite float comes back to the bit,** except that `skip_serializing_if=zero` leaves out -0 too, which reads back as 0. NaN is stored as `null`, and `null` reads as NaN where a float belongs. JSON has no infinity, so storing one is an error.
+- **In a filter, a value inside the JSON is compared as it's stored there:** an enum by the name its note gives it, and an `Orm_Id` by its key. A column that is one number, text, bool or enum, such as `count: u8; @json`, is compared by that value. A larger one can't be compared whole.
+- **A `u64` inside JSON keeps all its values, but SQLite has no integers of 2^63 or more,** so a filter that could find the wrong rows doesn't compile: a `u64` parameter or list, a literal or a constant of 2^63 or more, two `u64` with each other, counting with one, as in `it.prefs.size + 1` or `it.prefs.size & 2`, and `enum_flags` with a value of 2^63. Compare with an `s64`, as in `it.prefs.size > cast(s64) size`, which is right whatever is stored.
+- **`update_where` and the `set` of an `upsert` store a whole `@json` column as JSON,** from a value in your code or another `@json` column of the same type. To change a part of it in place, use `sql("json_set(...)")`.
+- **What's in a union,** which only a `skip` member can be, is neither copied with the row nor freed.
+- **Bytes in a string that aren't UTF-8** are stored as U+FFFD, since JSON can't hold them. Use a `[] u8` column for those.
+
+### JSON of any shape
+
+An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`.
+
+```jai
+Event :: struct @table(events) {
+    id:   s64;      @primary_key
+    data: Orm_Json; @json
+}
+
+event := find(db, Event, 1);
+defer free_row(*event);                             // Frees everything in it.
+name := json_find(*event.data, "user.name");        // Null if it isn't there.
+if name print("%\n", name.text);
+json_put(*event.data, "user.city", "London");
+update(db, event);
+
+rows := select(db, Event, #code it.data.user.city == "London" && it.data.tags[0] != null);
+```
+
+It's a struct to look at and change: `kind` (`.NULL`, `.BOOL`, `.NUMBER`, `.STRING`, `.ARRAY` or `.OBJECT`), `boolean`, `text` (a string, or a number's digits), and `items`, an array's items or an object's members, each with its `key`. So `for event.data.items print("% ", it.key);` lists the keys. These do the rest:
+
+| Example | What it does |
+|---|---|
+| `data, problem := parse_json("{\"tries\": 2}");` | JSON text as a value. `problem` is "", or says what's wrong and where |
+| `data := make_json(prefs);` | Anything a `@json` member can be as a value: a string, a number, a struct |
+| `text := json_to_string(data);` | Its JSON text, in temporary storage |
+| `item := json_find(*data, "windows[2].title");` | A pointer to what's there, to read or change, or null. Quote a key with anything but letters, digits and underscores, as JSON does: `"\"my key\".size"` |
+| `tries, problem := json_as(item.*, int);` | A value as a type of your own, by the rules and notes above |
+| `problem := json_put(*data, "user.city", "London");` | Puts anything `make_json` takes, or an `Orm_Json`, there, and frees what was. Makes the objects on the way. An index one past the end adds to an array |
+| `was_there := json_drop(*data, "user.city");` | Takes a member or an item out, and frees it |
+
+- **It's owned like the rest of a row.** `free_row(*event)` frees what's in it, and in an `each` it's borrowed. What `parse_json`, `make_json` and `json_as` return is yours: `free_row(*data)` frees that too, or write `parse_json(text,, temp)`. `json_put` copies what it's given, and allocates where the value is. If you change the members yourself, what you put there has to come from the same allocator as the rest.
+- **What was stored stays as it was:** the order of the keys, the same key twice, and the digits of every number, so `1.50` stays `1.50` and an integer of any length is kept. `json_find` and filters take the first of two members with the same key. Only spaces and the way a string is escaped can change.
+- **In a filter, write the path as if it were a struct,** with brackets for an item or a key that isn't a name: `it.data.tags[0]`, `it.data["my key"]`. The key or index has to be written there. What's found has no type, so it's compared as it's stored, and 5 isn't equal to `"5"`. It compares with numbers, text and bools, as SQLite has them: `true` is 1 and `false` is 0, so `it.data.on == true` also finds the number 1. An array or an object is its text, so `[1,2]` is equal to the string `"[1,2]"`. Any text is greater than any number, so `it.data.size > 5` finds every string there too: add `it.data.size < ""` to leave them out. `== null` is for a JSON null and for nothing there at all. A `u64` can't be compared, as above, and an integer of 2^63 or more that is stored there counts as the nearest float, so don't use `&` or `%` where there may be one.
+
+### Tables in JSON
+
+A `Table(string, T)` from the `Hash_Table` module is an object with its keys, for any `T` that could be a `@json` member, another table too:
+
+```jai
+#import "Hash_Table";
+
+Service :: struct @table(services) {
+    id:     s64;                @primary_key
+    limits: Table(string, int); @json
+}
+
+service := find(db, Service, 1);
+defer free_row(*service);                                // Frees the table, its keys and its values.
+table_set(*service.limits, copy_string("memory"), 512);  // `free_row` will free the key, so it needs one of its own.
+update(db, service);
+
+rows := select(db, Service, #code it.limits["cpu"] > 3);
+```
+
+- **The keys are stored in the order of their bytes,** so the same content is always the same text. Jacket's own JSON module writes them in the order they happen to have in memory, which depends on the table's size and what went in first. A row that it wrote reads the same, but its text may change the next time it's stored. Reading and filters don't depend on the order.
+- **A key has to be UTF-8,** or the row isn't stored: JSON has no form for other bytes, and two such keys would become one.
+- **Of two members with the same key, the last one counts** when a row is read. A filter finds the first. A table is stored with each key once, so only JSON from elsewhere can have two.
+- **`table_remove` doesn't free the key or the value it takes out,** and `table_set` on a key that's there doesn't free the old value, or the key you gave it. That's how the module works, so free those yourself where they're strings or hold any.
+- **A table made by hand** is freed with the module's `deinit`, or with `free_row` if its keys and values are all allocated.
 
 ### Reading and writing
 
@@ -241,7 +364,7 @@ stored, err = upsert(db, tally, #code it.word, set = #code it.n += 1);
 | `it.org == user.org`, `it.org == 7` | An `Orm_Id` compares with the same `Orm_Id`, or an integer |
 | `it.created`, `it.stamps.created` | A member through `using` |
 | `it.home.city` | `"home_city"`, through `@flatten` |
-| `it.prefs.font_size > 10` | `("prefs" ->> '$.font_size' > 10)`, through `@json` |
+| `it.prefs.font_size > 10`, `it.sizes[0] == 1`, `it.limits["cpu"] > 3` | `("prefs" ->> '$.font_size' > 10)`, through `@json`, by the key its notes give it. An index or a key in brackets has to be written there. An enum in there compares by name |
 | `like(a, b)`, `glob(a, b)` | `LIKE`, `GLOB` |
 | `in(it.age, ages)`, `not_in(...)` | One bound JSON array, so any length works, and an empty one is false |
 | `between(x, a, b)` | `BETWEEN` |
@@ -509,7 +632,7 @@ err = check_schema(db, SCHEMA);                           // An error unless the
 
 A rebuild follows SQLite's twelve-step procedure, and `foreign_keys = OFF` comes **before** `BEGIN`, since it does nothing inside a transaction and dropping the old table would otherwise cascade away every child row. The tests show both ways of losing them, and the way that doesn't. Indexes and triggers come back, views keep working, `foreign_key_check` runs before the commit, and foreign keys are restored even on failure. A conversion that can't succeed, like NULLs into `NOT NULL` or text into a `STRICT` blob, fails with the data as it was. It refuses to run inside an open transaction.
 
-The planner doesn't notice a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints. A trigger that uses a dropped column makes the rebuild fail safely, and you'd rewrite it by hand.
+The planner doesn't notice a table removed from your models, leaves alone indexes it doesn't know, and doesn't compare `CHECK` constraints, but for one that [it made itself by mistake](#breaking-changes). A trigger that uses a dropped column makes the rebuild fail safely, and you'd rewrite it by hand.
 
 ### Limits
 
@@ -535,7 +658,32 @@ There are no outside users yet, but code from before these should know:
 - **`every_row(T) | x` is every row, and `every_row(T) & x` is `x`.** Both used to fail as SQL.
 - **An `Orm_Partial` can filter on columns it doesn't hold.** That used to stop the build. A column the table doesn't have still does.
 - **`insert_id` won't compile for a key the database makes** with `@db_default`, unless it's a rowid. It used to return an empty key.
-- **`Orm_Col` has a new member, `as_text`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
+- **`@json` uses the ORM's own JSON code,** not Jacket's `Extensions/Json`. For the types and options above, what that stored still reads, and new text is the same. These no longer compile inside a `@json` member, and unless it says otherwise, rows that hold them have to be rewritten by a program that still can read them:
+  - `Json_Value`. Use an [`Orm_Json`](#json-of-any-shape), which reads what was stored and writes the same text. So only the program has to change, not the rows.
+  - A `Table` with keys that aren't strings. `Table(string, T)` works as before, but with its [keys in order](#tables-in-json).
+  - `@json(with=...)`, which is how `Time` and `Uuid` values went in as text. Store a `string`, or the struct itself.
+  - Pointers, `Variant`, `Json_Maybe`, and `tag`, `content`, `untagged` and `tags`. `skip_serializing_if=null` is only for an `Orm_Json`.
+  - Options that did nothing: any on the column itself, `as_number` and `rename_all` on a member that isn't an enum, `default=5`, any other option beside `transparent` or about the key of its member, and `@ignore`, which didn't keep a member out of the JSON. Write `@json(skip)`.
+  - `skip_serializing_if` on a member whose initializer isn't empty or zero.
+- **`update_where` and the `set` of an `upsert` used to store the plain value in a `@json` column.** A text such as `5`, `true` or `null` went in without its quotes, a `bool` as 0 or 1, and an enum as its number. Other text failed the column's check. A row like that can't be read, but for the enum's. To put them right, with the column's name for `c`:
+  - text: `update t set c = json_quote(c) where json_type(c) <> 'text'`. Only a text that was itself a JSON string, quotes and all, can't be told from a good one.
+  - bool: `update t set c = iif(c ->> '$', 'true', 'false') where json_type(c) = 'integer'`.
+  - enum: the number reads, but filters look for the name. Read those rows and `update` them.
+- **Filters on values inside JSON that could find the wrong rows no longer compile,** such as one with a `u64` parameter. A `delete_where` like that may have deleted too much: a `u64` of 2^63 or more was bound as a negative number. What was deleted can't be told from what is left.
+- **A comparison of a whole `@json` column used to compare its text,** so `==` with a text or an enum never matched, and `!=` always did, in a `delete_where` too. It compares the value now, and one with a struct or an array doesn't compile. In a dynamic filter it's an error, for which there is `sql_condition`.
+- **`rename_all` that gives two values of an enum one name stops the build,** as `lowercase` does with `Dark` and `DARK`. It stored that name for both, and read the first for either. Rows that had the second can't be told from the others. To go on, use another rule or `as_number`, after changing what is stored: `update t set c = json_set(c, '$.mode', 'DARK') where id in (...)`.
+- **`coalesce`, `min` and `max` of an enum stored by its name** compare with the name. They compared with the number, so `coalesce(it.mode, a) == b` never matched, and an `update_where` that set such a column to one stored a number as text, which can't be read.
+- **A `[N] T` column with `@json` had a check for the size of a blob,** so that inserts failed unless the text happened to be as long. A table made then still has it. Nothing changes it by itself, but `plan_schema` and `check_schema` see it now. Let the planner make the table again, which keeps its rows, the rows of other tables that point at it, its indexes, triggers and views:
+
+  ```jai
+  plan, err := plan_schema(db, SCHEMA);                // REBUILD, for each such table.
+  defer free_plan(*plan);
+  if !err.kind err = apply_plan(db, plan, allow = .REBUILD);
+  ```
+
+  Look at the plan first, as it may have other steps, and commit `plan_as_sql(plan)` as a migration if you use those. Don't drop the old table by hand: foreign keys are on, and rows that point at it with `on_delete(cascade)` go with it.
+- **Storing infinity through `@json` is an error.** It used to store `null`, and then the row couldn't be read.
+- **`Orm_Col` has new members, `as_text` and `as_json`,** and `Orm_Expr` a new one, `problem`. Code writing them as positional struct literals needs updating.
 
 ### What it costs
 
@@ -552,7 +700,7 @@ Measured on Linux x64 with release v0.44.0, best of 3, 8 members per model and 7
 | Raw SQL, 200 models | 0.21 s | 5.48 MB |
 | ORM, 200 models | 2.78 s | 9.83 MB |
 
-A program using `@json` also compiles `Extensions/Json`, which only happens if a model has that note. Running, with 500,000 rows of 8 columns and an optimized build (`-o`): `each` takes 143 ms against `row_as` at 158 ms, with its checks. In an unoptimized build it's 340 ms against 649 ms. `insert_many` was within 2% of hand-written binds when optimized, and 31% slower unoptimized. 200,000 lookups took 43 ms through the cache and 330 ms without.
+The JSON code is part of the ORM, and only compiles for the types a model marks `@json`. With 50 such models, a debug build takes 0.3 s and the program is 5.4 MB. Running, with 500,000 rows of 8 columns and an optimized build (`-o`): `each` takes 143 ms against `row_as` at 158 ms, with its checks. In an unoptimized build it's 340 ms against 649 ms. `insert_many` was within 2% of hand-written binds when optimized, and 31% slower unoptimized. 200,000 lookups took 43 ms through the cache and 330 ms without.
 
 ### Vector members
 
@@ -836,7 +984,9 @@ sum := query_value(db, int, "select add_up(2, 3)");
 | `blob_open(db, table, column, rowid, writable = false) -> Sqlite_Blob, err` | `close(*stream)`, safe twice |
 | `blob_size`, `blob_read(stream, out, offset)`, `blob_write(stream, data, offset)` | Size is fixed; make room with `bind_zeroblob` |
 
-The raw C API stays out of plain imports. To reach it, write `C :: #import "sqlite/c";`, without SQLite's prefix: `C.db_status(db.handle, ...)`, `C.CONSTRAINT_UNIQUE`. It's the same module the binding uses, so `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
+The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.handle, ...)`, `Sqlite_C.CONSTRAINT_UNIQUE`. `db.handle`, `stmt.handle` and `blob.handle` pass straight to it.
+
+`#import "sqlite/c"` is the same module, if the import path has this binding. If you import the binding by its folder, use `Sqlite_C`, or `#import,dir "<folder>/c"`.
 
 **Changed after 3.54.1-1:** `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C.
 
@@ -920,4 +1070,4 @@ To upgrade, change `VERSION`, `URL`, `SHA256` and `FOLDER` in `tools/build_libs.
 
 `tools/vec1/` holds three small wrappers that include `vec1.c`: they give the x64 objects different names, and `vec1_scalar.c` replaces vec1's use of `__builtin_cpu_supports`, which needs `__cpu_model` from libgcc or compiler-rt at link time, with a direct `cpuid` check.
 
-SQLite itself is [in the public domain](https://sqlite.org/copyright.html), and so is vec1 (its file header says so, in SQLite's usual blessing).
+SQLite itself is [in the public domain](https://sqlite.org/copyright.html), and so is vec1 (its file header says so, in SQLite's usual blessing). Two procedures that turn floats to and from text in the ORM's JSON code are ported from [Drachennest](https://github.com/abolz/Drachennest) and [fast_float](https://github.com/fastfloat/fast_float), both under the Boost Software License 1.0. `orm/json/floats.jai` says which, and the license texts are in `vendor/licenses/`. That license asks nothing of a compiled program.

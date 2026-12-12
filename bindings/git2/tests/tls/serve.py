@@ -1,10 +1,11 @@
 # Runs examples/clone_https with three local HTTPS servers, for CI, in place of public test sites:
 #   python serve.py <program> [arguments...]
+# With the argument `local`, the example talks to these servers only.
 # The servers listen on 127.0.0.1, each with a certificate from this folder: self-signed.pem (signed by itself),
 # expired.pem (signed by ca.pem, valid only in 2000) and good.pem (signed by ca.pem, valid until 2126). All three use
 # server.key. These are test certificates and a test key, for 127.0.0.1 only: never use them for anything else.
 # The program gets four more arguments: the self-signed URL, the expired URL, ca.pem and the good URL. Exits with its code.
-# Remade with OpenSSL 3.4 or later (-not_before and -not_after): see the commands in README.md, "HTTPS".
+# Remade with OpenSSL 3.4 or later (-not_before and -not_after): see the commands in MAINTAINING.md.
 import os, socket, ssl, subprocess, sys, threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))

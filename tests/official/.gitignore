@@ -8,6 +8,7 @@
 !SHA256SUMS
 !ROUND.txt
 !assemble_round.sh
+!math_values.py
 # What run_all.jai and the probes write: executables, workspace outputs, scratch files. Last, because `!*/` above would bring
 # the folders back.
 .out/

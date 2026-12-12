@@ -96,7 +96,7 @@ quick_to_compile :: (t: *Test) {
         re, error := compile_regex(repeated(it, 100_000 / it.count));
         close(*re);
         seconds := seconds_since_init() - start;
-        expect(seconds < 10, tprint("% repeated took % s", it, seconds)); // under 1 s, not optimized
+        if !assert_that(seconds, less_than(10)) print("% repeated took % s\n", it, seconds); // under 1 s, not optimized
     }
 } @test
 
@@ -180,7 +180,7 @@ classes_of_many_ranges :: (t: *Test) {
     expect_equal(error_text(error), "no error");
     expect(re.compile_steps > 15 * few, tprint("% steps, and % for a tenth", re.compile_steps, few)); // more than linear
     close(*re);
-    expect(seconds_since_init() - start < 10);
+    assert_that(seconds_since_init() - start, less_than(10));
     re, error = compile_regex(scattered(20_000), .{ max_compile_steps = 10_000_000 });
     expect_equal(error.message, "the pattern takes too much work to compile");
     close(*re);
@@ -188,6 +188,8 @@ classes_of_many_ranges :: (t: *Test) {
 
 // A compiled pattern keeps its program and little else: it kept 30 MB for a large one, and 64 KB for the smallest.
 kept_memory :: (t: *Test) {
+    // Made before the allocator below is in place, so that only what the library takes is counted.
+    long := repeated("abcdefghij", 9000);
     memory: Limited;
     memory.under = context.allocator;
     push_allocator(Allocator.{ limited, *memory });
@@ -196,10 +198,12 @@ kept_memory :: (t: *Test) {
     expect(small.instructions > 4 && small.instructions < 20, tprint("% instructions", small.instructions));
     close(*small);
     expect_equal(memory.live, 0);
-    large, error := compile_regex(repeated("abcdefghij", 9000));
+    large, error := compile_regex(long);
     expect_equal(error.kind, Uniform_Error_Kind.NONE);
     expect(large.instructions > 90_000 && large.instructions < 90_010, tprint("% instructions", large.instructions));
-    expect(memory.live < 1_000_000, tprint("% bytes", memory.live));
+    program := large.compiled.prog.inst;
+    expect_equal(size_of(type_of(program[0])), 8, "the size of an instruction");
+    expect(memory.live < 1_000_000, tprint("% bytes, for % instructions and room for %", memory.live, program.count, program.allocated));
     close(*large);
     expect_equal(memory.live, 0);
 } @test
@@ -216,7 +220,7 @@ linear_time :: (t: *Test) {
         expect(!matches(*re, text), it);
         close(*re);
         seconds := seconds_since_init() - start;
-        expect(seconds < 20, tprint("% took % s", it, seconds)); // about 0.1 to 1 s
+        if !assert_that(seconds, less_than(20)) print("% took % s\n", it, seconds); // about 0.1 to 1 s
     }
 } @test
 

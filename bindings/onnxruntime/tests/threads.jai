@@ -39,7 +39,7 @@ work :: (thread: *Thread) -> s64 {
             w.mismatches += 1;
             continue;
         }
-        for y if abs(it - want[it_index]) > 1.0e-5 w.mismatches += 1;
+        for y { if abs(it - want[it_index]) <= 1.0e-5 continue; w.mismatches += 1; }  // so that a NaN counts
         reset_temporary_storage();
     }
     return 0;
