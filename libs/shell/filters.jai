@@ -310,12 +310,13 @@ free_matcher :: (m: *Line_Matcher) {
 matches :: (m: *Line_Matcher, line: string) -> bool {
     found: bool;
     if m.params.regex found = regex_matches(*m.re, line);
-    else if m.params.ignore_case found = contains_nocase(line, m.lowered);
+    else if m.params.ignore_case found = has_lowered(line, m.lowered);
     else found = !m.params.pattern || contains(line, m.params.pattern);   // an empty pattern is in every line
     return found != m.params.invert;
 }
 
-contains_nocase :: (text: string, lowered_pattern: string) -> bool {
+// Not called contains_nocase: String has one with the same arguments, and a program that loads this file has both.
+has_lowered :: (text: string, lowered_pattern: string) -> bool {
     if lowered_pattern.count == 0 return true;
     for i: 0..text.count - lowered_pattern.count {
         all := true;
