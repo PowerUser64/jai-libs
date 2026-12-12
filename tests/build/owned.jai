@@ -29,6 +29,7 @@ else               #load "../../build_new/owned_posix.jai";
     manifests();
     which_ones();
     releases();
+    messages();
     words := get_build_options().compile_time_command_line;
     if words.count == 2 && words[0] == "real" really(words[1]);
     else if words.count check(false, "the words are: real <folder>");
@@ -210,6 +211,19 @@ names :: () {
     for string.["/a/b", "/a/b/c", "/a/b/c/d"] check(is_in(it, "/a/b"), "% is in /a/b", it);
     for string.["/a", "/a/bc", "/", "/a/c/b", ""] check(!is_in(it, "/a/b"), "% isn't in /a/b", it);
     check(same_owner(5, "m", 5, "m") && !same_owner(5, "m", 6, "m") && !same_owner(5, "m", 5, "n"), "a lock's owner is its process and its machine");
+}
+
+// What tells somebody to delete something may only name that.
+messages :: () {
+    l: Library;
+    l.name = "audio-plugin";
+    l.folder = "libs/audio-plugin";
+    p, has_package := package_of(l);
+    marker := tprint("/repo/%/%", p.folder, p.marker);
+    said := not_fetched(marker);
+    check(has_package && holds(said, marker) && holds(said, "delete that one file"), "audio-plugin's archive, among its examples: %", said);
+    rest := from(said, find(said, marker) + marker.count);
+    check(!holds(rest, "/repo") && !holds(rest, "examples") && find(said, marker) == 0, "and no folder is named: %", said);
 }
 
 manifests :: () {

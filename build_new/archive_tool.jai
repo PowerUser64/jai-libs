@@ -103,7 +103,7 @@ fetch :: (name: string, holder: int, base_given: string) {
 
     destination := owned(l.folder, p.place);
     _, stamped := stamped_package(path_of(destination));
-    if kind_of(destination, p.marker) != .NOTHING && !stamped die("% was built here, not fetched, so it can't be got back, and nothing replaces it. Delete % to fetch one", path_of(destination, p.marker), path_of(destination));
+    if kind_of(destination, p.marker) != .NOTHING && !stamped die("%", not_fetched(path_of(destination, p.marker)));
     must_hold_lock(l, holder);
     if p.place == .LIB {
         problem, _ := make_place(destination, new = false);
