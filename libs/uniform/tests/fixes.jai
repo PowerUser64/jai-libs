@@ -177,6 +177,36 @@ rest_after_a_prefix :: (t: *Test) {
     expect_equal(span("(?i)^a[bc]", "Axc"), "-");
 } @test
 
+// A range that touches another becomes one with it, also at the very start and end of Unicode. If it doesn't, the two overlap, and a character in both
+// is found in the wrong one. Two mutations of add_range got past everything else.
+ranges_that_touch_at_the_ends :: (t: *Test) {
+    FIRST :: "\x00";
+    LAST :: "\xf4\x8f\xbf\xbf"; // U+10FFFF
+    Case :: struct {
+        class: string;
+        first: bool; // whether U+0000 is in it
+        last: bool; // and U+10FFFF
+    }
+    for Case.[
+        .{ "[\\x{0}-\\x{5}\\x{1}-\\x{9}]", true, false },
+        .{ "[\\x{1}-\\x{9}\\x{0}-\\x{5}]", true, false },
+        .{ "[\\x{0}\\x{1}-\\x{9}]", true, false },
+        .{ "[\\x{1}-\\x{9}\\x{0}]", true, false },
+        .{ "[\\x{10fff0}-\\x{10ffff}\\x{10ff00}-\\x{10fffe}]", false, true },
+        .{ "[\\x{10ff00}-\\x{10fffe}\\x{10fff0}-\\x{10ffff}]", false, true },
+        .{ "[\\x{10ffff}\\x{10ff00}-\\x{10fffe}]", false, true },
+        .{ "[\\x{10ff00}-\\x{10fffe}\\x{10ffff}]", false, true },
+        .{ "[\\x{1}-\\x{10fffe}]", false, false },
+        .{ "[\\x{1}-\\x{10fffe}\\x{0}\\x{10ffff}]", true, true },
+    ] {
+        expect_equal(span(it.class, FIRST), ifx it.first then "0,1" else "-", it.class);
+        expect_equal(span(it.class, LAST), ifx it.last then "0,4" else "-", it.class);
+        negated := tprint("[^%", slice(it.class, 1, it.class.count - 1));
+        expect_equal(span(negated, FIRST), ifx it.first then "-" else "0,1", negated);
+        expect_equal(span(negated, LAST), ifx it.last then "-" else "0,4", negated);
+    }
+} @test
+
 // The order in which ways through a repetition are tried shows in groups that can be empty. The answers are RE2's.
 groups_that_can_be_empty :: (t: *Test) {
     expect_equal(groups("\\A(?:((?:^)?)*)+?$", ""), "0,0 0,0");
