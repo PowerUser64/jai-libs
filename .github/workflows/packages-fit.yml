@@ -75,6 +75,26 @@ jobs:
           try failed_afterwards 'echo "RESULT fits $4 $5 2 programs"; exit 1'
           try another_package 'echo "RESULT fits other $5 2 programs"'
           try nothing_checked 'echo "RESULT fits $4 $5 0 programs"'
+          # A library by its name: it doesn't fit for Windows, and does for the others.
+          printf '#!/bin/bash\nif [ "$5" = windows-x64 ]; then echo "RESULT doesn\x27t fit $4 $5 2 programs"; exit 1; fi\necho "RESULT fits $4 $5 2 programs"\n' > stub/jaic
+          n=0
+          named() {   # <0 or 1, the exit code> <the list>
+            n=$((n + 1)) code=0
+            PATH="$PWD/stub:$PATH" .github/index/packages_fit.sh small "work_named_$n" $2 > log || code=$?
+            [ "$code" = "$1" ] || { cat log; echo "::error::'$2' gave $code, not $1"; exit 1; }
+            echo "ok  '$2' gives $1"
+          }
+          named 1 ""
+          named 0 clap
+          named 0 clap:windows-x64
+          named 1 clap:linux-x64
+          named 1 dsp
+          named 1 clap,dsp
           # And one that does all that's wanted passes, so the stubs are what failed above.
           printf '#!/bin/bash\necho "RESULT fits $4 $5 2 programs"\n' > stub/jaic
           PATH="$PWD/stub:$PATH" .github/index/packages_fit.sh small work_good
+          named 1 clap   # it fits, and was expected not to
+      - name: When the index is published, when it waits, and when it's refused
+        run: |
+          python3 -I .github/index/compare_index_test.py
+          python3 -I .github/index/decide_test.py

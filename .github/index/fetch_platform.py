@@ -1,8 +1,9 @@
 # Downloads what the index lists for one platform, the latest version of each library, checking each file, and writes
-# libraries.txt for tests/packages/check.jai and fit.jai. Usage: fetch_platform.py <index.json> <platform> <output folder> [related [<new package>]]
+# libraries.txt for tests/packages/check.jai and fit.jai. Usage: fetch_platform.py <index.json> <platform> <output folder> [related [<new package> [names-only]]]
 # With `related`, only libraries that need others or that others need. <new package> is a folder with one library's <library>-<version>.json and its
 # file for the platform, from tools/package.jai: that takes the place of what's published, and only what's related to it is fetched, through others too.
-# If that's nothing, libraries.txt is empty.
+# If that's nothing, libraries.txt is empty. Then published.txt names the published files it's put beside, and `names-only` writes just that, with no download: a release
+# compares the two, as something else can have been published in between.
 import glob, hashlib, json, os, shutil, sys, urllib.request
 
 
@@ -43,8 +44,9 @@ def read_new(folder, platform):
 def main():
     index_path, platform, out = sys.argv[1:4]
     only_related, new_folder = sys.argv[4:5] == ["related"], (sys.argv[5:6] or [None])[0]
-    if len(sys.argv) > 6 or (len(sys.argv) > 4 and not only_related):
-        sys.exit("usage: fetch_platform.py <index.json> <platform> <output folder> [related [<new package>]]")
+    names_only = sys.argv[6:7] == ["names-only"]
+    if len(sys.argv) > 7 or (len(sys.argv) > 4 and not only_related) or (len(sys.argv) > 6 and not names_only):
+        sys.exit("usage: fetch_platform.py <index.json> <platform> <output folder> [related [<new package> [names-only]]]")
     with open(index_path) as f:
         libraries = json.load(f)["libraries"]
     os.makedirs(out, exist_ok=True)
@@ -53,6 +55,13 @@ def main():
     if new_folder:
         new, latest[new] = read_new(new_folder, platform)
     wanted = related(latest, new) if only_related else set(latest)
+
+    if new:
+        with open(os.path.join(out, "published.txt"), "w") as f:
+            for name in sorted(wanted - {new}):
+                f.write(f"{name} {libraries[name]['latest']} {latest[name]['platforms'][platform]['sha256']}\n")
+        if names_only:
+            return
 
     def closure(name, seen):
         if name not in seen:

@@ -4,83 +4,115 @@
 #     https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json
 # So every other release must be published with --latest=false.
 #
-# Nothing is published until every URL and hash has been checked. With `check` set, the listed platforms also download the
-# packages, unpack them with no checkout of this repository, and compile and run programs against them (tests/packages/check.jai).
-# And the latest packages that need each other are type-checked together for all five targets, which takes no Mac (packages_fit.sh).
-# Only an explicit dispatch publishes, and only with `check` set; a push checks and publishes nothing.
+# A push to trunk that brings a release (its checksums, or a manifest) makes the index, checks it and publishes it, so nobody has to remember that. It's published only if
+#   - everything that the manifests name is released. If not, the index waits, with a warning: the push that brings that release starts this again. That isn't a failure, as it's
+#     what happens while a release is under way;
+#   - every URL and checksum is right;
+#   - the latest packages that need each other fit together, type-checked for all five targets, which takes no Mac (packages_fit.sh);
+#   - packages downloaded through it compile and run, with no checkout of this repository (tests/packages/check.jai), on the platforms that AUTOMATIC_CHECK names;
+#   - it takes back nothing that the index has that's out now: no library or version is gone, and none goes back (compare_index.py);
+#   - and something has changed. If not, it ends here, and that's no failure either.
+# The first, second and fifth are decide.py. Only the publish job can write, no package's code runs in it, and it's for trunk only.
+#
+# By hand, this tries an index and publishes nothing, unless publish=true is given, from trunk. That's for repairs, and for an index that's meant to lose something (`removed`).
+# GitHub takes this file from the branch that's started, so an older branch has its older rules: see step 5 of section 8 in docs/MAKING_BINDINGS.md.
 name: index
 on:
   push:
-    branches: [trunk, "ci/no-binaries"]
-    paths: [".github/workflows/index.yml", ".github/index/**", "tests/packages/**"]
+    branches: [trunk]
+    paths: ["*/*/tools/prebuilts.sha256", "*/*/jai-libs.toml", ".github/workflows/index.yml", ".github/index/**", "tests/packages/**"]
   workflow_dispatch:
     inputs:
       check:
-        description: Which platforms run the package check. With none, which publish-prebuilts uses, nothing can be published
+        description: Which platforms run the package check. automatic is what a push to trunk does. With none, nothing can be published
         type: choice
-        options: [all, no-macos, linux, none]
-        default: all
+        options: [automatic, all, no-macos, linux, none]
+        default: automatic
       publish:
-        description: Publish the index if everything passes. Not with check=none
+        description: Publish the index if everything passes. From trunk only, and not with check=none
         type: boolean
-        default: true
+        default: false
+      removed:
+        description: "With publish: what's meant to be gone from the index, named exactly: midi for a library, midi@0.1.0 for a version, with commas between"
+        type: string
+        default: ""
 
 permissions:
-  contents: write
+  contents: read
 
+# One publication at a time. A newer one takes the place of one that waits, and has everything that it had. A trial has a group of its own, so it can't.
 concurrency:
-  group: index
+  group: index-${{ github.ref == 'refs/heads/trunk' && (github.event_name == 'push' || inputs.publish) && 'publish' || github.run_id }}
   cancel-in-progress: false
 
 env:
-  GH_TOKEN: ${{ github.token }}
+  AUTOMATIC_CHECK: no-macos   # or all, which takes two macOS jobs each time that the index changes. This line is the only place
 
 jobs:
   generate:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
-      matrix: ${{ steps.tag.outputs.matrix }}
-      run_check: ${{ steps.tag.outputs.run_check }}
+      ready: ${{ steps.decide.outputs.ready }}
+      publish: ${{ steps.decide.outputs.publish }}
+      matrix: ${{ steps.platforms.outputs.matrix }}
+      run_check: ${{ steps.platforms.outputs.run_check }}
     steps:
       - name: An index can't be published without the package check
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && inputs.check == 'none' }}
         run: |
-          echo "::error::publish=true needs check=all, no-macos or linux. index-9 was published with check=none, and a plugin in it didn't compile on macOS."
+          echo "::error::publish=true needs a package check. index-9 was published with check=none, and a plugin in it didn't compile on macOS."
+          exit 1
+      - name: Nor from another branch than trunk
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && github.ref != 'refs/heads/trunk' }}
+        run: |
+          echo "::error::The index is published from trunk. It lists the libraries of the commit it's made from, so another branch's can lack some. Without publish=true you can try it."
           exit 1
       - uses: actions/checkout@v4
-      - name: Make the index and check it against what's published
-        run: |
-          python3 -I .github/index/make_index.py "$GITHUB_REPOSITORY" index.json
-          python3 -I .github/index/verify_index.py index.json
+        with: {persist-credentials: false}
+      - name: Make the index, and see whether it's to be published
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ github.event_name == 'workflow_dispatch' && (inputs.publish && 'asked' || 'trial') || (github.ref == 'refs/heads/trunk' && 'automatic' || 'trial') }}
+          REMOVED: ${{ inputs.removed }}
+        run: python3 -I .github/index/decide.py "$GITHUB_REPOSITORY" index.json "$KIND" "$REMOVED"
       - uses: actions/upload-artifact@v4
+        if: steps.decide.outputs.ready == 'true'
         with: {name: index, path: index.json, retention-days: 7}
       - name: Choose the platforms
-        id: tag
+        id: platforms
         env:
-          CHECK: ${{ github.event_name == 'push' && 'no-macos' || inputs.check }}
+          CHECK: ${{ github.event_name == 'workflow_dispatch' && inputs.check || 'automatic' }}
+          READY: ${{ steps.decide.outputs.ready }}
+          CHANGED: ${{ steps.decide.outputs.changed }}
         run: |
           linux='{"os":"ubuntu-24.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-24.04-arm","plat":"linux-arm64","shell":"bash"}'
           macos='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
           windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          if [ "$CHECK" = automatic ]; then
+            CHECK="$AUTOMATIC_CHECK"
+            # Nothing new is in it, so this only tries the checks themselves.
+            if [ "$CHANGED" != true ] && [ "$CHECK" = all ]; then CHECK=no-macos; fi
+          fi
           run_check=true
           case "$CHECK" in
             all) matrix="[$linux,$macos,$windows]" ;;
             no-macos) matrix="[$linux,$windows]" ;;
             linux) matrix="[$linux]" ;;
-            *) matrix="[$linux]"; run_check=false ;;
+            none) matrix="[$linux]"; run_check=false ;;
+            *) echo "::error::There's no check named '$CHECK'."; exit 1 ;;
           esac
+          [ "$READY" = true ] || run_check=false
           { echo "matrix=$matrix"; echo "run_check=$run_check"; } >> "$GITHUB_OUTPUT"
+          echo "Package check: $CHECK, run: $run_check"
 
-  # The latest packages with each other. It runs what's in them at compile time, so it gets no token that can write.
+  # The latest packages with each other.
   fit:
     needs: generate
+    if: needs.generate.outputs.ready == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: read
-    env:
-      GH_TOKEN: ""
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false}
@@ -108,6 +140,7 @@ jobs:
       # Only the setup action and the check programs: none of the libraries' source is on this machine.
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           sparse-checkout: |
             /.github/actions/
             /.github/index/
@@ -125,13 +158,36 @@ jobs:
 
   publish:
     needs: [generate, fit, check]
-    # Not if the check was skipped: that's check=none.
-    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.publish && needs.generate.result == 'success' && needs.fit.result == 'success' && needs.check.result == 'success' }}
+    # All three must have succeeded: a check that was skipped isn't enough. decide.py says whether there's anything to publish.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/trunk' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)) && needs.generate.outputs.publish == 'true' && needs.generate.result == 'success' && needs.fit.result == 'success' && needs.check.result == 'success' }}
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/index
       - uses: actions/download-artifact@v4
         with: {name: index, path: draft}
+      # What's out can be another index by now, when this job is run again days later. One made since has everything that this one has.
+      - name: It still takes nothing back, and is still new
+        id: still
+        env:
+          REMOVED: ${{ inputs.removed }}
+        run: |
+          curl -fsSL --retry 3 -o now.json "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json"
+          code=0
+          python3 -I .github/index/compare_index.py draft/index.json now.json "$REMOVED" || code=$?
+          case $code in
+            0) echo "go=true" >> "$GITHUB_OUTPUT" ;;
+            3) echo "::notice::This index is out already" ;;
+            *) echo "::error::Another index was published since this one was made, and has more. Start a new run."; exit 1 ;;
+          esac
       - name: Publish it as the latest release, and check the stable URL
+        if: steps.still.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Drafts have no tag yet but do hold a name, and an edit by name could reach one of them, so count those too.
           last=$( { gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/index-" --jq '.[].ref' | sed 's#.*/index-##'
