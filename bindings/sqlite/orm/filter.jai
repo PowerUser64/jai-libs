@@ -29,6 +29,7 @@ Operand :: struct {
     integer_literal: bool;
     huge_literal: bool;        // An integer of 2^63 or more, which SQLite has no integer for.
     bits: bool;                // An integer that stands for its bits, such as `it.n & mask`, so that 2^64-1 and -1 are the same.
+    unsigned_bits: bool;       // Such an integer that comes from a u64 column, so one below zero in SQLite is 2^63 or more.
     derived: bool;             // Not `column` itself but made from it, as in `coalesce(it.state, x)`: an enum stored in the same way.
     json: *Model_Column;       // For a value inside a @json column: what it is.
     single: Single;            // For a float32: what SQLite has of it.
@@ -273,6 +274,7 @@ column_operand :: (w: *Filter_Walk, column: *Model_Column, node: *Code_Node) -> 
     out.text = column_text(w, column);
     out.node = node;
     if column.class == .FLOAT && is_float32(column.value_type) out.single = .EXACT;
+    if column.class == .INT && is_u64(column.value_type) out.unsigned_bits = true;
     return out;
 }
 
@@ -671,6 +673,9 @@ walk_arithmetic :: (w: *Filter_Walk, b: *Code_Binary_Operator, integers_only: bo
             return fail(w, one.node, huge_literal_problem(one.node, display_text(other.node)));
         }
     }
+    if !by_bits && b.operator_type != .SHIFT_LEFT && (left.unsigned_bits || right.unsigned_bits) {
+        return fail(w, b, unsigned_bits_problem(ifx left.unsigned_bits then *left else *right, "what this gives would be wrong"));
+    }
     json_problem := unsafe_in_json(*left, *right);
     if json_problem return fail(w, b, json_problem);
     for side: 0..1 {
@@ -685,6 +690,7 @@ walk_arithmetic :: (w: *Filter_Walk, b: *Code_Binary_Operator, integers_only: bo
     out.class = ifx left.class == .FLOAT || right.class == .FLOAT then Value_Class.FLOAT else .INT;
     out.json = ifx left.json then left.json else right.json;    // A sum of such a value is as hard to compare.
     out.bits = by_bits || b.operator_type == .SHIFT_LEFT || holds_bits(*left) || holds_bits(*right);
+    out.unsigned_bits = left.unsigned_bits || right.unsigned_bits;
     out.text = tprint("(% % %)", left.text, operator_text(b.operator_type), right.text);
     out.node = b;
     return out;
@@ -749,6 +755,10 @@ need_stored_number :: (w: *Filter_Walk, a: *Operand, node: *Code_Node, name: str
         fail(w, node, counting_problem(a));
         return false;
     }
+    if a.unsigned_bits {
+        fail(w, node, unsigned_bits_problem(a, "what this gives would be wrong"));
+        return false;
+    }
     if a.kind == .VALUE {
         if a.class == .INT || a.class == .FLOAT || a.class == .BOOL || (a.class == .ID && !is_text_id(a)) return true;
         if (a.class == .ENUM || a.class == .FLAGS) && a.column && !a.column.as_text && !has_top_bit(a.column.value_type) return true;
@@ -775,8 +785,16 @@ need_order :: (w: *Filter_Walk, a: *Operand, node: *Code_Node, compared := false
     if !compared && a.json && is_u64(a.json.value_type) {
         problem = tprint("`%` is a u64 inside JSON, and SQLite takes those of 2^63 or more for the nearest float, so their order would be wrong. Make it an s64, or use sql(\"...\")", what);
     }
+    if a.unsigned_bits {
+        problem = unsigned_bits_problem(a, "its order would be wrong");
+        if !compared && a.column problem = tprint("%. To order by it: .[sql(\"%(%) < 0\"), sql(\"%(%)\")]", problem, "%", what, "%", what);
+    }
     if problem fail(w, node, problem);
     return !problem;
+}
+
+unsigned_bits_problem :: (o: *Operand, so: string) -> string {
+    return tprint("`%` is a u64 stored as its bits, which are a negative number in SQLite from 2^63 on, so %. Compare it with == and !=, make it an s64, or use sql(\"...\")", display_text(o.node), so);
 }
 
 // A number that is written here, beside a float32. One that a float32 is written as, such as 0.1, or that is one, such as 16777216, becomes
@@ -1077,6 +1095,13 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             value := walk(w, args[0].expression);
             low := walk(w, args[1].expression);
             high := walk(w, args[2].expression);
+            if value.is_number || value.kind == .ENUM_LITERAL {
+                // It's written for each end, in the form that this one is stored in.
+                again := value;
+                if !unify(w, *value, *low, call) || !unify(w, *again, *high, call) return .{kind = .BAD};
+                for Operand.[value, again, low, high] if !need_order(w, *it, call, true) return .{kind = .BAD};
+                return condition(tprint("(% >= % AND % <= %)", value.text, low.text, again.text, high.text), call);
+            }
             if value.kind == .PARAMETER {
                 // It's bound once, so both ends have to be stored in the same way, and one that isn't just a number has the last word.
                 if !unify(w, *low, *high, call) return .{kind = .BAD};
@@ -1165,6 +1190,7 @@ walk_call :: (w: *Filter_Walk, call: *Code_Procedure_Call) -> Operand {
             no_longer_the_column(*out);
             if !out.json out.json = right.json;
             out.bits = holds_bits(*left) || holds_bits(*right);
+            out.unsigned_bits = left.unsigned_bits || right.unsigned_bits;
             out.single = ifx left.kind == .VALUE && !left.is_number then left.single else right.single;
             if left.kind == .VALUE && right.kind == .VALUE && !left.is_number && !right.is_number && left.single != right.single out.single = .NO;
             for side: 0..1 {
@@ -1730,6 +1756,10 @@ walk_assignments :: (w: *Filter_Walk, set: Code) -> string {
             written += 1;
             print_to_builder(*b, "% = %", target.text, value);
             continue;
+        }
+        if compound == "/" && target.unsigned_bits {
+            fail(w, statement, unsigned_bits_problem(*target, "what this gives would be wrong"));
+            return "";
         }
         value := walk(w, assign.right);
         if w.problem return "";

@@ -228,6 +228,16 @@ float32_compares_as_in_jai :: (t: *Test) {
     agree_as(t, db, rows, #code coalesce(0.2, it.v.f) == 0.2, #code true);
     agree_as(t, db, rows, #code is_same(it.f, 0.1), #code it.f == 0.1);
     agree_as(t, db, rows, #code coalesce(it.f, it.d) == 0.1, #code cast(float64) it.f == cast(float64) 0.1);    // A float64, as one of them is.
+    // A number between two columns is each one's own kind of float.
+    tenth: float64 = 0.1;
+    single: float32 = 0.1;
+    agree_as(t, db, rows, #code between(0.1, it.f, it.d),   #code single >= it.f && tenth <= it.d);
+    agree_as(t, db, rows, #code between(0.1, it.d, it.f),   #code tenth >= it.d && single <= it.f);
+    agree_as(t, db, rows, #code between(0.1, it.v.f, it.g), #code single >= it.f && single <= it.g);
+    agree_as(t, db, rows, #code between(0.1, it.f, it.v.g), #code single >= it.f && single <= it.g);
+    agree_as(t, db, rows, #code between(0.1, it.f, tenth),  #code single >= it.f);
+    agree_as(t, db, rows, #code between(5, it.n, it.js_n),  #code 5 >= it.n && 5 <= it.js_n);
+    agree_as(t, db, rows, #code between(.LARGE, it.size, it.v.number), #code Agree_Size.LARGE >= it.size && Agree_Size.LARGE <= it.size);
     small: u16 = 3;
     agree_as(t, db, rows, #code it.v.f < small, #code it.f < 3);
     agree_as(t, db, rows, #code it.f < small,   #code it.f < 3);
@@ -408,11 +418,39 @@ enums_with_the_top_bit :: (t: *Test) {
     raw: u64 = 0x8000_0000_0000_0000;
     agree(t, db, rows, #code (it.bits & top) == top);
     agree_as(t, db, rows, #code (it.bits & raw) == raw, #code (it.bits & .TOP) == .TOP);
-    // Between a column of bits and a number, a parameter has its bits too.
-    Counted :: struct @table(counted) { id: s64; @primary_key u: u64; @u64_bits }
+    Counted :: struct @table(counted) { id: s64; @primary_key u: u64; @u64_bits v: u64; @u64_bits small: u64; @u64_bits }
     create_table(db, Counted);
-    insert_id(db, Counted.{u = raw});
-    { n, e := count(db, Counted, #code between(raw, it.u, 0xffff_ffff_ffff_ffff)); expect_equal(n, 1, e.message); }
+    numbers := u64.[0, 1, 0x7fff_ffff_ffff_ffff, raw, raw + 1, 0xffff_ffff_ffff_ffff, 5];
+    for numbers insert_id(db, Counted.{u = it, v = ifx it_index % 2 then it else 5, small = 3});
+    for x: numbers {
+        same, differ, both := 0;
+        for numbers {
+            if it == x same += 1; else differ += 1;
+            if (it & x) == x both += 1;
+        }
+        { n, e := count(db, Counted, #code it.u == x);                     expect_equal(n, same, e.message); }
+        { n, e := count(db, Counted, #code it.u != x);                     expect_equal(n, differ, e.message); }
+        { n, e := count(db, Counted, #code (it.u & x) == x);               expect_equal(n, both, e.message); }
+        { n, e := count(db, Counted, #code in(it.u, u64.[x]));             expect_equal(n, same, e.message); }
+        { n, e := count(db, Counted, #code coalesce(it.u, x) == x);        expect_equal(n, same, e.message); }
+        { n, e := count(db, Counted, #code is_same(it.u, some(x)));        expect_equal(n, same, e.message); }
+        { n, e := count(db, Counted, #code (it.u | it.small) == (x | 3));  bits := 0; for numbers if (it | 3) == (x | 3) bits += 1; expect_equal(n, bits, e.message); }
+    }
+    // The order that the messages write out.
+    ups := select_values(db, u64, Counted, #code it.u, order_by = #code .[sql("%(it.u) < 0"), sql("%(it.u)")]); defer free_values(ups);
+    for i: 1..ups.count - 1 expect(ups[i - 1] < ups[i], tprint("% before %", ups[i - 1], ups[i]));
+    downs := select(db, Counted, order_by = #code .[sql("%(it.u) < 0"), sql("%(it.u)")], descending = true); defer free_rows(downs);
+    for i: 1..downs.count - 1 expect(downs[i - 1].u > downs[i].u, tprint("% after %", downs[i - 1].u, downs[i].u));
+    Counts: Orm_Columns(Counted);
+    q := every_row(Counted);
+    q.order = "u < 0, u";
+    rows_dynamic, e := select_dynamic(db, Counted, q); defer free_rows(rows_dynamic);
+    for i: 1..rows_dynamic.count - 1 expect(rows_dynamic[i - 1].u < rows_dynamic[i].u);
+    for Orm_Expr(Counted).[Counts.u > 5, Counts.u <= 5, sorted(every_row(Counted), Counts.u)] {
+        n, problem := count_dynamic(db, Counted, it);
+        expect(contains(problem.message, "is a u64 stored as its bits"), problem.message);
+    }
+    { n, e := count_dynamic(db, Counted, Counts.u == raw); expect_equal(n, 1, e.message); }
     // What is made from one is still one, with its bits, and can be null if it says so.
     agree_as(t, db, rows, #code coalesce(it.bits, .A) == .TOP,       #code it.bits == .TOP);
     agree_as(t, db, rows, #code coalesce(it.bits, top) == top,       #code it.bits == .TOP);
@@ -494,4 +532,30 @@ complements_are_signed :: (t: *Test) {
     expect_equal(json_put(*object, "a", ~5), "");
     expect_equal(json_put(value = *object, path = "b", new = cast(u64) 0xffff_ffff_ffff_ffff), "");
     expect_equal(json_to_string(object), "{\"a\":-6,\"b\":18446744073709551615}");
+} @test
+
+// Keys that are constants. One of 2^63 or more without a type doesn't compile, as it would be a negative number by then.
+keys_that_are_constants :: (t: *Test) {
+    Keyed  :: struct @table(keyed)  { id: s64; @primary_key n: int; }
+    Hashed :: struct @table(hashed) { id: u64; @primary_key @u64_bits n: int; }
+    LAST :: -1;
+    TOP  :: 0x8000_0000_0000_0000;
+    ALL  :: 0xffff_ffff_ffff_ffff;
+    db := memory_db(); defer close(*db);
+    create_table(db, Keyed);
+    create_table(db, Hashed);
+    exec(db, "insert into keyed values (-1, 10), (-2, 20), (5, 50)");
+    exec(db, "insert into hashed values (-1, 10), (5, 50)");
+    { row, found := find(db, Keyed, LAST);          expect(found && row.n == 10); }
+    { row, found := find(db, Keyed, -2);            expect(found && row.n == 20); }
+    { row, found := find(db, Keyed, 5);             expect(found && row.n == 50); }
+    { row, found := find(db, Keyed, cast(u64) ALL); expect(!found); }
+    { row, found := find(db, Hashed, ALL);          expect(found && row.n == 10); }    // Its bits are the key.
+    { row, found := find(db, Hashed, TOP);          expect(!found); }
+    expect_equal(delete_by_id(db, Keyed, cast(u64) ALL).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(count(db, Keyed), 3);
+    expect_equal(delete_by_id(db, Keyed, LAST).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select group_concat(id) from (select id from keyed order by id)"), "-2,5");
+    expect_equal(delete_by_id(db, Hashed, ALL).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(count(db, Hashed), 1);
 } @test

@@ -274,3 +274,70 @@ defaults_of_times_and_enums_agree_with_the_initializer :: (t: *Test) {
     expect_equal(raw_int(db, "select count(*) from (select distinct since, landing, side, named from timed)"), 1);
     expect_equal(raw_int(db, "select since from timed where id = 1"), 0);
 } @test
+
+Initial :: struct @table(initial) {
+    id:     s64;                      @primary_key
+    text:   string = "it's; a \"default\",\n(with) -- much in it"; @default
+    empty:  string;                   @default
+    n:      int = -5;                 @default
+    small:  u8 = 200;                 @default
+    flag:   bool = true;              @default
+    half:   float64 = 1.5;            @default
+    tenth:  float64 = 0.1;            @default
+    single: float32 = 0.1;            @default
+    tiny:   float64 = 1.0e-300;       @default
+    side:   Timed_Side = .RIGHT;      @default
+    named:  Timed_Side = .RIGHT;      @as_text @default
+    flags:  Perm = Perm.READ | .ADMIN; @default
+    since:  Apollo_Time = APOLLO_TIME_FOR_JAN_1_1970; @default
+    maybe:  Orm_Nullable(string) = .{"a b", true}; @default
+    bytes:  [3] u8 = .[0, 10, 255];   @default
+    view:   [] u8;                    @default
+    mail:   Email = "a b";         @default
+    org:    Orm_Id(Org, s64) = .{7};  @references(orgs.id) @default
+    bits:   u64 = 0xffff_ffff_ffff_fffe; @u64_bits @default
+}
+
+// `@default` alone is the initializer, as `insert` stores it, spaces and all.
+a_default_without_a_value_is_the_initializer :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    exec(db, "pragma foreign_keys = off");
+    create_table(db, Initial);
+    { _, e := insert_id(db, Initial.{}); expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message); }
+    exec(db, "insert into initial(id) values (2)");
+    both := select(db, Initial, order_by = #code it.id); defer free_rows(both);
+    expect_equal(both.count, 2);
+    wanted: Initial;
+    expect_equal(both[1].text, wanted.text);
+    expect_equal(both[1].maybe.value, "a b");
+    expect_equal(both[1].bits, wanted.bits);
+    expect_equal(both[1].single, wanted.single);
+    // To the last bit, and of the same kind in SQLite.
+    columns := query_value(db, string, "select group_concat('quote(\"' || name || '\") || typeof(\"' || name || '\")', ' || ') from pragma_table_info('initial') where name <> 'id'",, temp);
+    expect_equal(raw_int(db, tprint("select count(distinct %) from initial", columns)), 1);
+    expect_equal(raw_text(db, "select group_concat(name || '=' || dflt_value) from pragma_table_info('initial') where name in ('half', 'tenth', 'side', 'named', 'flag', 'bits')"), "flag=1,half=1.5,tenth=0.1,side=1,named='RIGHT',bits=-2");
+    // Reading the schema back, nothing is to be done.
+    expect_equal(check_schema(db, Type.[Org, Initial]).kind != .NONE, true);    // Org has no table here.
+    create_table(db, Org);
+    err := check_schema(db, Type.[Org, Initial]);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+} @test
+
+// Both forms give the same table, and a column can be added with one.
+a_default_may_change_its_form :: (t: *Test) {
+    Before :: struct @table(forms) { id: s64; @primary_key n: int = 5; @default(5) ratio: float64 = 2; @default(2) name: string = "x"; @default('x') }
+    After  :: struct @table(forms) { id: s64; @primary_key n: int = 5; @default    ratio: float64 = 2; @default    name: string = "x"; @default      more: string = "a b"; @default }
+    db := memory_db(); defer close(*db);
+    create_table(db, Before);
+    insert_id(db, Before.{});
+    plan, err := plan_schema(db, Type.[After]); defer free_plan(*plan);
+    expect_equal(plan.steps.count, 1, err.message);
+    expect_equal(apply_plan(db, plan, allow = .ADDITIVE).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select more from forms"), "a b");
+    expect_equal(check_schema(db, Type.[After]).kind, Sqlite_Error_Kind.NONE);
+    // Another number is still another default.
+    Other :: struct @table(forms) { id: s64; @primary_key n: int = 5; @default ratio: float64 = 2.5; @default name: string = "x"; @default more: string = "a b"; @default }
+    plan2, _ := plan_schema(db, Type.[Other]); defer free_plan(*plan2);
+    expect_equal(plan2.steps.count, 1);
+    expect(contains(plan2.steps[0].note, "ratio changes default"), plan2.steps[0].note);
+} @test

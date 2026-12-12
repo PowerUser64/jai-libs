@@ -218,15 +218,24 @@ insert_or_ignore :: (db: $D, values: [] $T) -> inserted: int, Sqlite_Error
 }
 
 // The row with this key. Not found is not an error: `found` is false and the error is OK.
-find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
+find :: (db: $D, $T: Type, key: $K, $call := #caller_code) -> T, found: bool, Sqlite_Error
 #modify {
     ok, message := orm_model_modify(T, D);
     if !ok return false, message;
     ok, message = key_type_check(T, K);
     return ok, message;
-} {
+}
+#expand {
+    #insert #run key_constant_check(T, K, call, "find");
+    row, found, last := find_row(orm_conn(db), T, key);
+    return row, found, last;
+} @UseResult
+
+#scope_module
+
+find_row :: (conn: Orm_Conn, $T: Type, key: $K) -> T, found: bool, Sqlite_Error {
     SQL :: #run find_sql(T);
-    s, err := orm_prepare(orm_conn(db), SQL);
+    s, err := orm_prepare(conn, SQL);
     if err.kind return no_row(T), false, err;
     defer orm_release(*s);
     err = bind_number(s, 1, key, #run key_use(T), S64_MIN, S64_MAX, "");
@@ -239,12 +248,20 @@ find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
     if err.kind return no_row(T), false, err;
     copy_members(s.stmt, *out);
     return out, true, .{};
-} @UseResult
+}
+
+// An untyped constant of 2^63 or more is a negative s64 by the time it gets to a procedure, and so another row's key. A key that is bits has it right.
+key_constant_check :: (T: Type, K: Type, call: Code, procedure: string) -> string {
+    if key_use(T) == .BITS return "";
+    return Json.constant_check_code(cast(*Type_Info) K, call, procedure, "key", 2);
+}
+
+#scope_export
 
 // The row an Orm_Id points at: `org, found, err := find(db, user.org);`.
 find :: (db: $D, id: Orm_Id($T, $K)) -> T, found: bool, Sqlite_Error
 #modify { ok, message := orm_model_modify(T, D); return ok, message; } {
-    a, b, c := find(db, T, id.value);
+    a, b, c := find_row(orm_conn(db), T, id.value);
     return a, b, c;
 } @UseResult
 
@@ -301,21 +318,31 @@ delete :: (db: $D, value: $T) -> Sqlite_Error
 }
 
 // Deletes the row with this key. A key that matches nothing is not an error.
-delete_by_id :: (db: $D, $T: Type, key: $K) -> Sqlite_Error
+delete_by_id :: (db: $D, $T: Type, key: $K, $call := #caller_code) -> Sqlite_Error
 #modify {
     ok, message := orm_model_modify(T, D);
     if !ok return false, message;
     ok, message = key_type_check(T, K);
     return ok, message;
-} {
+}
+#expand {
+    #insert #run key_constant_check(T, K, call, "delete_by_id");
+    return delete_row(orm_conn(db), T, key);
+}
+
+#scope_module
+
+delete_row :: (conn: Orm_Conn, $T: Type, key: $K) -> Sqlite_Error {
     SQL :: #run delete_sql(T);
-    s, err := orm_prepare(orm_conn(db), SQL);
+    s, err := orm_prepare(conn, SQL);
     if err.kind return err;
     defer orm_release(*s);
     err = bind_number(s, 1, key, #run key_use(T), S64_MIN, S64_MAX, "");
     if err.kind return err;
     return orm_run(*s);
 }
+
+#scope_export
 
 // Inserts a row, or on a conflict in the named columns updates the row that is there, and returns it as stored. By
 // default every other column takes the new value; `set` says otherwise, and may use excluded(it.x) for the new one.
