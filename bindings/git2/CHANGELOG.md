@@ -33,6 +33,8 @@ Constants that are older names for others, such as `C.GIT_OBJ_COMMIT`, `C.GIT_RE
 
 ## 1.9.7-3
 
+**Versions before this one have no guard against symbolic links, and can write and delete outside the repository.**
+
 - `Git_Diff_Delta.is_binary` is now `binary`, a `Git_Binary_State` (`.UNKNOWN`, `.TEXT`, `.BINARY`). The bool said false for binary files until something had read them. `is_binary(patch)` always knows.
 - `create_branch` refuses a name starting "refs/" with `.INVALID`, where it used to make `refs/heads/refs/heads/x`.
 - `reset(.HARD)`, and checkouts with `.FORCE`, fail with `.CONFLICT` where untracked files are in the way of a file and a folder changing places. Without `.FORCE`, a folder becoming a file fails before any file changes.

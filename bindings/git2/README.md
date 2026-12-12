@@ -5,7 +5,7 @@ Git from Jai, through [libgit2](https://libgit2.org) 1.9.7: create, open and clo
 **Read these three before you use it on files that matter:**
 
 - **[The published version, 1.9.7-3, can lose files](#what-can-lose-files).** Most of it is fixed here, for the next one.
-- **[Don't let somebody you don't trust change a working tree](#security) during these calls,** and don't call the raw C API on one. libgit2 can follow a symbolic link and write outside the repository.
+- **[Don't let somebody you don't trust change a working tree](#security) during these calls,** and don't call the raw C API on one. libgit2 can follow a symbolic link and write or delete outside the repository.
 - **[`apply` isn't quite `git apply`](APPLY.md).**
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
@@ -22,6 +22,8 @@ Still open:
 
 - **A stash can lose a file's text where `core.ignorecase` is on,** as by default on Windows and macOS. If a file stands where a symbolic link is staged, libgit2 leaves it out of the stash and then resets it, so neither the stash nor the working tree keeps its text. Commit or copy such a file first.
 - **Don't run `git add` or the like while `stash_save` runs.** A file that another process stages meanwhile isn't in the stash, and the reset that follows also deletes it from the disk.
+- **`apply` can still replace or change something without an error** in two rare cases. With `.INDEX`, a patch that adds a file where one is staged, and then deletes it with other content, replaces what's staged. And where `core.ignorecase` is on, a patch for `F.txt` changes or deletes the staged `f.txt`. [APPLY.md](APPLY.md#the-differences) has all the differences.
+- **An edit made while one of these calls runs can be missed,** and then be lost: see [Edits right after a checkout](#edits-right-after-a-checkout).
 - **`reset(.HARD)` isn't `git merge --abort`:** it also loses changes to files that the merge didn't touch.
 
 ## Quick start
@@ -196,7 +198,7 @@ A file that's changed within one tick of the file system's clock of being checke
 
 - **An edit made during the call** can still be missed.
 - **Files marked `--assume-unchanged` or `--skip-worktree`** aren't read.
-- **`git status` can miss an edit that this sees,** until the file's time or size changes, if it was made in the same second as the checkout and left the size the same. Most builds of `git` compare times in whole seconds.
+- **`git status` can miss an edit that this sees,** after one of these procedures has written the index, and until the file's time or size changes. That's if the edit was made in the same second as the checkout and left the size the same. Most builds of `git` compare times in whole seconds.
 - **A file found changed** is marked in the index with a time of 0 seconds. To such a `git`, a file whose own time is then set to the start of 1970 looks unchanged.
 - **The raw C API** has none of this.
 
@@ -208,8 +210,10 @@ A file that's changed within one tick of the file system's clock of being checke
 - **`on_credentials` isn't called for SSH,** and there's no way to hand over a key.
 - **An unknown host, or a changed key, makes the call fail.** Add a host to `known_hosts` beforehand. The reason is on standard error, and the `Git_Error` is always `.EOF`.
 - **`core.sshCommand` in a repository's own configuration is refused,** with `.INVALID`, by everything that connects, since it would run somebody else's command. `git` runs it.
-- **On Linux and macOS, each finished `ssh` stays a zombie** until your program ends.
+- **On Linux and macOS, each finished `ssh` stays a zombie** until your program ends. [SSH.md](SSH.md) says what to do in one that runs long.
 - **`git@host:path` also looks like a path:** a local one with a colon in it, such as `/x/a:b/o.git`, has to be `file:///x/a:b/o.git`.
+
+On Linux and macOS:
 
 ```sh
 # A program with nobody at the terminal, with its own key and known hosts:
@@ -220,7 +224,7 @@ GIT_SSH_COMMAND='ssh -i /path/to/key -o IdentitiesOnly=yes -o UserKnownHostsFile
 
 ## Security
 
-libgit2 opens the files that it writes by path, and follows a symbolic link wherever it points, outside the repository too. `git` doesn't. So everything here that writes to a working tree looks first, and refuses with `.CONFLICT`, naming the link, before anything is written. Trees with names that `git` wouldn't check out, such as `.git` in disguise, are refused whole, with `.INVALID`.
+libgit2 opens the files that it writes by path, and follows a symbolic link wherever it points, outside the repository too. It deletes through a linked folder the same way. `git` does neither. So everything here that writes to a working tree looks first, and refuses with `.CONFLICT`, naming the link, before anything is written. Trees with names that `git` wouldn't check out, such as `.git` in disguise, are refused whole, with `.INVALID`.
 
 **What that can't do:**
 
@@ -271,7 +275,7 @@ Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe 
 
 ## The raw C API
 
-All of `git2.h`, with C's names, is in `git2/c`. `repo.handle` passes straight to it. **It has none of this module's guards.**
+All of `git2.h`, with C's names, is in `git2/c`. `repo.handle` passes straight to it. **It has none of this module's guards.** For example, libgit2's own stash with paths also resets every other file to HEAD, and loses its changes.
 
 ```jai,ignore
 C :: #import "git2/c";
