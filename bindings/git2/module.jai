@@ -5032,6 +5032,7 @@ Apply_Look :: struct {
     caller: *#Context;
     looked: bool;
     kept: Kept_Index;
+    staged: [] Staged_At; // As it was before git_apply changed anything.
     delta_cb: C.git_apply_delta_cb;
     hunk_cb: C.git_apply_hunk_cb;
     payload: *void;
@@ -5049,6 +5050,7 @@ look_inside_apply :: (delta: *C.git_diff_delta, payload: *void) -> s32 #c_call {
             if code == 0 {
                 look_at_recent_files(index, ifx look.location == .WORKDIR then look.patch else null);
                 look.kept = keep_loaded(index);
+                if look.location != .WORKDIR look.staged = remember_staged(index, look.patch);
             }
             if index C.git_index_free(index);
         }
@@ -6078,30 +6080,25 @@ raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, loca
     opts.delta_cb = look_inside_apply;
     if look.hunk_cb opts.hunk_cb = look_inside_apply_hunk;
     opts.payload = *look;
-    staged: [] Staged_At;
-    if location == .INDEX staged = remember_staged(repo, diff);
     if !proof.passed return GUARD_REFUSED;
     code := C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, opts);
-    if code < 0 && location == .INDEX {
+    if code < 0 && look.staged.count {
         if !check.why refusal.* = make_error(code, "apply"); // Putting things back has errors of its own.
-        put_staged_back(repo, staged);
+        put_staged_back(repo, look.staged);
     }
     return code;
 }
 
-// What's staged at a path of a patch, if anything. With `.INDEX`, git_apply changes the index in memory one file after the other and
-// then writes it, and if either fails, leaves it as far as it got. Reading the file again would drop what the caller has staged and
-// not written. It changes nothing but the entries at the patch's own paths, after `check_arrival`, so those are put back.
+// What's staged at a path of a patch, if anything. git_apply changes the index in memory one file after the other, with `.BOTH` as its
+// checkout writes them, and then writes it. If either fails, it leaves it as far as it got. Reading the file again would drop what the
+// caller has staged and not written. It changes nothing but the entries at the patch's own paths, after `check_arrival`, so those are put back.
 Staged_At :: struct {
     path: string;
     found: bool;
     entry: C.git_index_entry;
 }
 
-remember_staged :: (repo: Git_Repository, diff: *C.git_diff) -> [] Staged_At {
-    index: *C.git_index;
-    if C.git_repository_index(*index, repo.handle) < 0 return .[]; // git_apply fails too.
-    defer C.git_index_free(index);
+remember_staged :: (index: *C.git_index, diff: *C.git_diff) -> [] Staged_At {
     count := cast(int) C.git_diff_num_deltas(diff);
     staged := NewArray(count * 2, Staged_At,, temp);
     for i: 0..count - 1 {
@@ -6112,8 +6109,9 @@ remember_staged :: (repo: Git_Repository, diff: *C.git_diff) -> [] Staged_At {
     for * staged {
         entry := C.git_index_get_bypath(index, it.path.data, 0);
         it.found = entry != null;
-        if entry it.entry = entry.*;
-        it.entry.path = it.path.data; // The entry's own goes when it does.
+        if !entry continue;
+        it.entry = entry.*;
+        it.entry.path = temp_c_string(to_string(entry.path)); // A copy, as it goes with the entry. Its case may not be the patch's.
     }
     return staged;
 }
@@ -6128,6 +6126,7 @@ put_staged_back :: (repo: Git_Repository, staged: [] Staged_At) {
         if (now != null) != it.found as_it_was = false;
         if !now || !it.found continue;
         entry := now.*;
+        if to_string(entry.path) != to_string(it.entry.path) as_it_was = false;
         entry.path = it.entry.path;
         if memcmp(*entry, *it.entry, size_of(C.git_index_entry)) != 0 as_it_was = false;
     }
@@ -6313,12 +6312,13 @@ check_arrival :: (check: *Apply_Check, number: int, path: string) -> s32 {
 
     // `git add --intent-to-add` stages no content, and `git` takes the path as free.
     entry := C.git_index_get_bypath(index, temp_c_string(path), 0);
-    if entry && !(entry.flags_extended & cast(u16) C.GIT_IDXENTRY_INTENT_TO_ADD) && !leaves(check, path, number) return refuse(check, number);
+    ignore_case := (C.git_index_caps(index) & cast(s32) C.GIT_INDEXCAP_IGNORE_CASE) != 0;
+    if entry && !(entry.flags_extended & cast(u16) C.GIT_IDXENTRY_INTENT_TO_ADD) && !leaves(check, path, ignore_case, number) return refuse(check, number);
 
     // A file staged where this needs a folder.
     for 1..path.count - 1 if path[it] == #char "/" {
         above := string.{ it, path.data };
-        if C.git_index_get_bypath(index, temp_c_string(above), 0) && !leaves(check, above) return refuse(check, number);
+        if C.git_index_get_bypath(index, temp_c_string(above), 0) && !leaves(check, above, ignore_case) return refuse(check, number);
     }
 
     // Files staged below it, as if it were a folder.
@@ -6328,21 +6328,29 @@ check_arrival :: (check: *Apply_Check, number: int, path: string) -> s32 {
     for cast(int) position..cast(int) C.git_index_entrycount(index) - 1 {
         inside := C.git_index_get_byindex(index, cast(u64) it);
         if !has_prefix(to_string(inside.path), below) break;
-        if (inside.flags & cast(u16) 0x3000) == 0 && !leaves(check, to_string(inside.path)) return refuse(check, number);
+        if (inside.flags & cast(u16) 0x3000) == 0 && !leaves(check, to_string(inside.path), ignore_case) return refuse(check, number);
     }
     return 0;
 }
 
 // Whether the patch deletes `path` or renames it away. With `number`, what counts is the last thing done there before that delta: if
 // the patch has made a file there since, that's in the way, whatever comes later.
-leaves :: (check: *Apply_Check, path: string, number := -1) -> bool {
+//
+// With `core.ignorecase`, libgit2's index finds "readme.txt" for "README.txt" and has room for one of them, so they're one path here
+// too. A patch that only changes the case of a name moves the old one away.
+leaves :: (check: *Apply_Check, path: string, ignore_case: bool, number := -1) -> bool {
+    is_path :: (name: *u8) -> bool #expand { return ifx `ignore_case then Strings.equal_nocase(to_string(name), `path) else to_string(name) == `path; }
     Last :: enum u8 { NOTHING; MADE; LEFT; }
     last := Last.NOTHING;
     for 0..cast(int) C.git_diff_num_deltas(check.diff) - 1 {
         if it == number && last != .NOTHING return last == .LEFT;
         delta := C.git_diff_get_delta(check.diff, cast(u64) it);
-        if it < number && delta.status != .DELETED && to_string(delta.new_file.path) == path last = .MADE;
-        if (delta.status == .DELETED || delta.status == .RENAMED) && to_string(delta.old_file.path) == path last = .LEFT;
+        if it < number && delta.status != .DELETED && is_path(delta.new_file.path) last = .MADE;
+        if (delta.status == .DELETED || delta.status == .RENAMED) && is_path(delta.old_file.path) {
+            // Renamed to its own name in another case, it's still there.
+            stays := last == .MADE && delta.status == .RENAMED && is_path(delta.new_file.path) && to_string(delta.new_file.path) != to_string(delta.old_file.path);
+            if !stays last = .LEFT;
+        }
     }
     return last == .LEFT;
 }

@@ -72,8 +72,33 @@ a_failed_apply_leaves_the_index_in_memory_as_it_was :: (t: *Test) {
 } @test
 
 #if OS == .LINUX {
+    // With `.BOTH`, what the checkout has written by then stays on disk, as a change that isn't staged. The index is as it was.
+    a_failed_apply_to_both_leaves_the_index_in_memory_as_it_was :: (t: *Test) {
+        pin_temp_dir(t);
+        repo, path := new_repository(t, "failed-both");
+        defer close(*repo);
+        write_file(t, repo, "f.txt", "f\n");
+        write_file(t, repo, "g.txt", "g\n");
+        write_file(t, repo, "h.txt", "h\n");
+        commit_all(t, repo, "Base\n");
+        index := open_index(repo);
+        defer close(*index);
+        expect_equal(read(*index, force = true).code, Git_Error_Code.OK);
+        expect_equal(add_data(*index, "unsaved.txt", "unsaved\n").code, Git_Error_Code.OK);
+        before := whole_index(index);
+        diff := parse_patch(join(CHANGE_F, DELETE_G, RENAME_H,, temp));
+        defer close(*diff);
+        error := apply_without_room(repo, diff, .BOTH);
+        expect(error.code != .OK, "applied");
+        expect_equal(read_file(t, tprint("%/f.txt", path)), "F\n"); // So it got that far.
+        expect(whole_index(index) == before, tprint("the index in memory has changed:\n%\nbefore:\n%", whole_index(index), before));
+        expect_equal(write(*index).code, Git_Error_Code.OK);
+        expect_equal(file_status(repo, "f.txt"), Git_Status.WT_MODIFIED);
+        expect_equal(file_status(repo, "g.txt"), Git_Status.WT_DELETED);
+    } @test
+
     // With a limit on the size of files that this process writes, as on a full disk: the patch's small objects fit, the index doesn't.
-    apply_without_room :: (repo: Git_Repository, diff: Git_Diff) -> Git_Error {
+    apply_without_room :: (repo: Git_Repository, diff: Git_Diff, location := Git_Apply_Location.INDEX) -> Git_Error {
         Limit :: struct { now: u64; most: u64; }
         getrlimit :: (what: s32, limit: *Limit) -> s32 #foreign libc;
         setrlimit :: (what: s32, limit: *Limit) -> s32 #foreign libc;
@@ -86,7 +111,7 @@ a_failed_apply_leaves_the_index_in_memory_as_it_was :: (t: *Test) {
         old_handler := signal(SIGXFSZ, IGNORE);
         small := Limit.{ 200, limit.most };
         expect_equal(setrlimit(FSIZE, *small), 0);
-        error := apply(repo, diff, .INDEX);
+        error := apply(repo, diff, location);
         setrlimit(FSIZE, *limit);
         signal(SIGXFSZ, old_handler);
         return error;
