@@ -135,6 +135,7 @@ group_in_stat :: (text: string) -> group: int, running: bool {
 why_untold :: (runner: Ended, understood: bool) -> string {
     if runner.how == .NOT_STARTED return "the test runner couldn't be started";
     if runner.how == .SIGNALED    return tprint("the test runner was ended by signal %", runner.code);
+    if runner.how == .LOST        return "how the test runner ended was lost";
     if runner.code                return tprint("the test runner ended with exit code %", runner.code);
     return ifx understood then "the test runner didn't say" else "what the test runner said isn't understood";
 }

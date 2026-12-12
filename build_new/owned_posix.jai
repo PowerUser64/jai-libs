@@ -134,8 +134,9 @@ lock_in :: (folder: *Open_Folder, name: string) -> Lock_Handle, Got {
     if kind_in(folder, name) != .FILE return h, .CAN_NOT;
     h.descriptor = c_openat(folder.descriptor, temp_c_string(name), O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0);
     if h.descriptor < 0 return h, .CAN_NOT;
-    EXCLUSIVE_AND_AT_ONCE :: 2 | 4;
-    if c_flock(h.descriptor, EXCLUSIVE_AND_AT_ONCE) == 0 return h, .HELD;
+    EXCLUSIVE :: 2;
+    AT_ONCE   :: 4;
+    if c_flock(h.descriptor, EXCLUSIVE | AT_ONCE) == 0 return h, .HELD;
     error := Posix.errno();
     c_close(h.descriptor);
     h.descriptor = -1;
