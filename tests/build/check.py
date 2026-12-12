@@ -640,16 +640,35 @@ def kill(p):
         except ProcessLookupError: pass
     p.wait()
 
+def program_of(process):
+    """Windows: the path of a process's program. PowerShell has none for one that never ran."""
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    QUERY_LIMITED_INFORMATION = 0x1000
+    handle = kernel32.OpenProcess(QUERY_LIMITED_INFORMATION, False, process)
+    if not handle: return ""
+    path = ctypes.create_unicode_buffer(32768)
+    size = wintypes.DWORD(len(path))
+    found = kernel32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(size))
+    kernel32.CloseHandle(handle)
+    return path.value if found else ""
+
 def stop_suspended():
     """Windows: the modules start a program suspended and then let it go on, so a build that's killed in between leaves one that never runs and never ends, with its file in use.
     Stops those whose file is in this test's own repository and whose threads are all suspended, and gives their number."""
-    find = "Get-Process archive_tool -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id)|$(($_.Threads | ForEach-Object { $_.WaitReason }) -join ',')|$($_.Path)\" }"
+    find = "Get-Process archive_tool -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.Id)|$(($_.Threads | ForEach-Object { $_.WaitReason }) -join ',')\" }"
     said = subprocess.run(["powershell", "-NoProfile", "-Command", find], capture_output=True, text=True).stdout.split("\n")
     stopped = 0
     for line in filter(None, map(str.strip, said)):
-        process, reasons, path = line.split("|", 2)
-        print("a program is left:", line)
-        if not Path(path).is_relative_to(repo) or not reasons or set(reasons.split(",")) != {"Suspended"}: continue
+        process, reasons = line.split("|")
+        path = program_of(int(process))
+        print("a program is left:", line, path)
+        if not path or not Path(path).is_relative_to(repo.resolve()) or not reasons or set(reasons.split(",")) != {"Suspended"}: continue
         subprocess.run(["taskkill", "/F", "/PID", process], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         stopped += 1
     return stopped
