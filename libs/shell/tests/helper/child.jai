@@ -122,19 +122,30 @@ main :: () {
             thread_start(*p.thread);
             for Pump_Kind.[.COLLECT, .TEE_TAIL] {
                 p.kind = it;
-                write_end: Fd;
-                p.input, write_end = os_pipe();
-                check("empty, with a writer:", only_catching_up(*p, 0), false);
-                os_write_all(write_end, "x".data, 1);
-                // On Windows, what's in the pipe hides whether there's a writer.
-                check("holding data, with a writer:", only_catching_up(*p, 0), OS == .WINDOWS);
-                check("and late:", only_catching_up(*p, 1000), false);
-                os_close(*write_end);
-                check("holding data, no writer:", only_catching_up(*p, 0), true);
-                buffer: [4] u8;
-                os_read(p.input, buffer.data, 4);
-                check("empty, no writer:", only_catching_up(*p, 1000), true);
-                os_close(*p.input);
+                #if OS == .WINDOWS {
+                    // By what it reads, at so many ms past the time.
+                    p.reads, p.reads_seen, p.reads_seen_at = 0;
+                    check("at once:", only_catching_up(*p, 0), true);
+                    check("nothing read for 60 ms:", only_catching_up(*p, 60), false);
+                    p.reads += 1;
+                    check("something read:", only_catching_up(*p, 100), true);
+                    check("and a little later:", only_catching_up(*p, 140), true);
+                    check("nothing more since:", only_catching_up(*p, 160), false);
+                    p.reads += 1;
+                    check("still reading after 300 ms:", only_catching_up(*p, 300), false);
+                } else {
+                    write_end: Fd;
+                    p.input, write_end = os_pipe();
+                    check("empty, with a writer:", only_catching_up(*p, 0), false);
+                    os_write_all(write_end, "x".data, 1);
+                    check("holding data, with a writer:", only_catching_up(*p, 0), false);
+                    os_close(*write_end);
+                    check("holding data, no writer:", only_catching_up(*p, 1000), true);
+                    buffer: [4] u8;
+                    os_read(p.input, buffer.data, 4);
+                    check("empty, no writer:", only_catching_up(*p, 1000), true);
+                    os_close(*p.input);
+                }
             }
             p.kind = .FEED;
             read_end: Fd;
@@ -146,6 +157,7 @@ main :: () {
             check("a Jai stage:", only_catching_up(*p, 0), false);
             p.kind = .OPENER;
             check("what starts a process:", only_catching_up(*p, 0), true);
+            out("all asked\n");
         case "leave-behind-holding-stdout";
             // The same with stdout, which the test captures. The first thing written is this process's number.
             #if OS != .WINDOWS write_entire_file(rest[2], tprint("%", c_getpid()));

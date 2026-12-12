@@ -268,8 +268,9 @@ on Windows. A plain `run` has no need and stays in this program's group.
   after it has passed. Nothing watches a job that's never asked about, and one that had ended by itself when someone first
   looks didn't time out, however late that is. If the timeout ended any of it, the status is `TIMED_OUT`; stages that had
   ended by then keep their own. If all had, and only something they left behind held a pipe, the error says that.
-- **How exact:** it's acted on within 10 ms or so. On Windows up to 200 ms more can pass if all processes have ended and something
-  they left behind holds a pipe that still has data in it: whether there's a writer can't be told there before the data is read.
+- **How exact:** it's acted on within 10 ms or so. On Windows it can be 50 ms more if all processes have ended and something
+  they left behind holds a pipe, and 200 ms if that goes on writing: whether a pipe has a writer can't be told there, only whether
+  data still comes.
 - A timeout also bounds Jai stages blocked on a pipe or on this program's stdin. A stage busy in its own procedure can't
   be stopped from outside and is waited for.
 

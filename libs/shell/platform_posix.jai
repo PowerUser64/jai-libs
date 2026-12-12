@@ -219,7 +219,7 @@ os_give_away :: (fd: Fd) { clear_nonblocking(fd); }
 }
 
 // Whether the other ends of a pipe that this program reads have all been closed, so that only what's in it is left to read.
-os_nobody_writes :: (fd: Fd, late_ms: int) -> bool {
+os_nobody_writes :: (fd: Fd) -> bool {
     item := Poll_Fd.{fd = fd, events = POLLIN};
     return c_poll(*item, 1, 0) > 0 && (item.revents & POLLHUP) != 0;
 }
