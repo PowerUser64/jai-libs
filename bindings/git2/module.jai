@@ -2130,6 +2130,8 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     if !repo.handle return not_open("apply", "Git_Repository");
     if !diff.handle return not_open("apply", "Git_Diff");
     if !options.only_hunks.count {
+        refused := refuse_copies(diff.handle, location);
+        if refused.code != .OK return refused;
         proof := guard_patch(repo, diff.handle, location);
         if !proof.passed return proof.error;
         opts: C.git_apply_options;
@@ -2158,6 +2160,10 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     }
     first_hunk[count] = total;
     for options.only_hunks if it < 0 || it >= total return invalid("apply", tprint("no hunk % in a diff of %", it, total));
+    included := NewArray(count, bool,, temp);
+    for i: 0..count - 1 for options.only_hunks if it >= first_hunk[i] && it < first_hunk[i + 1] included[i] = true;
+    refused := refuse_copies(diff.handle, location, included);
+    if refused.code != .OK return refused;
 
     Hunk_Filter :: struct {
         wanted: [..] bool; // By hunk of the new diff.
@@ -2171,9 +2177,7 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     text: String_Builder;
     text.allocator = temp;
     for i: 0..count - 1 {
-        chosen := false;
-        for options.only_hunks if it >= first_hunk[i] && it < first_hunk[i + 1] chosen = true;
-        if !chosen continue;
+        if !included[i] continue;
         buf: C.git_buf;
         code := C.git_patch_to_buf(*buf, patches[i]);
         if code < 0 return make_error(code, "apply");
@@ -2215,6 +2219,44 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     code = raw_apply(proof, repo, chosen_diff, location, *opts, *refusal, *filter.delta);
     if refusal.code != .OK return refusal;
     if code < 0 return make_error(code, "apply");
+    return .{};
+}
+
+// An error if the diff copies a file in a way that libgit2's git_apply (1.9.7) gets wrong, as `git apply` doesn't:
+//
+// - In the working tree, the file copied from is deleted: its checkout is told of that path, and then finds no file for it among
+//   the patch's results. Unless the patch changes or removes it too: then it has the result it should.
+// - The copy is made from what the patch has already changed the file to, and not from what it was.
+//
+// With `included`, only those of the diff's files are applied.
+refuse_copies :: (diff: *C.git_diff, location: Git_Apply_Location, included: [] bool = .[]) -> Git_Error {
+    count := cast(int) C.git_diff_num_deltas(diff);
+    for i: 0..count - 1 {
+        copy := C.git_diff_get_delta(diff, cast(u64) i);
+        if copy.status != .COPIED || (included.count && !included[i]) continue;
+        source := to_string(copy.old_file.path);
+        refuse :: (copy: *C.git_diff_delta, why: string) -> Git_Error {
+            return .{ .APPLY_FAIL, .PATCH, tprint("git2.apply: the patch copies % to %, %: make it without copies, as `git diff` does without -C", to_string(copy.old_file.path), to_string(copy.new_file.path), why) };
+        }
+        handled := false;
+        for j: 0..count - 1 {
+            other := C.git_diff_get_delta(diff, cast(u64) j);
+            if other.status == .COPIED || (included.count && !included[j]) continue;
+            makes := other.status != .DELETED && to_string(other.new_file.path) == source;
+            if !makes && to_string(other.old_file.path) != source continue;
+            handled = true;
+            if j < i && makes {
+                // A change of mode alone, or none, leaves the content.
+                patch: *C.git_patch;
+                code := C.git_patch_from_diff(*patch, diff, cast(u64) j);
+                if code < 0 return make_error(code, "apply");
+                defer C.git_patch_free(patch);
+                same := other.status != .ADDED && other.status != .RENAMED && (!patch || (!C.git_patch_num_hunks(patch) && !(C.git_patch_get_delta(patch).flags & cast(u32) C.git_diff_flag_t.BINARY)));
+                if !same return refuse(copy, "after changing it, which libgit2 gets wrong");
+            }
+        }
+        if !handled && location != .INDEX return refuse(copy, "and libgit2 would delete the first from the working tree");
+    }
     return .{};
 }
 

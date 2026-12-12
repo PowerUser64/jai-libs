@@ -66,6 +66,7 @@ what_is_staged_isnt_replaced_by_a_patch :: (t: *Test) {
     for text, number: patches for location: Git_Apply_Location.[.INDEX, .BOTH] for by_hunk: bool.[false, true] {
         // libgit2 refuses these itself for `.BOTH`, as t.txt isn't on disk to be changed.
         if location == .BOTH && number >= 7 continue;
+        if location == .BOTH && number == 2 continue; // A copy there is refused anyway: see copies.jai.
         diff, parse_error := parse_patch(text);
         defer close(*diff);
         expect(parse_error.code == .OK, tprint("patch %: %", number, error_text(parse_error)));
