@@ -139,7 +139,7 @@ round	sqlite	14	2026-12-12	linux-x64	48371d2	366	1	1	af36f33eba3f5755	partly	the
 since	llvm-faust	59fa626165f01051	code	What ran names libm for the linker, which isn't here yet
 since	faust	d10203c6f6e8024a	code	What ran names libm for the linker, which isn't here yet
 since	dsp	0cd9cc90d15780b7	code	The root in `rbj_q_from_slope` is the one that ran, in an `#if` that hasn't. `DSP_VERSION` is 0.2.0 now. The rest differs in comments, and in where `inverse_of_frames` stands
-since	audio-plugin	d9ec3c15bf988768	code	What ran also reads the typed text "inf" by itself, as that compiler's library doesn't, and that isn't here yet. The scale of editors has changed here since, with a menu for it, and that hasn't run there. The rest differs in a procedure of the build for macOS
+since	audio-plugin	9e3846e3e867fd5a	code	What ran also reads the typed text "inf" by itself, as that compiler's library doesn't, and that isn't here yet. The scale of editors has changed here since, with a menu for it, and that hasn't run there. The rest differs in a procedure of the build for macOS
 since	git2	065101cb42662142	code	Fixes to stashes, patches and other operations have come since, and haven't been tried there
 since	sqlite	43b6ffd1c89a0956	code	What ran has changes from ci/round13-sqlite, which aren't here yet, and without which nothing of sqlite compiles there
 since	sherpa-onnx	a8476e36dc14da43	code	What ran takes a folder's int8 model by default, where the code here takes the one in 32-bit floats if there is one. Nothing else has changed but comments
