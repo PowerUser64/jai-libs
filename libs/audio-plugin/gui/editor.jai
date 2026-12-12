@@ -83,34 +83,46 @@ instance_editor_size :: (instance: *Plugin_Instance) -> width: int, height: int 
 }
 
 // Resizes the editor, as a host asks, to the nearest size it can have, in logical pixels. The canvas and the window
-// follow, and the next pass draws at the new size: `ui.width` and `ui.height` say what it is.
-set_editor_size :: (e: *Editor, w: int, h: int) {
+// follow, and the next pass draws at the new size: `ui.width` and `ui.height` say what it is. The instance remembers it, for its state and
+// for the next editor, unless `remember` is false.
+set_editor_size :: (e: *Editor, w: int, h: int, remember := true) {
     fw, fh := fit_editor_size(e.class, w, h);
     if fw == e.width && fh == e.height return;
     e.width, e.height = fw, fh;
-    e.instance.editor_width, e.instance.editor_height = fw, fh;
+    if remember {
+        e.instance.editor_width, e.instance.editor_height = fw, fh;
+        e.known_width, e.known_height = fw, fh;
+    }
     make_editor_canvas(e);
     render(e);
     resize_window(e);
 }
 
 // For a format whose host sets the size of the editor's own view (AU), in logical pixels: the editor takes the nearest size it can have,
-// which is the size the view gets. What the host gave is remembered for [view_size_after]. A size that isn't a number changes nothing.
-take_view_size :: (e: *Editor, w: float64, h: float64) -> width: float64, height: float64 {
+// which is the size the view gets. `following` says that it comes from [view_size_after], which then goes on from what was asked for,
+// before the limits. Until the editor is `settled`, the size is this editor's alone, and no state holds it: one that the host gave while it was
+// setting its window up isn't the user's. A size that isn't a number changes nothing.
+take_view_size :: (e: *Editor, w: float64, h: float64, following := false) -> width: float64, height: float64 {
     if is_number(w) && is_number(h) {
-        e.given_width = clamp(w, 0, 100000);
-        e.given_height = clamp(h, 0, 100000);
-        set_editor_size(e, cast(int) floor(e.given_width + 0.5), cast(int) floor(e.given_height + 0.5));
+        asked_w := clamp(w, 0, 100000);
+        asked_h := clamp(h, 0, 100000);
+        set_editor_size(e, cast(int) floor(asked_w + 0.5), cast(int) floor(asked_h + 0.5), remember = e.settled);
+        e.asked_width  = ifx following then asked_w else cast(float64) e.width;
+        e.asked_height = ifx following then asked_h else cast(float64) e.height;
     }
     return cast(float64) e.width, cast(float64) e.height;
 }
 
-// The size to give an editor's view that fills the view it's in, when that one goes from one size to another: the last size it was given,
-// and the difference. With the size it took instead, a window that went past the editor's limits and back would leave it too small.
+// The size to give an editor's view when the view it's in goes from one size to another: the difference more than it asked for last. With
+// the size it took instead, a window that went past the editor's limits and back would leave it too small. Where the view didn't fit into the
+// other one before, or has no room at all now, or isn't `settled`, the host is still arranging them, and it keeps its size.
 view_size_after :: (e: *Editor, old_w: float64, old_h: float64, new_w: float64, new_h: float64) -> width: float64, height: float64 {
-    w := ifx e.given_width >= 0 then e.given_width else cast(float64) e.width;
-    h := ifx e.given_height >= 0 then e.given_height else cast(float64) e.height;
-    return w + new_w - old_w, h + new_h - old_h;
+    side :: (asked: float64, size: int, old: float64, new: float64, settled: bool) -> float64 {
+        from := ifx asked >= 0 then asked else cast(float64) size;
+        if !settled || from > old + 1 || new < 1 return from;       // 1: sizes are rounded
+        return from + new - old;
+    }
+    return side(e.asked_width, e.width, old_w, new_w, e.settled), side(e.asked_height, e.height, old_h, new_h, e.settled);
 }
 
 // Draws the generic editor into `ui`'s canvas, handling this pass's input.
@@ -166,8 +178,11 @@ Editor :: struct {
     rendered: (data: *void);        // optional: called after each pass, on the main thread (ui.host.data)
     width: int;             // logical
     height: int;
-    given_width: float64 = -1; // what [take_view_size] was last given, before the limits; -1 if it hasn't been
-    given_height: float64 = -1;
+    known_width: int;               // the instance's size when this editor last looked, to tell when a state brings another
+    known_height: int;
+    settled: bool;                  // the host has finished putting the editor's own view (AU) into a window that shows
+    asked_width: float64 = -1;      // for [view_size_after]; -1 before any
+    asked_height: float64 = -1;
     shown: [] float64;      // the values last drawn, to tell when the audio thread or host changed one
     preset_loads: int;      // the instance's count when last drawn, to tell when a host loaded a preset
     window: Native_Window;
@@ -204,7 +219,10 @@ destroy_editor :: (e: *Editor) {
 // Changes the scale, which resizes the canvas: a host calls this for a HiDPI screen.
 set_editor_scale :: (e: *Editor, scale: float64) {
     e.scale = clamp(scale, 0.5, 4.0);
-    if !e.width e.width, e.height = instance_editor_size(e.instance);
+    if !e.width {
+        e.width, e.height = instance_editor_size(e.instance);
+        e.known_width, e.known_height = e.width, e.height;
+    }
     make_editor_canvas(e);
 }
 
@@ -228,9 +246,10 @@ physical_size :: (e: *Editor) -> int, int {
 render :: (e: *Editor, event: *Ui_Event = null) {
     // A state that loaded may hold another size.
     w, h := instance_editor_size(e.instance);
-    if w != e.width || h != e.height {
+    if w != e.known_width || h != e.known_height {
+        e.known_width, e.known_height = w, h;
         e.width, e.height = w, h;
-        e.given_width, e.given_height = -1, -1;
+        e.asked_width, e.asked_height = -1, -1;
         make_editor_canvas(e);
         resize_window(e);
         if e.resized e.resized(e.ui.host.data);
@@ -254,7 +273,7 @@ render :: (e: *Editor, event: *Ui_Event = null) {
 // Whether a value changed since the last pass, from automation or the host, so the editor should redraw.
 values_changed :: (e: *Editor) -> bool {
     w, h := instance_editor_size(e.instance);
-    if w != e.width || h != e.height return true;
+    if w != e.known_width || h != e.known_height return true;
     if e.preset_loads != e.instance.preset_loads return true;
     for e.shown if it != e.ui.host.value(e.ui.host.data, it_index) return true;
     return false;

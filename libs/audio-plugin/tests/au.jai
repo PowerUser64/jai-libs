@@ -448,6 +448,22 @@ au_connection_checks :: (source: Au_Instance, path: string) {
     expect_equal(process(unit, .[], .[left, right]), 0);
     source.au.inputs = .[];
     expect(left[0] == 0.5 && left[63] == 0.5 && right[0] == -1, tprint("% % %", left[0], left[63], right[0]));
+    // Its two channels don't fit the sidechain's one: refused, and the callback that was there goes on.
+    kAudioUnitErr_FormatNotSupported :: -10868;
+    kAudioUnitErr_Initialized :: -10849;
+    key := au_fill(0.125);
+    expect_equal(connect_sidechain(unit), 0);
+    expect_equal(connect_unit(unit, source.unit, 1), kAudioUnitErr_FormatNotSupported);
+    source.au.inputs = .[input, input];
+    expect_equal(process(unit, .[], .[left, right], sidechain = .[key]), 0);
+    source.au.inputs = .[];
+    expect(left[0] == 0.5 && right[0] == 0.125, tprint("after a refused connection: % %", left[0], right[0]));
+    // Nor does another sample rate, once the unit is initialized.
+    slower, slower_error := open_au(path, 44100, 256);
+    defer close(*slower);
+    expect_equal(slower_error, "");
+    if slower_error return;
+    expect_equal(connect_unit(unit, slower.unit, 0), kAudioUnitErr_Initialized);
     kAudioUnitErr_InvalidElement :: -10877;
     kAudioUnitErr_NoConnection :: -10876;
     expect_equal(connect_unit(unit, source.unit, 2), kAudioUnitErr_InvalidElement);
@@ -481,6 +497,7 @@ au_resizing_checks :: (path: string) {
         expect_equal(editor_error, "");
         if editor_error return;
         size_is(editor, 300, 200, "as it opens");
+        tick_view(editor);          // the host has set its window up
         expect_equal(autoresizing_mask(editor), 18);
 
         // The host sets the view's size. The knob is in the middle, so a drag there shows where the editor drew it: 50 points are a quarter
@@ -522,6 +539,8 @@ au_resizing_checks :: (path: string) {
         close(*editor);
     }
 
+    au_setup_checks(path);
+
     // The size is in the state, and an open editor follows a state that loads.
     saved, ok := save_state(unit);
     defer array_free(saved);
@@ -541,10 +560,51 @@ au_resizing_checks :: (path: string) {
     size_is(editor, 400, 300, "after loading the first one's state");
     changes := stop_counting_sizes();
     expect(changes > 0, "the host can't hear that the editor changed its size");
-    set_container_size(editor, 400, 200);
-    set_view_size(editor, 400, 300);
-    set_container_size(editor, 410, 190);
+    set_container_size(editor, 400, 300);
+    set_container_size(editor, 410, 290);
     size_is(editor, 410, 290, "and it follows its container from there");
+}
+
+// A host that arranges its views after it has put the editor's in, in both orders. Nothing of that is the user's size: the editor keeps its
+// own, so does the state, and once the host's done it follows.
+au_setup_checks :: (path: string) {
+    sizes_in_state :: (unit: Au_Instance) -> [] u8 { bytes := save_state(unit); return bytes; }
+    for float64.[0, 800] {
+        before := ifx it == 0 then NS_Size.{0, 0} else NS_Size.{800, 600};
+        what := ifx it == 0 then "an empty container" else "a container of 800 x 600";
+        unit, error := open_au(path, 48000, 256);
+        defer close(*unit);
+        expect_equal(error, "");
+        if error return;
+        untouched := sizes_in_state(unit);
+        defer array_free(untouched);
+        editor, editor_error := open_au_editor(unit, before.width, before.height);
+        defer close(*editor);
+        expect_equal(editor_error, "");
+        if editor_error return;
+        show :: (editor: Au_Editor, w: float64, h: float64, what: string, step: string) {
+            vw, vh := view_size(editor);
+            print("    %, %: the view is % x %\n", what, step, vw, vh);
+            expect(vw == w && vh == h, tprint("%, %: the view is % x %, want % x %", what, step, vw, vh, w, h));
+        }
+        set_container_size(editor, 300, 200);
+        show(editor, 300, 200, what, "made 300 x 200");
+        // A host that sets the view's size itself gets it, and no state holds it.
+        set_view_size(editor, 350, 250);
+        show(editor, 350, 250, what, "and the view set to 350 x 250");
+        tick_view(editor);
+        show(editor, 350, 250, what, "after a turn of the timer");
+        after := sizes_in_state(unit);
+        defer array_free(after);
+        expect(cast(string) after == cast(string) untouched, tprint("%: setting the window up changed the state from % to %", what, untouched, after));
+        // Now the user drags.
+        set_view_size(editor, 300, 200);
+        set_container_size(editor, 400, 300);
+        show(editor, 400, 300, what, "and then 400 x 300");
+        dragged := sizes_in_state(unit);
+        defer array_free(dragged);
+        expect(cast(string) dragged != cast(string) untouched, tprint("%: the user's size isn't in the state", what));
+    }
 }
 
 }   // #if OS == .MACOS

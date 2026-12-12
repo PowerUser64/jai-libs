@@ -249,6 +249,10 @@ au_input_comes_from_what_was_connected_last :: (t: *Test) {
     expect_equal(pull(*input, pointers), -10863);
     expect(!pointers[0] && !pointers[1]);
 
+    // Disconnected while a render is under way, the procedure and its data are still there together.
+    Parts.set_callback(*input, null);
+    expect(input.source == .NOTHING && input.callback.inputProc == callback.inputProc && input.callback.inputProcRefCon == *callback_source);
+
     // Either kind of nothing disconnects it, whatever it had.
     nothing := Parts_C.AudioUnitConnection.{null, 0, 1};
     callback_source.status = 0;
@@ -274,28 +278,56 @@ a_view_takes_the_nearest_size_and_comes_back :: (t: *Test) {
     nothing := (data: *void, index: int) {};
     e := create_editor(instance, .{null, nothing, (data: *void, index: int, value: float64) {}, nothing, (data: *void, index: int) -> float64 { return 0; }}, 2);
     defer destroy_editor(e);
-    takes :: (e: *Editor, gw: float64, gh: float64, w: float64, h: float64) {
-        tw, th := take_view_size(e, gw, gh);
+    takes :: (e: *Editor, gw: float64, gh: float64, w: float64, h: float64, following := false) {
+        tw, th := take_view_size(e, gw, gh, following);
         expect(tw == w && th == h && e.width == cast(int) w && e.height == cast(int) h && e.canvas.width == 2 * cast(int) w, tprint("% x % gives % x %, want % x %", gw, gh, tw, th, w, h));
     }
     // The view it's in goes from one size to another.
     follows :: (e: *Editor, old_w: float64, old_h: float64, new_w: float64, new_h: float64, w: float64, h: float64) {
         aw, ah := view_size_after(e, old_w, old_h, new_w, new_h);
-        takes(e, aw, ah, w, h);
+        takes(e, aw, ah, w, h, following = true);
     }
-    follows(e, 300, 200, 310, 190, 310, 190);      // before it was given any size
+    saved :: (e: *Editor, w: int, h: int) { expect(e.instance.editor_width == w && e.instance.editor_height == h, tprint("saved % x %, want % x %", e.instance.editor_width, e.instance.editor_height, w, h)); }
+
+    // While the host sets its window up, in both orders: the view keeps its size, or takes what the host gives it, and nothing is saved, also
+    // after the next passes.
+    saved(e, 0, 0);
+    follows(e, 0, 0, 300, 200, 300, 200);       // an empty container that gets the view's size
+    follows(e, 800, 600, 300, 200, 300, 200);   // a large one that shrinks to it
+    takes(e, 350, 250, 350, 250);
+    follows(e, 800, 600, 350, 250, 350, 250);
+    expect(!values_changed(e));
+    render(e);
+    expect(e.width == 350 && e.height == 250, "a pass took the size back");
+    saved(e, 0, 0);
+    // It's done, which changes nothing by itself. An empty container may still come later.
+    e.settled = true;
+    follows(e, 0, 0, 350, 250, 350, 250);
+    saved(e, 0, 0);
+    // The user's. The host knows the size it gave, so it isn't asked for it, as it is for one that a state brings.
+    e.resized = (data: *void) { times_asked += 1; };
+    times_asked = 0;
+    takes(e, 300, 200, 300, 200);
+    render(e);
+    saved(e, 300, 200);
+    expect(times_asked == 0, "the host's own size was asked for again");
+
+    follows(e, 300, 200, 310, 190, 310, 190);
     takes(e, 500, 350, 500, 350);
-    expect(instance.editor_width == 500 && instance.editor_height == 350, "what a state saves");
+    saved(e, 500, 350);
     takes(e, 5000, 50, 600, 100);
+    follows(e, 600, 100, 500, 200, 500, 200);   // what it took counts when the host itself set it
     takes(e, 300.4, 200.5, 300, 201);
+    follows(e, 300.4, 200.5, 400.4, 300.5, 400, 301);
     takes(e, 300, 200, 300, 200);
     follows(e, 300, 200, 400, 300, 400, 300);
-    follows(e, 400, 300, 900, 900, 600, 400);      // past the largest, and back
+    follows(e, 400, 300, 900, 900, 600, 400);   // past the largest, and back
     follows(e, 900, 900, 400, 300, 400, 300);
-    follows(e, 400, 300, 50, 20, 200, 100);        // past the smallest, and back
+    follows(e, 400, 300, 50, 20, 200, 100);     // past the smallest, and back
     follows(e, 50, 20, 400, 300, 400, 300);
-    follows(e, 400, 300, 0, 0, 200, 100);
+    follows(e, 400, 300, 0, 0, 400, 300);       // no room at all isn't a size, and neither is coming back from it
     follows(e, 0, 0, 400, 300, 400, 300);
+    saved(e, 400, 300);
 
     // Sizes that aren't numbers, or that no integer holds.
     bits: u64 = 0x7FF8_0000_0000_0000;
@@ -306,9 +338,17 @@ a_view_takes_the_nearest_size_and_comes_back :: (t: *Test) {
 
     // A state with another size: the editor takes it at its next pass, and follows from there.
     instance.editor_width, instance.editor_height = 350, 250;
+    expect(values_changed(e));
     render(e);
+    expect(times_asked == 1, tprint("a state's size was asked for % times", times_asked));
     follows(e, 1000, 1000, 1010, 1010, 360, 260);
+    // A host that sets up another window with a size of its own leaves the saved one.
+    e.settled = false;
+    takes(e, 500, 300, 500, 300);
+    saved(e, 360, 260);
 } @test
+
+times_asked: int;
 
 Au_Resizing :: struct {
     INFO :: Parts_Core.Plugin_Info.{id = "org.jai-libs.test.au-resizing", name = "Resizing", vendor = "jai-libs"};

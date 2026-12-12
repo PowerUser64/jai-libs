@@ -145,23 +145,27 @@ sized_by_view :: (e: *Editor) -> bool {
     return e && e.window.owned_by_view && editor_can_resize(e.class);
 }
 
-// The host, or the view this one is in, gives it a size: the editor takes the nearest it can have, and so does the view.
+// Gives the view a size from outside: the editor takes the nearest it can have, and so does the view. Until the host has set its window up, the
+// size isn't remembered as the user's.
+give_view_size :: (self: *void, e: *Editor, size: NS_Size, following: bool) {
+    taken: NS_Size;
+    e.window.resizing = true;       // set_editor_size comes back through resize_window
+    taken.width, taken.height = take_view_size(e, size.width, size.height, following);
+    e.window.resizing = false;
+    super_with_size(self, "setFrameSize:", taken);
+    send_bool(self, "setNeedsDisplay:", true);
+}
+
 view_set_frame_size :: (self: *void, _cmd: *void, size: NS_Size) #c_call {
     e := editor_of(self);
     with_main_context(#code {
-        taken := size;
-        if sized_by_view(e) && !e.window.resizing {
-            e.window.resizing = true;       // set_editor_size comes back here through resize_window
-            taken.width, taken.height = take_view_size(e, size.width, size.height);
-            e.window.resizing = false;
-            send_bool(self, "setNeedsDisplay:", true);
-        }
-        super_with_size(self, "setFrameSize:", taken);
+        if sized_by_view(e) && !e.window.resizing give_view_size(self, e, size, false);
+        else super_with_size(self, "setFrameSize:", size);
     });
 }
 
-// The view this one is in changed its size, and NSView would add the difference to this one's. Past its limits this one stops, so the
-// difference goes to the size it would have without them, or it would be too small when the other comes back.
+// The view this one is in changed its size. NSView would add the difference to this one's from the moment it's in there, also while the host
+// arranges them: in an empty view that then gets its size, the editor would be twice as large. So it follows only once that's over.
 view_resize_with_superview :: (self: *void, _cmd: *void, old: NS_Size) #c_call {
     e := editor_of(self);
     with_main_context(#code {
@@ -169,7 +173,7 @@ view_resize_with_superview :: (self: *void, _cmd: *void, old: NS_Size) #c_call {
         if sized_by_view(e) && parent && cast(u64) send(self, "autoresizingMask") == VIEW_SIZABLE {
             now := send_for_rect(parent, "bounds").size;
             w, h := view_size_after(e, old.width, old.height, now.width, now.height);
-            send_size(self, "setFrameSize:", .{w, h});
+            give_view_size(self, e, .{w, h}, true);
         } else {
             super_with_size(self, "resizeWithOldSuperviewSize:", old);
         }
@@ -200,6 +204,7 @@ view_did_move_to_window :: (self: *void, _cmd: *void) #c_call {
         // The timer holds the view, so it runs only while the view is in a window: else the view could never be freed.
         if e.window.owned_by_view {
             in_window := send(self, "window") != null;
+            e.settled = false;      // until the timer's first turn: see view_tick
             if in_window && !e.window.timer e.window.timer = scheduled_timer(0.03, self, "jaiTick:");
             if !in_window && e.window.timer { send(e.window.timer, "invalidate"); e.window.timer = null; }
         }
@@ -278,6 +283,11 @@ view_tick :: (self: *void, _cmd: *void, timer: *void) #c_call {
     e := editor_of(self);
     if !e return;
     with_main_context(#code {
+        // The timer runs from the host's run loop, so whatever put the view into this window has returned.
+        if e.window.owned_by_view && !e.settled {
+            window := send(self, "window");
+            if window && send_s8(window, "isVisible") != 0 e.settled = true;
+        }
         if e.dirty || values_changed(e) { render(e); send_bool(self, "setNeedsDisplay:", true); }
     });
 }

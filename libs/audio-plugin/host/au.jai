@@ -452,7 +452,8 @@ Au_Editor :: struct {
     class_from_bundle: bool;    // NSBundle's classNamed: found the class, as hosts look it up
 }
 
-open_au_editor :: (instance: Au_Instance) -> Au_Editor, error: string {
+// `container_width` by `container_height` is the size of the host's view when it takes the editor's in, by default 400 wide and as tall.
+open_au_editor :: (instance: Au_Instance, container_width: float64 = 400, container_height: float64 = -1) -> Au_Editor, error: string {
     info: AU.AudioUnitCocoaViewInfo;
     size: u32 = size_of(AU.AudioUnitCocoaViewInfo);
     status := AU.AudioUnitGetProperty(instance.unit, AU.kAudioUnitProperty_CocoaUI, AU.kAudioUnitScope_Global, 0, *info, *size);
@@ -478,7 +479,7 @@ open_au_editor :: (instance: Au_Instance) -> Au_Editor, error: string {
     init := cast(#type (r: *void, s: *void, rect: NS_Rect, style: u64, backing: u64, defer_: s8) -> *void #c_call) cast(*void) objc_msgSend;
     window := init(send(cls("NSWindow"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), .{.{100, 100}, .{400, height}}, 1, 2, 0);
     send(window, "setReleasedWhenClosed:", null);
-    container := send_rect(send(cls("NSView"), "alloc"), "initWithFrame:", .{.{0, 0}, .{400, height}});
+    container := send_rect(send(cls("NSView"), "alloc"), "initWithFrame:", .{.{0, 0}, .{container_width, ifx container_height >= 0 then container_height else height}});
     send(send(window, "contentView"), "addSubview:", container);
     send(container, "release");         // the window's now
     send(container, "addSubview:", view);
@@ -521,7 +522,8 @@ autoresizing_mask :: (editor: Au_Editor) -> u64 {
     return cast(u64) send(editor.view, "autoresizingMask");
 }
 
-// Runs the view's timer once, as the run loop does about 30 times a second.
+// Runs the view's timer once, as the run loop does about 30 times a second. The first time in a window that shows tells the editor that the
+// host has set it up.
 tick_view :: (editor: Au_Editor) {
     send(editor.view, "jaiTick:", null);
 }

@@ -1,7 +1,8 @@
 # bindings/audio-unit: types, constants and Apple framework procedures, with no archive, so like staffpad-timestretch it tests directly rather than
 # through _binding.yml. A push to a working branch runs Linux only unless its commit message holds [all platforms].
 # On macOS it also builds the two plugins of libs/audio-plugin that use most of it, as Audio Units, and has the test host, auval and pluginval try
-# them: what the types and numbers are for. Each of those steps goes on after another has failed, as macOS runners are few.
+# them: what the types and numbers are for. Each of those steps goes on after another has failed or run
+# out of its own time, as macOS runners are few.
 name: audio-unit
 on:
   push:
@@ -24,7 +25,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 200     # more than the steps' own limits together, so that no step takes the others with it
     defaults:
       run:
         shell: ${{ matrix.shell }}
@@ -33,13 +34,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - name: Run the example
+        timeout-minutes: 10
         run: |
           jaic examples/hello.jai -import_dir .. -exe examples/hello.exe
           ./examples/hello.exe
       - name: Run the tests
+        timeout-minutes: 10
         run: jacket test
       # c/module.jai is written by hand; this has clang say what the SDK's real headers have, for every declaration, and fails on any difference.
       - name: Which macOS, SDK and clang
+        timeout-minutes: 2
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
           sw_vers
@@ -47,6 +51,7 @@ jobs:
           xcrun --show-sdk-version
           clang++ --version
       - name: Ask the macOS SDK about every declaration
+        timeout-minutes: 10
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
           failed=0
@@ -57,68 +62,104 @@ jobs:
           git diff --exit-code -- tests/layout_values.jai || failed=1
           exit $failed
       - name: Compare the binding with what the SDK said
+        timeout-minutes: 10
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: jacket test --exact layout_matches_the_sdk
-      - name: Build Features and Resizing as Audio Units, and install them
-        id: units
+      - name: Get the archives that audio-plugin imports
+        timeout-minutes: 10
+        id: archives
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         working-directory: .
+        run: jaic build.jai -interp -- libs audio-plugin
+      - name: Build Features as an Audio Unit, and install it
+        timeout-minutes: 10
+        id: features
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        working-directory: libs/audio-plugin
         run: |
-          jaic build.jai -interp -- libs audio-plugin
-          cd libs/audio-plugin
           jaic tests/features/build.jai -import_dir ..
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R tests/features/Features.component ~/Library/Audio/Plug-Ins/Components/
+      - name: Build Resizing as an Audio Unit, and install it
+        timeout-minutes: 10
+        id: resizing
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        working-directory: libs/audio-plugin
+        run: |
           jaic tests/features/resizing/build.jai -import_dir ..
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R tests/features/resizing/Resizing.component ~/Library/Audio/Plug-Ins/Components/
+      - name: Build Gain as an Audio Unit, and install it
+        timeout-minutes: 10
+        id: gain
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        working-directory: libs/audio-plugin
+        run: |
           jaic examples/gain/build.jai -import_dir ..
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R tests/features/Features.component tests/features/resizing/Resizing.component examples/gain/Gain.component ~/Library/Audio/Plug-Ins/Components/
+          cp -R examples/gain/Gain.component ~/Library/Audio/Plug-Ins/Components/
+      - name: Have the system look for them
+        timeout-minutes: 3
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
+        run: |
           killall -9 AudioComponentRegistrar || true
           auval -a | grep -i jail || true
       # One at a time: with several names, jacket is content if one of them matches. Uncaptured, so that the values show.
       - name: The sidechain, the transport and connections, through the test host
-        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
         working-directory: libs/audio-plugin
         run: jacket test --no-capture --exact features_through_the_formats
       - name: A host resizing the editor, through the test host
-        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
         working-directory: libs/audio-plugin
         run: jacket test --no-capture --exact resizing_in_the_formats
       - name: Gain, whose editor has one size, as before
-        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
         working-directory: libs/audio-plugin
         run: jacket test --no-capture --exact gain_in_every_format
       # The subtypes are FNV-1a of the plugins' ids in base 36 (au_codes), computed in Python.
       - name: auval on Features, with its sidechain
-        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.features.outcome == 'success' }}
         run: |
           auval -v aumf nitf Jail | tee auval-features.txt
           grep -q "AU VALIDATION SUCCEEDED" auval-features.txt
       - name: auval on Resizing
-        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.resizing.outcome == 'success' }}
         run: |
           auval -v aufx 3e4p Jail | tee auval-resizing.txt
           grep -q "AU VALIDATION SUCCEEDED" auval-resizing.txt
       - name: auval on Gain
-        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.gain.outcome == 'success' }}
         run: |
           auval -v aufx zamn Jail | tee auval-gain.txt
           grep -q "AU VALIDATION SUCCEEDED" auval-gain.txt
       - name: Get pluginval
+        timeout-minutes: 10
         id: pluginval
-        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
         working-directory: libs/audio-plugin
         run: jaic tools/fetch_pluginval.jai -interp
       # Without its GUI tests on macos-x64, as everywhere: see tools/run_pluginval.jai.
       - name: pluginval on Features
-        if: ${{ !cancelled() && steps.pluginval.outcome == 'success' }}
+        timeout-minutes: 15
+        if: ${{ !cancelled() && steps.pluginval.outcome == 'success' && steps.features.outcome == 'success' }}
         working-directory: libs/audio-plugin
         run: |
           "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/Features.component"
       - name: pluginval on Resizing
-        if: ${{ !cancelled() && steps.pluginval.outcome == 'success' }}
+        timeout-minutes: 15
+        if: ${{ !cancelled() && steps.pluginval.outcome == 'success' && steps.resizing.outcome == 'success' }}
         working-directory: libs/audio-plugin
         run: |
           "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/resizing/Resizing.component"
       - name: How the tests found their units
+        timeout-minutes: 2
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         working-directory: libs/audio-plugin
         run: cat .build/au-registration.txt || true

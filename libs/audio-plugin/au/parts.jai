@@ -15,9 +15,14 @@ C :: #import "audio-unit/c";
 // The main input, and the sidechain.
 MAX_INPUTS :: 2;
 
-// One input element: a callback or another unit gives it its audio, whichever the host set last, or nothing does.
+Input_Source :: enum u8 { NOTHING; CALLBACK; UNIT; }
+
+// One input element: a callback or another unit gives it its audio, whichever the host set last, or nothing does. `source` says which. The
+// host may disconnect it while the audio thread renders, so what was there stays then, as in Apple's AUInputElement: a render that's under
+// way never sees a procedure without its data.
 Au_Input :: struct {
     channels: u32;
+    source: Input_Source;
     callback: C.AURenderCallbackStruct;
     connection: C.AudioUnitConnection;
     storage: [] float;              // channels * max_frames, while initialized, for the audio to go to
@@ -36,16 +41,16 @@ input_elements :: (info: Plugin_Info) -> count: int, channels: [MAX_INPUTS] u32 
 // kAudioUnitProperty_SetRenderCallback: the host's callback for an element, in place of whatever gave it its audio. A null one leaves
 // it with nothing, as in Apple's AUInputElement.
 set_callback :: (input: *Au_Input, callback: *C.AURenderCallbackStruct) {
-    input.connection = .{};
-    input.callback = .{};
-    if callback && callback.inputProc input.callback = callback.*;
+    if !callback || !callback.inputProc { input.source = .NOTHING; return; }
+    input.callback = callback.*;
+    input.source = .CALLBACK;
 }
 
 // kAudioUnitProperty_MakeConnection: the same with another unit's output. A null connection, or one with no unit, leaves it with nothing.
 set_connection :: (input: *Au_Input, connection: *C.AudioUnitConnection) {
-    input.connection = .{};
-    input.callback = .{};
-    if connection && connection.sourceAudioUnit input.connection = connection.*;
+    if !connection || !connection.sourceAudioUnit { input.source = .NOTHING; return; }
+    input.connection = connection.*;
+    input.source = .UNIT;
 }
 
 // AudioUnitRender, or a test's own.
@@ -62,8 +67,9 @@ pull_input :: (input: *Au_Input, element: u32, time: *C.AudioTimeStamp, frames: 
     for 0..cast(int) input.channels - 1 buffers[it] = .{1, frames * 4, input.storage.data + it * cast(int) max_frames};
     flags: C.AudioUnitRenderActionFlags;
     status: C.OSStatus = C.kAudioUnitErr_NoConnection;
-    if input.callback.inputProc               status = input.callback.inputProc(input.callback.inputProcRefCon, *flags, time, element, frames, list);
-    else if input.connection.sourceAudioUnit  status = render(input.connection.sourceAudioUnit, *flags, time, input.connection.sourceOutputNumber, frames, list);
+    source := input.source;
+    if source == .CALLBACK   status = input.callback.inputProc(input.callback.inputProcRefCon, *flags, time, element, frames, list);
+    else if source == .UNIT  status = render(input.connection.sourceAudioUnit, *flags, time, input.connection.sourceOutputNumber, frames, list);
     if status != C.noErr return status;
     for 0..cast(int) input.channels - 1 pointers[it] = cast(*float) buffers[it].mData;
     return C.noErr;

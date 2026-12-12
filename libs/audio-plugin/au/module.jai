@@ -612,7 +612,9 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
             case C.kAudioUnitProperty_ClassInfo;
                 (cast(*C.CFPropertyListRef) data).* = class_info(p);
             case C.kAudioUnitProperty_MakeConnection;
-                (cast(*C.AudioUnitConnection) data).* = p.inputs[element].connection;
+                connection: C.AudioUnitConnection;
+                if p.inputs[element].source == .UNIT connection = p.inputs[element].connection;
+                (cast(*C.AudioUnitConnection) data).* = connection;
             case C.kAudioUnitProperty_SampleRate;
                 (cast(*float64) data).* = p.sample_rate;
             case C.kAudioUnitProperty_ParameterList;
@@ -657,7 +659,9 @@ get_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 (cast(*C.OSStatus) data).* = p.last_error;
                 p.last_error = 0;
             case C.kAudioUnitProperty_SetRenderCallback;
-                (cast(*C.AURenderCallbackStruct) data).* = p.inputs[element].callback;
+                callback: C.AURenderCallbackStruct;
+                if p.inputs[element].source == .CALLBACK callback = p.inputs[element].callback;
+                (cast(*C.AURenderCallbackStruct) data).* = callback;
             case C.kAudioUnitProperty_HostCallbacks;
                 (cast(*C.HostCallbackInfo) data).* = p.host_callbacks;
             case C.kAudioUnitProperty_InPlaceProcessing;
@@ -705,10 +709,16 @@ au_set_property :: (self: *void, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
     // A host built before macOS had all of HostCallbackInfo gives a shorter one.
     if data && size < info.size && id != C.kAudioUnitProperty_HostCallbacks return C.kAudio_ParamError;
     status: C.OSStatus;
+    rate := p.sample_rate;
     with_main_context(#code { status = set_property(p, id, scope, element, data, size); });
-    if status == C.noErr property_changed(p, id, scope, element);
+    // A connection says itself which input it's for, and may bring another sample rate.
+    at := element;
+    if data && id == C.kAudioUnitProperty_MakeConnection at = (cast(*C.AudioUnitConnection) data).destInputNumber;
+    new_rate := id == C.kAudioUnitProperty_MakeConnection && rate != p.sample_rate;
+    if status == C.noErr property_changed(p, id, scope, at);
+    if status == C.noErr && new_rate property_changed(p, C.kAudioUnitProperty_StreamFormat, scope, at);
     // A plugin's latency in seconds can follow its sample rate.
-    if status == C.noErr && class.latency && (id == C.kAudioUnitProperty_SampleRate || id == C.kAudioUnitProperty_StreamFormat) {
+    if status == C.noErr && class.latency && (id == C.kAudioUnitProperty_SampleRate || id == C.kAudioUnitProperty_StreamFormat || new_rate) {
         property_changed(p, C.kAudioUnitProperty_Latency, C.kAudioUnitScope_Global, 0);
     }
     return status;
@@ -723,6 +733,15 @@ set_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 c := cast(*C.AudioUnitConnection) data;
                 at := ifx c then c.destInputNumber else element;
                 if at >= p.input_count return C.kAudioUnitErr_InvalidElement;
+                if c && c.sourceAudioUnit {
+                    // The input takes the source's format, as in Apple's base class, or refuses the connection: one with other channels would
+                    // only fail at each render.
+                    format: C.AudioStreamBasicDescription;
+                    bytes: u32 = size_of(C.AudioStreamBasicDescription);
+                    status := C.AudioUnitGetProperty(c.sourceAudioUnit, C.kAudioUnitProperty_StreamFormat, C.kAudioUnitScope_Output, c.sourceOutputNumber, *format, *bytes);
+                    if status == C.noErr status = set_property(p, C.kAudioUnitProperty_StreamFormat, C.kAudioUnitScope_Input, at, *format, bytes);
+                    if status != C.noErr return status;
+                }
                 set_connection(*p.inputs[at], c);
             case C.kAudioUnitProperty_SampleRate;
                 rate := (cast(*float64) data).*;
