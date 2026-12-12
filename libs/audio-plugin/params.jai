@@ -268,7 +268,7 @@ text_to_param :: (param: Param_Info, text: string) -> float64, ok: bool {
         for param.enum_names if it == t return param.min + it_index, true;
     }
     // Words are read here, and only what starts as a number is left to string_to_float64: Jacket's also reads "inf" and "nan", and the
-    // official compiler's doesn't seem to (round 13).
+    // official compiler's doesn't (round 14).
     word := t;
     end := param.max;
     if t && (t[0] == #char "-" || t[0] == #char "+") {
