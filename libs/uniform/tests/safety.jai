@@ -188,6 +188,8 @@ classes_of_many_ranges :: (t: *Test) {
 
 // A compiled pattern keeps its program and little else: it kept 30 MB for a large one, and 64 KB for the smallest.
 kept_memory :: (t: *Test) {
+    // Made before the allocator below is in place: a page of temporary storage for it is this test's, not the pattern's.
+    long := repeated("abcdefghij", 9000);
     memory: Limited;
     memory.under = context.allocator;
     push_allocator(Allocator.{ limited, *memory });
@@ -196,7 +198,7 @@ kept_memory :: (t: *Test) {
     expect(small.instructions > 4 && small.instructions < 20, tprint("% instructions", small.instructions));
     close(*small);
     expect_equal(memory.live, 0);
-    large, error := compile_regex(repeated("abcdefghij", 9000));
+    large, error := compile_regex(long);
     expect_equal(error.kind, Uniform_Error_Kind.NONE);
     expect(large.instructions > 90_000 && large.instructions < 90_010, tprint("% instructions", large.instructions));
     expect(memory.live < 1_000_000, tprint("% bytes", memory.live));
