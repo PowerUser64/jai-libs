@@ -34,7 +34,7 @@ insert :: (db: $D, value: $T) -> T, Sqlite_Error
 
 // Inserts a row and returns its key, allocating nothing. A text key is the given row's own string, not a copy, so a key
 // the database makes for itself with `@db_default` is a compile error here: use [insert], which reads the row back.
-insert_id :: (db: $D, value: $T) -> Orm_Id(T, #run orm_key_type(T)), Sqlite_Error
+insert_id :: (db: $D, value: $T) -> Orm_Id(T, Orm_Key_Of(T).Key), Sqlite_Error
 #modify {
     ok, message := orm_whole_model_modify(T, D);
     if !ok return false, message;
@@ -73,13 +73,13 @@ insert_row :: (conn: Orm_Conn, value: *$T) -> T, Sqlite_Error {
     out: T;
     err = read_model(s.stmt, *out);
     if err.kind return no_row(T), err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, .{};
 }
 
-insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T, #run orm_key_type(T)), Sqlite_Error {
+insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T, Orm_Key_Of(T).Key), Sqlite_Error {
     SQL :: #run insert_sql(T, returning = false);
-    out: Orm_Id(T, #run orm_key_type(T));
+    out: Orm_Id(T, Orm_Key_Of(T).Key);
     s, err := orm_prepare(conn, SQL);
     if err.kind return out, err;
     defer orm_release(*s);
@@ -87,7 +87,8 @@ insert_id_row :: (conn: Orm_Conn, value: *$T) -> Orm_Id(T, #run orm_key_type(T))
     if err.kind return out, err;
     err = orm_run(*s);
     if err.kind return out, err;
-    #if #run single_key(type_info(T)).auto_key {
+    AUTO_KEY :: #run has_auto_key(T);
+    #if AUTO_KEY {
         out.value = last_insert_rowid(conn.db);
     } else {
         // The key was given, and a rowid alias is the only key last_insert_rowid speaks for.
@@ -217,18 +218,27 @@ insert_or_ignore :: (db: $D, values: [] $T) -> inserted: int, Sqlite_Error
 }
 
 // The row with this key. Not found is not an error: `found` is false and the error is OK.
-find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
+find :: (db: $D, $T: Type, key: $K, $call := #caller_code) -> T, found: bool, Sqlite_Error
 #modify {
     ok, message := orm_model_modify(T, D);
     if !ok return false, message;
     ok, message = key_type_check(T, K);
     return ok, message;
-} {
+}
+#expand {
+    #insert #run key_constant_check(T, K, call, "find");
+    row, found, last := find_row(orm_conn(db), T, key, KEY_HAS_ITS_BITS);
+    return row, found, last;
+} @UseResult
+
+#scope_module
+
+find_row :: (conn: Orm_Conn, $T: Type, key: $K, $has_its_bits: bool) -> T, found: bool, Sqlite_Error {
     SQL :: #run find_sql(T);
-    s, err := orm_prepare(orm_conn(db), SQL);
+    s, err := orm_prepare(conn, SQL);
     if err.kind return no_row(T), false, err;
     defer orm_release(*s);
-    err = bind_value(s, 1, key);
+    err = bind_lookup_key(s, key, #run key_use(T), has_its_bits);
     if err.kind return no_row(T), false, err;
     has_row:, err = step(s.stmt);
     if err.kind return no_row(T), false, with_sql(err, SQL);
@@ -236,14 +246,35 @@ find :: (db: $D, $T: Type, key: $K) -> T, found: bool, Sqlite_Error
     out: T;
     err = read_model(s.stmt, *out);
     if err.kind return no_row(T), false, err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, true, .{};
-} @UseResult
+}
+
+bind_lookup_key :: (s: Orm_Stmt, key: $K, $use: Integer_Use, $has_its_bits: bool) -> Sqlite_Error {
+    #if use == .BITS return bind_for_bits(s, 1, key, false, has_its_bits, "");
+    else             return bind_number(s, 1, key, use, S64_MIN, S64_MAX, "");
+}
+
+// An untyped constant of 2^63 or more is a negative s64 by the time it gets to a procedure, and so another row's key. For a u64 key its bits are
+// right, and one below zero isn't. Declares KEY_HAS_ITS_BITS, whether a negative s64 is such a constant.
+key_constant_check :: (T: Type, K: Type, call: Code, procedure: string) -> string {
+    NO :: "KEY_HAS_ITS_BITS :: false;\n";
+    if key_use(T) != .BITS return join(NO, Json.constant_check_code(cast(*Type_Info) K, call, procedure, "key", 2));
+    argument := Json.argument_of(call, "key", 2);
+    if K != s64 || !argument return NO;
+    b: String_Builder;
+    location := make_location(argument);
+    print_to_builder(*b, "KEY_HAS_ITS_BITS :: is_constant(#insert,scope(call) %1);\n#if KEY_HAS_ITS_BITS { #run check_not_below_zero((#insert,scope(call) %1) < 0, ", quoted(tprint("%;", expression_text(argument))));
+    print_to_builder(*b, "%, %, %, %); }\n", quoted(location.fully_pathed_filename), location.line_number, location.character_number, quoted(display_text(argument)));
+    return builder_to_string(*b);
+}
+
+#scope_export
 
 // The row an Orm_Id points at: `org, found, err := find(db, user.org);`.
 find :: (db: $D, id: Orm_Id($T, $K)) -> T, found: bool, Sqlite_Error
 #modify { ok, message := orm_model_modify(T, D); return ok, message; } {
-    a, b, c := find(db, T, id.value);
+    a, b, c := find_row(orm_conn(db), T, id.value, true);    // An Orm_Id has the bits of a u64.
     return a, b, c;
 } @UseResult
 
@@ -300,21 +331,31 @@ delete :: (db: $D, value: $T) -> Sqlite_Error
 }
 
 // Deletes the row with this key. A key that matches nothing is not an error.
-delete_by_id :: (db: $D, $T: Type, key: $K) -> Sqlite_Error
+delete_by_id :: (db: $D, $T: Type, key: $K, $call := #caller_code) -> Sqlite_Error
 #modify {
     ok, message := orm_model_modify(T, D);
     if !ok return false, message;
     ok, message = key_type_check(T, K);
     return ok, message;
-} {
+}
+#expand {
+    #insert #run key_constant_check(T, K, call, "delete_by_id");
+    return delete_row(orm_conn(db), T, key, KEY_HAS_ITS_BITS);
+}
+
+#scope_module
+
+delete_row :: (conn: Orm_Conn, $T: Type, key: $K, $has_its_bits: bool) -> Sqlite_Error {
     SQL :: #run delete_sql(T);
-    s, err := orm_prepare(orm_conn(db), SQL);
+    s, err := orm_prepare(conn, SQL);
     if err.kind return err;
     defer orm_release(*s);
-    err = bind_value(s, 1, key);
+    err = bind_lookup_key(s, key, #run key_use(T), has_its_bits);
     if err.kind return err;
     return orm_run(*s);
 }
+
+#scope_export
 
 // Inserts a row, or on a conflict in the named columns updates the row that is there, and returns it as stored. By
 // default every other column takes the new value; `set` says otherwise, and may use excluded(it.x) for the new one.
@@ -358,12 +399,13 @@ upsert :: (db: $D, value: $T, $conflict: Code, $set: Code = NO_CODE, $call := #c
         vector_err := begin_vectors(conn);
         if vector_err.kind return no_row(T), vector_err;
     }
+    VECTOR_WRITE :: #run vector_write_of(set);
     #insert #run upsert_code(T, conflict, set, call);
     result, last := finish_upsert(*s, *value, err);
     #if #run has_vectors(T) {
         if !last.kind {
             #insert #run rowid_code(T, "result");
-            last = write_vectors(conn, *value, rowid, #run ifx is_no_order(code_root(set)) then Vector_Write.REPLACE else .KEEP);
+            last = write_vectors(conn, *value, rowid, VECTOR_WRITE);
             if !last.kind last = read_vectors_back(conn, *result, rowid);
         }
         last = end_vectors(conn, last);
@@ -411,7 +453,7 @@ select :: (db: $D, $T: Type, $where: Code = ALL_ROWS, $order_by: Code = NO_ORDER
 #modify { ok, message := orm_model_modify(T, D); return ok, message; }
 #expand {
     conn := orm_conn(db);
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 6);
     rows, last := collect_rows(*s, T, err);
     return rows, last;
 } @UseResult
@@ -422,7 +464,7 @@ find_where :: (db: $D, $T: Type, $where: Code, $order_by: Code = NO_ORDER, $desc
 #expand {
     conn := orm_conn(db);
     limit := 1;
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 5);
     row, found, last := first_row(*s, T, err);
     return row, found, last;
 } @UseResult
@@ -474,12 +516,18 @@ Each_Row :: struct(T: Type, where: Code, order_by: Code, descending: bool, call:
 }
 
 // See [each].
-for_expansion :: (e: Each_Row($T, $where, $order_by, $descending, $call), body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+for_expansion :: (e: *$E/Each_Row, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    // Under the names that the inserted code uses.
+    T          :: E.T;
+    where      :: E.where;
+    order_by   :: E.order_by;
+    descending :: E.descending;
+    call       :: E.call;
     #assert flags == 0 "sqlite/orm: each() goes forward, by value";
     conn := e.conn;
     limit := e.limit;
     offset := e.offset;
-    #insert #run select_code(T, where, order_by, descending, call, true);
+    #insert #run select_code(T, where, order_by, descending, call, 7);
     defer orm_release(*s);
     it_index := -1;
     it: T;
@@ -690,6 +738,10 @@ has_updatable_column :: (T: Type) -> bool {
     return false;
 }
 
+key_use :: (T: Type) -> Integer_Use {
+    return ifx is_u64(key_columns(cast(*Type_Info_Struct) T)[0].value_type) then Integer_Use.BITS else .COMPARED;
+}
+
 key_type_check :: (T: Type, K: Type) -> bool, string {
     info := cast(*Type_Info_Struct) T;
     keys := key_columns(info);
@@ -812,6 +864,16 @@ read_model_code :: (T: Type) -> string {
     return builder_to_string(*b);
 }
 
+has_auto_key :: (T: Type) -> bool {
+    return single_key(cast(*Type_Info_Struct) T).auto_key;
+}
+
+// What an upsert does with the row's vectors: without a `set`, they're replaced too.
+vector_write_of :: (set: Code) -> Vector_Write {
+    if is_no_order(code_root(set)) return .REPLACE;
+    return .KEEP;
+}
+
 // The bind for one column, in the insert and update statements.
 append_column_bind :: (b: *String_Builder, T: Type, c: Model_Column, position: int, auto_key: bool) {
     binder := "bind_value";
@@ -820,6 +882,8 @@ append_column_bind :: (b: *String_Builder, T: Type, c: Model_Column, position: i
         print_to_builder(b, "err = bind_json(s, %, value.%, %); if err.kind return err;\n", position, c.member, quoted(label_of(T, c)));
     } else if auto_key {
         print_to_builder(b, "if value.% == 0 err = bind(s, %, SQL_NULL); else err = bind_value(s, %, value.%);\nif err.kind return err;\n", c.member, position, position, c.member);
+    } else if c.class == .ENUM && !c.as_text {
+        print_to_builder(b, "err = bind_enum_number(s, %, value.%, %); if err.kind return err;\n", position, c.member, quoted(label_of(T, c)));
     } else {
         print_to_builder(b, "err = %(s, %, value.%); if err.kind return err;\n", binder, position, c.member);
     }
@@ -884,11 +948,83 @@ owned_paths :: (T: Type) -> [] string {
     return out;
 }
 
-copy_members :: (out: *$T) {
+// Can this type have a string or an array in it, at any depth?
+holds_views :: (type: *Type_Info) -> bool {
+    if type.type == {
+        case .STRING;  return true;
+        case .VARIANT; return holds_views((cast(*Type_Info_Variant) type).variant_of);
+        case .ARRAY;
+            array := cast(*Type_Info_Array) type;
+            return array.array_type != .FIXED || holds_views(array.element_type);
+        case .STRUCT;
+            info := cast(*Type_Info_Struct) type;
+            if info.textual_flags & .UNION return false;
+            for info.members if !(it.flags & .CONSTANT) && holds_views(it.type) return true;
+    }
+    return false;
+}
+
+// What a codec's `sql_decode` took from the text or blob it was given is SQLite's, and gone with the next row. So every string and
+// array that points into one of this row's gets memory of its own. What the codec allocated itself stays as it is.
+copy_borrowed :: (s: Sqlite_Stmt, type: *Type_Info, value: *void) {
+    count := column_count(s);
+    values := NewArray(count, string,, temp);
+    for i: 0..count - 1 {
+        stored := column_type(s, i);
+        if stored == .TEXT || stored == .BLOB values[i] = cast(string) column(s, i, [] u8);
+    }
+    copy_borrowed(values, type, value);
+}
+
+copy_borrowed :: (values: [] string, type: *Type_Info, p: *void) {
+    if type.type == {
+        case .VARIANT; copy_borrowed(values, (cast(*Type_Info_Variant) type).variant_of, p);
+        case .STRING;  copy_borrowed_view(values, cast(*string) p, 1);
+        case .ARRAY;
+            info := cast(*Type_Info_Array) type;
+            size := info.element_type.runtime_size;
+            items := cast(*u8) p;
+            number := info.array_count;
+            if info.array_type != .FIXED {
+                view := cast(*string) p;    // A view and a resizable array start with the same two fields.
+                copy_borrowed_view(values, view, size);
+                items = view.data;
+                number = view.count;
+            }
+            if holds_views(info.element_type) for 0..number - 1 copy_borrowed(values, info.element_type, items + it * size);
+        case .STRUCT;
+            info := cast(*Type_Info_Struct) type;
+            if info.textual_flags & .UNION return;
+            for info.members if !(it.flags & .CONSTANT) copy_borrowed(values, it.type, (cast(*u8) p) + it.offset_in_bytes);
+    }
+}
+
+copy_borrowed_view :: (values: [] string, view: *string, item_size: int) {
+    if !view.data return;
+    for values {
+        if !it.data || view.data < it.data || view.data > it.data + it.count continue;
+        if !view.count {
+            view.data = null;
+            return;
+        }
+        bytes: string;
+        bytes.count = view.count * item_size;
+        bytes.data = alloc(bytes.count);
+        memcpy(bytes.data, view.data, bytes.count);
+        view.data = bytes.data;
+        return;
+    }
+}
+
+copy_members :: (s: Sqlite_Stmt, out: *$T) {
     #insert #run -> string {
         b: String_Builder;
         for owned_paths(T) print_to_builder(*b, "copy_view(*out.%);\n", it);
         for columns_for_checks(cast(*Type_Info_Struct) T) if it.as_json print_to_builder(*b, "copy_json_member(*out.%);\n", it.member);
+        for columns_for_checks(cast(*Type_Info_Struct) T) {
+            if it.as_json || it.class != .SPECIAL || !holds_views(it.value_type) continue;
+            print_to_builder(*b, "copy_borrowed(s, type_info(type_of(out.%1)), *out.%1);\n", ifx it.nullable then tprint("%.value", it.member) else it.member);
+        }
         return builder_to_string(*b);
     };
 }
@@ -908,7 +1044,7 @@ collect_rows :: (s: *Orm_Stmt, $T: Type, first_error: Sqlite_Error) -> [] T, Sql
         item: T;
         err = read_model(s.stmt, *item);
         if !err.kind {
-            copy_members(*item);
+            copy_members(s.stmt, *item);
             array_add(*out, item);
             continue;
         }
@@ -928,7 +1064,7 @@ first_row :: (s: *Orm_Stmt, $T: Type, first_error: Sqlite_Error) -> T, found: bo
     out: T;
     err = read_model(s.stmt, *out);
     if err.kind return no_row(T), false, err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, true, .{};
 }
 
@@ -946,15 +1082,17 @@ free_view :: (value: $V) {
 }
 
 // Copies a value read in place, so that it outlives the statement.
-own_value :: (out: *$V) {
+own_value :: (s: Sqlite_Stmt, out: *$V) {
     SHAPE :: #run shape_of(type_info(V));
     #if SHAPE == .STRING || SHAPE == .BYTES {
         copy_view(out);
     } else #if SHAPE == .ID || SHAPE == .NULLABLE {
-        own_value(*out.value);
+        own_value(s, *out.value);
     } else #if SHAPE == .VARIANT {
         Base :: #run base_type(type_info(V));
-        own_value(cast(*Base) out);
+        own_value(s, cast(*Base) out);
+    } else #if SHAPE == .CODEC {
+        #if #run holds_views(type_info(V)) copy_borrowed(s, type_info(V), out);
     }
 }
 
@@ -972,7 +1110,7 @@ collect_values :: (s: *Orm_Stmt, $V: Type, first_error: Sqlite_Error) -> [] V, S
             empty: [] V;
             return empty, with_sql(err, sql_text(s.stmt));
         }
-        own_value(*item);
+        own_value(s.stmt, *item);
         array_add(*out, item);
     }
     return out, .{};
@@ -988,7 +1126,7 @@ first_value :: (s: *Orm_Stmt, $V: Type, first_error: Sqlite_Error) -> V, Sqlite_
     err = read_value(s.stmt, 0, *out, "the result");
     if err.kind return out, err;
     // A string read in place wouldn't outlive the statement's release, below.
-    own_value(*out);
+    own_value(s.stmt, *out);
     return out, .{};
 }
 
@@ -1010,7 +1148,7 @@ finish_upsert :: (s: *Orm_Stmt, value: *$T, first_error: Sqlite_Error) -> T, Sql
     out: T;
     err = read_model(s.stmt, *out);
     if err.kind return no_row(T), err;
-    copy_members(*out);
+    copy_members(s.stmt, *out);
     return out, .{};
 }
 
@@ -1049,7 +1187,14 @@ select_sql_parts :: (w: *Filter_Walk, T: Type, where: Code, order_by: Code, desc
     return builder_to_string(*b);
 }
 
-select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Code, paged: bool) -> string {
+page_check_code :: (call: Code, offset_at: int) -> string {
+    return join(Json.constant_check_code(type_info(s64), call, "offset", "offset", offset_at),
+                Json.constant_check_code(type_info(s64), call, "limit", "limit", offset_at - 1));
+}
+
+// `offset_at` is where the call has its offset, with the limit before it, for what is given without a name.
+select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Code, offset_at: int) -> string {
+    paged := offset_at > 0;
     w := new_table_walk(T);
     sql := select_sql_parts(*w, T, where, order_by, descending, paged);
     if w.problem {
@@ -1058,6 +1203,7 @@ select_code :: (T: Type, where: Code, order_by: Code, descending: bool, call: Co
     }
     b: String_Builder;
     append(*b, statement_code(*w, sql));
+    if paged append(*b, page_check_code(call, offset_at));
     if paged print_to_builder(*b, "if !err.kind err = bind(s, %, limit);\nif !err.kind err = bind(s, %, offset);\n", w.parameters.count + 1, w.parameters.count + 2);
     return builder_to_string(*b);
 }
@@ -1091,6 +1237,7 @@ aggregate_code :: (T: Type, what: string, where: Code, call: Code) -> string {
 select_value_code :: (T: Type, expression: Code, where: Code, call: Code) -> string {
     w := new_table_walk(T);
     what := walk(*w, code_root(expression));
+    read_operand(*w, *what);
     condition := walk_filter(*w, where, "", "");
     if w.problem {
         report_walk(*w, call);
@@ -1104,6 +1251,7 @@ select_value_code :: (T: Type, expression: Code, where: Code, call: Code) -> str
 select_values_code :: (T: Type, expression: Code, where: Code, order_by: Code, descending: bool, call: Code) -> string {
     w := new_table_walk(T);
     what := walk(*w, code_root(expression));
+    read_operand(*w, *what);
     condition := walk_filter(*w, where, "", "");
     order := walk_order(*w, order_by, descending);
     if w.problem {
@@ -1116,6 +1264,7 @@ select_values_code :: (T: Type, expression: Code, where: Code, order_by: Code, d
     sql = tprint("% LIMIT ? OFFSET ?", sql);
     b: String_Builder;
     append(*b, statement_code(*w, sql));
+    append(*b, page_check_code(call, 8));
     print_to_builder(*b, "if !err.kind err = bind(s, %, limit);\nif !err.kind err = bind(s, %, offset);\n", w.parameters.count + 1, w.parameters.count + 2);
     return builder_to_string(*b);
 }
@@ -1211,7 +1360,7 @@ upsert_code :: (T: Type, conflict: Code, set: Code, call: Code) -> string {
     for terms {
         operand := walk_column(*w, it);
         if w.problem break;
-        if !operand.column {
+        if !operand.column || operand.json {
             fail(*w, it, "upsert: the conflict target must be columns");
             break;
         }

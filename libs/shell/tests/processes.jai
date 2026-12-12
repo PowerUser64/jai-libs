@@ -1,27 +1,13 @@
-// The process layer on every platform, against a real child process (helper/child.jai, built here with jaic): exit
+// The process layer on every platform, against a real child process (helper/child.jai, which helper/build_child.jai compiles): exit
 // codes, pipes, large data, redirection, the environment, the working directory, timeouts and kills. Where Windows
 // and Unix really differ, each has its own assertion, and libs/shell/README.md says so.
 #import "Basic";
 #import "String";
 #import "File";
+#import "File_Utilities";
 #import "Extensions/Testing";
 #import "shell";
-
-// Builds the child inside this test's temporary folder (a third of a second), and gives its path.
-build_child :: (t: *Test, name := "child") -> string {
-    dir := scratch(t);
-    source := tprint("%helper/child.jai", #filepath);
-    #if OS == .WINDOWS exe := tprint("%/%.exe", dir, name);
-    else exe := tprint("%/%", dir, name);
-    if !which("jaic") {
-        expect(false, "these tests build their child process with jaic, which must be on PATH");
-        return exe;
-    }
-    c := cmd("jaic", source, "-exe", exe);
-    _, error := run(c);
-    expect_equal(error, "");
-    return exe;
-}
+#import,dir "helper";
 
 a_crash_is_reported_as_one :: (t: *Test) {
     child := build_child(t);
@@ -126,7 +112,7 @@ standard_input :: (t: *Test) {
     free(text);
 
     path := tprint("%/in é.txt", dir);
-    expect_equal(write_file(path, "b\na\nc\n"), "");
+    write_text(path, "b\na\nc\n");
     c = cmd(child, "count");
     c.stdin = from_file(path);
     text, error = output(c);
@@ -179,17 +165,17 @@ redirection :: (t: *Test) {
 
     // > creates, >> appends, and > truncates again. The second open is what a bad file mode breaks.
     c := cmd(child, "args", "first");
-    c.stdout = to_file(path);
+    c.stdout = to_file(inside(path));
     _, error := run(c);
     expect_equal(error, "");
     expect_equal(read(path), "[first]\n");
     c = cmd(child, "args", "second");
-    c.stdout = append_to(path);
+    c.stdout = append_to(inside(path));
     _, error = run(c);
     expect_equal(error, "");
     expect_equal(read(path), "[first]\n[second]\n");
     c = cmd(child, "args", "third");
-    c.stdout = to_file(path);
+    c.stdout = to_file(inside(path));
     _, error = run(c);
     expect_equal(error, "");
     expect_equal(read(path), "[third]\n");
@@ -197,7 +183,7 @@ redirection :: (t: *Test) {
     // stderr to a file, apart from stdout; the output is captured and the file holds the rest.
     err_path := tprint("%/err.txt", dir);
     c = cmd(child, "both");
-    c.stderr = to_file(err_path);
+    c.stderr = to_file(inside(err_path));
     text: string;
     text, error = output(c);
     expect_equal(error, "");
@@ -205,7 +191,7 @@ redirection :: (t: *Test) {
     free(text);
     expect_equal(read(err_path), "to-err\n");
     c = cmd(child, "both");
-    c.stderr = append_to(err_path);
+    c.stderr = append_to(inside(err_path));
     c.stdout = NULL_DEVICE;
     _, error = run(c);
     expect_equal(error, "");
@@ -228,27 +214,39 @@ redirection :: (t: *Test) {
 
     // A command's own redirection wins over the pipe: the next stage sees nothing.
     a := cmd(child, "args", "elsewhere");
-    a.stdout = to_file(tprint("%/own.txt", dir));
+    a.stdout = to_file(inside(tprint("%/own.txt", dir)));
     text, error = output(a | cmd(child, "count"));
     expect_equal(error, "");
     expect_equal(text, "0 0");
     free(text);
     expect_equal(read(tprint("%/own.txt", dir)), "[elsewhere]\n");
 
-    // A pipeline's stdout at its end, and tee as a stage.
+    // A pipeline's stdout at its end, and a `tee` as a program would write one.
     tee_path := tprint("%/tee.txt", dir);
     pipeline_path := tprint("%/pipeline.txt", dir);
-    p := cmd(child, "gen", "2") | tee(tee_path) | cmd(child, "count");
-    p.stdout = to_file(pipeline_path);
+    both_ways :: (input: *Shell_Reader, output: *Shell_Writer, file: *File) -> string {
+        while true {
+            chunk, ok := read_chunk(input);
+            if !ok return "";
+            file_write(file, chunk);
+            write(output, chunk);
+        }
+        return "";
+    }
+    tee_file, opened := file_open(inside(tee_path), for_writing = true);
+    expect(opened);
+    p := cmd(child, "gen", "2") | stage(both_ways, *tee_file, "tee") | cmd(child, "count");
+    p.stdout = to_file(inside(pipeline_path));
     _, error = run(p);
+    file_close(*tee_file);
     expect_equal(error, "");
     expect_equal(read(pipeline_path), "100 2\n");
     expect_equal(read(tee_path).count, 100);
 
     // A file made by a redirect can be rewritten by this program and removed, so no handle is left open.
-    expect_equal(write_file(path, "again"), "");
-    expect_equal(rm(inside(path)), "");
-    expect(!exists(path));
+    write_text(path, "again");
+    expect(file_delete(inside(path)));
+    expect(!file_exists(path));
 
     // Failing to open is an error naming the path, not a crash.
     c = cmd(child, "args", "x");
@@ -265,12 +263,13 @@ environment :: (t: *Test) {
     expect_equal(error, "");
     expect_equal(text, "JAI_SHELL_A=a b;c é\nJAI_SHELL_B=<unset>");
     free(text);
-    expect(!has_env("JAI_SHELL_A"));   // this command's only
+    expect_equal(variable("JAI_SHELL_A"), "");   // this command's only
 
     // Inherited, overridden and removed.
     {
-        push_env("JAI_SHELL_A", "from parent");
-        push_env("JAI_SHELL_B", "also");
+        set_variable("JAI_SHELL_A", "from parent");
+        set_variable("JAI_SHELL_B", "also");
+        defer { unset_variable("JAI_SHELL_A"); unset_variable("JAI_SHELL_B"); }
         c = cmd(child, "env", "JAI_SHELL_A", "JAI_SHELL_B");
         text, error = output(c);
         expect_equal(text, "JAI_SHELL_A=from parent\nJAI_SHELL_B=also");
@@ -282,7 +281,6 @@ environment :: (t: *Test) {
         expect_equal(text, "JAI_SHELL_A=from command\nJAI_SHELL_B=<unset>");
         free(text);
     }
-    expect(!has_env("JAI_SHELL_A"));
 
     // Names: case-insensitive on Windows, so the second replaces the first, and distinct elsewhere.
     c = cmd(child, "env", "JAI_SHELL_C", "jai_shell_c");
@@ -308,70 +306,33 @@ environment :: (t: *Test) {
     expect_equal(text, "");
     free(text);
 
-    // In this program too: an empty value is still set, and unset removes it.
-    set_env("JAI_SHELL_EMPTY", "");
-    expect(has_env("JAI_SHELL_EMPTY"));
-    expect_equal(env("JAI_SHELL_EMPTY"), "");
+    // An empty value is still set.
     c = cmd(child, "env", "JAI_SHELL_EMPTY");
+    set_env(*c, "JAI_SHELL_EMPTY", "");
     text, error = output(c);
     expect_equal(text, "JAI_SHELL_EMPTY=");
     free(text);
-    unset_env("JAI_SHELL_EMPTY");
-    expect(!has_env("JAI_SHELL_EMPTY"));
 } @test
 
 working_directory :: (t: *Test) {
     child := build_child(t);
     dir := scratch(t);
     inner := tprint("%/in ner é", dir);
-    expect_equal(mkdir(inner), "");
+    make_folder(inner);
+    write_text(tprint("%/mark", inner), "");
+    before := get_working_directory(,, temp);
     c := cmd(child, "cwd");
     c.dir = inner;
     text, error := output(c);
     expect_equal(error, "");
-    got, got_error := realpath(text);
-    want, want_error := realpath(inner);
-    expect_equal(got_error, "");
-    expect_equal(want_error, "");
-    expect_equal(got, want);
+    expect(is_marked(text), text);
     free(text);
+    expect_equal(get_working_directory(,, temp), before);   // the child's only
     c = cmd(child, "cwd");
     c.dir = tprint("%/missing", dir);
     _, error = run(c);
     expect(contains(error, "doesn't exist"), error);
-    // push_dir reaches the child, and comes back.
-    before := copy_string(shell_cwd(),, temp);
-    {
-        push_dir(inner);
-        text, error = output(cmd(child, "cwd"));
-        got, got_error = realpath(text);
-        expect_equal(got, want);
-        free(text);
-    }
-    expect_equal(shell_cwd(), before);
 } @test
-
-scripts_go_back_to_where_they_were_started :: (t: *Test) {
-    // jaic runs a script from the script's folder, whatever the shell's was, and script_start undoes that. The launcher
-    // passes JAI_SHELL_START_DIR. A shell's PWD would do without it, except on Windows, where its shells don't set one.
-    dir := scratch(t);
-    want, want_error := realpath(dir);
-    expect_equal(want_error, "");
-    source := tprint("%helper/script.jai", #filepath);
-    for name: string.["JAI_SHELL_START_DIR", "PWD"] for arguments: string.["", "x"] {
-        c := cmd("jaic", source, "-interp");
-        if arguments add_args(*c, "--", arguments);
-        c.dir = dir;
-        set_env(*c, "JAI_SHELL_START_DIR", ifx name == "PWD" then "" else dir);
-        set_env(*c, "PWD", ifx name == "PWD" then dir else "");
-        text, error := output(c);
-        expect_equal(error, "");
-        got, got_error := realpath(text);
-        expect_equal(got_error, "");
-        expect_equal(got, want);
-        free(text);
-    }
-} @test @timeout(120)
 
 finding_programs :: (t: *Test) {
     child := build_child(t);
@@ -386,14 +347,41 @@ finding_programs :: (t: *Test) {
     free(text);
     // The current folder is never searched, even where a program of that name sits, Windows included.
     {
-        push_dir(dir);
+        before := get_working_directory(,, temp);
+        expect(set_working_directory(dir));
+        defer set_working_directory(before);
+        expect(file_exists(shell_basename(child)), "the test isn't in the program's folder");
         c = cmd("child", "args", "found");
         set_env(*c, "PATH", missing);
         result: Shell_Result;
         result, error = run(c);
         expect_equal(result.status, Shell_Status.NOT_STARTED);
         expect(contains(error, "no `child` on PATH"), error);
+        // Nor by an empty entry, which means the current folder in a shell.
+        separator := ifx OS == .WINDOWS then ";" else ":";
+        for string.["", separator, tprint("%1%2", separator, missing), tprint("%1%2", missing, separator), tprint("%1%2%2%1", missing, separator)] {
+            c = cmd("child", "args", "found");
+            set_env(*c, "PATH", it);
+            result, error = run(c);
+            expect_equal(result.status, Shell_Status.NOT_STARTED, it);
+        }
     }
+    // The first folder on PATH wins, and an empty entry isn't the current folder.
+    second := tprint("%/second", dir);
+    make_folder(second);
+    #if OS == .WINDOWS decoy := tprint("%/child.exe", second); else decoy := tprint("%/child", second);
+    expect(copy_program(child, inside(decoy)));
+    for string.[dir, second] {
+        c = cmd("child", "program");
+        #if OS == .WINDOWS path := tprint(";%;%", it, dir); else path := tprint(":%:%", it, dir);
+        set_env(*c, "PATH", path);
+        text, error = output(c);
+        expect_equal(error, "");
+        expect_equal(contains(text, "second"), it == second, text);
+        free(text);
+    }
+    expect_equal(which("child"), "");                 // not on this program's own
+    expect(which(ifx OS == .WINDOWS then "cmd" else "sh") != "");
     // A path with a separator is used as it is; on Windows the extension may be left out.
     #if OS == .WINDOWS {
         c = cmd(slice(child, 0, child.count - 4), "args", "no extension");
@@ -409,13 +397,37 @@ finding_programs :: (t: *Test) {
     } else {
         // Without the execute bit it isn't a program.
         plain := tprint("%/plain", dir);
-        write_file(plain, "#!/bin/sh\n");
+        write_text(plain, "#!/bin/sh\n");
         _, error = run(cmd(plain));
         expect(contains(error, "isn't executable"), error);
     }
     _, error = run(cmd(missing));
     expect(contains(error, "doesn't exist"), error);
 } @test
+
+a_program_by_its_path_needs_no_extension :: (t: *Test) {
+    child := build_child(t);
+    dir := scratch(t);
+    for string.["child.bin", "no extension", "v1.2"] {
+        copy := inside(tprint("%/%", dir, it));
+        expect(copy_program(child, copy));
+        text, error := output(cmd(copy, "args", "a b", "\"x\""));
+        expect_equal(error, "");
+        expect_equal(text, "[a b]\n[\"x\"]");
+        free(text);
+    }
+    // A file that isn't a program is an error at once, not a window or a wait.
+    notes := tprint("%/notes.txt", dir);
+    write_text(notes, "just text\n");
+    c := cmd(notes);
+    c.timeout_ms = 20_000;
+    result, error := run(c);
+    expect_equal(result.status, Shell_Status.NOT_STARTED);
+    #if OS == .WINDOWS expect(contains(error, "not a valid Windows program"), error);
+    else expect(contains(error, "isn't executable"), error);
+    _, error = run(cmd(dir));
+    expect(error != "", "a folder was run");
+} @test @timeout(60)
 
 pipefail :: (t: *Test) {
     child := build_child(t);
@@ -583,19 +595,6 @@ jobs :: (t: *Test) {
     expect(!is_running(*job));
 } @test @timeout(60)
 
-// Whether a heartbeat file from the child's `beat` command is growing, and how to wait for one to start.
-wait_for_beat :: (path: string) {
-    began := current_time_monotonic();
-    while file_info(path).size == 0 && to_milliseconds(current_time_monotonic() - began) < 30000 sleep_milliseconds(10);
-    expect(file_info(path).size > 0, tprint("% never started beating", path));
-}
-
-is_beating :: (path: string) -> bool {
-    before := file_info(path).size;
-    sleep_milliseconds(500);
-    return file_info(path).size != before;
-}
-
 kill_reaches_the_whole_tree :: (t: *Test) {
     child := build_child(t);
     dir := scratch(t);
@@ -691,9 +690,9 @@ what_a_process_leaves_behind_does_not_hold_it_up :: (t: *Test) {
     _, error = run(cmd(child, "daemon-writing-to-stderr", mark, "1500"));
     expect_equal(error, "");
     expect(to_milliseconds(current_time_monotonic() - began) < 1400);
-    expect(!exists(mark));
-    while !exists(mark) && to_milliseconds(current_time_monotonic() - began) < 20000 sleep_milliseconds(20);
-    expect(exists(mark), "writing to stderr ended what was left behind");
+    expect(!file_exists(mark));
+    while !file_exists(mark) && to_milliseconds(current_time_monotonic() - began) < 20000 sleep_milliseconds(20);
+    expect(file_exists(mark), "writing to stderr ended what was left behind");
 } @test @timeout(60)
 
 captures_are_read_to_their_end :: (t: *Test) {
@@ -710,7 +709,7 @@ captures_are_read_to_their_end :: (t: *Test) {
     expect_equal(result.stderr, "early\nlate\n");
     free_result(*result);
     expect(to_milliseconds(current_time_monotonic() - began) >= 1400);
-    expect(exists(mark));
+    expect(file_exists(mark));
     // A job isn't over before that either.
     mark = tprint("%/alive2", dir);
     c = cmd(child, "daemon-writing-to-stderr", mark, "1000");
@@ -844,124 +843,43 @@ stderr_captured :: (t: *Test) {
     expect(contains(error, "can't be used for standard output"), error);
 } @test
 
-extending_path :: (t: *Test) {
-    child := build_child(t);
-    dir := shell_dirname(child);
-    c := cmd("child", "args", "found");
-    set_env(*c, "PATH", path_with(dir));
-    text, error := output(c);
-    expect_equal(error, "");
-    expect_equal(text, "[found]");
-    free(text);
-    // What was on PATH stays on it, and the new folder comes first: a program there hides one of the same name.
-    real_jaic := copy_string(which("jaic"),, temp);
-    #if OS == .WINDOWS decoy := tprint("%/jaic.exe", dir);
-    else decoy := tprint("%/jaic", dir);
-    expect_equal(cp(child, inside(decoy)), "");
-    {
-        push_env("PATH", path_with(dir));
-        expect(which("child") != "");
-        expect(which("jaic") != real_jaic && begins_with(to_backslashes(which("jaic")), to_backslashes(dir)), which("jaic"));
-        expect(which(shell_basename(real_jaic)) != "");
-        text, error = output(cmd("child", "args", "scoped"));
-        expect_equal(error, "");
-        expect_equal(text, "[scoped]");
-        free(text);
-    }
-    expect_equal(which("child"), "");
-    // With nothing on PATH, the folder alone: an empty entry would mean the current folder.
-    {
-        saved := copy_string(env("PATH"),, temp);
-        set_env("PATH", "");
-        alone := copy_string(path_with(dir),, temp);
-        set_env("PATH", saved);
-        #if OS == .WINDOWS expect_equal(alone, to_backslashes(dir));
-        else expect_equal(alone, dir);
-        #if OS != .WINDOWS {
-            // What sh makes of it, from a folder holding a program of that name.
-            c = cmd("/bin/sh", "-c", "command -v child || echo none");
-            set_env(*c, "PATH", tprint("%-missing", alone));
-            c.dir = dir;
-            text, error = output(c);
-            expect_equal(text, "none");
-            free(text);
-        }
-    }
-} @test
-
-cp_into_itself_and_links :: (t: *Test) {
-    dir := scratch(t);
-    push_error := push_dir(dir);
-    if !entered(push_error) return;
-    expect_equal(mkdir("a/b", parents = true), "");
-    expect_equal(write_file("a/f", "x"), "");
-    // However deep, and whether or not the folders on the way exist yet. An endless copy is the failure.
-    for string.["a", "a/b", "a/new", "a/x/y/z", "./a/x", "a/../a/x/y"] {
-        error := cp("a", it, recursive = true);
-        expect(error != "", it);
-    }
-    expect(!exists("a/x"));
-    expect(!exists("a/new"));
-    expect(!exists("a/a"));
-    // A name that only starts the same is another folder.
-    expect_equal(cp("a", "a2", recursive = true), "");
-    expect(is_file("a2/f"));
-    // A destination's parent must exist, as with cp.
-    expect(cp("a", "no/such/place", recursive = true) != "");
-    expect(!exists("no"));
-    expect(cp("a/f", "no/such") != "");
-} @test
-
-links_over_what_is_there :: (t: *Test) {
-    dir := scratch(t);
-    push_error := push_dir(dir);
-    if !entered(push_error) return;
-    expect_equal(write_file("target", "keep me"), "");
-    error := ln_s("target", "link");
-    #if OS == .WINDOWS { if contains(error, "needs a privilege") { skip(t, error); return; } }
-    expect_equal(error, "");
-    // A link copied onto what it points to would leave a link to itself and nothing else, so it's refused.
-    expect(cp("link", "target", recursive = true) != "");
-    expect(!is_link("target"));
-    text, read_error := cat("target");
-    expect_equal(read_error, "");
-    expect_equal(text, "keep me");
-    free(text);
-    // A link or another file already there makes way, as with cp -r.
-    expect_equal(write_file("other", "old"), "");
-    expect_equal(ln_s("target", "second"), "");
-    expect_equal(cp("second", "other", recursive = true), "");
-    expect(is_link("other"));
-    expect_equal(ln_s("other-target", "third"), "");
-    expect_equal(cp("second", "third", recursive = true), "");
-    expect(is_file("third"));
-} @test
-
 a_real_git_repository :: (t: *Test) {
     // A release script's day, against the real tool, on every platform: a commit message with everything in it, a
-    // tag, and a clean-up of what git itself makes read-only.
+    // tag, and the start of a big file.
     dir := scratch(t);
     if !which("git") { skip(t, "git isn't installed"); return; }
     repo := tprint("%/my project é", dir);
-    expect_equal(mkdir(repo), "");
-    git :: (repo: string, args: ..string, loc := #caller_location) -> string {
+    make_folder(repo);
+    git_command :: (repo: string, args: ..string) -> Shell_Command {
         c := cmd("git");
         add_args(*c, ..args);
         c.dir = repo;
+        // Nobody's settings: they can hold hooks, and signing, which asks for a passphrase in a window. Git takes them from many
+        // variables (GIT_CONFIG_GLOBAL, GIT_CONFIG_COUNT, GIT_TEMPLATE_DIR), so it gets only what it can't do without.
+        c.clear_env = true;
+        for string.["PATH", "PATHEXT", "SystemRoot", "SystemDrive", "ComSpec", "TEMP", "TMP", "TMPDIR"] if variable(it) set_env(*c, it, variable(it));
+        for string.["HOME", "USERPROFILE", "XDG_CONFIG_HOME"] set_env(*c, it, shell_dirname(repo));
+        set_env(*c, "GIT_CONFIG_NOSYSTEM", "1");
+        // Never another repository, such as the one this test's folder is in, whatever went wrong before.
+        set_env(*c, "GIT_DIR", inside(tprint("%/.git", repo)));
+        set_env(*c, "GIT_WORK_TREE", inside(repo));
         for string.["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"] set_env(*c, it, "a b@example.com");
         c.stderr = CAPTURE;
-        text, error := output(c);
+        return c;
+    }
+    git :: (repo: string, args: ..string, loc := #caller_location) -> string {
+        text, error := output(git_command(repo, ..args));
         expect_equal(error, "", loc = loc);
         defer free(text);
         return copy_string(text,, temp);
     }
-    git(repo, "init", "-q");
+    git(repo, "init", "-q", "--template=");
     // Longer than a pipe holds, so the writer below meets a reader that's gone.
     big: String_Builder;
     for 1..50000 print_to_builder(*big, "line %\n", it);
     big_text := builder_to_string(*big);
     defer free(big_text);
-    expect_equal(write_file(tprint("%/big.txt", repo), big_text), "");
+    write_text(tprint("%/big.txt", repo), big_text);
     git(repo, "add", "-A");
     message := "release: 1.2.3 \"quoted\" & $HOME %PATH% ; * \\";
     git(repo, "commit", "-q", "-m", message);
@@ -969,16 +887,10 @@ a_real_git_repository :: (t: *Test) {
     git(repo, "tag", "-a", "v1.2.3", "-m", message);
     expect_equal(git(repo, "tag", "-l", "v*"), "v1.2.3");
     // A reader that stops early isn't the writer's failure, on any platform.
-    c := cmd("git", "show", "HEAD:big.txt");
-    c.dir = repo;
-    c.stderr = CAPTURE;
-    first, error := output(c | head(1));
+    first, error := output(git_command(repo, "show", "HEAD:big.txt") | head(1));
     expect_equal(error, "");
     expect_equal(first, "line 1");
     free(first);
-    // The repository's objects are read-only on Windows.
-    expect_equal(rm(inside(tprint("%/.git", repo)), recursive = true), "");
-    expect(!exists(tprint("%/.git", repo)));
 } @test @timeout(120)
 
 a_kill_is_not_held_up_by_what_escaped_it :: (t: *Test) {
@@ -1009,32 +921,16 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
 } @test @timeout(60)
 
 #if OS != .WINDOWS {
-    c_getpgrp :: () -> s32 #foreign libc "getpgrp";
-    libc :: #system_library "libc";
-    POSIX :: #import "POSIX";
-
-    mode_of :: (path: string) -> u32 {
-        info: POSIX.stat_t;
-        expect(POSIX.lstat(temp_c_string(path), *info) == 0, tprint("no %", path));
-        return cast(u32) info.st_mode & 0xfff;
-    }
-
-    in_terminal :: (t: *Test, typed: string, allowed_seconds: int, program: ..string) -> string {
-        script := tprint("%helper/in_terminal.py", #filepath);
-        c := cmd("python3", script, typed, tprint("%", allowed_seconds));
-        add_args(*c, ..program);
-        text, error := output(c);
-        expect_equal(error, "");
-        result := copy_string(text,, temp);
-        free(text);
-        return result;
-    }
+    c_getpgrp :: () -> s32 #foreign libc_for_processes "getpgrp";
+    c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc_for_processes "kill";
+    libc_for_processes :: #system_library "libc";
 
     stderr_is_this_programs_own :: (t: *Test) {
         child := build_child(t);
         // Against bash's own: the reader doesn't start for a second, and everything still gets there, with no error.
         for runner: string.["\"$0\" big-stderr 190000", "\"$0\" run-big-stderr 190000"] {
             c := cmd("bash", "-c", tprint("% 2>&1 >/dev/null | (sleep 1; wc -c)", runner), child);
+            for string.["BASH_ENV", "ENV"] unset_env(*c, it);    // files bash would read first
             text, error := output(c);
             expect_equal(error, "");
             expect_equal(trim(text), "190000");
@@ -1046,14 +942,14 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         _, error := run(cmd("sh", "-c", script));
         expect_equal(error, "");
         sleep_milliseconds(1500);
-        expect(exists(tprint("%/mark", dir)), "the daemon died where bash's would not");
+        expect(file_exists(tprint("%/mark", dir)), "the daemon died where bash's would not");
     } @test @timeout(60)
 
     late_stderr_against_python :: (t: *Test) {
         if !which("python3") { skip(t, "no python3 here"); return; }
         script := "(sleep 0.6; echo late >&2) & echo early >&2";
         // What Python's capture_output finds is the answer.
-        c := cmd("python3", "-c", "import subprocess, sys; sys.stdout.write(subprocess.run(['sh', '-c', sys.argv[1]], capture_output=True, text=True).stderr)", script);
+        c := cmd("python3", "-I", "-c", "import subprocess, sys; sys.stdout.write(subprocess.run(['sh', '-c', sys.argv[1]], capture_output=True, text=True).stderr)", script);
         want, want_error := output(c);
         expect_equal(want_error, "");
         expect_equal(want, "early\nlate");
@@ -1086,6 +982,11 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
             expect(contains(text, "afterwards []"), text);
             expect(contains(text, "status: exit 0"), text);
         }
+        // A job that's still waiting for a named pipe has no process to get it. It isn't started any more, and that's its end.
+        pipe := make_pipe(scratch(t), "pipe");
+        text := in_terminal(t, "\\x03", 15, child, "catch-and-wait", "named-pipe", pipe);
+        expect(contains(text, "NOT_STARTED 0 true in time"), text);
+        expect(contains(text, "status: exit 0"), text);
     } @test @timeout(60)
 
     a_job_and_the_terminal :: (t: *Test) {
@@ -1120,7 +1021,7 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         expect(contains(text, "status: exit 0"), text);
         // A SIGTTOU sent by hand, on a terminal, can't be told from the real thing, which the README says.
         // With no terminal at all it can: there it's a plain stop, which a timeout ends.
-        c := cmd("python3", "-c", "import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])", child, "stopped-by-hand");
+        c := cmd("python3", "-I", "-c", "import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])", child, "stopped-by-hand");
         by_hand, by_hand_error := output(c);
         expect_equal(by_hand_error, "");
         expect_equal(by_hand, "TIMED_OUT");
@@ -1159,13 +1060,11 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         job, error := start(cmd(child, "many-jobs-then-a-tree", beat, "30000", pid_file));
         expect_equal(error, "");
         wait_for_beat(beat);
-        pid, pid_error := cat(pid_file);
-        expect_equal(pid_error, "");
+        pid := read_pid(pid_file);
         _, kill_error := run(cmd("sh", "-c", tprint("kill -TERM %", pid)));
         expect_equal(kill_error, "");
         wait(*job);
         expect(!is_beating(beat), "a job's group wasn't remembered");
-        free(pid);
     } @test @timeout(120)
 
     stopped_processes_are_woken_to_be_killed :: (t: *Test) {
@@ -1192,12 +1091,10 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         outer, error = start(cmd(child, "stop-in-a-job", stopped_pid, pid_file));
         expect_equal(error, "");
         began = current_time_monotonic();
-        while !exists(stopped_pid) && to_milliseconds(current_time_monotonic() - began) < 20000 sleep_milliseconds(10);
+        while !file_exists(stopped_pid) && to_milliseconds(current_time_monotonic() - began) < 20000 sleep_milliseconds(10);
         sleep_milliseconds(300);
-        pid, pid_error := cat(pid_file);
-        expect_equal(pid_error, "");
-        inner, inner_error := cat(stopped_pid);
-        expect_equal(inner_error, "");
+        pid := read_pid(pid_file);
+        inner := read_pid(stopped_pid);
         _, kill_error := run(cmd("sh", "-c", tprint("kill -TERM %", pid)));
         expect_equal(kill_error, "");
         wait(*outer);
@@ -1210,8 +1107,6 @@ a_timeout_ends_a_jai_stage_reading_stdin :: (t: *Test) {
         }
         run(cmd("sh", "-c", tprint("kill -9 % 2>/dev/null; true", trim(inner))));
         expect(gone, "a forwarded signal didn't wake it");
-        free(pid);
-        free(inner);
     } @test @timeout(60)
 
     a_signal_reaches_a_stopped_job_under_a_subreaper :: (t: *Test) {
@@ -1238,7 +1133,7 @@ print("ended" if got else "still stopped")
 if not got:
     os.kill(inner, signal.SIGKILL)
 PY
-        text, error := output(cmd("python3", "-c", script, tprint("%/stopped", dir), tprint("%/pid", dir), child));
+        text, error := output(cmd("python3", "-I", "-c", script, tprint("%/stopped", dir), tprint("%/pid", dir), child));
         defer free(text);
         expect_equal(error, "");
         expect_equal(text, "ended");
@@ -1252,205 +1147,6 @@ PY
         result, error := wait(job);
         return result, error;
     }
-
-    cp_against_gnu :: (t: *Test) {
-        child := build_child(t);
-        dir := scratch(t);
-        if !which("cp") { skip(t, "no cp here"); return; }
-        // A tree with a program, a secret, a private folder and a read-only one, under several umasks, each compared
-        // with what the system's cp -r makes of it.
-        source := tprint("%/source", dir);
-        expect_equal(mkdir(tprint("%/private", source), parents = true), "");
-        expect_equal(mkdir(tprint("%/readonly", source)), "");
-        expect_equal(write_file(tprint("%/tool", source), "x"), "");
-        expect_equal(write_file(tprint("%/secret", source), "x"), "");
-        expect_equal(write_file(tprint("%/private/f", source), "x"), "");
-        expect_equal(write_file(tprint("%/readonly/f", source), "x"), "");
-        expect_equal(chmod(inside(tprint("%/tool", source)), parse_mode("775")), "");
-        // Not passed on to a copy, by either. Empty, since a write would clear the bit by itself.
-        expect_equal(write_file(tprint("%/setuid", source), ""), "");
-        expect_equal(chmod(inside(tprint("%/setuid", source)), parse_mode("4755")), "");
-        expect_equal(chmod(inside(tprint("%/secret", source)), parse_mode("600")), "");
-        expect_equal(chmod(inside(tprint("%/private", source)), parse_mode("700")), "");
-        expect_equal(chmod(inside(tprint("%/readonly", source)), parse_mode("555")), "");
-        // Or nothing can remove this test's folder, or the clone it's in.
-        defer chmod(inside(tprint("%/readonly", source)), parse_mode("755"));
-        names := string.["", "tool", "setuid", "secret", "private", "private/f", "readonly", "readonly/f"];
-        // Not 111 on macOS: its own cp fails there (run 48466305054), taking the owner's search bit from what it just made.
-        #if OS == .MACOS masks := string.["022", "077", "027", "002", "000", "011"];
-        else masks := string.["022", "077", "027", "002", "000", "011", "111"];
-        for mask: masks {
-            theirs := tprint("%/theirs-%", dir, mask);
-            ours := tprint("%/ours-%", dir, mask);
-            _, error := run(cmd("sh", "-c", tprint("umask %; cp -r '%' '%'", mask, source, inside(theirs))));
-            expect_equal(error, "");
-            _, error = run(cmd(child, "cp-under-umask", mask, source, inside(ours)));
-            expect_equal(error, "");
-            // Parents come first, opened up once looked at, since some of these can't otherwise be looked inside or removed.
-            for names {
-                a, b := ours, theirs;
-                if it a, b = tprint("%/%", ours, it), tprint("%/%", theirs, it);
-                expect_equal(mode_of(a), mode_of(b), tprint("[%] under umask %", it, mask));
-                if it == "" || it == "private" || it == "readonly" run(cmd("chmod", "u+rwx", inside(a), inside(b)));
-            }
-        }
-    } @test @timeout(120)
-
-    a_secret_is_never_open_while_being_copied :: (t: *Test) {
-        child := build_child(t);
-        dir := scratch(t);
-        // Big enough to take a while, with something watching the copy's permissions all the time it exists.
-        source := tprint("%/secret", dir);
-        big := NewArray(64 * 1024 * 1024, u8);
-        defer array_free(big);
-        expect_equal(write_file(source, cast(string) big), "");
-        expect_equal(chmod(inside(source), parse_mode("600")), "");
-        copy := tprint("%/copy", dir);
-        c := cmd(child, "cp-under-umask", "022", source, inside(copy));
-        job, error := start(c);
-        expect_equal(error, "");
-        seen_open := false;
-        while is_running(*job) {
-            info: POSIX.stat_t;
-            if POSIX.stat(temp_c_string(copy), *info) == 0 && (info.st_mode & 0x3f) != 0 seen_open = true;
-        }
-        result, wait_error := wait(*job);
-        expect_equal(wait_error, "");
-        expect_equal(mode_of(copy), cast(u32) 0x180);
-        expect(!seen_open, "the copy could be read by others for a while");
-        // A private folder likewise, while it's being filled.
-        private := tprint("%/private", dir);
-        expect_equal(mkdir(private), "");
-        expect_equal(mv(inside(source), inside(tprint("%/secret", private))), "");
-        expect_equal(chmod(inside(private), parse_mode("700")), "");
-        folder := tprint("%/folder", dir);
-        job, error = start(cmd(child, "cp-under-umask", "022", private, inside(folder)));
-        expect_equal(error, "");
-        seen_open = false;
-        while is_running(*job) {
-            info: POSIX.stat_t;
-            if POSIX.stat(temp_c_string(folder), *info) == 0 && (info.st_mode & 0x3f) != 0 seen_open = true;
-        }
-        result, wait_error = wait(*job);
-        expect_equal(wait_error, "");
-        expect(!seen_open, "the folder could be entered by others for a while");
-    } @test @timeout(60)
-
-    cp_again_over_what_it_made :: (t: *Test) {
-        dir := scratch(t);
-        push_error := push_dir(dir);
-        if !entered(push_error) return;
-        // Everything a tree can hold. The second run is an ordinary thing to do, and must not fail partway.
-        expect_equal(mkdir("src/sub", parents = true), "");
-        expect_equal(write_file("src/f", "x"), "");
-        expect_equal(write_file("target", "x"), "");
-        expect_equal(ln_s(tprint("%/target", dir), "src/abs"), "");
-        expect_equal(ln_s("f", "src/rel"), "");
-        expect_equal(ln_s("sub", "src/to-folder"), "");
-        expect_equal(ln_s("nowhere", "src/dangling"), "");
-        _, error := run(cmd("mkfifo", "src/pipe"));
-        expect_equal(error, "");
-        expect_equal(cp("src", "dst", recursive = true), "");
-        // Into it, and then onto it.
-        expect_equal(cp("src", "dst", recursive = true), "");
-        expect_equal(cp("src", "dst", recursive = true), "");
-        expect(is_link("dst/src/abs"));
-        expect(is_link("dst/src/to-folder"));
-        expect(is_link("dst/abs"));
-        #if OS == .LINUX {
-            // GNU's verdict on the same three.
-            for 1..3 {
-                _, error = run(cmd("cp", "-r", "src", "gnu"));
-                expect_equal(error, "");
-            }
-            expect(is_link("gnu/src/abs"));
-        }
-        // A named pipe by itself, with `recursive`, is a new one rather than something to read. A hang is the failure.
-        expect_equal(cp("src/pipe", "q", recursive = true), "");
-        info: POSIX.stat_t;
-        expect(POSIX.lstat("q\0".data, *info) == 0 && (info.st_mode & 0xf000) == 0x1000, "not a named pipe");
-        expect_equal(cp("src/pipe", "q", recursive = true), "");
-        expect(cp("q", "q", recursive = true) != "");
-        // A link onto itself is refused the same way, and is still there.
-        expect(cp("src/rel", "src/rel", recursive = true) != "");
-        expect(is_link("src/rel"));
-    } @test @timeout(60)
-
-    cp_refuses_what_gnu_refuses :: (t: *Test) {
-        dir := scratch(t);
-        push_error := push_dir(dir);
-        if !entered(push_error) return;
-        expect_equal(write_file("a", "keep me"), "");
-        check :: (source: string, dest: string, loc := #caller_location) {
-            expect(cp(source, dest) != "", tprint("cp % %", source, dest), loc = loc);
-            text, error := cat("a");
-            expect_equal(text, "keep me", loc = loc);
-            free(text);
-        }
-        // A file onto itself, by its name, a link, or a hard link, which would empty it. The system's cp refuses too.
-        check("a", "a");
-        expect(!succeeds(system_shell("cp a a 2>/dev/null")));
-        expect_equal(ln_s("a", "l"), "");
-        check("a", "l");
-        expect(!succeeds(system_shell("cp a l 2>/dev/null")));
-        _, error := run(cmd("ln", "a", "h"));
-        expect_equal(error, "");
-        check("a", "h");
-        expect(!succeeds(system_shell("cp a h 2>/dev/null")));
-        // Not through a link with nothing behind it, which would make a file somewhere else.
-        expect_equal(ln_s("nope", "d"), "");
-        expect(cp("a", "d") != "");
-        expect(!exists("nope"));
-        #if OS == .LINUX {
-            expect(!succeeds(system_shell("cp a d 2>/dev/null")));
-            expect(!exists("nope"));
-        }
-        // A folder not through a link to one elsewhere.
-        expect_equal(mkdir("src/d", parents = true), "");
-        expect_equal(write_file("src/d/f", "x"), "");
-        expect_equal(mkdir("elsewhere"), "");
-        expect_equal(mkdir("dst/src", parents = true), "");
-        expect_equal(ln_s("../../elsewhere", "dst/src/d"), "");
-        expect(cp("src", "dst", recursive = true) != "");
-        expect(!exists("elsewhere/f"), "written through the link");
-        #if OS == .LINUX {
-            expect(!succeeds(system_shell("cp -r src dst 2>/dev/null")));
-            expect(!exists("elsewhere/f"));
-        }
-    } @test
-
-    what_cp_keeps :: (t: *Test) {
-        dir := scratch(t);
-        push_error := push_dir(dir);
-        if !entered(push_error) return;
-        expect_equal(write_file("tool", "#!/bin/sh\necho it ran\n"), "");
-        expect_equal(chmod("tool", parse_mode("755")), "");
-        // A copied program still runs: the same command, run from the copy.
-        expect_equal(cp("tool", "copy"), "");
-        expect(is_executable("copy"));
-        text, error := output(cmd("./copy"));
-        expect_equal(error, "");
-        expect_equal(text, "it ran");
-        free(text);
-        // Not executable stays not executable, and a file that was there keeps what it has.
-        expect_equal(write_file("data", "x"), "");
-        expect_equal(cp("data", "data2"), "");
-        expect(!is_executable("data2"));
-        expect_equal(write_file("kept", "old"), "");
-        expect_equal(cp("tool", "kept"), "");
-        expect(!is_executable("kept"));
-        // cp -r too, and mv's copy of a tree.
-        expect_equal(mkdir("tree/sub", parents = true), "");
-        expect_equal(cp("tool", "tree/sub/tool"), "");
-        expect_equal(cp("tree", "tree2", recursive = true), "");
-        expect(is_executable("tree2/sub/tool"));
-        // A named pipe in a tree is copied as one, and isn't something to wait on. A hang here is the failure.
-        _, error = run(cmd("mkfifo", "tree/pipe"));
-        expect_equal(error, "");
-        expect_equal(cp("tree", "tree3", recursive = true), "");
-        info: POSIX.stat_t;
-        expect(POSIX.lstat("tree3/pipe\0".data, *info) == 0 && (info.st_mode & 0xf000) == 0x1000, "not a named pipe");
-    } @test @timeout(60)
 
     groups_are_for_what_can_be_killed :: (t: *Test) {
         child := build_child(t);
@@ -1496,6 +1192,68 @@ PY
         free_result(*result);
     } @test @timeout(60)
 
+    a_signal_while_a_job_is_being_started :: (t: *Test) {
+        child := build_child(t);
+        dir := scratch(t);
+        // At whatever moment it comes, a job either isn't started or gets it too. Each of these is one try at a moment when
+        // it once didn't: after the process was there, and before this program had made a note of it.
+        for 1..60 {
+            beat := tprint("%/beat%", dir, it);
+            pid_file := tprint("%/pid%", dir, it);
+            job, error := start(cmd(child, "tree-with-a-job", beat, "20000", pid_file));
+            expect_equal(error, "");
+            began := current_time_monotonic();
+            while size_of_file(pid_file) == 0 && to_milliseconds(current_time_monotonic() - began) < 30_000 {}
+            pid := string_to_int(read_pid(pid_file));
+            spin(it * 20);
+            c_kill(cast(s32) pid, 2);
+            wait(*job);
+        }
+        sleep_milliseconds(500);
+        sizes: [61] int;
+        for 1..60 sizes[it] = size_of_file(tprint("%/beat%", dir, it));
+        sleep_milliseconds(1000);
+        missed := 0;
+        for 1..60 if size_of_file(tprint("%/beat%", dir, it)) != sizes[it] missed += 1;
+        expect_equal(missed, 0, "jobs that went on alone");
+    } @test @timeout(120)
+
+    a_signal_while_other_threads_start_jobs :: (t: *Test) {
+        ROUNDS :: 180;
+        child := build_child(t);
+        dir := scratch(t);
+        // Many times over, at moments all over the first 12 ms, with the threads in the middle of it: what's started between the
+        // handler's look at the list and this program's end is a matter of chance each time. (With 60 rounds, a library without the wait for
+        // that got through one run in six.)
+        started, missed := 0;
+        for 1..ROUNDS {
+            folder := tprint("%/%", dir, it);
+            make_folder(folder);
+            job, error := start(cmd(child, "start-on-threads", folder));
+            expect_equal(error, "");
+            pid_file := tprint("%/pid", folder);
+            began := current_time_monotonic();
+            while size_of_file(pid_file) == 0 && to_milliseconds(current_time_monotonic() - began) < 30_000 sleep_milliseconds(1);
+            pid := string_to_int(read_pid(pid_file));
+            spin(it * 7919 % 12_000);
+            c_kill(cast(s32) pid, 2);
+            result, _ := wait(*job);
+            expect_equal(result.signal, 2);
+        }
+        sleep_milliseconds(500);
+        sizes: [..] int;
+        sizes.allocator = temp;
+        files := file_list(dir, recursive = true,, temp);
+        for files array_add(*sizes, size_of_file(it));
+        sleep_milliseconds(1000);
+        for files {
+            if contains(it, "/work/") && !ends_with(it, "/pid") && !ends_with(it, "/child") started += 1;
+            if size_of_file(it) != sizes[it_index] missed += 1;
+        }
+        expect(started > ROUNDS, tprint("only % jobs were started", started));
+        expect_equal(missed, 0, tprint("of % jobs, went on alone", started));
+    } @test @timeout(120)
+
     signals_to_this_program_reach_its_jobs :: (t: *Test) {
         child := build_child(t);
         dir := scratch(t);
@@ -1508,8 +1266,7 @@ PY
             job, error := start(c);
             expect_equal(error, "");
             wait_for_beat(beat);
-            pid, pid_error := cat(pid_file);
-            expect_equal(pid_error, "");
+            pid := read_pid(pid_file);
             _, kill_error := run(system_shell(tprint("kill -% %", signal, pid)));
             expect_equal(kill_error, "");
             began := current_time_monotonic();
@@ -1519,25 +1276,7 @@ PY
             expect_equal(result.status, Shell_Status.SIGNALED);
             expect_equal(result.signal, want[it_index]);
             expect(!is_beating(beat), tprint("SIG% didn't reach the job", signal));
-            free(pid);
         }
-        // Under the interpreter as well, where the handler runs inside it.
-        source := tprint("%helper/child.jai", #filepath);
-        beat := tprint("%/beat-interp", dir);
-        pid_file := tprint("%.pid", beat);
-        job, error := start(cmd("jaic", source, "-interp", "--", "tree-with-a-job", beat, "30000", pid_file, child));
-        expect_equal(error, "");
-        wait_for_beat(beat);
-        pid, pid_error := cat(pid_file);
-        expect_equal(pid_error, "");
-        _, kill_error := run(system_shell(tprint("kill -INT %", pid)));
-        expect_equal(kill_error, "");
-        began := current_time_monotonic();
-        result, wait_error := wait(*job);
-        expect(to_milliseconds(current_time_monotonic() - began) < 10000, "SIGINT left the job holding its pipes under the interpreter");
-        expect_equal(result.signal, 2);
-        expect(!is_beating(beat), "SIGINT didn't reach the job under the interpreter");
-        free(pid);
     } @test @timeout(120)
 }
 
@@ -1551,7 +1290,7 @@ pipes_do_not_leak_into_other_children :: (t: *Test) {
     expect_equal(error, "");
     sleepers: [4] Shell_Job;
     for *sleepers it.*, error = start(cmd(child, "sleep", "60000"));
-    defer for *sleepers close(it);
+    defer { for *sleepers close(it); }
     began := current_time_monotonic();
     result, wait_error := wait(*waiter);
     expect_equal(wait_error, "");
@@ -1630,7 +1369,7 @@ windows_batch_tree_and_real_tools :: (t: *Test) {
     // A `.cmd` wrapper, as npm and most of a Node toolchain are: killing it reaches what it started, not only cmd.exe.
     beat := tprint("%/beat", dir);
     wrapper := tprint("%/wrapper.cmd", dir);
-    expect_equal(write_file(wrapper, tprint("@\"%\" beat \"%\" 30000\r\n", to_backslashes(child), to_backslashes(beat))), "");
+    write_text(wrapper, tprint("@\"%\" beat \"%\" 30000\r\n", to_backslashes(child), to_backslashes(beat)));
     job, error := start(cmd(wrapper));
     expect_equal(error, "");
     wait_for_beat(beat);
@@ -1642,7 +1381,7 @@ windows_batch_tree_and_real_tools :: (t: *Test) {
     // Another parser's view of the arguments: Python uses the Microsoft C runtime's own.
     if which("python") {
         tricky := string.["a b", "\"", "a\"b", "\\", "a\\", "a b\\", "\\\"", "%PATH%", "é ✓", ""];
-        c := cmd("python", "-c", "import sys; sys.stdout.buffer.write('|'.join(sys.argv[1:]).encode())");
+        c := cmd("python", "-I", "-c", "import sys; sys.stdout.buffer.write('|'.join(sys.argv[1:]).encode())");
         add_args(*c, ..tricky);
         text, text_error := output(c);
         expect_equal(text_error, "");
@@ -1670,7 +1409,7 @@ windows_batch_tree_and_real_tools :: (t: *Test) {
 windows_batch_files :: (t: *Test) {
     dir := scratch(t);
     batch := tprint("%/show args.cmd", dir);
-    expect_equal(write_file(batch, "@echo off\r\necho %1 %2 %3\r\nexit /b 9\r\n"), "");
+    write_text(batch, "@echo off\r\necho %1 %2 %3\r\nexit /b 9\r\n");
     // Run through cmd.exe, spaces and cmd's syntax staying inside the arguments, and the exit code coming back. %1
     // keeps the quotes, without which the batch file's own echo line would read `&` as syntax.
     c := cmd(batch, "a b", "x&y", "(z)^");
@@ -1679,6 +1418,12 @@ windows_batch_files :: (t: *Test) {
     expect_equal(error, "");
     expect_equal(result.exit_code, 9);
     expect_equal(trim(result.output), "\"a b\" \"x&y\" \"(z)^\"");
+    free_result(*result);
+    // cmd.exe splits arguments at a form feed as well, unless they're quoted.
+    c = cmd(batch, "a\x0Cb", "c");
+    c.check = false;
+    result, error = capture(c);
+    expect_equal(trim(result.output), "\"a\x0Cb\" c");
     free_result(*result);
     // Found on PATH with PATHEXT too.
     c = cmd("show args", "byname");
@@ -1691,103 +1436,15 @@ windows_batch_files :: (t: *Test) {
     free(text);
     // What cmd.exe would read as syntax is refused, and never reaches the batch file.
     for string.["100%", "%PATH%", "say \"hi\"", "two\nlines"] {
-        result, error = run(cmd(batch, it));
+        // Windows opens the second and third names as the same file.
+        for name: string.[batch, tprint("%.", batch), tprint("% ", batch)] {
+            result, error = run(cmd(name, it));
+            expect_equal(result.status, Shell_Status.NOT_STARTED);
+            expect(contains(error, "batch file"), error);
+        }
+        result, error = run(cmd(tprint("%::$DATA", batch), it));
         expect_equal(result.status, Shell_Status.NOT_STARTED);
-        expect(contains(error, "batch file"), error);
     }
 } @test @only(.WINDOWS)
-
-copying_links :: (t: *Test) {
-    dir := scratch(t);
-    push_error := push_dir(dir);
-    if !entered(push_error) return;
-    expect_equal(mkdir("tree/folder", parents = true), "");
-    expect_equal(write_file("tree/folder/inside", "x"), "");
-    expect_equal(write_file("tree/file", "y"), "");
-    error := ln_s("file", "tree/to-file");
-    #if OS == .WINDOWS { if contains(error, "needs a privilege") { skip(t, error); return; } }
-    expect_equal(error, "");
-    expect_equal(ln_s("folder", "tree/to-folder"), "");
-    expect_equal(ln_s("no-such-target", "tree/dangling"), "");
-    // `cp -r` keeps links as links: a link to a folder, once a failure, and one with nothing at the other end.
-    expect_equal(cp("tree", "copy", recursive = true), "");
-    expect(is_link("copy/to-file"));
-    expect(is_link("copy/to-folder"));
-    expect(is_link("copy/dangling"));
-    expect(!is_link("copy/file"));
-    // They point into the copy, since they were relative.
-    expect_equal(write_file("copy/file", "changed"), "");
-    seen, read_error := cat("copy/to-file");
-    expect_equal(read_error, "");
-    expect_equal(seen, "changed");
-    free(seen);
-    expect(is_file("copy/to-folder/inside"));
-    original, original_error := cat("tree/file");
-    expect_equal(original, "y");
-    free(original);
-    // A link named as the source, with `recursive`, is copied as one. Without, it's read through.
-    expect_equal(cp("tree/to-folder", "named", recursive = true), "");
-    expect(is_link("named"));
-    expect_equal(cp("tree/to-file", "through"), "");
-    expect(!is_link("through"));
-    expect(is_file("through"));
-} @test
-
-#if OS == .WINDOWS {
-    windows_links_and_other_reparse_points :: (t: *Test) {
-        dir := scratch(t);
-        target := tprint("%/target", dir);
-        expect_equal(mkdir(target), "");
-        expect_equal(write_file(tprint("%/kept.txt", target), "kept"), "");
-        // A junction needs no privilege. It's a link: rm takes it away and not what it points to.
-        junction := tprint("%/junction", dir);
-        _, error := run(cmd("cmd", "/d", "/c", "mklink", "/J", to_backslashes(junction), to_backslashes(target)));
-        expect_equal(error, "");
-        expect(is_link(junction));
-        expect(file_info(junction).is_link);
-        expect(is_dir(junction));
-        // A junction is a link in a copy too, and comes back as one.
-        tree := tprint("%/tree", dir);
-        expect_equal(mkdir(tree), "");
-        expect_equal(cp(junction, inside(tprint("%/j", tree)), recursive = true), "");
-        expect(is_link(tprint("%/j", tree)));
-        expect(is_file(tprint("%/j/kept.txt", tree)));
-        expect_equal(rm(inside(junction)), "");
-        expect(!exists(junction));
-        expect(exists(tprint("%/kept.txt", target)));
-        expect(!is_link(target));
-        // Another kind of reparse point, as cloud-storage folders and app aliases are: an ordinary file, not a link.
-        plain := tprint("%/placeholder.txt", dir);
-        expect_equal(write_file(plain, "still a file"), "");
-        if !set_custom_reparse_point(plain) skip(t, "setting a reparse point needs an administrator");
-        expect(!is_link(plain), "a reparse point that isn't a symbolic link or a junction");
-        expect(!file_info(plain).is_link);
-        // A real symbolic link, with the same privilege as above.
-        link := tprint("%/link.txt", dir);
-        expect_equal(ln_s(tprint("%/kept.txt", target), link), "");
-        expect(is_link(link));
-    } @test @only(.WINDOWS)
-
-    kernel32 :: #system_library "kernel32";
-    CreateFileW :: (name: *u16, access: u32, share: u32, security: *void, disposition: u32, flags: u32, template: *void) -> *void #foreign kernel32;
-    DeviceIoControl :: (h: *void, code: u32, input: *void, input_size: u32, output: *void, output_size: u32, returned: *u32, overlapped: *void) -> s32 #foreign kernel32;
-    CloseHandle :: (h: *void) -> s32 #foreign kernel32;
-    MultiByteToWideChar :: (code_page: u32, flags: u32, text: *u8, count: s32, result: *u16, size: s32) -> s32 #foreign kernel32;
-
-    // Tags a file with a reparse point of a kind nothing on the system claims (bit 31 clear means a GUID follows).
-    set_custom_reparse_point :: (path: string) -> bool {
-        name: [1024] u16;
-        n := MultiByteToWideChar(65001, 0, path.data, cast(s32) path.count, name.data, 1023);
-        name[n] = 0;
-        h := CreateFileW(name.data, 0x4000_0000, 7, null, 3, 0x0200_0000 | 0x0020_0000, null);
-        if h == cast(*void) -1 return false;
-        defer CloseHandle(h);
-        buffer: [32] u8;
-        (cast(*u32) buffer.data).* = 0x0000_BEEF;
-        for 8..23 buffer[it] = cast(u8) it;
-        returned: u32;
-        return DeviceIoControl(h, 0x000900A4, buffer.data, 24, null, 0, *returned, null) != 0;
-    }
-}
 
 to_backslashes :: (s: string) -> string { return replace(s, "/", "\\",, temp); }

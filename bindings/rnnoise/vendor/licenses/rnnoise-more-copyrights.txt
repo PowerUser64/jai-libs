@@ -1,0 +1,11 @@
+Copyright lines in rnnoise's source that rnnoise-COPYING doesn't name
+
+The files they're in have the BSD terms that rnnoise-COPYING has, some without the third clause.
+
+Copyright (c) 2007-2008 CSIRO
+Copyright (c) 2014, Cisco Systems, INC
+Copyright (c) 2018 David Rowe
+Copyright (c) 2018 Gregor Richards
+Copyright (c) 2008-2011 Octasic Inc.
+Copyright (c) 2013 Parrot
+Copyright (c) 2008, Xiph.Org Foundation, CSIRO

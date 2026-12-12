@@ -142,7 +142,7 @@ report_by_person :: (db: Orm_Database) -> Sqlite_Error {
                count(*) filter (where i.status <> 'DONE' and i.priority = 2) as urgent
         from people p join issues i on i.assignee = p.id
         group by p.id order by open desc, p.name
-    SQL);
+SQL);
     if err.kind return err;
     defer free_rows(rows);
     print("\nBy person:\n");

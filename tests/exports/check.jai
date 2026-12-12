@@ -9,6 +9,10 @@
 // found. What a module imports without a name doesn't become public through it. Each is tried for Linux, Windows and macOS. The raw C modules, `x/c`, are left out: they're
 // generated, and meant to be public as a whole.
 //
+// All modules are asked about in one program for each system, each from a small module of its own in .build/exports, which imports only that one. A program for each of them
+// gives the same answers, and took 16 GB where this takes 3 (2026-12-12, 46 modules): Jacket doesn't give a workspace's memory back. If the program doesn't compile, the
+// modules are asked in halves, down to the one that's at fault.
+//
 // What it passes over: a name that isn't written as one word in the library's files, as when #insert puts it together; one that every program has already, or that's in KEYWORDS below;
 // another overload of a name that's listed, and operators; members of a struct or an enum; and what a name is or means, beyond "a module" and "a variable".
 #import "Basic";
@@ -24,16 +28,16 @@ SYSTEMS :: string.["linux", "windows", "macos"];
 // Folders of a library that aren't modules for users.
 NOT_MODULES :: string.["c", "tests", "examples", "tools", "vendor", "benches", "target", "lib", "data", ".build"];
 
-// Not looked at: libs/shell is paused. libs/uniform/upstream is another project's code, which libs/uniform uses. sqlite/orm/json is the ORM's own: what users
+// Not looked at: libs/uniform/upstream is another project's code, which libs/uniform uses. sqlite/orm/json is the ORM's own: what users
 // are to have of it is public in sqlite/orm.
-LEFT_OUT :: string.["shell", "uniform/upstream", "sqlite/orm/json"];
+LEFT_OUT :: string.["uniform/upstream", "sqlite/orm/json"];
 
 // Words that can't be asked about with #exists.
 KEYWORDS :: string.["if", "ifx", "else", "then", "while", "for", "case", "break", "continue", "return", "struct", "union", "enum", "enum_flags", "using", "cast", "xx", "null", "true", "false", "void", "defer", "inline", "no_inline",
     "remove", "push_context", "size_of", "type_of", "type_info", "initializer_of", "is_constant", "context", "interface", "operator", "code_of", "it", "it_index", "main", "align_of", "offset_of",
     "bool", "string", "int", "float", "float16", "float32", "float64", "s8", "s16", "s32", "s64", "u8", "u16", "u32", "u64", "Type", "Any", "Code"];
 
-// What fixtures/example_exports has for users.
+// What fixtures/ has for users. The neighbour has a name that's only a word in a comment of the other: it would be in that one's list too if two modules got into each other's way here.
 EXAMPLE :: #string END
 == example_exports
 Color
@@ -45,9 +49,21 @@ only_on_linux linux
 only_on_windows windows
 shown
 shown_count (a variable)
+== example_neighbour
+only_the_neighbours
 END
 
 Public :: struct { name: string; systems: int; kind: string; }   // systems: a bit for each of SYSTEMS
+
+// A module to ask about. Without a name, it's what every program has.
+Asked :: struct {
+    name: string;
+    library: string;
+    words: [..] string;
+    kinds: Table(string, string);   // what the first column says of some words
+    found: [SYSTEMS.count] [..] string;
+    problem: string;
+}
 
 root: string;
 
@@ -59,33 +75,58 @@ root: string;
     wanted: [..] string;
     for words if it == "-write" write = true; else array_add(*wanted, it);
 
-    if !wanted.count && compare("the fixture", EXAMPLE, listing(tprint("%/tests/exports/fixtures/example_exports", root), "example_exports")) { print("FAILED: this check is wrong about its own fixture\n"); exit(1); }
-
-    libraries, modules, wrong := 0;
+    asked: [..] *Asked;
+    everywhere := New(Asked);   // asked[0], with every word of the others
+    array_add(*asked, everywhere);
+    if !wanted.count for string.["example_exports", "example_neighbour"] add_modules(*asked, tprint("%/tests/exports/fixtures/%", root, it), it);
+    libraries: [..] string;
     for group: string.["bindings", "libs", "ports"] for names_in(tprint("%/%", root, group)) {
         folder := tprint("%/%/%", root, group, it);
         if !file_exists(tprint("%/jai-libs.toml", folder)) || array_find(LEFT_OUT, it) || (wanted.count && !array_find(wanted, it)) continue;
-        libraries += 1;
-        now := listing(folder, it, *modules, *wrong);
+        array_add(*libraries, it);
+        add_modules(*asked, folder, it);
+    }
+    seen: Table(string, bool);
+    for asked for word: it.words if !table_contains(*seen, word) { table_set(*seen, word, true); array_add(*everywhere.words, word); }
+    for SYSTEMS ask(asked, it_index);
+    if everywhere.problem.count { print("FAILED: %, with no library in it\n", everywhere.problem); exit(1); }
+
+    if !wanted.count {
+        now := join(listing(asked, "example_exports"), listing(asked, "example_neighbour"));
+        if compare("the fixture", EXAMPLE, now) { print("FAILED: this check is wrong about its own fixture\n"); exit(1); }
+    }
+    modules, wrong := 0;
+    for libraries {
+        now := listing(asked, it, *modules, *wrong);
         path := tprint("%/tests/exports/lists/%.txt", root, it);
         if write { make_directory_if_it_does_not_exist(path_strip_filename(path)); write_entire_file(path, now); continue; }
         if !file_exists(path) { print("FAILED %: there's no tests/exports/lists/%.txt. Write it with: jaic tests/exports/check.jai - -write %\n", it, it, it); wrong += 1; continue; }
         wrong += compare(it, replace(read_entire_file(path), "\r", ""), now);
     }
-    if libraries < ifx wanted.count then wanted.count else 30 { print("only % libraries found\n", libraries); exit(1); }
-    print("%: % modules of % libraries%\n", ifx wrong then "FAILED" else "OK", modules, libraries, ifx write then ", written" else "");
+    if libraries.count < ifx wanted.count then wanted.count else 30 { print("only % libraries found\n", libraries.count); exit(1); }
+    print("%: % modules of % libraries%\n", ifx wrong then "FAILED" else "OK", modules, libraries.count, ifx write then ", written" else "");
     if wrong exit(1);
 }
 
+add_modules :: (asked: *[..] *Asked, folder: string, library: string) {
+    for modules_in(folder, library) {
+        one := New(Asked);
+        one.name = it;
+        one.library = library;
+        collect_words(folder, *one.words, *one.kinds);
+        quick_sort(one.words, compare_strings);
+        array_add(asked, one);
+    }
+}
+
 // A library's list, as it is now.
-listing :: (folder: string, library: string, modules: *int = null, wrong: *int = null) -> string {
+listing :: (asked: [] *Asked, library: string, modules: *int = null, wrong: *int = null) -> string {
     b: String_Builder;
-    for module: modules_in(folder, library) {
-        names, problem := public_names(folder, module);
-        if problem.count { print("FAILED %: %\n", module, problem); if wrong wrong.* += 1; continue; }
+    for module: asked if module.name.count && module.library == library {
+        if module.problem.count { print("FAILED %: %\n", module.name, module.problem); if wrong wrong.* += 1; continue; }
         if modules modules.* += 1;
-        print_to_builder(*b, "== %\n", module);
-        for names {
+        print_to_builder(*b, "== %\n", module.name);
+        for public_names(module, asked[0]) {
             print_to_builder(*b, "%", it.name);
             if it.kind.count print_to_builder(*b, " (%)", it.kind);
             if it.systems != 7 for system: SYSTEMS if it.systems & (1 << it_index) print_to_builder(*b, " %", system);
@@ -139,27 +180,20 @@ modules_in :: (folder: string, name: string) -> [..] string {
     return modules;
 }
 
-public_names :: (folder: string, module: string) -> [..] Public, problem: string {
+// What the module gives, and not every program has.
+public_names :: (module: *Asked, everywhere: *Asked) -> [..] Public {
     names: [..] Public;
-    words: [..] string;
-    kinds: Table(string, string);
-    collect_words(folder, *words, *kinds);
-    quick_sort(words, compare_strings);
-    for system: SYSTEMS {
-        found, problem := names_that_exist(module, words, system);
-        if problem.count return names, tprint("for %: %", system, problem);
-        without, problem2 := names_that_exist("", words, system);
-        if problem2.count return names, problem2;
-        system_bit := 1 << it_index;
-        for found {
-            if array_find(without, it) continue;
+    for 0..SYSTEMS.count - 1 {
+        system_bit := 1 << it;
+        for word: module.found[it] {
+            if array_find(everywhere.found[it], word) continue;
             known := false;
-            for * n: names if n.name == it { n.systems |= system_bit; known = true; }
-            if !known { kind := table_find_pointer(*kinds, it); array_add(*names, .{it, system_bit, ifx kind then kind.* else ""}); }
+            for * n: names if n.name == word { n.systems |= system_bit; known = true; }
+            if !known { kind := table_find_pointer(*module.kinds, word); array_add(*names, .{word, system_bit, ifx kind then kind.* else ""}); }
         }
     }
     quick_sort(names, (a: Public, b: Public) -> int { return compare_strings(a.name, b.name); });
-    return names, "";
+    return names;
 }
 
 // Every word of the library's files. And what the first column says of some: that it's an imported module, or a variable.
@@ -193,20 +227,39 @@ collect_words :: (folder: string, words: *[..] string, kinds: *Table(string, str
     }
 }
 
-// The words that a program has as names, which imports only `module`, or nothing. It declares Asking_<word> for each that it has, and the compiler's messages name those.
-// Asking in #run wouldn't do: what runs there is compiled for this system, whatever the target is.
-names_that_exist :: (module: string, words: [] string, system: string) -> [..] string, problem: string {
-    found: [..] string;
-    b: String_Builder;
-    if module.count print_to_builder(*b, "#import \"%\";\n", module);
-    for words print_to_builder(*b, "#if #exists(%1) Asking_%1 :: 1;\n", it);
-    append(*b, "Asking :: 1;\nmain :: () {}\n");
+// Asks what each module gives, for one system, into `found` or `problem`.
+ask :: (asked: [] *Asked, system: int) {
+    problem := ask_together(asked, system);
+    if !problem.count return;
+    if asked.count == 1 { if !asked[0].problem.count asked[0].problem = tprint("for %: %", SYSTEMS[system], problem); return; }
+    half := asked.count / 2;
+    ask(array_view(asked, 0, half), system);
+    ask(array_view(asked, half, asked.count - half), system);
+}
+
+// One program, with a module for each in `asked` that imports only that one, or nothing. It declares Asking_<number>_<word> for each word that's a name there, and the compiler's
+// messages name those. Asking in #run wouldn't do: what runs there is compiled for this system, whatever the target is.
+ask_together :: (asked: [] *Asked, system: int) -> problem: string {
+    folder := tprint("%/.build/exports", root);
+    make_directory_if_it_does_not_exist(folder, recursive = true);
+    program: String_Builder;
+    for module, number: asked {
+        array_reset(*module.found[system]);
+        b: String_Builder;
+        if module.name.count print_to_builder(*b, "#import \"%\";\n", module.name);
+        for module.words print_to_builder(*b, "#if #exists(%1) Asking_%2_%1 :: 1;\n", it, number);
+        print_to_builder(*b, "Asking_%_ :: 1;\n", number);
+        path := tprint("%/ask_%.jai", folder, number);
+        if !write_entire_file(path, builder_to_string(*b)) return tprint("% can't be written", path);
+        print_to_builder(*program, "Ask_% :: #import,file \"%\";\n", number, path);
+    }
+    append(*program, "main :: () {}\n");
 
     w := compiler_create_workspace("exports");
     o := get_build_options(w);
     o.output_type = .NO_OUTPUT;
     o.compile_time_command_line = .[];
-    if system == {
+    if SYSTEMS[system] == {
         case "linux";   o.os_target = .LINUX;
         case "windows"; o.os_target = .WINDOWS;
         case "macos";   o.os_target = .MACOS;
@@ -217,20 +270,25 @@ names_that_exist :: (module: string, words: [] string, system: string) -> [..] s
     o.import_path = paths;
     set_build_options(o, w);
     compiler_begin_intercept(w);
-    add_build_string(builder_to_string(*b), w);
-    good, ended := false;
+    add_build_string(builder_to_string(*program), w);
+    ended := NewArray(asked.count, int);
+    good := false;
     while true {
         message := compiler_wait_for_message();
         if message.workspace != w continue;
         if message.kind == .TYPECHECKED for (cast(*Message_Typechecked) message).declarations {
             name := it.expression.name;
-            if name == "Asking" ended = true;
-            else if begins_with(name, "Asking_") array_add(*found, copy_string(advance(name, 7)));
+            if !begins_with(name, "Asking_") continue;
+            rest := advance(name, 7);
+            underscore := find_index_from_left(rest, "_");
+            number := string_to_int(slice(rest, 0, underscore));
+            word := advance(rest, underscore + 1);
+            if word.count array_add(*asked[number].found[system], copy_string(word)); else ended[number] += 1;
         }
         if message.kind == .COMPLETE { good = (cast(*Message_Complete) message).error_code == .NONE; break; }
     }
     compiler_end_intercept(w);
-    if !good  return found, "a program that imports it doesn't compile";
-    if !ended return found, "the program that asks gave no answer";
-    return found, "";
+    if !good return "a program that imports it doesn't compile";
+    for ended if it != 1 return tprint("the program that asks gave % answers instead of one", it);
+    return "";
 }

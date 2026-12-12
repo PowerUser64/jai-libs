@@ -142,7 +142,7 @@ A *writer* has none of that: an OpusHead packet, an OpusTags packet, then audio 
 | linux-x64, linux-arm64, windows-x64 | The `opus` workflow's `vectors` job also decodes the RFC 8251 test vectors (run 48503907263). It hasn't completed on macOS yet: its only macOS run was cancelled |
 | linux-x64 | Also ran locally on Jacket 0.45.0 with the test vectors, and `#run` from the published `.so` |
 
-The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `opus-1.6.1`, about 0.6 to 1 MB each.
+The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `opus-1.6.1-1`, about 0.6 to 1 MB each.
 
 ## How it was checked
 
@@ -184,12 +184,12 @@ To cross-build for Linux arm64 with Zig: put `cc` and `ar` wrappers for `zig cc 
 
 | Part | License | Where |
 |---|---|---|
-| libopus 1.6.1 | BSD-3-Clause (Xiph.Org, Skype, Octasic, CSIRO, Mozilla, Amazon and others) | In the archive; [vendor/licenses/opus-COPYING](vendor/licenses/opus-COPYING) |
+| libopus 1.6.1 | BSD-3-Clause (Xiph.Org, Skype, Octasic, CSIRO, Mozilla, Amazon and others) | In the archive; [vendor/licenses/opus-COPYING](vendor/licenses/opus-COPYING), and the copyright lines that it leaves out, in [opus-more-copyrights.txt](vendor/licenses/opus-more-copyrights.txt) |
 | opusfile 0.12 | BSD-3-Clause (Xiph.Org) | In the archive; [vendor/licenses/opusfile-COPYING](vendor/licenses/opusfile-COPYING) |
 | libogg 1.3.6 | BSD-3-Clause (Xiph.Org) | In the archive; [vendor/licenses/libogg-COPYING](vendor/licenses/libogg-COPYING) |
 | `tests/opus_compare.jai` | BSD (Xiph.Org, Mozilla), ported from libopus's `src/opus_compare.c`, notice kept in the file | Tests only |
 | This binding's Jai code, `tools/opus_shim.c` | MIT, as the rest of this repository | |
 
-All three are permissive: a program you distribute must reproduce their copyright notices and disclaimers (the COPYING files above) in its documentation, and may not use their contributors' names to endorse it. Nothing here is copyleft.
+All three are permissive: a program you distribute must reproduce their copyright notices and disclaimers (the files above) in its documentation, and may not use their contributors' names to endorse it. Nothing here is copyleft.
 
 **Patents.** Opus is covered by patents, which their holders license royalty-free for implementing it. libopus's `COPYING` points to the licenses declared to the IETF by [Xiph.Org](https://datatracker.ietf.org/ipr/1524/), [Microsoft](https://datatracker.ietf.org/ipr/1914/) and [Broadcom](https://datatracker.ietf.org/ipr/1526/). These are conditional: broadly, they end for anyone who brings a patent claim against Opus implementations, and they cover use of the codec as specified. Read their terms for your case. Separately, a third-party patent pool for Opus was announced in 2022 by Vectis IP; Xiph.Org maintains that Opus is royalty-free. Unverified here: check current status. This is a summary, not legal advice.

@@ -4,9 +4,9 @@ name: generated
 on:
   push:
     branches: [trunk, "ci/generators"]
-    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/reserved_names.jai", "tools/translate/**", ".github/workflows/generated.yml", ".github/actions/**"]
+    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/reserved_names.jai", "tools/translate/**", ".github/workflows/generated.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/reserved_names.jai", "tools/translate/**", ".github/workflows/generated.yml", ".github/actions/**"]
+    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/reserved_names.jai", "tools/translate/**", ".github/workflows/generated.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
