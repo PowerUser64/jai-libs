@@ -147,6 +147,10 @@ def cases():
     Clone().run("a GPL library", f"staffpad-timestretch {next_of('staffpad-timestretch')[1]} none", True, "mode=release")
     Clone().run("a commit as the version", f"soloud {soloud} build", True, "mode=release")
 
+    git(HUB, "tag", f"clap-{clap}", "trunk")
+    Clone().run("a version that was released from another branch", f"clap {clap} none", False, "is out already")
+    git(HUB, "tag", "-d", f"clap-{clap}")
+
     c = Clone()
     for how in ("none", "build", "reuse"):
         c.run("a library that the workflow doesn't build", f"audio-plugin {plugin} {how}", False, "by hand")
