@@ -105,10 +105,28 @@ apply_text :: (repo: Git_Repository, text: string, location: Git_Apply_Location)
     return error;
 }
 
+// A diff with no files in it, as of two trees that are the same.
+apply_nothing :: (repo: Git_Repository, location: Git_Apply_Location) -> Git_Error {
+    tree := lookup_tree(repo, resolve_revision(repo, "HEAD^{tree}"));
+    defer close(*tree);
+    diff := diff_trees(repo, tree, tree);
+    defer close(*diff);
+    expect_equal(delta_count(diff), 0);
+    return apply(repo, diff, location);
+}
+
+// As `git` writes the index with `index.skipHash`, which `feature.manyFiles` turns on: zeros for its checksum.
+leave_out_checksum :: (t: *Test, c: Recent_Case) {
+    bytes := read_file(t, index_path(c));
+    memset(bytes.data + bytes.count - 20, 0, 20);
+    expect(write_entire_file(index_path(c), bytes));
+    set_file_time(t, index_path(c), c.time);
+}
+
 // What every operation here is run on, in the tests below.
 After :: enum {
     NOTHING; CHERRY_PICK; REVERT; MERGE; MERGE_NOT_INDEXED; APPLY; APPLY_INDEX; APPLY_BOTH; RESET_MIXED; UNSTAGE; READ_TREE; WRITE; CHECKOUT;
-    STASH_APPLY; STASH_POP; STASH_POP_INDEX; REBASE_STEP; ABORT_OF_PATHS;
+    STASH_APPLY; STASH_POP; STASH_POP_INDEX; REBASE_STEP; ABORT_OF_PATHS; APPLY_NOTHING; APPLY_NOTHING_INDEX; APPLY_NOTHING_BOTH;
 }
 
 // What has to be there first.
@@ -150,6 +168,9 @@ do_after :: (t: *Test, c: Recent_Case, after: After, edited := true, compare := 
         case .APPLY; error = apply_text(c.repo, G_PATCH, .WORKDIR);
         case .APPLY_INDEX; error = apply_text(c.repo, G_PATCH, .INDEX);
         case .APPLY_BOTH; error = apply_text(c.repo, G_PATCH, .BOTH);
+        case .APPLY_NOTHING; error = apply_nothing(c.repo, .WORKDIR);
+        case .APPLY_NOTHING_INDEX; error = apply_nothing(c.repo, .INDEX);
+        case .APPLY_NOTHING_BOTH; error = apply_nothing(c.repo, .BOTH);
         case .RESET_MIXED; error = reset(c.repo, head_id(c.repo), .MIXED);
         case .UNSTAGE; error = unstage(c.repo, .["."]);
         case .READ_TREE;
@@ -188,16 +209,20 @@ do_after :: (t: *Test, c: Recent_Case, after: After, edited := true, compare := 
 
 an_edit_in_a_checkouts_tick_is_seen_after_everything :: (t: *Test) {
     pin_temp_dir(t);
-    for value: enum_values_as_s64(After) {
+    for value: enum_values_as_s64(After) for with_checksum: bool.[true, false] {
         after := cast(After) value;
-        c := recent_case(t, tprint("recent-%", after));
+        c := recent_case(t, tprint("recent-%-%", after, with_checksum));
         defer close(*c.repo);
         prepare_after(t, *c, after);
+        if !with_checksum {
+            leave_out_checksum(t, c);
+            reopen(t, *c);
+        }
         edit_f(t, c);
 
         error := do_after(t, c, after);
         expect(error.code == .OK, tprint("%: %", after, error_text(error)));
-        expect_edit_seen(t, *c, tprint("%", after));
+        expect_edit_seen(t, *c, tprint("%, checksum %", after, with_checksum));
         reset_temporary_storage();
         pin_temp_dir(t);
     }
@@ -224,10 +249,14 @@ what_apply_writes_in_a_checkouts_tick_is_seen :: (t: *Test) {
 a_stash_takes_an_edit_in_a_checkouts_tick :: (t: *Test) {
     pin_temp_dir(t);
     Kind :: enum { PLAIN; WITH_ANOTHER; UNTRACKED; KEEP_INDEX; PATHS; }
-    for value: enum_values_as_s64(Kind) {
+    for value: enum_values_as_s64(Kind) for with_checksum: bool.[true, false] {
         kind := cast(Kind) value;
-        c := recent_case(t, tprint("recent-stash-%", kind));
+        c := recent_case(t, tprint("recent-stash-%-%", kind, with_checksum));
         defer close(*c.repo);
+        if !with_checksum {
+            leave_out_checksum(t, c);
+            reopen(t, *c);
+        }
         edit_f(t, c);
         if kind == .WITH_ANOTHER write_file(t, c.repo, "g.txt", "longer\n");
         options := Git_Stash_Options.{ include_untracked = kind == .UNTRACKED, keep_index = kind == .KEEP_INDEX };
@@ -239,6 +268,56 @@ a_stash_takes_an_edit_in_a_checkouts_tick :: (t: *Test) {
         error = stash_pop(c.repo);
         expect(error.code == .OK, tprint("%: %", kind, error_text(error)));
         expect_equal(read_file(t, c.f), "two\n");
+    }
+} @test
+
+// Where the index file has no checksum, libgit2 is kept from loading it again, but only for the one operation.
+an_index_without_a_checksum_is_loaded_after_an_operation :: (t: *Test) {
+    pin_temp_dir(t);
+    Kind :: enum { FAILED_APPLY; APPLY; FAILED_STASH; STASH; }
+    for value: enum_values_as_s64(Kind) {
+        kind := cast(Kind) value;
+        c := recent_case(t, tprint("recent-unhashed-%", kind));
+        defer close(*c.repo);
+        leave_out_checksum(t, c);
+        reopen(t, *c);
+        held := open_index(c.repo);
+        defer close(*held);
+        error: Git_Error;
+        if kind == {
+            case .FAILED_APPLY;
+                write_file(t, c.repo, "f.txt", "another\n");
+                error = apply_text(c.repo, F_PATCH, .WORKDIR);
+                expect(error.code == .APPLY_FAIL, error_text(error));
+            case .APPLY;
+                error = apply_text(c.repo, G_PATCH, .WORKDIR);
+                expect(error.code == .OK, error_text(error));
+                // It wrote the index, so what's in memory is what's in the file, and this has nothing to load.
+                expect_equal(add_data(*held, "unsaved.txt", "unsaved\n").code, Git_Error_Code.OK);
+                expect_equal(read(*held).code, Git_Error_Code.OK);
+                expect_equal(entry_count(held), 4);
+            case .FAILED_STASH;
+                _, error = stash_save(c.repo, ADA);
+                expect(error.code == .NOT_FOUND, error_text(error));
+            case .STASH;
+                edit_f(t, c);
+                _, error = stash_save(c.repo, ADA);
+                expect(error.code == .OK, error_text(error));
+        }
+        {
+            other := open_repository(c.path);
+            defer close(*other);
+            write_file(t, other, "theirs.txt", "theirs\n");
+            index := open_index(other);
+            defer close(*index);
+            expect_equal(add_path(*index, "theirs.txt").code, Git_Error_Code.OK);
+            expect_equal(write(*index).code, Git_Error_Code.OK);
+        }
+        leave_out_checksum(t, c);
+        expect_equal(read(*held).code, Git_Error_Code.OK);
+        found := false;
+        for entries(held) if it.path == "theirs.txt" found = true;
+        expect(found, tprint("%: what another process staged afterwards isn't loaded", kind));
     }
 } @test
 
