@@ -102,6 +102,7 @@ windows_dpi_as_a_scale :: (t: *Test) {
 
 // The host's scale stays, whatever the system says after.
 host_scale_wins :: (t: *Test) {
+    use_configuration(copy_string(temp_dir(t),, temp));
     class := make_plugin_class(Gui_Tester);
     host: Fake_Host;
     e, instance := make_test_editor(*class, *host);
@@ -201,6 +202,14 @@ scale_editor_checks :: () {
             expect(g.adjust_size(plugin.plugin, *w, *h) && h <= 310 && w == 245, tprint("300 x 310 was adjusted to % x %", w, h));
             expect(!g.set_size(plugin.plugin, 300, 310), "a size with another shape was taken");
             expect(g.set_size(plugin.plugin, w, h), "the adjusted size was refused");
+            // At 109 DPI the editor's own size isn't the one that its height gives, and the host may give it back.
+            expect(g.set_scale(plugin.plugin, 109.0 / 96));
+            g.get_size(plugin.plugin, *w, *h);
+            expect(w == 136 && h == 173, tprint("at 109 DPI: % x %", w, h));
+            expect(g.adjust_size(plugin.plugin, *w, *h) && w == 136 && h == 173, tprint("its own size was adjusted to % x %", w, h));
+            expect(g.set_size(plugin.plugin, 136, 173), "its own size was refused");
+            w, h = 245, 310;
+            expect(g.set_size(plugin.plugin, w, h), "245 x 310 was refused");
             gw, gh: u32;
             g.get_size(plugin.plugin, *gw, *gh);
             cw, ch = x_window_size(plugin.editor.display, plugin.editor.child);
@@ -294,6 +303,15 @@ scale_editor_checks :: () {
                 cw, ch = x_window_size(window.display, window.child);
                 expect(size.right - size.left == 245 && size.bottom - size.top == 310 && cw == 245 && ch == 310, tprint("after onSize: %, the window % x %", size, cw, ch));
                 expect_equal(frame.calls, calls);       // the host knows its own size
+                // Its own size at 109 DPI, given back.
+                scale.lpVtbl.setContentScaleFactor(scale, 109.0 / 96);
+                view.lpVtbl.getSize(view, *rect);
+                expect(rect.right == 136 && rect.bottom == 173, tprint("at 109 DPI: %", rect));
+                expect_equal(view.lpVtbl.checkSizeConstraint(view, *rect), Vst3.kResultTrue);
+                expect(rect.right == 136 && rect.bottom == 173, tprint("its own size was constrained to %", rect));
+                expect_equal(view.lpVtbl.onSize(view, *rect), Vst3.kResultOk);
+                view.lpVtbl.getSize(view, *rect);
+                expect(rect.right == 136 && rect.bottom == 173, tprint("its own size became %", rect));
                 scale.lpVtbl.release(scale);
             }
             view.lpVtbl.removed(view);

@@ -32,9 +32,13 @@ user_scale :: () -> float64 {
 }
 
 // Chooses a scale for all plugins, or 0 for Automatic, and gives it to this editor after the pass that's going on. Others take it when they
-// open. From an `editor` procedure, for a plugin with a control of its own for it.
+// open. From an `editor` procedure, for a plugin with a control of its own for it. Scales go from 0.5 to 4: others become the nearest, and
+// a NaN chooses nothing.
+//
+// If the choice can't be kept, or JAI_PLUGIN_SCALE is set, it still holds for this editor while it's open.
 choose_user_scale :: (ui: *Ui, scale: float64) {
-    ui.scale_menu.chosen = scale;
+    if !(scale == scale) return;
+    ui.scale_menu.chosen = ifx scale <= 0 then 0.0 else clamp(scale, MIN_EDITOR_SCALE, MAX_EDITOR_SCALE);
     ui.scale_menu.has_chosen = true;
     ui.redraw_again = true;
 }
@@ -80,7 +84,6 @@ Scale_Menu :: struct {
     y: float64;
     has_chosen: bool;       // [choose_user_scale] was called in this pass
     chosen: float64;
-    failed: bool;           // the choice couldn't be kept
 
     // Input to the menu while it's open. The widgets under it get none of it.
     mouse_x: float64 = -1;
@@ -133,7 +136,7 @@ scale_menu_pass :: (e: *Editor) -> chose: bool {
             ui.redraw_again = true;
             e.dirty = true;
         } else {
-            now := user_scale();
+            now := ifx e.has_choice then e.choice else user_scale();
             fill_rect_l(ui, x, y, w, h, ui.theme.header);
             for SCALE_CHOICES {
                 rx := x + (it_index / rows) * column_w;
@@ -146,7 +149,9 @@ scale_menu_pass :: (e: *Editor) -> chose: bool {
     }
     if !menu.has_chosen return false;
     menu.has_chosen = false;
-    menu.failed = !keep_user_scale(menu.chosen);
+    if !keep_user_scale(menu.chosen) print("audio-plugin: can't keep the chosen scale in \"%\", so it holds for this editor only\n", user_scale_path(), to_standard_error = true);
+    e.has_choice = true;
+    e.choice = menu.chosen;
     e.window_sized = false;
     if use_system_scale(e, native_parent(e)) && e.resized e.resized(ui.host.data);
     else render(e);

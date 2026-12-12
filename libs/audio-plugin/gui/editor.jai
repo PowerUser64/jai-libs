@@ -117,10 +117,19 @@ fit_window_size :: (class: *Plugin_Class, w: int, h: int) -> width: int, height:
     return n, other, scale;
 }
 
-// The host gave the window this size in pixels: the contents scale to it, until the host says a scale or the user chooses one. Whether the
-// editor could take exactly this size.
+// The same for an open editor, whose own size is always one that it can have: at a scale such as 109/96 both sides are rounded by themselves,
+// and the size may not be the one that its longer side gives.
+fit_window_size :: (e: *Editor, w: int, h: int) -> width: int, height: int, scale: float64 {
+    pw, ph := physical_size(e);
+    if w == pw && h == ph return w, h, e.scale;
+    width, height, scale := fit_window_size(e.class, w, h);
+    return width, height, scale;
+}
+
+// The host gave the window this size in pixels: the contents scale to it, until the host says another scale or the user chooses one. Whether
+// the editor could take exactly this size.
 take_window_size :: (e: *Editor, w: int, h: int) -> exact: bool {
-    fw, fh, scale := fit_window_size(e.class, w, h);
+    fw, fh, scale := fit_window_size(e, w, h);
     pw, ph := physical_size(e);
     if fw != pw || fh != ph {
         e.window_sized = true;
@@ -183,6 +192,8 @@ Editor :: struct {
     scale_source: Scale_Source;     // who said the scale: see scale.jai
     host_scale: float64;            // what the host said, or 0
     window_sized: bool;             // the scale is the window's size: see [take_window_size]
+    has_choice: bool;               // the user chose a scale in this editor, which then holds for it whatever the file says
+    choice: float64;                // that one, or 0 for Automatic
     resized: (data: *void);         // optional: the scale changed the size; ask the host (ui.host.data)
     rendered: (data: *void);        // optional: called after each pass, on the main thread (ui.host.data)
     width: int;             // logical

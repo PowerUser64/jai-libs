@@ -394,7 +394,7 @@ run :: (class: *Plugin_Class, o: Standalone_Options) -> s32 {
     if o.gui {
         error := open_editor_window(*window, instance, class);
         if error print("%: no editor window (%); running without one\n", name, error);
-        else print("%: editor open, % x %\n", name, window.editor.width, window.editor.height);
+        else print("%1: editor open, %2 x %3, at %4%5\n", name, window.editor.width, window.editor.height, cast(int) floor(window.editor.scale * 100 + 0.5), "%");
     }
 
     // Until the window closes, or --seconds pass; with neither, until the program is stopped.
@@ -650,6 +650,7 @@ parse_midi :: (bytes: [] u8, sample_rate: float64) -> [] Timed_Event, error: str
 
 Standalone_Window :: struct {
     editor: *Editor;
+    instance: *Plugin_Instance;
     open: bool;
     #if OS == .LINUX {
         display: *void;
@@ -662,25 +663,47 @@ Standalone_Window :: struct {
     }
 }
 
-editor_host :: (instance: *Plugin_Instance) -> Editor_Host {
+editor_host :: (w: *Standalone_Window) -> Editor_Host {
     h: Editor_Host;
-    h.data = instance;
+    h.data = w;
     h.begin_edit = (data: *void, index: int) {};
-    h.perform_edit = (data: *void, index: int, value: float64) { request_param(cast(*Plugin_Instance) data, index, value); };
+    h.perform_edit = (data: *void, index: int, value: float64) { request_param((cast(*Standalone_Window) data).instance, index, value); };
     h.end_edit = (data: *void, index: int) {};
-    h.value = (data: *void, index: int) -> float64 { return param_value(cast(*Plugin_Instance) data, index); };
+    h.value = (data: *void, index: int) -> float64 { return param_value((cast(*Standalone_Window) data).instance, index); };
     return h;
+}
+
+// The editor's scale changed, through its menu or the system: the window around it takes the editor's new size. Not on macOS, where sizes are
+// points.
+fit_window_to_editor :: (data: *void) {
+    w := cast(*Standalone_Window) data;
+    pw, ph := physical_size(w.editor);
+    #if OS == .LINUX {
+        if !w.display return;
+        x11.ResizeWindow(w.display, w.parent, cast(u32) pw, cast(u32) ph);
+        x11.Flush(w.display);
+    } else #if OS == .WINDOWS {
+        if !w.hwnd return;
+        r := W_RECT.{0, 0, cast(s32) pw, cast(s32) ph};
+        AdjustWindowRectEx(*r, WS_OVERLAPPEDWINDOW_FIXED, 0, 0);
+        SetWindowPos(w.hwnd, null, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
+    }
 }
 
 // Opens the plugin's editor in a top-level window titled with its name. The error is temporary text.
 open_editor_window :: (w: *Standalone_Window, instance: *Plugin_Instance, class: *Plugin_Class) -> error: string {
-    w.editor = create_editor(instance, editor_host(instance));
-    pw, ph := physical_size(w.editor);
+    w.instance = instance;
+    w.editor = create_editor(instance, editor_host(w));
+    w.editor.resized = fit_window_to_editor;
     title := tprint("% (%)", class.info.name, class.info.vendor);
     #if OS == .LINUX {
         if !load_x11() || !load_x11_extra() { destroy_editor(w.editor); w.editor = null; return "no libX11"; }
         d := x11.OpenDisplay(null);
         if !d { destroy_editor(w.editor); w.editor = null; return "no X display (DISPLAY isn't set, or the server is gone)"; }
+        // The user's scale or the system's: there's no host to say one. Asked while this program has its own connection, as an X server may
+        // start anew when its last client leaves.
+        use_system_scale(w.editor);
+        pw, ph := physical_size(w.editor);
         screen := x11.DefaultScreen(d);
         parent := x11.CreateSimpleWindow(d, x11.RootWindow(d, screen), 0, 0, cast(u32) pw, cast(u32) ph, 0, 0, 0);
         x11x.StoreName(d, parent, temp_c_string(title));
@@ -702,6 +725,8 @@ open_editor_window :: (w: *Standalone_Window, instance: *Plugin_Instance, class:
             if !RegisterClassExW(*c) { destroy_editor(w.editor); w.editor = null; return "can't register the window class"; }
             standalone_class_registered = true;
         }
+        use_system_scale(w.editor);
+        pw, ph := physical_size(w.editor);
         // The outer size that gives a client area of pw x ph, for the usual frame.
         r := W_RECT.{0, 0, cast(s32) pw, cast(s32) ph};
         AdjustWindowRectEx(*r, WS_OVERLAPPEDWINDOW_FIXED, 0, 0);
@@ -710,6 +735,7 @@ open_editor_window :: (w: *Standalone_Window, instance: *Plugin_Instance, class:
         if !open_window(w.editor, hwnd) { DestroyWindow(hwnd); destroy_editor(w.editor); w.editor = null; return "the editor's window didn't open"; }
         w.hwnd = hwnd;
         standalone_window_closed = false;
+        system_scale_changed(w.editor, hwnd);       // its monitor's may differ from the system's
     } else #if OS == .MACOS {
         app := send(cls("NSApplication"), "sharedApplication");
         set_policy := cast(#type (r: *void, s: *void, policy: s64) -> s8 #c_call) cast(*void) objc_msgSend;
