@@ -236,10 +236,15 @@ run_planned :: (folder: string, program: string, planned: [] Planned) -> problem
     understood := read_ended(output, results, told);
     for who { it.ended = results[it_index]; it.told = told[it_index]; }
     if error.count print("%\n", error);
-    if result.type == .FAILED_TO_LAUNCH return "the test runner couldn't be started";
-    if result.type != .EXITED           return tprint("the test runner was ended by signal %", result.signal);
-    if result.exit_code != 0            return tprint("the test runner ended with exit code %", exit_code_text(result.exit_code));
-    return ifx understood then "the test runner didn't say" else "what the test runner said isn't understood";
+    return why_untold(ended_of(result), understood);
+}
+
+ended_of :: (result: Process_Result) -> Ended {
+    ended: Ended;
+    if result.type == .FAILED_TO_LAUNCH return ended;
+    ended.how  = ifx result.type == .EXITED then .EXITED else .SIGNALED;
+    ended.code = ifx result.type == .EXITED then result.exit_code else result.signal;
+    return ended;
 }
 
 judge :: (p: *Planned) {

@@ -41,6 +41,9 @@ jobs:
       - name: Which tests run at the same time, as a program with threads
         run: jaic tests/build/threads.jai -exe tests/build/threads.exe
       - run: ./tests/build/threads.exe
+      - name: A test runner that's cut off, or whose parent ends
+        run: jaic tests/build/runner.jai -exe tests/build/runner.exe
+      - run: ./tests/build/runner.exe "${{ runner.temp }}/runner"
       - name: llvm-nm on PATH, which the generators need
         if: runner.os == 'Linux'
         run: command -v llvm-nm || sudo ln -s "$(ls /usr/bin/llvm-nm-* /usr/lib/llvm-*/bin/llvm-nm 2>/dev/null | sort -V | tail -1)" /usr/local/bin/llvm-nm

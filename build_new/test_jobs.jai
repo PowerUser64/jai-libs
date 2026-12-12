@@ -99,6 +99,14 @@ read_ended :: (text: string, results: [] Ended, told: [] bool) -> ok: bool {
     return true;
 }
 
+// Why a job has no result, going by how the runner itself ended. `understood` is what read_ended said of all that it printed.
+why_untold :: (runner: Ended, understood: bool) -> string {
+    if runner.how == .NOT_STARTED return "the test runner couldn't be started";
+    if runner.how == .SIGNALED    return tprint("the test runner was ended by signal %", runner.code);
+    if runner.code                return tprint("the test runner ended with exit code %", runner.code);
+    return ifx understood then "the test runner didn't say" else "what the test runner said isn't understood";
+}
+
 #scope_file
 
 next_field :: (left: *string) -> field: string, ok: bool {
