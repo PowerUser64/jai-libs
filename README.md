@@ -115,19 +115,19 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | chromaprint | **LGPL-2.1-or-later** as built, for its FFmpeg-derived resampler; its own code MIT; KissFFT BSD-3-Clause | yes |
 | clap | MIT | |
 | ebur128 | MIT; `queue.h` BSD-3-Clause; R128Scan notice | |
-| faust | **LGPL-2.1-or-later**; LLVM Apache-2.0 with LLVM exception; libstdc++ on Linux (GCC Runtime Library Exception); Faust library files under their own terms, some functions GPL or AGPL ([details](bindings/faust/README.md#license)) | yes |
+| faust | **LGPL-2.1-or-later**; LLVM Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; compiler parts Apache-2.0 and MIT; libstdc++ on Linux (GCC Runtime Library Exception); Faust library files under their own terms, some functions GPL or AGPL ([details](bindings/faust/README.md#license)) | yes |
 | ffmpeg | **LGPL-2.1-or-later**; zlib under the zlib License; dav1d BSD-2-Clause, its x86inc.asm ISC; AV1 patents under the AOM Patent License 1.0 | yes |
 | ggml | MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | git2 | GPL-2.0 with a linking exception; parts under LGPL, BSD, zlib and MIT; mbedTLS on Linux Apache-2.0 | yes |
 | kbtextshape | zlib | |
 | llama | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
-| llvm-faust | Apache-2.0 with LLVM exception, with BSD, Unicode and MIT parts; libstdc++ on Linux (GCC Runtime Library Exception) | |
+| llvm-faust | Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; libstdc++ on Linux (GCC Runtime Library Exception) | |
 | lv2 | ISC | |
 | miniaudio | Unlicense or MIT-0 | |
 | onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | opus | BSD-3-Clause (opus, opusfile and libogg) | |
 | rnnoise | BSD-3-Clause | |
-| sherpa-onnx | Apache-2.0; ONNX Runtime and its parts as above; Kaldi and OpenFst parts Apache-2.0; KissFFT BSD-3-Clause; Darts-clone and fastcluster BSD-2-Clause; utf8proc MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
+| sherpa-onnx | Apache-2.0; ONNX Runtime and its parts as above; Kaldi and OpenFst parts Apache-2.0; KissFFT BSD-3-Clause; Darts-clone and fastcluster BSD-2-Clause; utf8proc and Supertonic parts MIT; a libc++ part on macOS MIT or NCSA; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | sodium | ISC; SHA-2 and scrypt parts BSD-2-Clause | |
 | soloud | zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL | |
 | soxr | **LGPL-2.1-or-later**; PFFFT BSD-style; Ooura notice | yes |

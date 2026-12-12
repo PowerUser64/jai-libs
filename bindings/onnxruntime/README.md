@@ -196,7 +196,7 @@ To publish, run the `publish-prebuilts` workflow with `lib: onnxruntime`, `versi
 
 ## License
 
-ONNX Runtime is MIT ([vendor/LICENSE-onnxruntime](vendor/LICENSE-onnxruntime)). The archives also contain, under their own licenses, as listed in ONNX Runtime's [ThirdPartyNotices.txt](vendor/ThirdPartyNotices.txt) (taken from the 1.28.0 wheel on PyPI, since 1.28.2 has none there):
+ONNX Runtime is MIT ([vendor/LICENSE-onnxruntime](vendor/LICENSE-onnxruntime)). The archives also contain, under their own licenses, as listed in ONNX Runtime's [ThirdPartyNotices.txt](vendor/ThirdPartyNotices.txt) (the file at its tag v1.28.2):
 
 | Component | License |
 |---|---|
@@ -213,4 +213,6 @@ ONNX Runtime is MIT ([vendor/LICENSE-onnxruntime](vendor/LICENSE-onnxruntime)). 
 | HowardHinnant/date | MIT |
 | Boost (Mp11) | BSL-1.0 |
 
-These were found in the Linux archive's symbols; the notices file lists more that a CPU build doesn't contain (MKL, TensorRT parsers, sentencepiece and others). On Linux the archives also contain libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception ([vendor/licenses/](vendor/licenses/) has both texts). The headers in `vendor/include` are ONNX Runtime's, MIT. The test data in `tests/data/onnx_node` is ONNX's, Apache-2.0.
+**Eigen's source:** section 3.2 of the MPL-2.0 asks whoever distributes a program with it to "inform recipients of the Executable Form how they can obtain a copy of such Source Code Form". ONNX Runtime 1.28.2 pins this one in its `cmake/deps.txt`: https://github.com/eigen-mirror/eigen/archive/1d8b82b0740839c0de7f1242a3585e3390ff5f33/eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip. Its thread pool has a changed copy of Eigen's, in `include/onnxruntime/core/platform/` of https://github.com/microsoft/onnxruntime/tree/v1.28.2.
+
+These were found in the Linux archive's symbols; the notices file lists more that a CPU build doesn't contain (MKL, TensorRT parsers, sentencepiece and others). On Linux the archives also contain libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception ([vendor/licenses/](vendor/licenses/) has both texts, and `onnxruntime-more-copyrights.txt`, copyright lines of ONNX Runtime's own files that its license files leave out). The headers in `vendor/include` are ONNX Runtime's, MIT. The test data in `tests/data/onnx_node` is ONNX's, Apache-2.0.

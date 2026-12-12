@@ -1,18 +1,38 @@
 The licenses of code in libfaust 2.95.5 that isn't under the compiler's own LGPL-2.1-or-later
 
-libfaust holds the text of Faust's library files, so that a program can import them. Each function's license is declared beside it there, with its copyright
-line. These are the licenses declared, and where their text is in this folder, or ../ for LICENSE-faust.txt:
+1. The library files
+
+libfaust holds the text of 51 of Faust's library files, so that a program can import them. Each is there whole, with its notices. Most declare a license for each
+function, with its copyright line. These are the licenses they declare or state, and where the text is: in this folder, or in ../ for LICENSE-faust.txt.
 
   STK-4.3                              STK-4.3.md
   MIT                                  the terms below, with the copyright line at the function
   LGPL-2.1, with or without exception  ../LICENSE-faust.txt. The exception's text is at the top of the library files that have it
   LGPL-3.0-only                        LGPL-3.0.txt, which adds to GPL-3.0.txt's terms
-  GPL-3.0-only, GPL-2.0-or-later       GPL-3.0.txt
+  GPL-3.0-only, GPL-2.0-or-later       GPL-3.0.txt. A comment in basics.lib puts its sliding functions under "GPL-3.0" too
   AGPL-3.0-only                        AGPL-3.0.txt
+  Apache-2.0: fdbkscalef, fdbkscalef2, algorithms, algorithm, env, lfo, operator and pitchenv, in the five files of dx7/
+                                       LLVM-LICENSE.TXT, without its "LLVM Exceptions". Copyright (C) 2025 David Braun
   BSD-3-Clause, ISC                    the terms below, with the copyright line at the function
+  The Unlicense: quantizers.lib        in that file. It asks nothing
 
-The compiler's vectorization and graph code is under the Apache License 2.0, whose text is in LLVM-LICENSE.TXT: Copyright 2020-2026 Yann Orlarey, Agathe Herrou,
-Stephane Letz.
+Two things have no license to name:
+
+  - Several files say of their MarkDown comments: "Copyright 2016-2017 by Romain Michon and Julius O. Smith III, and is released under the CCA4I license (TODO: if/when
+    Romain agrees)", with small differences and the address https://creativecommons.org/licenses/by/4.0/
+  - tubes.lib, amplifier tubes from the Guitarix project, and dx7presets/dx7_brass.syx.lib, made from a preset file of Yamaha's DX7, state no license and no copyright.
+
+2. The compiler
+
+Interval arithmetic (compiler/interval), compiler/DirectedGraph and compiler/FaustAlgebra are under the Apache License 2.0, whose text is in LLVM-LICENSE.TXT:
+Copyright 2020-2026 Yann Orlarey, Agathe Herrou, Stéphane Letz; Copyright 2022-2026 Yann Orlarey.
+
+compiler/parser/sourcefetcher.cpp is under the GNU Library (Lesser) General Public License, version 2.1 or later, whose text is in ../LICENSE-faust.txt:
+HTTP Fetcher Copyright (C) 2001, 2003, 2004 Lyle Hanson (lhanson@users.sourceforge.net). Modified by Yann Orlarey, Grame to be used within Faust (2013/01/23).
+
+compiler/generator/rn_base64.h is Copyright (C) 2004-2008 René Nyffenegger, and sha_key.hh is in the public domain. Neither asks for a notice in binaries.
+
+One file is under the LGPL with parts under this license:
 
 ================================================================================
 MIT License: compiler/generator/interpreter/fbc_fpb_compiler.hh

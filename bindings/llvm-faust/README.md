@@ -175,7 +175,7 @@ jaic tools/generate.jai -interp       # regenerate c/module.jai from vendor/incl
 | Part | License | Text, in [vendor/licenses/](vendor/licenses/) |
 |---|---|---|
 | LLVM | Apache-2.0 with LLVM Exceptions | `LLVM-LICENSE.TXT` |
-| Code from other projects in LLVM: regular expressions, xxHash, Unicode conversions, MD5, and on Windows a header for finding Visual Studio | BSD-3-Clause and Henry Spencer's terms, BSD-2-Clause, Unicode, public domain, MIT | `LLVM-third-party.txt` |
+| Code from other projects in LLVM: regular expressions and their string copying, xxHash, Unicode conversions and character names, MD5, and on Windows a header for finding Visual Studio | BSD-3-Clause and Henry Spencer's terms, ISC, BSD-2-Clause, Unicode, public domain, MIT | `LLVM-third-party.txt` |
 | libstdc++, in the Linux archives | GPL-3.0 with the GCC Runtime Library Exception, which lets programs built with GCC carry it under terms of their choice | `libstdc++-COPYING3`, `libstdc++-COPYING.RUNTIME` |
 
 A program you distribute should carry LLVM's license and the notices in `LLVM-third-party.txt`. Packages up to 23.1.3-3 don't have the last three files.

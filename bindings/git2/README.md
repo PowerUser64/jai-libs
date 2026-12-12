@@ -375,7 +375,7 @@ What's in the archive, as libgit2's COPYING and each component's own files state
 | Part | License |
 |---|---|
 | libgit2 1.9.7 | GPL-2.0 with the linking exception above |
-| xdiff (`deps/xdiff`), from LibXDiff by way of Git | Its files' headers say LGPL-2.1 or later. libgit2 ships it as part of the library, under the terms above; its COPYING lists no separate notice for it |
+| xdiff (`deps/xdiff`), from LibXDiff by way of Git | Its files' headers say LGPL-2.1 or later. libgit2 ships it as part of the library; its COPYING has the LGPL's text but doesn't name xdiff. The notice is in [libgit2-third-party.txt](vendor/licenses/libgit2-third-party.txt). Whether libgit2's linking exception covers LibXDiff's code, or the LGPL's terms for linking apply to it, is a legal question that this README doesn't answer |
 | zlib (`deps/zlib`) | zlib License |
 | llhttp (`deps/llhttp`) | MIT |
 | PCRE2 (`deps/pcre2`) | PCRE2's BSD licence (the JIT isn't built) |
