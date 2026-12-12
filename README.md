@@ -1,0 +1,1 @@
+Anchor for release taglib-2.3.2-3 of jai-libs. It holds no source: the release's assets are the point.
