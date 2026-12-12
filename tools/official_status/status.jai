@@ -74,7 +74,9 @@ make_page :: (write: bool) {
     page := page_text();
     for rounds if it[0] == "since" && !since_used[it_index] fail("rounds.txt: the line about % says what differs from the round in code that isn't there any more", it[1]);
     if write {
-        if !write_entire_file(path, page) fail("can't write %", path);
+        // With a failure, it could say more than is known.
+        if failures print("The page is left as it was\n");
+        else if !write_entire_file(path, page) fail("can't write %", path);
     } else {
         old, ok := read_entire_file(path, log_errors = false);
         if !ok fail("no docs/OFFICIAL_STATUS.md");
