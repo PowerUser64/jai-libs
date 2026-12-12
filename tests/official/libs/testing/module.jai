@@ -32,7 +32,7 @@ expect :: (condition: bool, message := "", loc := #caller_location) -> bool {
     return condition;
 }
 
-// Checks that two values are equal: numbers by value whatever their types, strings by bytes, arrays and structs by what's in
+// Checks that two values are equal: integers by value whatever their types, and floats too, but never one with the other; strings by bytes, arrays and structs by what's in
 // them, pointers by address. Returns whether they are.
 expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> bool {
     uses |= .EQUAL;
@@ -51,12 +51,11 @@ expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> b
 expect_near :: (got: float64, want: float64, tolerance: float64, loc := #caller_location) -> bool {
     uses |= .NEAR;
     // A NaN is found by its bits, with integers, before any comparison of floats. On the official compiler `a < b` with a NaN is true as a value and inside && and ||
-    // (rounds 8 and 9), and `if a == b`, which this had in round 10, is most likely true too: the probes nan_form_* ask. Below there's no NaN but the difference of
-    // two infinities of one sign, which are near each other whatever the last comparison says.
+    // (rounds 8 and 9), and `if a == b`, which this had in round 10, is most likely true too: the probes nan_form_* ask. The difference is a NaN if either
+    // number is, and for two equal infinities, which aren't near each other in Jacket's module either.
     near := false;
-    if !is_nan(got) && !is_nan(want) && !is_nan(tolerance) {
-        near = got == want;
-        difference := got - want;
+    difference := got - want;
+    if !is_nan(difference) && !is_nan(tolerance) {
         if difference < 0 difference = -difference;
         if difference <= tolerance near = true;
     }
@@ -235,7 +234,9 @@ values_equal :: (a: *void, a_type: *Type_Info, b: *void, b_type: *Type_Info) -> 
     b_info := without_wrapping(b_type);
 
     if is_number(a_info) && is_number(b_info) {
-        if a_info.type == .FLOAT || b_info.type == .FLOAT {
+        // As in Jacket's module, an integer equals no float: made floats, 9007199254740993 and 9007199254740992.0 would be equal.
+        if a_info.type != b_info.type return false;
+        if a_info.type == .FLOAT {
             a_float := read_float(a, a_info);
             b_float := read_float(b, b_info);
             if is_nan(a_float) || is_nan(b_float) return false;  // a NaN equals nothing

@@ -690,9 +690,9 @@ check_the_kit :: () {
     Group :: struct { check: string; names: [] string; wrong: int; }
     groups := Group.[
         .{"expect", string.["wrong_condition", "fails_then_passes"], 0},
-        .{"expect_equal", string.["wrong_number", "wrong_sign", "wrong_string", "wrong_enum", "wrong_array", "wrong_length", "wrong_struct", "wrong_float", "wrong_float32",
+        .{"expect_equal", string.["wrong_number", "wrong_sign", "wrong_string", "wrong_enum", "wrong_array", "wrong_length", "wrong_struct", "wrong_float", "wrong_float32", "integer_and_float", "float_and_integer", "big_integer_and_float",
             "nan_equal", "nan_equal_a_nan", "nan_equal_in_an_array", "nan32_equal"], 0},
-        .{"expect_near", string.["wrong_near", "nan_near", "nan_near_a_nan", "number_near_nan", "nan_tolerance", "infinity_near_a_number", "infinity_near_its_negative"], 0},
+        .{"expect_near", string.["wrong_near", "nan_near", "nan_near_a_nan", "number_near_nan", "nan_tolerance", "infinity_near_itself", "infinity_near_a_number", "infinity_near_its_negative"], 0},
         .{"assert_that", string.["nan_less_than", "nan_at_most", "nan_greater_than", "nan_at_least", "nan_limit", "nan32_less_than",
             "equal_less_than", "above_at_most", "equal_greater_than", "below_at_least"], 0},
     ];
