@@ -11,7 +11,7 @@
 #load "../../../tools/build_common.jai";
 
 // The release the archives are published under: sherpa-onnx's version, plus "-N" for a later packaging of it.
-VERSION :: "2.0.3-7";
+VERSION :: "2.0.3-8";
 
 main :: () {
     root := tprint("%..", #filepath);
