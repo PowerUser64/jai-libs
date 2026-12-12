@@ -38,6 +38,12 @@ main :: () {
         print("cannot read c/module.jai\n");
         exit(1);
     }
+    // C's `{0}` zeroes a whole struct; a Jai literal needs a value for each member, or none.
+    if !contains(text, "nullWorldId: WorldId : .{0};") {
+        print("nullWorldId isn't as expected\n");
+        exit(1);
+    }
+    text = replace(text, " : .{0};", " : .{};");
     start := find_index_from_left(text, "Vec2 :: struct {");
     if start < 0 {
         print("no Vec2 struct in the output\n");
