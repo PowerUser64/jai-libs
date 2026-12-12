@@ -42,9 +42,7 @@ jobs:
         run: jaic build.jai -interp -- libs opus
       - name: Fetch the test vectors
         working-directory: bindings/opus
-        run: |
-          jaic tools/fetch_testvectors.jai -exe .build/fetch_testvectors.exe
-          ./.build/fetch_testvectors.exe
+        run: jaic tools/fetch_testvectors.jai -exe .build/fetch_testvectors.exe && ./.build/fetch_testvectors.exe
       - name: Decode the test vectors and compare
         working-directory: bindings/opus
         run: jacket test --no-capture --exact rfc8251_test_vectors

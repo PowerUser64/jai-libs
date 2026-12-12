@@ -42,9 +42,7 @@ jobs:
           jaic tests/submodule/download.jai -exe .build/download_check
           ./.build/download_check
       - name: Use this repository as a submodule, and offline
-        run: |
-          jaic tests/submodule/check.jai -exe .build/submodule_check.exe
-          ./.build/submodule_check.exe "${{ runner.temp }}/submodule"
+        run: jaic tests/submodule/check.jai -exe .build/submodule_check.exe && ./.build/submodule_check.exe "${{ runner.temp }}/submodule"
   example-deps:
     needs: plan
     strategy:
@@ -60,9 +58,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - name: Example folders get their libraries from their own files, from nothing
-        run: |
-          jaic tests/example_deps/check.jai -exe .build/example_deps_check.exe
-          ./.build/example_deps_check.exe "${{ runner.temp }}/example-deps"
+        run: jaic tests/example_deps/check.jai -exe .build/example_deps_check.exe && ./.build/example_deps_check.exe "${{ runner.temp }}/example-deps"
   consumer:
     if: (github.event_name == 'push' && github.ref_name == 'trunk') || (github.event_name == 'workflow_dispatch' && inputs.platforms == 'all' && !inputs.submodule_only)
     strategy:

@@ -65,9 +65,7 @@ jobs:
       - name: Build and run upstream's rnnoise_demo and dump_weights_blob
         if: runner.os != 'Windows'
         working-directory: bindings/rnnoise
-        run: |
-          jaic tools/oracle.jai -exe .build/oracle.exe
-          ./.build/oracle.exe out=.build/ci-golden
+        run: jaic tools/oracle.jai -exe .build/oracle.exe && ./.build/oracle.exe out=.build/ci-golden
       - name: Show what it wrote
         if: runner.os != 'Windows'
         working-directory: bindings/rnnoise
