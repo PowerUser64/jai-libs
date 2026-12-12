@@ -28,9 +28,10 @@ main :: () {
     array_add(*o.strip_prefixes, "jma_");
     array_add(*o.strip_prefixes, "JMA_");
     o.footer = "#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "c/module.jai") exit(1);
-    rename_parameters("c/module.jai", .[.["(_context: *_context", "(audio_context: *_context"], .["(device: *device,", "(audio_device: *device,"], .["(device: *device)", "(audio_device: *device)"]]);
-    Translate.translate_generated_file("c/module.jai");
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    rename_parameters(raw, .[.["(_context: *_context", "(audio_context: *_context"], .["(device: *device,", "(audio_device: *device,"], .["(device: *device)", "(audio_device: *device)"]]);
+    Translate.write_generated_from("c/module.jai", raw);
 }
 
 // The official Jai compiler refuses a parameter with the name of its own type, `device: *device`: "Attempt to use a value inside its own declaration" (round 9). So those

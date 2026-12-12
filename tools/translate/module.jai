@@ -66,6 +66,7 @@ Translation :: struct {
     edits: [..] Edit;  // in the order of the text
     changes: [..] Change;
     problems: [..] Problem;
+    asks_compiler: bool;   // something in it may be a problem, though the text gives no reason to say so
 }
 
 // Is the problem certain, or only possible? Nothing found at all doesn't mean a file works on the official compiler: only running it there shows that.
@@ -104,7 +105,7 @@ translate_text :: (text: string, path := "", options := Options.{}) -> Translati
     if options.facts t.facts = find_file(options.facts, path);
     t.replacements = options.replacements;
     t.systems = options.systems;
-    if t.facts && t.facts.systems t.systems &= t.facts.systems | ~options.facts.asked;   // about the others, nothing is known
+    if t.facts t.systems &= t.facts.systems | ~t.facts.known;   // a system for which nothing compiled may load it too
     apply_rules(*t);
 
     result.ok = true;
@@ -118,13 +119,14 @@ Wanted :: enum u8 { NOTHING; SYSTEMS; CODE; }
 
 wanted_facts :: (text: string, replacements: [] Replacement = .[]) -> Wanted {
     t := translate_text(text, options = .{replacements = replacements});
+    if t.asks_compiler return .CODE;
     wanted := Wanted.NOTHING;
     for t.changes {
         if it.rule == .RETURN_FORWARD return .CODE;
         if it.rule == .LIBRARY_NAME wanted = .SYSTEMS;
     }
     for t.problems {
-        if it.kind == .UNDECIDED || it.rule == .RETURN_FORWARD || it.rule == .NEW_INITIALIZED return .CODE;
+        if it.kind == .UNDECIDED && it.rule != .STRUCT_MODIFY || it.rule == .RETURN_FORWARD || it.rule == .NEW_INITIALIZED return .CODE;
         if it.rule == .LIBRARY_NAME wanted = .SYSTEMS;
     }
     return wanted;
@@ -142,11 +144,42 @@ translate_generated :: (text: string, path: string) -> string {
     return t.text;
 }
 
-// The same for a generator that has just written the file.
-translate_generated_file :: (path: string) {
-    text, ok := read_entire_file(path);
+// For a generator: where to write its first output, so that a run that fails leaves the committed file as it was. It's in .build in the working folder, made if needed.
+raw_output :: () -> string {
+    make_directory_if_it_does_not_exist(".build");
+    return ".build/generated.jai";
+}
+
+// And this writes `text`, translated, to `path`. Exits with 1 if it can't be translated completely or written, and then `path` is as it was.
+write_generated :: (path: string, text: string) {
+    translated := translate_generated(text, path);
+    if !write_safely(path, translated) { print("%: can't be written\n", path); exit(1); }
+}
+
+write_generated_from :: (path: string, from: string) {
+    text, ok := read_entire_file(from);
     if !ok exit(1);
-    if !write_entire_file(path, translate_generated(text, path)) exit(1);
+    write_generated(path, text);
+}
+
+// Writes the whole text or nothing: beside the file first, and then in its place. The file keeps its mode, and a link stays one.
+write_safely :: (path: string, text: string) -> bool {
+    target := path;
+    #if OS != .WINDOWS {
+        resolved: [4097] u8;   // PATH_MAX and a zero
+        if Posix.realpath(temp_c_string(path), resolved.data) target = copy_string(to_string(resolved.data),, temp);
+    }
+    beside := tprint("%.translate-part", target);
+    written := write_entire_file(beside, text);
+    #if OS == .WINDOWS {
+        if written && MoveFileExW(Windows_Utf8.utf8_to_wide(beside,, temp), Windows_Utf8.utf8_to_wide(target,, temp), 1) != 0 return true;
+    } else {
+        info: Posix.stat_t;
+        if written && Posix.stat(temp_c_string(target), *info) == 0 written = Posix.chmod(temp_c_string(beside), info.st_mode & 0x1FF) == 0;
+        if written && file_move(beside, target) return true;
+    }
+    file_delete(beside);
+    return false;
 }
 
 // Empty if the translation has nothing the official compiler rejects or may reject.
@@ -161,6 +194,11 @@ what_is_left :: (t: Translation, path: string) -> string {
 
 #scope_module
 
+#if OS == .WINDOWS {
+    kernel32 :: #system_library "kernel32";
+    MoveFileExW :: (from: *u16, to: *u16, flags: u32) -> s32 #foreign kernel32;   // 1: replace what is there
+    Windows_Utf8 :: #import "Windows_Utf8";
+} else Posix :: #import "POSIX";
 #import "Basic";
 #import "File";
 #import "Hash_Table";

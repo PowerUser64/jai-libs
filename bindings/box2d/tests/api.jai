@@ -134,6 +134,9 @@ errors_name_the_problem :: (t: *Test) {
     expect_equal(e15, "box2d.create_joint: body_b is zero, closed, or in a closed world");
 
     expect_equal(step(world, -1), "box2d.step: the time step is -1; it must be finite and not negative");
+    nan: float32 = 0;
+    nan /= nan;
+    expect(contains(step(world, nan), "it must be finite and not negative"));
     expect_equal(step(world, 1.0 / 60, 0), "box2d.step: sub_steps is 0; it must be at least 1");
     expect_equal(step(world, 0), "");
 } @test
@@ -419,7 +422,7 @@ counts_track_the_world :: (t: *Test) {
     world := create_world();
     defer close(*world);
     for 1..5 {
-        b := create_body(world, .{ type = .DYNAMIC, position = .{ xx it * 3, 0 } });
+        b := create_body(world, .{ type = .DYNAMIC, position = .{ cast(float32) (it * 3), 0 } });
         create_shape(b, make_box(0.5, 0.5));
     }
     n := counts(world);

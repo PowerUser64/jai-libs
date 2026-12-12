@@ -93,6 +93,8 @@ ratio_limits :: (t: *Test) {
 
     _, bad := open_variable_resampler(max_io_ratio = 0.5);
     expect_equal(bad, "soxr.open_variable_resampler: max_io_ratio must be from 1 to 1048576, not 0.5");
+    _, not_a_number := open_variable_resampler(max_io_ratio = FLOAT64_NAN);
+    expect_equal(not_a_number, "soxr.open_variable_resampler: max_io_ratio must be from 1 to 1048576, not NaN");
 
     fixed := open_resampler(44100, 48000);
     defer close(*fixed);

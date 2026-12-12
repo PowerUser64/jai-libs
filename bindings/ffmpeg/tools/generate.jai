@@ -80,11 +80,7 @@ END;
     text = expect_replace(text, "\nAV_TIME_BASE ::", "\n// Undefined timestamp value.\nAV_NOPTS_VALUE :: cast(s64) (-9223372036854775808);\nAV_TIME_BASE ::");
     // A header's comment names a section of an ASS file in brackets, which `jacket doc` would read as a doc link.
     text = expect_replace(text, "plus the [Events] line and", "plus the `[Events]` line and");
-    text = Translate.translate_generated(text, "c/module.jai");
-    if !write_entire_file("c/module.jai", text) {
-        print("cannot write c/module.jai\n");
-        exit(1);
-    }
+    Translate.write_generated("c/module.jai", text);
 }
 
 type_channel_masks :: (text: string) -> string {

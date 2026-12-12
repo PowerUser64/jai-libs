@@ -11,7 +11,7 @@ memory_db :: () -> Sqlite_Db {
     return db;
 }
 
-Color :: enum u8 { RED; GREEN = 7; }
+Color :: enum u8 { RED; GREEN :: 7; }
 
 version_matches_header_and_extern_global :: (t: *Test) {
     expect_equal(sqlite_version(), "3.54.1");

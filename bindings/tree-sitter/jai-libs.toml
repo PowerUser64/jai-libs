@@ -2,7 +2,8 @@
 archive = "tree-sitter"
 run = ["hello", "incremental", "queries"]
 compile = []
+needs = ["uniform"]   # libs/uniform, for #match?
 shared = ["linux-x64"]
-version = "0.27.2-1"
+version = "0.27.2-2"
 license = "MIT; ICU's UTF macros under the ICU license"
 license_files = ["vendor/licenses/tree-sitter-LICENSE", "vendor/licenses/tree-sitter-bash-LICENSE", "vendor/licenses/tree-sitter-c-LICENSE", "vendor/licenses/tree-sitter-icu-LICENSE", "vendor/licenses/tree-sitter-json-LICENSE", "vendor/licenses/tree-sitter-python-LICENSE"]

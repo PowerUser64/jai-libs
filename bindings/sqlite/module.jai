@@ -31,9 +31,7 @@
 // The raw C API stays out of plain imports. To reach it, write `C :: #import "sqlite/c";`, which is the module this one
 // uses, without SQLite's prefix: `C.libversion()`, `C.db_status(db.handle, ...)`.
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // ---- Errors -------------------------------------------------------------------------------------------------------
 

@@ -286,6 +286,19 @@ is_metaprogram :: (text: string) -> bool {
     return false;
 }
 
+// Outside all brackets, and not in a string: a file that writes programs isn't one for that.
+declares_main :: (text: string) -> bool {
+    s: Syntax;
+    defer free_syntax(*s);
+    if !read_syntax(*s, text) return false;
+    i := 0;
+    while i < s.tokens.count {
+        if is(*s, i, "main") && is(*s, i + 1, "::") return true;
+        i = ifx s.match[i] > i then s.match[i] + 1 else i + 1;
+    }
+    return false;
+}
+
 // The modules the text imports by name, as written: not `#import,dir` or `#import,file`.
 imported_modules :: (text: string) -> [] string {
     names: [..] string;

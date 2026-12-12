@@ -4,6 +4,8 @@
 //     FAIL <what>: <why>
 //     SKIP <what>: <why>          a test that said so itself, as when a model isn't here
 //     LATER <what>: <why>         something the old build does, and this one can't yet. It counts as neither passed nor failed
+//     REJECTED <what>             `rejections` only: a program that didn't compile, as it must not. Whether it was for the right reason is for
+//                                 check_rejections to say: see rejections.jai
 //     DONE <command> <library>: <counts>
 //
 // The compiler exits with an error when anything failed. But its exit code can't be trusted to say that everything was done: if compile-time
@@ -18,7 +20,7 @@
 results: [..] string;
 results_path: string;      // for messages
 results_file: string;      // its name in .build/results
-passed, failed, skipped, later: int;
+passed, failed, skipped, later, rejected: int;
 later_uncounted: bool;
 started: float64;
 
@@ -48,6 +50,7 @@ keep_results_so_far :: (doing: string) -> problem: string {
 pass  :: (what: string)              { passed += 1;  add_result("PASS %1", what, ""); }
 fail  :: (what: string, why: string) { failed += 1;  add_result("FAIL %1: %2", what, why); }
 skip  :: (what: string, why: string) { skipped += 1; add_result("SKIP %1: %2", what, why); }
+reject :: (what: string)             { rejected += 1; add_result("REJECTED %1", what, ""); }
 // `count` is how many things the one line stands for, or 0 when that isn't known.
 not_yet :: (what: string, why: string, count := 1) {
     later += count;
@@ -58,7 +61,9 @@ not_yet :: (what: string, why: string, count := 1) {
 // Prints the summary and replaces the results file. Returns why the compiler should exit with an error, for the last thing that the run does, or "".
 finish_results :: (command: string, library: string) -> error: string {
     uncounted := ifx later_uncounted then ", and others that aren't counted" else "";
+    not_compiled := ifx command == "rejections" then tprint(", % rejected for reasons still to be checked", rejected) else "";
     done := tprint("DONE % %: % passed, % failed, % skipped, % not possible here yet%", command, library, passed, failed, skipped, later, uncounted);
+    done = tprint("%1%2", done, not_compiled);
     b: String_Builder;
     for results print_to_builder(*b, "%\n", it);
     print_to_builder(*b, "%\n", done);

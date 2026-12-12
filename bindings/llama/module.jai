@@ -28,9 +28,7 @@
 #import "Basic";
 #import "ggml";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // llama.cpp's version, "1.0.0" (release b12359). Static.
 llama_version :: () -> string {

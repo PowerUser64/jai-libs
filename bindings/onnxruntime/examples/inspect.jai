@@ -44,7 +44,9 @@ main :: () {
         tensor: Ort_Tensor;
         if info.element_type == {
             case .FLOAT; tensor, error = make_tensor(NewArray(count, float32,, temp), shape, copy = true);
-            case .FLOAT16; tensor, error = make_tensor(NewArray(count, float16,, temp), shape, copy = true);
+            case .FLOAT16;
+                #if #exists(float16) tensor, error = make_tensor(NewArray(count, float16,, temp), shape, copy = true);
+                else { print("input % is float16, which this compiler has no type for\n", info.name); exit(1); }
             case .DOUBLE; tensor, error = make_tensor(NewArray(count, float64,, temp), shape, copy = true);
             case .INT64; tensor, error = make_tensor(NewArray(count, s64,, temp), shape, copy = true);
             case .INT32; tensor, error = make_tensor(NewArray(count, s32,, temp), shape, copy = true);

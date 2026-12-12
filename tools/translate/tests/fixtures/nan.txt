@@ -1,0 +1,117 @@
+// Probes nan_from_bits_float32 and the like, round 8: `x != x` is false for a NaN as a value, and `!(x == x)` is right
+#import "Basic";
+Vector :: struct { x: float; inner: struct { y: float64; } }
+is_nan :: (x: $T) -> bool { return x != x; }   // problem: UNDECIDED NAN_COMPARISON
+operator == :: (a: Vector, b: Vector) -> bool { return a.x == b.x; }
+operator != :: (a: Vector, b: Vector) -> bool { return true; }
+main :: () { }
+check :: () -> bool {
+    zero: float64 = 0;
+    nan := zero / zero;
+    v: Vector;
+    v.x = cast(float) nan;
+    v.inner.y = nan;
+    p := *v;
+    a := float64.[1, nan];
+    i := 1;
+    r1 := nan != nan;
+    r2 := v.x != v.x && v.inner.y != /* a comment */ v.inner.y;
+    r3 := a[i] != a[i] || false;
+    r4 := ifx nan != nan then true else false;
+    r5 := p.*.x != p.*.x;
+    r6 := nan - nan != nan - nan;
+    r7 := cast(float) nan != cast(float) nan;
+    r8 := (nan * 2 + a[i - 1]) != (nan * 2 + a[i - 1]);
+    r9 := cast,no_check(float) nan != cast,no_check(float) nan;
+    count := 0;
+    if nan != nan  count += 1;
+    if nan != nan { count += 1; }
+    if nan != nan || nan <= 0  count += 1;
+    if !(nan != nan)  count += 100;
+    for a if it != it  count += 1;
+    while nan != nan { count += 1; break; }
+    take(nan != nan, 1, v.x != v.x);
+    if false != (zero != zero)  count += 100;
+
+    // Nothing to do:
+    major := 1;
+    if v.x != zero || i != major  i = i;
+    if v.inner.y != zero - zero  i = i;
+    if zero != zero - nan  i = i;
+    if zero + i != cast(float64) i  i = i;
+    if i != i - 1  i = i;
+    if a[0] != a[1]  i = i;
+    if v.x != p.x  i = i;
+    r10 := nan == nan;
+    r11 := !(nan == nan);
+    r12 := (i & 1) != (i & 2);
+    text := "x != x";   // x != x
+
+    if !(v != v) || text != text  count += 100;   // the program's own operator, and no float
+    if next_int(*i) != next_int(*i)  count += 0;
+    r13 := next(*i) != next(*i);   // problem: REJECTED NAN_COMPARISON
+    return r1 && r2 && r3 && r4 && r5 && r6 && r7 && r8 && r9 && count == 5 && is_nan(nan) && !is_nan(zero);
+}
+next :: (n: *int) -> float { n.* += 1; return 0; }
+next_int :: (n: *int) -> int { n.* += 1; return n.*; }
+take :: (a: bool, b: int, c: bool) { assert(a && c); }
+#assert #run check();
+---- after ----
+// Probes nan_from_bits_float32 and the like, round 8: `x != x` is false for a NaN as a value, and `!(x == x)` is right
+#import "Basic";
+Vector :: struct { x: float; inner: struct { y: float64; } }
+is_nan :: (x: $T) -> bool { return x != x; }   // problem: UNDECIDED NAN_COMPARISON
+operator == :: (a: Vector, b: Vector) -> bool { return a.x == b.x; }
+operator != :: (a: Vector, b: Vector) -> bool { return true; }
+main :: () { }
+check :: () -> bool {
+    zero: float64 = 0;
+    nan := zero / zero;
+    v: Vector;
+    v.x = cast(float) nan;
+    v.inner.y = nan;
+    p := *v;
+    a := float64.[1, nan];
+    i := 1;
+    r1 := !(nan == nan);
+    r2 := !(v.x == v.x) && !(v.inner.y == /* a comment */ v.inner.y);
+    r3 := !(a[i] == a[i]) || false;
+    r4 := ifx !(nan == nan) then true else false;
+    r5 := !(p.*.x == p.*.x);
+    r6 := !(nan - nan == nan - nan);
+    r7 := !(cast(float) nan == cast(float) nan);
+    r8 := !((nan * 2 + a[i - 1]) == (nan * 2 + a[i - 1]));
+    r9 := !(cast,no_check(float) nan == cast,no_check(float) nan);
+    count := 0;
+    if !(nan == nan)  count += 1;
+    if !(nan == nan) { count += 1; }
+    if !(nan == nan) || nan <= 0  count += 1;
+    if !(!(nan == nan))  count += 100;
+    for a if !(it == it)  count += 1;
+    while !(nan == nan) { count += 1; break; }
+    take(!(nan == nan), 1, !(v.x == v.x));
+    if false != (!(zero == zero))  count += 100;
+
+    // Nothing to do:
+    major := 1;
+    if v.x != zero || i != major  i = i;
+    if v.inner.y != zero - zero  i = i;
+    if zero != zero - nan  i = i;
+    if zero + i != cast(float64) i  i = i;
+    if i != i - 1  i = i;
+    if a[0] != a[1]  i = i;
+    if v.x != p.x  i = i;
+    r10 := nan == nan;
+    r11 := !(nan == nan);
+    r12 := (i & 1) != (i & 2);
+    text := "x != x";   // x != x
+
+    if !(v != v) || text != text  count += 100;   // the program's own operator, and no float
+    if next_int(*i) != next_int(*i)  count += 0;
+    r13 := next(*i) != next(*i);   // problem: REJECTED NAN_COMPARISON
+    return r1 && r2 && r3 && r4 && r5 && r6 && r7 && r8 && r9 && count == 5 && is_nan(nan) && !is_nan(zero);
+}
+next :: (n: *int) -> float { n.* += 1; return 0; }
+next_int :: (n: *int) -> int { n.* += 1; return n.*; }
+take :: (a: bool, b: int, c: bool) { assert(a && c); }
+#assert #run check();

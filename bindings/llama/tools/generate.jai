@@ -27,17 +27,17 @@ main :: () {
     o.try_to_preserve_comments = false; // the headers' comments use [brackets] that read as broken doc links; read them there
     o.visitor = only_llama_functions;
     o.footer = "#scope_export\n// C's stdio FILE, which the generator leaves out; pointers only.\nFILE :: struct {}\n#scope_file\n#load \"link.jai\";\n";
-    if !generate_bindings(o, "c/module.jai") exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
     // Parameters named after Jai keywords don't compile, so they get an underscore.
-    text, ok := read_entire_file("c/module.jai");
+    text, ok := read_entire_file(raw);
     if !ok exit(1);
     for keyword: string.["context", "type_info", "type_of", "size_of", "cast", "it", "defer", "using", "operator", "inline", "null", "remove"] {
         text = replace(text, tprint("(%: ", keyword), tprint("(_%: ", keyword));
         text = replace(text, tprint(", %: ", keyword), tprint(", _%: ", keyword));
     }
-    text = Translate.translate_generated(text, "c/module.jai");
-    if !write_entire_file("c/module.jai", text) exit(1);
+    Translate.write_generated("c/module.jai", text);
 }
 
 // On Linux the archive carries a copy of ggml's object (see c/link.jai), so ggml's functions would match it too. They

@@ -2,10 +2,13 @@
 //
 //     jaic tools/translate/translate.jai - [options] <file or folder>...
 //
+// Relative paths are from where it was started, which PWD has to say: see the README.
+//
 // It prints what it would change and what it can't, and changes nothing unless told to:
 //     -write            write the translated text back. Only to the files named and those in the folders named: links in them aren't followed
 //     -output <folder>  leave the source alone and write a whole copy of the one folder named, with its .jai files translated, into this new
-//                       folder. It holds a report too: official_compatibility.txt
+//                       folder, which can't be in the one named. It holds a report too: official_compatibility.txt. Until it's complete, it's called
+//                       <folder>.translate-part
 //     -report <file>    write the report there (see report.jai for its lines)
 //     -quiet            print only the problems and the summary
 //     -no_problems      don't print the problems one by one

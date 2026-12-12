@@ -20,9 +20,7 @@
 
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // ggml's version, "1.0.0". Static.
 ggml_version :: () -> string {

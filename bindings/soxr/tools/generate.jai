@@ -24,13 +24,13 @@ main :: () {
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/soxr.h");
     o.footer = FOOTER;
-    output := "c/module.jai";
-    if !generate_bindings(o, output) exit(1);
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
 
     // Every `unsigned long` in soxr.h is a flags field or a recipe; nothing else in it is 64 bits but size_t and double.
-    text, ok := read_entire_file(output);
+    text, ok := read_entire_file(raw);
     if !ok {
-        print("cannot read %\n", output);
+        print("cannot read %\n", raw);
         exit(1);
     }
     count := 0;
@@ -43,7 +43,7 @@ main :: () {
         print("expected 5 unsigned long uses in soxr.h, replaced %\n", count);
         exit(1);
     }
-    write_entire_file(output, Translate.translate_generated(text, output));
+    Translate.write_generated("c/module.jai", text);
 }
 
 FOOTER :: #string END
