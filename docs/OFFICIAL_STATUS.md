@@ -1,6 +1,6 @@
 # The libraries on the official Jai compiler
 
-Written by `tools/official_status/status.jai`: don't edit it. Change `facts.txt` or `rounds.txt` there, and run `jaic tools/official_status/status.jai - -write`.
+Written by `tools/official_status/status.jai`: don't edit it. Change `facts.txt` or `rounds.txt` there, and run `tools/official_status/status.sh -write`.
 CI fails when this page isn't what that program would write.
 
 Where the answers come from:
@@ -62,6 +62,6 @@ Where the answers come from:
 | midi | Works | Round 11, linux-x64. Tests: 38 passed, 0 failed, 0 skipped. `hello`, `dump_smf` and `write_melody` ran. Its main job is checked by comparing messages, files and packets byte for byte. Archive: none | — | — |
 | realtime | Works | Round 11, linux-x64. Tests: 28 passed, 0 failed, 0 skipped. `hello` and `producer_consumer` ran. Its main job is checked by ten million whole numbers passed between threads, in order. Archive: none | — | — |
 | shell | Doesn't work | Nothing has run there | delete_directory_tree is Jacket's (2 places)<br>the module "Extensions/Regex" is Jacket's<br>the module "Extensions/Io" is Jacket's<br>an `ifx` between whole numbers where another type is wanted (2 places) | ci/shell-cmd<br>ci/uniform<br>ci/shell-cmd<br>`tools/translate -write` |
-| testkit | Works in part | Round 12, linux-x64. Tests: 40 passed, 0 failed, 2 skipped. `hello` ran. Everything passed, with a change that isn't here yet. Skipped, as they should be: the two tests of skipping. Archive: none. **What ran looks for a NaN by its bits, from ci/nan-tests, which isn't here yet** | the module "Extensions/Testing" is Jacket's<br>a comparison within a tolerance takes a NaN as close: it starts with `if got == want`, which is taken with a NaN there (round 11, probe `nan_form_equal`. That testkit's does is inferred) | ci/build-port-2<br>ci/nan-tests: with it everything passed (round 12) |
+| testkit | Works in part | Round 12, linux-x64. Tests: 40 passed, 0 failed, 2 skipped. `hello` ran. Everything passed. Skipped, as they should be: the two tests of skipping. Archive: none. **What ran hadn't `max_or_nan` and `min_or_nan`, and two procedures look for a NaN before `sqrt` now, not after it** | the module "Extensions/Testing" is Jacket's | ci/build-port-2 |
 | uniform | Works in part | Round 12, linux-x64. Tests: 43 passed, 1 failed, 0 skipped. `hello` ran. Its answers are compared with RE2's, and all are right. The failure is about memory: after a very large pattern is closed, some is still held there. Another test compiles the same pattern, and finds nothing left. One reason was found that fits the numbers, and isn't shown: an enum without a type of its own, which would be 8 bytes there and is 4 on Jacket, makes what's counted larger. Archive: none | — | — |
 | staffpad-timestretch | Works | Round 11, linux-x64. Tests: 22 passed, 0 failed, 0 skipped. `hello` and `streaming` ran, and `stretch_wav` was only linked. Its main job is checked by 60 outputs that have to be Audacity's, bit for bit. Archive: none | — | — |

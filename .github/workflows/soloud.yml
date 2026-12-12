@@ -2,9 +2,9 @@ name: soloud
 on:
   push:
     branches: [trunk]
-    paths: ["bindings/soloud/**", "tools/**", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/soloud/**", "libs/testkit/**", "tools/**", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   pull_request:
-    paths: ["bindings/soloud/**", "tools/**", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
+    paths: ["bindings/soloud/**", "libs/testkit/**", "tools/**", ".github/workflows/soloud.yml", ".github/workflows/_binding.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

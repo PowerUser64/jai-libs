@@ -31,7 +31,7 @@ The Official compiler column says how a library did when it was last tried on th
 - ❌ **Not yet:** it, or most of it, didn't compile. Where that has been changed since, the change hasn't been tried there yet.
 - ❔ **Not tried:** nothing of it has run there.
 
-[docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library.
+[docs/OFFICIAL_STATUS.md](docs/OFFICIAL_STATUS.md) has the details for each library. `tools/official_status/status.sh -write` writes that page.
 
 All of these libraries are new: the first commit is from 5 December 2026, nobody outside the project has used them as far as we know, and their APIs can still change.
 
@@ -91,7 +91,7 @@ Ports to Jai, in [ports/](ports/):
 
 - **audio-plugin:** its plugins pass the formats' validators, but nobody has confirmed yet that they work in a real DAW. Audio Units lack transport, sidechain and resizing.
 - **audio-unit:** it has only what plugins need, and not all of it has been checked against Apple's SDK.
-- **git2:** the published version, 1.9.7-3, can lose files. An edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. And `apply` deletes a file that isn't what the patch says it removes, and with `.INDEX` replaces what's staged at a path that the patch adds. Both are fixed here, for the next release. Still open: a rare case of `apply` to the working tree on disks that ignore case, as on Windows and macOS, and a stash that can lose a file's text where `core.ignorecase` is on.
+- **git2:** the published version, 1.9.7-3, can lose files. An edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. And `apply` deletes a file that isn't what the patch says it removes, writes over or deletes ignored files and folders that are in the patch's way, and with `.INDEX` replaces what's staged at a path that the patch adds. All of that is fixed here, for the next release. Still open: a stash can lose a file's text where `core.ignorecase` is on.
 - **kbtextshape:** some punctuation in mixed-direction text and some joined emoji come out wrong, as they do upstream.
 - **miniaudio:** its tests use a null device, so playing and recording on real hardware is untested.
 - **sherpa-onnx:** the tests that need speech models don't run in CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
@@ -108,7 +108,7 @@ This says what happened on the official compiler the last time each was tried, w
 ⚠️, where everything passed:
 
 - **blake3**, **box2d**, **faust**, **kbtextshape** and **llvm-faust:** but with archives that weren't published then. Those published before don't link there, or probably don't. faust also needed a change that wasn't merged then, and without it most of it doesn't compile.
-- **testkit:** but with a change that wasn't merged then. Without it, its comparisons within a tolerance seem to take a NaN as close there.
+- **testkit:** but with a change that wasn't merged then. It's here now, with two more procedures and a few changed lines that haven't been tried there.
 
 ⚠️, for another reason:
 

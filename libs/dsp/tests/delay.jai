@@ -3,6 +3,7 @@
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
+#import "testkit";
 #import "dsp";
 
 // Every sample comes back exactly `delay` writes later, for each delay up to the maximum, and delays past it clamp.
@@ -41,12 +42,12 @@ delay_interpolation_is_exact_where_it_should_be :: (t: *Test) {
     for delay: float64.[1, 1.25, 2.5, 7.9, 30.125, 32] {
         // The sample `delay` writes back is cubic(LAST - delay).
         got := read_cubic(*line, delay);
-        expect(abs(got - cubic(LAST - delay)) < 1.0e-12, tprint("cubic at % reads %, not %", delay, got, cubic(LAST - delay)));
+        if !assert_that(abs(got - cubic(LAST - delay)), less_than(1.0e-12)) print("cubic at % reads %, not %\n", delay, got, cubic(LAST - delay));
         whole := cast(int) floor(delay);
         f := delay - whole;
         a := cubic(cast(float64) (LAST - whole));
         b := cubic(cast(float64) (LAST - whole - 1));
-        expect(abs(read_linear(*line, delay) - (a + f * (b - a))) < 1.0e-12, tprint("linear at %", delay));
+        if !assert_that(abs(read_linear(*line, delay) - (a + f * (b - a))), less_than(1.0e-12)) print("linear at %\n", delay);
     }
     // Below 1 the cubic read clamps to 1, as it needs a newer sample.
     expect_equal(read_cubic(*line, 0.3), read(*line, 1));
@@ -97,11 +98,11 @@ delay_fractional_reads_have_their_group_delay :: (t: *Test) {
         for kind: Read_Kind.[.LINEAR, .CUBIC, .ALLPASS] {
             h := impulse_response(kind, delay);
             _, dc_delay := response(h, 0);
-            expect(abs(dc_delay - delay) < 1.0e-9, tprint("% at %: group delay at DC %", kind, delay, dc_delay));
+            if !assert_that(abs(dc_delay - delay), less_than(1.0e-9)) print("% at %: group delay at DC %\n", kind, delay, dc_delay);
             magnitude, high_delay := response(h, W_10K);
-            if kind == .ALLPASS expect(abs(magnitude - 1) < 1.0e-9, tprint("allpass at %: |H| at 10 kHz %", delay, magnitude));
-            if kind == .CUBIC && delay == 3.5 expect(abs(high_delay - 3.5) < 1.0e-9, tprint("cubic at 3.5: delay at 10 kHz %", high_delay));
-            if kind == .LINEAR && delay == 3.5 expect(abs(magnitude - cos(W_10K / 2)) < 1.0e-12, tprint("linear at 3.5: |H| at 10 kHz %", magnitude));
+            if kind == .ALLPASS { if !assert_that(abs(magnitude - 1), less_than(1.0e-9)) print("allpass at %: |H| at 10 kHz %\n", delay, magnitude); }
+            if kind == .CUBIC && delay == 3.5 { if !assert_that(abs(high_delay - 3.5), less_than(1.0e-9)) print("cubic at 3.5: delay at 10 kHz %\n", high_delay); }
+            if kind == .LINEAR && delay == 3.5 { if !assert_that(abs(magnitude - cos(W_10K / 2)), less_than(1.0e-12)) print("linear at 3.5: |H| at 10 kHz %\n", magnitude); }
         }
     }
 } @test
@@ -119,13 +120,13 @@ delay_modulated_reads_follow_the_delay :: (t: *Test) {
         d := 10 + 20 * cast(float64) n / 2000;
         if n < 40 continue;
         want := sin(W * (n - d));
-        worst_linear = max(worst_linear, abs(read_linear(*line, d) - want));
-        worst_cubic = max(worst_cubic, abs(read_cubic(*line, d) - want));
+        worst_linear = max_or_nan(worst_linear, abs(read_linear(*line, d) - want));
+        worst_cubic = max_or_nan(worst_cubic, abs(read_cubic(*line, d) - want));
     }
     // Linear's error is at most w²/8 for a unit sine, cubic's about w⁴ · 3/128.
-    expect(worst_linear < W * W / 8 + 1.0e-12, tprint("linear's worst error %", worst_linear));
-    expect(worst_cubic < W * W * W * W * 3 / 128 + 1.0e-12, tprint("cubic's worst error %", worst_cubic));
-    expect(worst_cubic < worst_linear / 100);
+    if !assert_that(worst_linear, less_than(W * W / 8 + 1.0e-12)) print("linear's worst error %\n", worst_linear);
+    if !assert_that(worst_cubic, less_than(W * W * W * W * 3 / 128 + 1.0e-12)) print("cubic's worst error %\n", worst_cubic);
+    assert_that(worst_cubic, less_than(worst_linear / 100));
 } @test
 
 // init allocates from context.allocator and close frees it; close is safe twice and on a zero value; float32 works.

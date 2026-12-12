@@ -4,9 +4,9 @@ name: font
 on:
   push:
     branches: [trunk, "ci/font"]
-    paths: ["libs/font/**", ".github/workflows/font.yml", ".github/actions/**"]
+    paths: ["libs/font/**", "libs/testkit/**", ".github/workflows/font.yml", ".github/actions/**"]
   pull_request:
-    paths: ["libs/font/**", ".github/workflows/font.yml", ".github/actions/**"]
+    paths: ["libs/font/**", "libs/testkit/**", ".github/workflows/font.yml", ".github/actions/**"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

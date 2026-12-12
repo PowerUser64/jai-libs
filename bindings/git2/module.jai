@@ -2222,6 +2222,8 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     return .{};
 }
 
+#scope_module
+
 // An error if the diff copies a file in a way that libgit2's git_apply (1.9.7) gets wrong, as `git apply` doesn't:
 //
 // - In the working tree, the file copied from is deleted: its checkout is told of that path, and then finds no file for it among
@@ -2259,6 +2261,8 @@ refuse_copies :: (diff: *C.git_diff, location: Git_Apply_Location, included: [] 
     }
     return .{};
 }
+
+#scope_export
 
 // ---- Checkout -----------------------------------------------------------------------------------------------------
 
