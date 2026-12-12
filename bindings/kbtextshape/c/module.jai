@@ -4390,7 +4390,7 @@ bracket :: struct {
 // which we don't have, so you may want to tweak this constant, although, really, if the defaults
 // don't work, then you have likely found very strange/adversarial text.
 break_state :: struct {
- Breaks: [8] break_info #align 8;
+ Breaks: [32] break_info #align 8; // jai-libs: 8 were too few for some text
  BreakCount: u32;
  ParagraphDirection: direction;
  UserParagraphDirection: direction;
@@ -4683,7 +4683,7 @@ ScriptTagToScript :: (Tag: script_tag) -> script #c_call #foreign kbtextshape_li
 #run check_layout(type_info(Layout_Of(variation)), 8, 4, string.["Tag", "Value"], int.[0, 4]);
 #run check_layout(type_info(Layout_Of(break_info)), 20, 4, string.["Position", "Flags", "Direction", "ParagraphDirection", "Script"], int.[0, 4, 8, 12, 16]);
 #run check_layout(type_info(Layout_Of(bracket)), 12, 4, string.["Codepoint", "Position", "Direction", "Script"], int.[0, 4, 8, 9]);
-#run check_layout(type_info(Layout_Of(break_state)), 1072, 8, string.["Breaks", "BreakCount", "ParagraphDirection", "UserParagraphDirection", "CurrentPosition", "ParagraphStartPosition", "LastScriptBreakPosition", "LastDirectionBreakPosition", "LastScriptBreakScript", "LastDirectionBreakDirection", "ScriptPositionOffset", "ScriptCount", "ScriptSet", "Brackets", "BracketCount", "Flags", "FlagState", "PositionOffset2", "PositionOffset3", "WordBreakHistory", "WordBreaks", "WordUnbreaks", "WordBreak2PositionOffset", "LineBreaks", "LineUnbreaksAsync", "LineUnbreaks", "LineBreakHistory", "LineBreak2PositionOffset", "LineBreak3PositionOffset", "LastDirection", "BidirectionalClass2", "BidirectionalClass1", "Bidirectional1PositionOffset", "Bidirectional2PositionOffset", "JapaneseLineBreakStyle", "ConfigFlags", "GraphemeBreakState", "LastLineBreakClass", "LastWordBreakClass", "LastWordBreakClassIncludingIgnored"], int.[0, 160, 164, 168, 172, 176, 180, 184, 188, 189, 190, 192, 196, 220, 988, 992, 996, 1000, 1002, 1004, 1008, 1010, 1012, 1016, 1024, 1032, 1040, 1044, 1046, 1048, 1049, 1050, 1052, 1054, 1056, 1060, 1064, 1065, 1066, 1067]);
+#run check_layout(type_info(Layout_Of(break_state)), 1552, 8, string.["Breaks", "BreakCount", "ParagraphDirection", "UserParagraphDirection", "CurrentPosition", "ParagraphStartPosition", "LastScriptBreakPosition", "LastDirectionBreakPosition", "LastScriptBreakScript", "LastDirectionBreakDirection", "ScriptPositionOffset", "ScriptCount", "ScriptSet", "Brackets", "BracketCount", "Flags", "FlagState", "PositionOffset2", "PositionOffset3", "WordBreakHistory", "WordBreaks", "WordUnbreaks", "WordBreak2PositionOffset", "LineBreaks", "LineUnbreaksAsync", "LineUnbreaks", "LineBreakHistory", "LineBreak2PositionOffset", "LineBreak3PositionOffset", "LastDirection", "BidirectionalClass2", "BidirectionalClass1", "Bidirectional1PositionOffset", "Bidirectional2PositionOffset", "JapaneseLineBreakStyle", "ConfigFlags", "GraphemeBreakState", "LastLineBreakClass", "LastWordBreakClass", "LastWordBreakClassIncludingIgnored"], int.[0, 640, 644, 648, 652, 656, 660, 664, 668, 669, 670, 672, 676, 700, 1468, 1472, 1476, 1480, 1482, 1484, 1488, 1490, 1492, 1496, 1504, 1512, 1520, 1524, 1526, 1528, 1529, 1530, 1532, 1534, 1536, 1540, 1544, 1545, 1546, 1547]);
 #run check_layout(type_info(Layout_Of(decode)), 12, 4, string.["Codepoint", "SourceCharactersConsumed", "Valid"], int.[0, 4, 8]);
 #run check_layout(type_info(Layout_Of(encode_utf8)), 12, 4, string.["Encoded", "EncodedLength", "Valid"], int.[0, 4, 8]);
 #run check_layout(type_info(Layout_Of(glyph_classes)), 4, 2, string.["Class", "MarkAttachmentClass"], int.[0, 2]);

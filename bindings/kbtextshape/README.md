@@ -107,6 +107,8 @@ Things worth knowing:
 
 The allocator procedure itself doesn't change: none of its parameters is a callback. Nor does code that passes `null`, or uses only this module's own procedures.
 
+**Changed after 2.33-1: the size of `C.break_state`.** It has room for 32 breaks instead of 8, so it's 1552 bytes instead of 1072. The archive and the module have to be of the same version, as always. Nothing to change in your program unless it stores the state's size or bytes.
+
 **Changed after 2.33-1: one name.** The feature tag `case` is `._case` in the raw module, because `case` is a reserved word that the official Jai compiler doesn't take as a name. C's own name, `.KBTS_FEATURE_TAG_case`, works as before. Either prints `_case`. The features you give to this module's own procedures are text, such as `"case"`, and don't change.
 
 ### Upstream's limits
@@ -127,12 +129,14 @@ None of these are listed in upstream's documented limitations.
 
 ## What's changed from upstream
 
-The archive is built from a copy of the header with two changes to how it finds breaks. `vendor/include/` has upstream's own header.
+The archive is built from a changed copy of the header, and `vendor/include/` has upstream's own. [tools/header_changes.jai](https://github.com/PowerUser64/jai-libs/blob/trunk/bindings/kbtextshape/tools/header_changes.jai) has the changes.
 
 | | kb_text_shape 2.33, and this library's 2.33-1 | Now |
 |---|---|---|
 | **Graphemes in emoji** | A boundary after the second joiner, as in 👨‍👩‍👧 | None, as UAX #29's GB11 says. This is upstream's open pull request [#114](https://github.com/JimmyLefevre/kb/pull/114), by Kelimion |
 | **Lines in emoji** | A line could break inside, with two joiners or with one and U+FE0F | None, as UAX #14's LB8a says. This change is ours |
+| **Memory while finding breaks** | Some valid text made it write past a buffer, over other parts of its own state. A boundary was then missing, and the direction could be nonsense. It's `find_breaks`, `shape` and `guess_text_properties` that go through this | There's room for every text, and it looks before it writes. This change is ours |
+| **Characters of classes over 31 in Indic text** | A shift that C leaves undefined | None. No glyph changed in 165,480 short texts. This change is ours |
 
 Of the 5,225 emoji in Unicode 17's `emoji-test.txt`, 1,555 got a break inside before. None do now, and `tests/unicode.jai` checks them all.
 
@@ -181,7 +185,7 @@ With `lib/linux-x64/libkbtextshape.so` in place, which comes with the published 
 
 ## Maintainers
 
-`tools/build_libs.jai` downloads `kb_text_shape.h` at commit `0432c21` (the 2.33 release) with a pinned SHA-256, copies it to `vendor/include/`, changes two places in another copy, and compiles that once with `KB_TEXT_SHAPE_IMPLEMENTATION` into the archive. It stops if upstream's text at those places isn't as expected. It does nothing if the archive exists, unless given `-- force`. It needs `cc` and `ar` (Linux, macOS) or a Visual Studio prompt (Windows).
+`tools/build_libs.jai` downloads `kb_text_shape.h` at commit `0432c21` (the 2.33 release) with a pinned SHA-256, copies it to `vendor/include/`, makes a changed copy, and compiles that once with `KB_TEXT_SHAPE_IMPLEMENTATION` into the archive. It stops if upstream's text at those places isn't as expected. It does nothing if the archive exists, unless given `-- force`. It needs `cc` and `ar` (Linux, macOS) or a Visual Studio prompt (Windows).
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive, and vendor/include/kb_text_shape.h
