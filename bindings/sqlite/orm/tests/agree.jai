@@ -687,6 +687,14 @@ updates_store_what_the_members_hold :: (t: *Test) {
     { row, e := upsert(db, given, #code it.id, set = #code it.byte = excluded(it.n));   refused(t, db, 0, e, "held.byte: the value 1000"); }
     { row, e := upsert(db, given, #code it.id, set = #code it.byte += 10);              refused(t, db, 0, e, "held.byte: the value 260"); }
 
+    { n, e := update_all(db, Held, #code { it.word = it.n; it.byte = 3; it.n = 300; });             expect_equal(n, 2, e.message); }
+    { n, e := update_all(db, Held, #code it.byte = it.word);                                         expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "held.byte: the value 300"), e.message); }
+    exec(db, "update held set maybe = -100 where id = 1");
+    { n, e := update_where(db, Held, #code it.byte = coalesce(it.maybe, 0), #code it.id == 1);       expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "held.byte: the value -100"), e.message); }
+    { n, e := update_where(db, Held, #code it.byte = it.maybe, #code it.id == 1);                    expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "held.byte: the value -100"), e.message); }
+    exec(db, "delete from held");
+    exec(db, START);
+
     // And what fits goes in, with NULL as NULL.
     { n, e := update_all(db, Held, #code { it.byte += 5; it.short = it.n * 100; it.maybe += 27; it.perm = it.perm | .ADMIN; it.n = it.byte; it.org = it.org; }); expect_equal(n, 2, e.message); }
     expect_equal(raw_text(db, "select group_concat(byte || ',' || short || ',' || coalesce(maybe, 'null') || ',' || perm || ',' || n, ' ') from (select * from held order by id)"), "255,30000,127,5,250 8,700,null,6,3");
@@ -738,6 +746,10 @@ texts_with_a_zero_byte :: (t: *Test) {
     { n, e := count(db, Zeros, #code length(it.bytes) == 3);                                expect_equal(n, 1, e.message); }
     { n, e := delete_where(db, Zeros, #code length(it.text) < 2);                           expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); expect(contains(e.message, "length(it.text): a text with a zero byte"), e.message); }
     { n, e := count(db, Zeros, #code length(it.inside.text) < 2);                           expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); }
+    Any_Zero :: struct @table(any_zero) { id: s64; @primary_key data: Orm_Json; @json }
+    create_table(db, Any_Zero);
+    insert_id(db, Any_Zero.{data = parse_json("{\"t\":\"a\\u0000b\"}",, temp)});
+    { n, e := count(db, Any_Zero, #code length(it.data.t) < 2);                             expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); }
     expect_equal(count(db, Zeros), 2);
     Columns: Orm_Columns(Zeros);
     { n, e := count_dynamic(db, Zeros, contains_text(Columns.text, "bc"));                  expect_equal(n, 2, e.message); }

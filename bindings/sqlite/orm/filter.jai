@@ -1046,8 +1046,6 @@ resolve_enum_literal :: (w: *Filter_Walk, literal: *Operand, other: *Operand) ->
         if it != literal.text continue;
         literal.kind = .VALUE;
         literal.class = other.class;
-        literal.column = other.column;    // So it stays known which enum it is, and how it's stored.
-        literal.derived = true;
         literal.text = ifx other.column.as_text then tprint("'%'", it) else tprint("%", info.values[it_index]);
         if other.column.as_text && other.column.inside_json literal.text = tprint("'%'", Json.json_enum_name(it, other.column.json_enums));
         return true;
@@ -1265,10 +1263,11 @@ contains_text_sql :: (text: string, part: string) -> string {
     return tprint("(instr(lower(%), lower(%)) > 0)", text, part);
 }
 
-// SQLite's length stops at a zero byte. Nothing in SQL counts on from there, so a text with one is an error.
+// SQLite's length stops at a zero byte. Nothing in SQL counts on from there, so a text with one is an error. One that is as long in bytes has none,
+// which saves most rows the search.
 checked_length :: (text: string, label: string) -> string {
     message := replace(tprint("%: a text with a zero byte, where its length ends for SQLite. Use a [] u8, or sql()", label), "'", "''",, temp);
-    return tprint("(SELECT CASE WHEN typeof(orm_x) = 'text' AND length(orm_x) <> octet_length(orm_x) AND instr(CAST(orm_x AS BLOB), x'00') THEN json_extract('{}', 'orm: ' || substr('%', 1 + 0 * length(orm_x))) ELSE length(orm_x) END FROM (SELECT % AS orm_x))", message, text);
+    return tprint("(SELECT CASE WHEN length(orm_x) <> octet_length(orm_x) AND instr(CAST(orm_x AS BLOB), x'00') THEN json_extract('{}', 'orm: ' || substr('%', 1 + 0 * length(orm_x))) ELSE length(orm_x) END FROM (SELECT % AS orm_x))", message, text);
 }
 
 no_longer_the_column :: (o: *Operand) {
