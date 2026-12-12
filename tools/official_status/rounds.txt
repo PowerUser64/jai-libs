@@ -140,6 +140,6 @@ since	llvm-faust	59fa626165f01051	code	What ran names libm for the linker, which
 since	faust	d10203c6f6e8024a	code	What ran names libm for the linker, which isn't here yet
 since	dsp	b338e666cf80903b	code	What ran sets the floating-point mode with inline assembly, and the code here with the compiler's intrinsics. The root in `rbj_q_from_slope` is the one that ran, in an `#if` that hasn't. `DSP_VERSION` is 0.2.0 now. The rest differs in comments, and in where `inverse_of_frames` stands
 since	audio-plugin	2d6add1d4d7bc855	code	What ran has changes for that compiler that aren't here yet
-since	git2	065101cb42662142	code	Fixes to stashes, patches and other operations have come since, and haven't been tried there
+since	git2	ecb0bd110f42633c	code	Fixes to stashes, patches and other operations have come since, and haven't been tried there
 since	sqlite	43b6ffd1c89a0956	code	What ran has changes from ci/round13-sqlite, which aren't here yet, and without which nothing of sqlite compiles there
 since	sherpa-onnx	a8476e36dc14da43	code	What ran takes a folder's int8 model by default, where the code here takes the one in 32-bit floats if there is one. Nothing else has changed but comments

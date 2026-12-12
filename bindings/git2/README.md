@@ -16,11 +16,10 @@ Git from Jai, through [libgit2](https://libgit2.org) 1.9.7: create, open and clo
 
 ## What can lose files
 
-**Versions up to 1.9.7-3 can lose files, in `apply` and `stash_save`, without an error. If you use one of those, update to a later one, or to the code in this repository.** [CHANGELOG.md](CHANGELOG.md#after-197-3-lost-files-and-edits) lists how, and what changes for your code. All of that is fixed after 1.9.7-3.
+**Versions up to 1.9.7-3 can lose files, in `apply`, `stash_save`, `stash_apply` and `stash_pop`, without an error. If you use one of those, update to a later one, or to the code in this repository.** [CHANGELOG.md](CHANGELOG.md#after-197-3-lost-files-and-edits) lists how, and what changes for your code. All of that is fixed after 1.9.7-3.
 
 Still open:
 
-- **A stash can lose a file's text where `core.ignorecase` is on,** as by default on Windows and macOS. If a file stands where a symbolic link is staged, libgit2 leaves it out of the stash and then resets it, so neither the stash nor the working tree keeps its text. Commit or copy such a file first.
 - **Don't run `git add` or the like while `stash_save` runs.** A file that another process stages meanwhile isn't in the stash, and the reset that follows also deletes it from the disk.
 - **`apply` can still replace or change something without an error** in two rare cases. With `.INDEX`, a patch that adds a file where one is staged, and then deletes it with other content, replaces what's staged. And where `core.ignorecase` is on, a patch for `F.txt` changes or deletes the staged `f.txt`. [APPLY.md](APPLY.md#the-differences) has all the differences.
 - **An edit made while one of these calls runs can be missed,** and then be lost: see [Edits right after a checkout](#edits-right-after-a-checkout).
@@ -178,7 +177,7 @@ libgit2 reads Git's configuration as `git` does: the repository's, `~/.gitconfig
 
 - **Errors** come last, as a `Git_Error`. Branch on its `code`, such as `.NOT_FOUND`, `.CONFLICT`, `.NON_FAST_FORWARD`, `.AUTH` or `.CERTIFICATE`, and print `error_text(error)`. Never free them. A handle that's zero or closed gives `.INVALID`, and closing twice is safe.
 - **Conflicts aren't errors.** They're in the index (`for conflicts(index)`), and in the files with `git`'s markers. Resolve one by writing the file and `add_path`, then commit: with `create_commit` and both parents after a merge, and with `commit_operation` in a rebase. The markers follow `merge.conflictStyle`, unless `conflict_style` says otherwise.
-- **Local changes that would be overwritten** make a merge, fast-forward or stash fail with `.CONFLICT`, and change nothing. A stash applied over staged changes gives `.UNCOMMITTED`. A rebase doesn't start with any local changes.
+- **Local changes that would be overwritten** make a merge, fast-forward or stash fail with `.CONFLICT`, and change nothing. A stash applied over staged changes gives `.UNCOMMITTED`. One that would lose something is refused with `.CONFLICT` too, when it's made and when it's applied. A rebase doesn't start with any local changes.
 - **Something else runs `git` too:** call `read(*index)` before you use an index. A stale one shows old entries, and makes `start_rebase` refuse with "uncommitted changes exist in index". `status` reloads it by itself.
 - **Memory:** text and data from an object are borrowed from it until it's closed. `patch_text`, `read_object` and `status` come from `context.allocator`, and you free them. Small text, such as `to_hex` and configuration values, is in temporary storage. The rest is `malloc`'s, and `close` frees it.
 - **Threads:** a repository, and all that comes from it, belongs to one thread at a time. To use one from several, open it once in each.
@@ -234,6 +233,8 @@ libgit2 opens the files that it writes by path, and follows a symbolic link wher
 - **The raw C API has no guard.**
 
 **The price is that it refuses some things that `git` does.** Move the link away then. [SYMBOLIC_LINKS.md](SYMBOLIC_LINKS.md) has the rules, the cases that are refused, and everything that isn't covered.
+
+**Damaged repositories, and ones from strangers:** libgit2 1.9.7 can crash on a repository whose objects are damaged or made to be wrong. Trees with [names and entries that `git` wouldn't check out](SYMBOLIC_LINKS.md#names-that-are-refused) are refused before libgit2 works with them, but that isn't all that can be wrong. Open a repository that you don't trust in a process that may crash.
 
 ## Speed
 
