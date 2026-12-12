@@ -28,6 +28,10 @@ Some things have no license to name, or no clear one. This is what we found by s
     Pete Shorthose. valve.h, which came with the tables in that commit of Faust, has the same notice and the same copyright lines.
   - motion.lib states no license and no copyright for the file. motionEnvelopeRange, motionEnvelopeUD, totalAccelRange and totalAccelUD declare MIT. The other 24
     definitions declare none, and 17 of them name Christophe Lebreton as author.
+  - Some libraries have a section, outside of GRAME's, that says: "All contributions below should indicate both the contributor and terms of license." These there, or
+    after it, declare none: polyblep, polyblep_saw, polyblep_square and polyblep_triangle in oscillators.lib (author Jacek Wieczorek), springreverb in reverbs.lib
+    (Daniel Leonov), rev in signals.lib (Yann Orlarey) and oneVocoderBand in vaeffects.lib (Romain Michon). Neither do the environments CZ in oscillators.lib, ported by
+    Bart Brouns from Mike Moser-Booth's oscillators, whose callers declare STK-4.3, and jp_gh_rev in reverbs.lib, whose callers jpverb and greyhole declare MIT.
   - In files that otherwise declare a license for each function, these declare none: clip, _clip, softclipEnv, _wavefold and the helpers Rsqrt, Rlog, Rtan, Racos,
     Rasin, Racosh, Rcosh, Rsinh and Ratanh in aanl.lib; _ScaleCurve, ScaleLevel, ScaleVelocity, ScaleRate, scaleoutlevel and q24_to_linear in dx7/env.lib;
     _lfoRateTable and _lfoRateTableApprox in dx7/lfo.lib; and some helpers in filters.lib and wdmodels.lib.
