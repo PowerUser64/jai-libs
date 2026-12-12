@@ -13,6 +13,7 @@ stages. It's pure Jai with no C library, MIT licensed.
 
 ```jai
 #import "Basic";
+#import "String";
 #import "shell";
 
 main :: () {
@@ -91,17 +92,22 @@ main :: () {
 
 ## Commands of your own
 
-Anything missing is a few lines. This `rm` runs the system's, with the check you want ([examples/own_commands.jai](examples/own_commands.jai)):
+Anything missing is a few lines: a procedure that builds a command, with the checks you want ([examples/own_commands.jai](examples/own_commands.jai)):
 
 ```jai
-my_rm :: (path: string) -> error: string {
-    if !begins_with(path, "build/") || contains(path, "..") return tprint("my_rm: % isn't in build/", path);
-    c := cmd("rm", "-r", "--", path);
+// `git tag`, only for something that looks like a version.
+tag_release :: (version: string) -> error: string {
+    if !glob_match("v[0-9]*.[0-9]*.[0-9]*", version) return tprint("% isn't a version like v1.2.3", version);
+    c := cmd("git", "tag", "-a", version, "-m", tprint("Release %", version));
     if dry_run { print("would run: %\n", command_text(c)); return ""; }
     _, error := run(c);
     return error;
 }
 ```
+
+The same works around `rm`, but think about what you check. A path's text doesn't say where it leads: `build/x/y` is outside
+`build/` if `x` is a link to another folder, and `build/` itself begins with `build/` too. Deleting a path that came from
+somewhere else safely takes resolving it first, and even then it can change before the deletion.
 
 A pipeline stage is a procedure too: `filter_lines`, `map_lines` and `each_line` take one that sees a line at a time, and
 `stage` one that reads and writes as it likes, with data of its own:
@@ -116,7 +122,7 @@ number_lines :: (input: *Shell_Reader, output: *Shell_Writer, first: *int) -> er
         n += 1;
         reset_temporary_storage();
     }
-    return "";    // text here fails the pipeline
+    return "";    // text here fails the pipeline, and so does a read or a write that failed, whatever this returns
 }
 
 text, error := output(cmd("git", "log", "--oneline") | stage(number_lines, *first, "number_lines") | head(10));
@@ -140,18 +146,20 @@ Versions before 0.2.0 had procedures for these. In the second column, `cmd` mean
 |---|---|---|
 | `ls`, `find`, `glob` | `file_list` or `visit_files` (File_Utilities), with `glob_match` on the names | `cmd("find", ...)`, `lines(system_shell("ls *.c"))` |
 | `cat`, `read_lines` | `read_entire_file` (File), then `split_lines`; `c.stdin = from_file(path)` for a command or pipeline | `cmd("cat", ...)` |
-| `write_file`, `touch` | `write_entire_file` (File) | `cmd("touch", path)` |
+| `write_file` | `write_entire_file` (File) | `c.stdout = to_file(path)` |
+| `touch` | `file_open(path, for_writing = true, keep_existing_content = true)` makes it if it isn't there (File). **Not `write_entire_file`, which empties a file that is** | `cmd("touch", path)` |
 | `append_file` | `file_open(path, for_writing = true, keep_existing_content = true)`, `file_set_position` to its end, `file_write` (File) | `c.stdout = append_to(path)` |
 | `tee(path)` | a `stage` that writes to a file as well | `cmd("tee", path)` |
 | `grep_files` | `grep(split_lines(text), pattern, line_numbers = true)` for each file | `cmd("grep", "-rn", ...)` |
 | `mkdir` | `make_directory_if_it_does_not_exist(path, recursive = true)` (File) | `cmd("mkdir", "-p", path)` |
+| `cp` | `copy_file` (File_Utilities), one file; its permissions aren't promised | `cmd("cp", "-r", from, to)` |
 | `mv` | `file_move` (File) | `cmd("mv", from, to)` |
-| `rm` | `file_delete`, and `delete_directory` for an empty folder (File) | `cmd("rm", "-r", path)` behind a check of yours: the guarded `rm` is gone |
+| `rm` | `file_delete`, and `delete_directory` for an empty folder (File) | `cmd("rm", "-r", path)`. The guarded `rm` is gone, and a check on a path's text isn't a guard: see [above](#commands-of-your-own) |
 | `ln_s`, `chmod` | | `cmd("ln", "-s", ...)`, `cmd("chmod", "755", path)`; Windows: `system_shell("mklink ...")`, `cmd("attrib", ...)` |
 | `file_info`, `exists`, `is_file`, `is_dir` | `file_exists`, `is_directory`, `file_modtime_and_size` (File_Utilities) | |
 | `is_link`, `is_executable` | `which(path)` isn't empty for a program (on Windows, for any file given by its path) | `succeeds(cmd("test", "-L", path))` |
 | `realpath` | `get_absolute_path` (File) | `output(cmd("realpath", path))` |
-| `shell_home`, `expand_tilde` | `get_home_directory` (System) | |
+| `shell_home`, `expand_tilde` | `HOME` (`USERPROFILE` on Windows), read as any variable, below. **Not `get_home_directory`** (System): it asks the system for the account's home and ignores `HOME`, so a test or sandbox with a home of its own gets the real one | |
 | `make_temp_dir` | | `output(cmd("mktemp", "-d"))` |
 | `parse_mode` | `string_to_int(text, 8)` (Basic) | |
 | `shell_cwd`, `shell_cd`, `push_dir` | `c.dir` for a command; `get_working_directory`, `set_working_directory` (Basic) | |
@@ -178,9 +186,13 @@ temporary storage.
 - Running: `run(c) -> Shell_Result, error`, `output(c) -> string, error` (trailing newlines trimmed, like `$(...)`),
   `lines(c)`, `capture(c)` (exact bytes and the result), and `succeeds(c) -> bool` for `if`.
 - Jobs: `start(c, capture_output = false) -> Shell_Job, error`, then `wait(*job)`, `is_running`, `kill(*job, force)`,
-  `wait_all(jobs)` and `close(*job)` (kill, wait, release; safe twice). See [Killing and timeouts](#killing-and-timeouts).
-- `which(name)` searches PATH, or the command's own PATH if it sets one. The current folder is never searched,
-  Windows included. `command_text(c)` gives the command line, shell-quoted.
+  `wait_all(jobs)` and `close(*job)` (kill, wait, release; safe twice). `start`'s error says that nothing could be started;
+  if only some stages of a pipeline could, `wait` reports the rest. See [Killing and timeouts](#killing-and-timeouts).
+- `which(name)` searches PATH. A command is looked up on its own PATH if it sets one, and otherwise on this program's,
+  also with `clear_env`. The current folder is never searched, Windows included. `command_text(c)` gives the command line, shell-quoted.
+- Before anything starts, every pipe and thread has been made, so running out of either is an error and not a pipeline with
+  a hole in it. A NUL byte in the program, an argument, the environment, the folder or a path is refused, since the system
+  would take the text to end there.
 - `shell_options.trace` is `set -x`. `shell_options.exit_on_error` is `set -e`: any failing command prints its error
   and exits 1.
 
@@ -230,6 +242,9 @@ on Windows. A plain `run` has no need and stays in this program's group.
   to break away from its job.
 - **Not a stranger:** a job's processes aren't collected until the end of `wait`, so the number naming its group can't be
   reused while a signal might still go to it.
+- **A timeout needs someone looking:** for a `start`ed job it's acted on by `wait` and `is_running`, whichever comes first
+  after it has passed. Nothing watches a job that's never asked about. Stages that had ended by then keep their own status;
+  if all had, and only something they left behind held a pipe, the error says that.
 - A timeout also bounds Jai stages blocked on a pipe or on this program's stdin. A stage busy in its own procedure can't
   be stopped from outside and is waited for.
 
@@ -246,6 +261,10 @@ in well under a second, in constant memory, except `sort` and `tail`, which must
 - The text commands are stages too: `grep(pattern, regex, ignore_case, invert, line_numbers)`, `head(n)`, `tail(n)`,
   `sort(numeric, reverse, unique)`, `uniq(count)`, `wc()`, `cut(fields, delimiter)`, `tr(from, to)`, `tr_delete`,
   and `sed(pattern, replacement, regex, all)`.
+- **A Jai stage's reads and writes count too.** If one fails (a full disk, a folder as input), the stage fails with
+  "can't write: ..." or "can't read: ...", as a program would, whatever it returned. Inside a stage, `output.error` and
+  `input.error` say so. A reader that has gone (`| head(1)`) isn't a failure: `output.closed` is set, with no error, and the
+  stage should stop and return "". An error it returns is always reported.
 - **pipefail:** every stage's status counts, and the last failing stage gives the pipeline's `exit_code`, as with
   bash's `set -o pipefail`. One exception: a stage before the last that ends because a later one stopped reading
   (`yes | head -1`) counts as success, where bash would report 141. Windows has no SIGPIPE, so see below for how far
@@ -255,10 +274,15 @@ in well under a second, in constant memory, except `sort` and `tail`, which must
 
 - On values (`[] string` in, a new `[..] string` out): `split_lines`, `join_lines`, `grep`, `head`, `tail`,
   `sort`, `uniq`, `uniq_counts`, `wc`, `cut`, `field(line, n)` (awk's `$n`), `fields`, `tr`, `tr_delete` and `sed`.
-  `sort` compares bytes, as `LC_ALL=C sort` does. `-n` reads the leading number, and `-u` keeps the first of equal
-  keys. The tests check `sort`, `uniq`, `cut`, `tr` and `wc` against coreutils.
-- Patterns, as text only: `glob_match(p, name)` tests one name against `*`, `?`, `[a-z]` and `[!x]` (a leading dot must be
-  matched explicitly), and `brace_expand("{a,b}{1..3}")` gives every combination.
+  `sort` compares bytes, as `LC_ALL=C sort` does. `numeric` compares the leading number exactly, digit by digit, decimals
+  included, so nanosecond timestamps don't run together; `1.5` and `1.50` are equal, and `1e3` is 1. `unique` keeps the first
+  of equal keys. The tests check `sort`, `uniq`, `cut`, `tr` and `wc` against coreutils.
+- Not as the tools do it: `cut` gives fields in the order asked for, repeats included. `tr` has `\n`, `\r`, `\t`, `\\` and `\-`, no
+  classes or octal numbers. `wc` counts words between ASCII blanks; GNU's also splits at the byte 0xA0, which is part of
+  letters such as `à` in UTF-8.
+- Patterns, as text only: `glob_match(p, name)` tests one name against `*`, `?`, `[a-z]` and `[!x]`, none of which match `/` (a leading dot must be
+  matched explicitly), and `brace_expand("{a,b}{1..3}")` gives every combination. Ranges are
+  of whole numbers, without padding, and an unmatched brace leaves its text as it is.
 - Paths, as text only: `shell_basename`, `shell_dirname`.
 
 ### This program's own input and output
@@ -272,7 +296,7 @@ Each one runs with no arguments and cleans up after itself.
 
 - `examples/log_grep.jai`: `grep | awk | sort | uniq -c | sort -rn | head` as Jai stages. On Unix it checks the
   result against the same pipeline built from the system's tools.
-- `examples/own_commands.jai`: an `rm` and a pipeline stage of your own. It deletes nothing.
+- `examples/own_commands.jai`: a command and a pipeline stage of your own. It only prints what it would run.
 
 ## Tests
 
@@ -285,6 +309,10 @@ Each one runs with no arguments and cleans up after itself.
   directory, PATH lookup, pipefail, a reader that stops early, timeouts, kills, concurrent jobs, and pipe ends not
   leaking into other children.
 - **Scripts** (`interp/tests/scripts.jai`): `script_start` and the launcher, with real scripts under the interpreter.
+- **Failures** (`tests/failures.jai`): `/dev/full`, a folder as input, few descriptors (set in the test's own child), standard
+  handles closed at the start, NULs, timeouts, descriptors given back, `exit_on_error`, `trace`, `die`, `prompt`, colours and
+  signals. The tests were checked with 95 mutations of the library. The seven that survive change nothing, only its speed, or
+  what it does after a failure that no test can bring about, such as a write to its own healthy pipe.
 - **Windows only:** `sort`, `findstr` and `cmd` from the system, `.cmd` files (arguments, exit code, PATHEXT lookup, and the
   refusal of `%`, `"` and line breaks).
 - **Linux and macOS only** (`tests/posix.jai`), because they use tools Windows doesn't have: the same behaviours as
@@ -381,6 +409,10 @@ No outside users yet, so these were made without a transition. From 0.1.0, the f
 - **Everything that reads or changes files, this program's folder or environment, or the clock is gone,** the guarded `rm`
   included. [What to use instead](#what-to-use-instead) has a replacement for each.
 - `script_start` is in `shell/interp`, and the launcher is `interp/jai_script.jai`.
+- A Jai stage whose read or write failed fails the pipeline; before, that was a success. An error a stage returns is
+  reported even if its reader had gone.
+- `start` gives an error when nothing could be started, rather than a job that `wait` reports on.
+- `sort -n` compares exactly. `glob_match`'s `*`, `?` and `[...]` don't match `/`, as its comment always said.
 - `grep` and `sed` with `regex` give an error on a compiler without `Extensions/Regex`.
 - A child's stderr is this program's, with no pipe in between. An error message no longer has the end of stderr unless
   `c.stderr = CAPTURE`.

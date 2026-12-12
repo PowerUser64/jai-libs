@@ -71,8 +71,10 @@ tail :: (lines: [] string, count: int) -> [..] string {
     return copy_lines(slice_of(lines, lines.count - count, count));
 }
 
-// `sort`: by bytes (as `LC_ALL=C sort`), or with `numeric` by the leading number (`sort -n`: no number counts as
-// 0, ties go by bytes). `unique` keeps the first of each run of equal keys (`sort -u`, `sort -nu`). Stable.
+// `sort`: by bytes (as `LC_ALL=C sort`), or with `numeric` by the leading number, as `sort -n`: blanks, then a minus,
+// then digits and decimals, which are compared exactly however many there are (no float is involved; 1.5 and 1.50 are
+// equal). No number counts as 0; a plus sign, an exponent and a thousands separator aren't part of one. Ties go by bytes.
+// `unique` keeps one line of each key, the first in the input (`sort -u`, `sort -nu`).
 //
 // ```jai
 // sorted := sort(.["10", "9", "x", "-2", "9"], numeric = true, unique = true);
@@ -125,7 +127,8 @@ wc :: (text: string) -> Shell_Counts {
     return counts;
 }
 
-// `cut -f fields -d delimiter` on each line; fields count from 1. A line without the delimiter is kept whole.
+// `cut -f fields -d delimiter` on each line; fields count from 1. Unlike `cut`, they come in the order given, as often as
+// given. A line without the delimiter is kept whole.
 cut :: (lines: [] string, fields: [] int, delimiter := "\t") -> [..] string {
     result: [..] string;
     for lines array_add(*result, copy_string(cut_line(it, fields, delimiter)));
@@ -168,7 +171,8 @@ fields :: (line: string) -> [..] string {
 }
 
 // `tr from to` on text: each byte in `from` becomes the byte at the same place in `to` (the last one when `to` is
-// shorter). Both take ranges (`a-z`) and the escapes `\n`, `\t`, `\\`. From `context.allocator`.
+// shorter). Both take ranges (`a-z`) and the escapes `\n`, `\r`, `\t`, `\\` and `\-`, a plain dash. Classes such as
+// `[:alpha:]` and octal numbers aren't special. From `context.allocator`.
 //
 // ```jai
 // up, error := tr("hello, world", "a-z", "A-Z");
@@ -244,46 +248,61 @@ cut_line :: (line: string, fields: [] int, delimiter: string) -> string {
     return builder_to_string(*builder,, temp);
 }
 
-// The leading number of a line, as `sort -n` reads it.
-numeric_key :: (line: string) -> float64 {
+// The leading number of a line, as `sort -n` reads it: views of its digits, without the zeros that don't count.
+Number_Key :: struct {
+    negative: bool;
+    whole: string;
+    fraction: string;
+}
+
+number_key :: (line: string) -> Number_Key {
+    is_digit :: (c: u8) -> bool { return c >= #char "0" && c <= #char "9"; }
+    key: Number_Key;
     i := 0;
-    while i < line.count && is_blank(line[i]) i += 1;
-    negative := false;
-    if i < line.count && line[i] == #char "-" { negative = true; i += 1; }
-    value: float64 = 0;
-    digits := 0;
-    while i < line.count && line[i] >= #char "0" && line[i] <= #char "9" { value = value * 10 + (line[i] - #char "0"); i += 1; digits += 1; }
+    while i < line.count && (line[i] == #char " " || line[i] == #char "\t") i += 1;
+    if i < line.count && line[i] == #char "-" { key.negative = true; i += 1; }
+    while i < line.count && line[i] == #char "0" i += 1;
+    start := i;
+    while i < line.count && is_digit(line[i]) i += 1;
+    key.whole = slice(line, start, i - start);
     if i < line.count && line[i] == #char "." {
         i += 1;
-        scale: float64 = 0.1;
-        while i < line.count && line[i] >= #char "0" && line[i] <= #char "9" { value += (line[i] - #char "0") * scale; scale *= 0.1; i += 1; digits += 1; }
+        start = i;
+        while i < line.count && is_digit(line[i]) i += 1;
+        while i > start && line[i-1] == #char "0" i -= 1;
+        key.fraction = slice(line, start, i - start);
     }
-    if !digits return 0;
-    return ifx negative then -value else value;
+    if !key.whole && !key.fraction key.negative = false;   // -0 is 0
+    return key;
+}
+
+compare_numbers :: (a: Number_Key, b: Number_Key) -> int {
+    if a.negative != b.negative return ifx a.negative then -1 else 1;
+    c := a.whole.count - b.whole.count;
+    if !c c = cast(int) compare_strings(a.whole, b.whole);
+    if !c c = cast(int) compare_strings(a.fraction, b.fraction);
+    return ifx a.negative then -c else c;
 }
 
 sort_lines :: (lines: [] string, numeric: bool, reverse: bool, unique: bool) -> [..] string {
-    Entry :: struct { line: string; key: float64; }
-    entries := NewArray(lines.count, Entry,, temp);
-    for lines entries[it_index] = .{it, ifx numeric then numeric_key(it) else 0};
+    Entry :: struct { line: string; key: Number_Key; }
+    entries := NewArray(lines.count, Entry);
+    scratch := NewArray(lines.count, Entry);
+    defer { array_free(entries); array_free(scratch); }
+    for lines { entries[it_index].line = it; if numeric entries[it_index].key = number_key(it); }
 
-    // Key order; with `unique`, equal keys are duplicates.
     compare_keys :: (a: Entry, b: Entry, numeric: bool) -> int {
-        if numeric {
-            if a.key < b.key return -1;
-            if a.key > b.key return 1;
-            return 0;
-        }
-        return compare_strings(a.line, b.line);
+        if numeric return compare_numbers(a.key, b.key);
+        return cast(int) compare_strings(a.line, b.line);
     }
-    compare_full :: (a: Entry, b: Entry, numeric: bool, reverse: bool) -> int {
+    // Ties go by bytes, except with `unique`: there the first in the input is kept, which a stable sort puts first.
+    compare_full :: (a: Entry, b: Entry, numeric: bool, reverse: bool, unique: bool) -> int {
         c := compare_keys(a, b, numeric);
-        if c == 0 && numeric c = compare_strings(a.line, b.line);
+        if c == 0 && numeric && !unique c = cast(int) compare_strings(a.line, b.line);
         return ifx reverse then -c else c;
     }
 
     // A stable merge sort.
-    scratch := NewArray(entries.count, Entry,, temp);
     width := 1;
     while width < entries.count {
         i := 0;
@@ -292,7 +311,7 @@ sort_lines :: (lines: [] string, numeric: bool, reverse: bool, unique: bool) -> 
             hi := min(i + 2 * width, entries.count);
             a, b, k := i, mid, i;
             while a < mid && b < hi {
-                if compare_full(entries[b], entries[a], numeric, reverse) < 0 { scratch[k] = entries[b]; b += 1; }
+                if compare_full(entries[b], entries[a], numeric, reverse, unique) < 0 { scratch[k] = entries[b]; b += 1; }
                 else { scratch[k] = entries[a]; a += 1; }
                 k += 1;
             }
@@ -306,16 +325,8 @@ sort_lines :: (lines: [] string, numeric: bool, reverse: bool, unique: bool) -> 
 
     result: [..] string;
     for entries {
-        if unique && result.count && compare_keys(it, entries[it_index - 1], numeric) == 0 continue;
+        if unique && it_index && compare_keys(it, entries[it_index - 1], numeric) == 0 continue;
         array_add(*result, copy_string(it.line));
-    }
-    // With `unique`, the first of a run in input order must win; the stable sort put it first, but a run may have
-    // been interleaved by the tie-break on bytes for numeric keys. Re-pick the earliest input line per key.
-    if unique && numeric {
-        for *result {
-            key := numeric_key(it.*);
-            for l: lines if numeric_key(l) == key { free(it.*); it.* = copy_string(l); break; }
-        }
     }
     return result;
 }
@@ -327,32 +338,26 @@ Tr_Table :: struct {
 expand_tr_set :: (set: string) -> [..] u8, error: string {
     result: [..] u8;
     result.allocator = temp;
-    bytes: [..] u8;
-    bytes.allocator = temp;
+    // One character, and whether it was escaped: a `-` that was is itself and makes no range.
+    next :: (set: string, at: int) -> c: u8, escaped: bool, after: int {
+        c := set[at];
+        if c != #char "\\" || at + 1 >= set.count return c, false, at + 1;
+        c = set[at + 1];
+        if c == #char "n" c = #char "\n";
+        else if c == #char "t" c = #char "\t";
+        else if c == #char "r" c = #char "\r";
+        return c, true, at + 2;
+    }
     i := 0;
     while i < set.count {
-        c := set[i];
-        if c == #char "\\" && i + 1 < set.count {
-            i += 1;
-            c = set[i];
-            if c == #char "n" c = #char "\n";
-            else if c == #char "t" c = #char "\t";
-            else if c == #char "r" c = #char "\r";
-        }
-        array_add(*bytes, c);
-        i += 1;
-    }
-    j := 0;
-    while j < bytes.count {
-        if j + 2 < bytes.count && bytes[j + 1] == #char "-" {
-            lo, hi := bytes[j], bytes[j + 2];
+        lo, _, after := next(set, i);
+        i = after;
+        if i + 1 < set.count && set[i] == #char "-" {
+            hi, _, end := next(set, i + 1);
             if hi < lo return result, tprint("tr: the range %-% is reversed", string.{1, *lo}, string.{1, *hi});
-            for x: lo..hi array_add(*result, cast(u8) x);
-            j += 3;
-        } else {
-            array_add(*result, bytes[j]);
-            j += 1;
-        }
+            for x: cast(int) lo..cast(int) hi array_add(*result, cast(u8) x);
+            i = end;
+        } else array_add(*result, lo);
     }
     return result, "";
 }

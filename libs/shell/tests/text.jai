@@ -177,13 +177,115 @@ details_of_stages_and_sorting :: (t: *Test) {
     expect_equal(command_text(cmd("a b", "it's", "", "$x")), "'a b' 'it'\\''s' '' '$x'");
 } @test
 
+sorting_numbers :: (t: *Test) {
+    check :: (lines: [] string, want: [] string, reverse := false, unique := false, loc := #caller_location) {
+        got := sort(lines, numeric = true, reverse = reverse, unique = unique);
+        expect_equal(got, want, loc = loc);
+        free_lines(*got);
+    }
+    // Further apart than a float64 can tell.
+    ids := string.["1733900000000000002 b", "1733900000000000001 a", "1733900000000000003 c"];
+    check(ids, string.[ids[1], ids[0], ids[2]]);
+    check(ids, string.[ids[1], ids[0], ids[2]], unique = true);
+    check(ids, string.[ids[2], ids[0], ids[1]], reverse = true, unique = true);
+    // Decimals, exactly, and equal however they're written.
+    check(string.["0.30", ".3", "0.25", "0.3000000000000000000001", "-0.5", "-.25", "1"], string.["-0.5", "-.25", "0.25", ".3", "0.30", "0.3000000000000000000001", "1"]);
+    // The first in the input is the one that's kept, not the first by bytes.
+    check(string.["2", "1.50", "1.5", "01.5", "02"], string.["1.50", "2"], unique = true);
+    check(string.["2", "1.50", "1.5", "01.5", "02"], string.["2", "1.50"], reverse = true, unique = true);
+    // No number, and what isn't part of one, count as 0. So does -0. Blanks before it don't count.
+    check(string.["  3", "\t-2", "x", "+5", "-0", "1e3", "1"], string.["\t-2", "+5", "-0", "x", "1", "1e3", "  3"]);
+    check(string.["x", "-0", "0", ""], string.["x"], unique = true);
+    // As many as there are, not as many squared: this took 20 s.
+    many: [..] string;
+    many.allocator = temp;
+    for 1..30_000 array_add(*many, tprint("%", it * 7 % 1_000_003));
+    began := current_time_monotonic();
+    got := sort(many, numeric = true, unique = true);
+    expect(to_milliseconds(current_time_monotonic() - began) < 5000, "sort -nu is slow");
+    expect_equal(got.count, 30_000);
+    free_lines(*got);
+} @test @timeout(60)
+
+edges_of_the_text_commands :: (t: *Test) {
+    l := string.["One", "two", "stone"];
+    check :: (got: [..] string, want: [] string, loc := #caller_location) { expect_equal(got, want, loc = loc); g := got; free_lines(*g); }
+    through :: (filter: Shell_Filter, text: string, want: string, loc := #caller_location) {
+        p := to_pipeline(filter);
+        p.stdin = from_text(text);
+        got, error := capture(p);
+        expect_equal(error, "", loc = loc);
+        expect_equal(got.output, want, loc = loc);
+        free_result(*got);
+    }
+    // An empty pattern is in every line, also an empty one.
+    for regex: bool.[false, true] for ignore: bool.[false, true] check(grep(string.["a", ""], "", regex, ignore), string.["a", ""]);
+    check(grep(l, "ONE", ignore_case = true), string.["One", "stone"]);          // at the start and at the end
+    check(tail(l, 5), l);
+    check(tail(l, 0), .[]);
+    check(head(l, -1), .[]);
+    through(tail(0), "a\nb\n", "");
+    through(tail(9), "a\nb", "a\nb\n");
+    through(head(0), "a\nb\n", "");
+    check(sed(string.["aXbXc"], "X", "-", all = false), string.["a-bXc"]);
+    through(sed("X", "-", all = false), "aXbXc\n", "a-bXc\n");
+    through(sed("X", "-"), "aXbXc\n", "a-b-c\n");
+    edited, error := sed(l, "", "x");
+    expect_equal(error, "sed: empty pattern");
+    expect_equal(edited.count, 0);
+    check(cut(string.["a:b:c", "plain", ":b", ""], .[1, 3], ":"), string.["a:c", "plain", "", ""]);
+    check(cut(string.["a:b:c"], .[3, 1, 1, 9], ":"), string.["c:a:a"]);
+
+    translate :: (text: string, from: string, to: string, want: string, loc := #caller_location) {
+        got, error := tr(text, from, to);
+        expect_equal(error, "", loc = loc);
+        expect_equal(got, want, loc = loc);
+        free(got);
+    }
+    translate("abcd", "abc", "xy", "xyyd");            // the last of the second set goes on
+    translate("a-z", "a\\-z", "123", "123");           // an escaped dash is a dash
+    translate("a-bm", "a-c", "A-C", "A-Bm");
+    translate("a-", "a-", "_+", "_+");                 // and so is one at either end
+    translate("-a", "-a", "_+", "_+");
+    translate("-./0", "--/", "x", "xxx0");              // a range can begin with one
+    translate("a\tb\nc\\", "\\t\\n\\\\", "TNB", "aTbNcB");
+    for string.["z-a", "b-a"] {
+        got: string;
+        got, error = tr("abc", it, "x");
+        expect(contains(error, "reversed"), error);
+        expect_equal(got, "abc");
+        free(got);
+    }
+    got: string;
+    got, error = tr("abc", "a", "");
+    expect_equal(error, "tr: the second set is empty");
+    free(got);
+    got, error = tr_delete("a-hello-z", "a\\-z");
+    expect_equal(got, "hello");
+    free(got);
+    through(tr_delete("lo"), "hello\n", "he\n");
+    p := to_pipeline(tr("z-a", "x"));
+    p.stdin = from_text("x");
+    result: Shell_Result;
+    result, error = run(p);
+    expect(contains(error, "reversed") && result.exit_code == 1, error);
+} @test
+
 patterns_and_paths :: (t: *Test) {
     Case :: struct { pattern, name: string; want: bool; }
     for Case.[.{"*.jai", "main.jai", true}, .{"*.jai", ".hidden.jai", false}, .{".*.jai", ".hidden.jai", true}, .{"c?.jai", "c1.jai", true},
               .{"c?.jai", "c.jai", false}, .{"c[!1].jai", "c2.jai", true}, .{"c[!1].jai", "c1.jai", false}, .{"[ab].*", "b.txt", true},
               .{"[a-c]x", "dx", false}, .{"*", "", true}, .{"", "", true}, .{"", "x", false}, .{"a*b*c", "a-b-b-c", true}, .{"a*b*c", "a-c", false},
-              .{"[x", "[x", true}, .{"with space*", "with space é.txt", true}]
+              .{"[x", "[x", true}, .{"[]a]", "]", true}, .{"[!a-c]", "b", false}, .{"[^a-c]", "d", true}, .{"a**b", "ab", true}, .{"*a", "aXa", true},
+              .{"*", "a/b", false}, .{"a*b", "a/b", false}, .{"a?b", "a/b", false}, .{"a[!x]b", "a/b", false}, .{"*/*.c", "src/main.c", true}, .{"*/*.c", "src/x/main.c", false}, .{"with space*", "with space é.txt", true}]
         expect_equal(glob_match(it.pattern, it.name), it.want, tprint("% on %", it.pattern, it.name));
+    #if OS != .WINDOWS {
+        expect(glob_match("\\*", "*") && !glob_match("\\*", "x"));
+    }
+    // The time for this one doubled with each star.
+    name := talloc_string(200);
+    memset(name.data, #char "a", name.count);
+    expect(!glob_match("*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b", name));
     words := brace_expand("{src,docs}/*.{jai,log}");
     expect_equal(words, string.["src/*.jai", "src/*.log", "docs/*.jai", "docs/*.log"]);
     free_lines(*words);
@@ -228,17 +330,18 @@ regular_expressions :: (t: *Test) {
 } @test
 
 // What the README shows: a procedure of the caller's own around cmd, with a check of its own, and one as a stage.
-// `echo` stands in for the real rm, so there's nothing it could delete.
+// `echo` stands in for git.
 a_command_of_the_callers_own :: (t: *Test) {
-    my_rm :: (program: string, path: string) -> error: string {
-        if !begins_with(path, "build/") || contains(path, "..") return tprint("my_rm: % isn't in build/", path);
-        _, error := run(cmd(program, "-r", "--", path) | each_line((line: string, seen: *int) { seen.* += 1; }, *ran));
-        return error;
+    tag_release :: (git: string, version: string) -> string, error: string {
+        if !glob_match("v[0-9]*.[0-9]*.[0-9]*", version) return "", tprint("% isn't a version like v1.2.3", version);
+        text, error := output(cmd(git, "tag", "-a", version, "-m", tprint("Release %", version)));
+        return text, error;
     }
-    expect_equal(my_rm("echo", "build/old"), "");
-    expect_equal(ran, 1);
-    for string.["", "src", "build/../src"] expect(contains(my_rm("echo", it), "isn't in build/"), it);
-    expect_equal(ran, 1);
+    tagged, tag_error := tag_release("echo", "v1.20.3");
+    expect_equal(tag_error, "");
+    expect_equal(tagged, "tag -a v1.20.3 -m Release v1.20.3");
+    free(tagged);
+    for string.["", "1.2.3", "--delete", "v1.2"] { _, e := tag_release("echo", it); expect(contains(e, "isn't a version"), it); }
 
     total_of :: (input: *Shell_Reader, output: *Shell_Writer, factor: *int) -> error: string {
         total := 0;
@@ -264,5 +367,3 @@ a_command_of_the_callers_own :: (t: *Test) {
     free(text);
     expect(contains(error, "`total`") && contains(error, "x isn't a number"), error);
 } @test @only(.LINUX,.MACOS)
-
-ran: int;

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Globs, braces and paths as text. Nothing here looks at a file system.
 
-// Whether `name` matches a glob: `*` (any run, not "/"), `?` (one byte), `[abc]`, `[a-z]`, `[!abc]` or `[^abc]`, and
-// `\` to take the next character literally (on Unix). A leading "." must be matched explicitly, as in a shell.
+// Whether `name` matches a glob: `*` (any run), `?` (one byte), `[abc]`, `[a-z]`, `[!abc]` or `[^abc]`, none of which match
+// "/", and `\` to take the next character literally (on Unix). A leading "." must be matched explicitly, as in a shell.
 //
 // ```jai
 // assert(glob_match("*.jai", "module.jai") && !glob_match("*.jai", ".hidden.jai"));
@@ -10,7 +10,7 @@
 // ```
 glob_match :: (pattern: string, name: string) -> bool {
     if name && name[0] == #char "." && !(pattern && pattern[0] == #char ".") return false;
-    return match_from(pattern, 0, name, 0);
+    return match_glob(pattern, name);
 }
 
 // Expands `{a,b}` and `{1..3}` (nested too) into every combination, as bash does before anything else; text
@@ -63,52 +63,58 @@ is_separator :: (c: u8) -> bool {
     else return c == #char "/";
 }
 
-match_from :: (p: string, pi: int, s: string, si: int) -> bool {
-    while pi < p.count {
-        c := p[pi];
-        if c == #char "*" {
-            while pi < p.count && p[pi] == #char "*" pi += 1;
-            if pi == p.count return true;
-            for k: si..s.count if match_from(p, pi, s, k) return true;
-            return false;
+// When something doesn't match, only the last `*` has to try a longer run: an earlier one can't do better, since what
+// follows it has matched already and a `*` takes anything but "/". So the time is at most the two lengths multiplied.
+match_glob :: (p: string, s: string) -> bool {
+    pi, si := 0;
+    after_star, star_end := -1;     // where the pattern goes on after the last `*`, and how far that has reached
+    while true {
+        if pi < p.count && p[pi] == #char "*" {
+            pi += 1;
+            after_star, star_end = pi, si;
+            continue;
         }
-        if si >= s.count return false;
-        if c == #char "?" { pi += 1; si += 1; continue; }
-        if c == #char "[" {
-            end := pi + 1;
-            if end < p.count && (p[end] == #char "!" || p[end] == #char "^") end += 1;
-            if end < p.count && p[end] == #char "]" end += 1;
-            while end < p.count && p[end] != #char "]" end += 1;
-            if end < p.count {
-                negate := p[pi + 1] == #char "!" || p[pi + 1] == #char "^";
-                j := pi + 1 + cast(int) negate;
-                found := false;
-                first := true;
-                while j < end {
-                    if j + 2 < end && p[j + 1] == #char "-" {
-                        if s[si] >= p[j] && s[si] <= p[j + 2] found = true;
-                        j += 3;
-                    } else {
-                        if s[si] == p[j] found = true;
-                        j += 1;
-                    }
-                    first = false;
-                }
-                if found == negate return false;
-                pi = end + 1;
-                si += 1;
-                continue;
-            }
-            // An unclosed "[" is itself.
+        if si == s.count && pi == p.count return true;
+        if si < s.count && pi < p.count {
+            matched, after := match_one(p, pi, s[si]);
+            if matched { pi = after; si += 1; continue; }
         }
-        #if OS != .WINDOWS {
-            if c == #char "\\" && pi + 1 < p.count { pi += 1; c = p[pi]; }
-        }
-        if s[si] != c return false;
-        pi += 1;
-        si += 1;
+        if after_star < 0 || star_end >= s.count || s[star_end] == #char "/" return false;
+        star_end += 1;
+        pi, si = after_star, star_end;
     }
-    return si == s.count;
+    return false;
+}
+
+// Whether the one thing at `pi`, which isn't a `*`, matches `c`, and where the pattern goes on.
+match_one :: (p: string, pi: int, c: u8) -> bool, after: int {
+    if p[pi] == #char "?" return c != #char "/", pi + 1;
+    if p[pi] == #char "[" {
+        negate := pi + 1 < p.count && (p[pi + 1] == #char "!" || p[pi + 1] == #char "^");
+        start := pi + 1 + cast(int) negate;
+        end := start;
+        if end < p.count && p[end] == #char "]" end += 1;        // first, it's one of the set
+        while end < p.count && p[end] != #char "]" end += 1;
+        if end < p.count {
+            found := false;
+            j := start;
+            while j < end {
+                if j + 2 < end && p[j + 1] == #char "-" {
+                    if c >= p[j] && c <= p[j + 2] found = true;
+                    j += 3;
+                } else {
+                    if c == p[j] found = true;
+                    j += 1;
+                }
+            }
+            return found != negate && c != #char "/", end + 1;
+        }
+        // An unclosed "[" is itself.
+    }
+    #if OS != .WINDOWS {
+        if p[pi] == #char "\\" && pi + 1 < p.count return p[pi + 1] == c, pi + 2;
+    }
+    return p[pi] == c, pi + 1;
 }
 
 expand_into :: (text: string, result: *[..] string) {

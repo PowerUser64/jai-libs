@@ -19,7 +19,7 @@ build_child :: (t: *Test, name := "child") -> string {
     }
     c := cmd("jaic", source, "-exe", exe);
     _, error := run(c);
-    expect_equal(error, "");
+    if error { print("%\n", error, to_standard_error = true); exit(70); }   // a test without it would only wait for what can't come
     return exe;
 }
 

@@ -13,11 +13,31 @@ os_stdin  :: () -> Fd { return 0; }
 os_stdout :: () -> Fd { return 1; }
 os_stderr :: () -> Fd { return 2; }
 
+// Whether this program has the descriptor: it may have been started without some of its standard ones.
+os_is_open :: (fd: Fd) -> bool { return c_fcntl(fd, F_GETFD) >= 0; }
+
 os_pipe :: () -> read_end: Fd, write_end: Fd, error: string {
     fds: [2] s32;
-    if c_pipe(*fds) != 0 return INVALID_FD, INVALID_FD, tprint("pipe: %", os_error_text());
+    if c_pipe(*fds) != 0 return INVALID_FD, INVALID_FD, tprint("can't make a pipe: %", os_error_text());
     for fds c_fcntl(it, F_SETFD, cast(s32) FD_CLOEXEC);
-    return fds[0], fds[1], "";
+    read_end, read_error := above_standard(fds[0]);
+    write_end, write_error := above_standard(fds[1]);
+    if read_error || write_error {
+        os_close(*read_end);
+        os_close(*write_end);
+        return INVALID_FD, INVALID_FD, tprint("can't make a pipe: %", ifx read_error then read_error else write_error);
+    }
+    return read_end, write_end, "";
+}
+
+// In a program started without some standard descriptor, whatever it opens next gets that number. As 0, 1 or 2 it would be
+// taken for the standard one, and overwritten while a child's are being put in place. So it's moved out of the way.
+above_standard :: (fd: Fd) -> Fd, error: string {
+    if fd < 0 || fd > 2 return fd, "";
+    moved := c_fcntl(fd, F_DUPFD_CLOEXEC, cast(s32) 3);
+    error := ifx moved < 0 then os_error_text() else "";
+    c_close(fd);
+    return moved, error;
 }
 
 os_close :: (fd: *Fd) {
@@ -25,28 +45,38 @@ os_close :: (fd: *Fd) {
     fd.* = INVALID_FD;
 }
 
-// -1 on error, 0 at the end.
-os_read :: (fd: Fd, buffer: *u8, count: int) -> int {
+// -1 with an error, 0 at the end. A failed read is tried once more whatever errno says, since under `jaic -interp` errno may
+// be another call's by now (see os_write_all_stoppable): one that was only interrupted then works, and a real failure fails again.
+os_read :: (fd: Fd, buffer: *u8, count: int) -> int, error: string {
+    failed_before := false;
     while true {
         n := c_read(fd, buffer, cast(u64) count);
-        if n < 0 && errno() == EINTR continue;
-        return n;
+        if n >= 0 return n, "";
+        code := errno();
+        if code == EINTR continue;
+        if code == EAGAIN {
+            // Someone made this handle non-blocking: it's shared with other programs.
+            item := Poll_Fd.{fd = fd, events = POLLIN};
+            c_poll(*item, 1, -1);
+            continue;
+        }
+        if failed_before return -1, os_error_text(code);
+        failed_before = true;
     }
-    return -1;
+    return -1, "";
 }
 
-// As os_read, but ends (with -1) once `stop` is set. It waits in poll, so it never blocks in read and the check comes
-// around often enough for someone waiting on a kill.
-os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int {
-    if !stop return os_read(fd, buffer, count);
+// As os_read, but ends (with -1 and no error) once `stop` is set. It waits in poll, so it never blocks in read and the check
+// comes around often enough for someone waiting on a kill.
+os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int, error: string {
     item := Poll_Fd.{fd = fd, events = POLLIN};
-    while true {
-        if stop.* return -1;
-        ready := c_poll(*item, 1, POLL_TICK_MS);
-        if ready < 0 && errno() != EINTR return -1;
-        if ready > 0 return os_read(fd, buffer, count);
+    while stop {
+        if stop.* return -1, "";
+        // A poll that fails, for whatever it says is the reason, is tried again: one that was interrupted has nothing to say.
+        if c_poll(*item, 1, POLL_TICK_MS) > 0 break;
     }
-    return -1;
+    n, error := os_read(fd, buffer, count);
+    return n, error;
 }
 
 // For the write end of a pipe only this program holds, written with os_write_all_stoppable. Never for a handle shared
@@ -56,13 +86,15 @@ os_prepare_stoppable_write :: (fd: Fd) {
     if flags >= 0 c_fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
-// As os_write_all, but gives up (false) once `stop` is set. On a descriptor without O_NONBLOCK it's os_write_all.
+// As os_write_all, but gives up once `stop` is set, and says what stopped it. `error` is set with FAILED.
 //
 // Whether a failed write means a full pipe or a reader that's gone is asked of the pipe, not of errno alone: under
 // `jaic -interp` (0.45.0) with the machine busy, errno can be another call's by the time it's read here (ETIMEDOUT was seen
 // where the write gave EAGAIN), and giving up for that cut the text short with no error. A write that fails with
 // something else right after the descriptor was ready has really failed, as on a full disk.
-os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> bool {
+Os_Written :: enum u8 { ALL; READER_GONE; STOPPED; FAILED; }
+
+os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Written, error: string {
     done := 0;
     item := Poll_Fd.{fd = fd, events = POLLOUT};
     was_ready := false;
@@ -71,13 +103,14 @@ os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> bool {
         if n >= 0 { done += n; was_ready = false; continue; }
         code := errno();
         if code == EINTR continue;
-        if code != EAGAIN && was_ready return false;
-        if stop && stop.* return false;
+        if code != EAGAIN && was_ready return .FAILED, os_error_text(code);
+        if stop && stop.* return .STOPPED, "";
         item.revents = 0;
         was_ready = c_poll(*item, 1, POLL_TICK_MS) > 0;
-        if was_ready && (item.revents & (POLLERR | POLLHUP | POLLNVAL)) return false;
+        if was_ready && (item.revents & POLLNVAL) return .FAILED, "it isn't open";
+        if was_ready && (item.revents & (POLLERR | POLLHUP)) return .READER_GONE, "";
     }
-    return true;
+    return .ALL, "";
 }
 
 // Unblocks a thread in os_read_stoppable: nothing to do here, since those wake up by themselves.
@@ -99,7 +132,8 @@ os_write_all :: (fd: Fd, data: *u8, count: int) -> bool {
 os_open_read :: (path: string) -> Fd, error: string {
     fd := c_open(temp_c_string(path), O_RDONLY | O_CLOEXEC);
     if fd < 0 return INVALID_FD, tprint("can't open % for reading: %", path, os_error_text());
-    return fd, "";
+    high, error := above_standard(fd);
+    return high, error;
 }
 
 os_open_write :: (path: string, append: bool) -> Fd, error: string {
@@ -107,7 +141,8 @@ os_open_write :: (path: string, append: bool) -> Fd, error: string {
     if append flags |= O_APPEND; else flags |= O_TRUNC;
     fd := c_open(temp_c_string(path), flags, cast(s32) 438);   // 0666, less the umask
     if fd < 0 return INVALID_FD, tprint("can't open % for writing: %", path, os_error_text());
-    return fd, "";
+    high, error := above_standard(fd);
+    return high, error;
 }
 
 os_open_null :: (for_writing: bool) -> Fd, error: string {
@@ -140,9 +175,14 @@ os_no_sigpipe :: (fd: Fd) {
 os_spawn :: (program: string, argv: [] string, environment: [] string, use_environment: bool, directory: string, stdin: Fd, stdout: Fd, stderr: Fd, script := false, group: *Os_Group = null) -> Os_Process, error: string {
     actions: Spawn_File_Actions;
     attributes: Spawn_Attributes;
-    c_posix_spawn_file_actions_init(*actions);
+    // Each of these can fail, if only for want of memory, and a child without one of them would run with the wrong handles.
+    problem: s32;
+    note :: (code: s32) #expand { if code && !problem problem = code; }
+    note(c_posix_spawn_file_actions_init(*actions));
+    if problem return .{}, os_error_text(problem);
     defer c_posix_spawn_file_actions_destroy(*actions);
-    c_posix_spawnattr_init(*attributes);
+    note(c_posix_spawnattr_init(*attributes));
+    if problem return .{}, os_error_text(problem);
     defer c_posix_spawnattr_destroy(*attributes);
 
     // The child starts with no blocked signals and with SIGPIPE back at its default, so `yes | head` ends as it does in a shell.
@@ -151,23 +191,25 @@ os_spawn :: (program: string, argv: [] string, environment: [] string, use_envir
     defaults: Sigset;
     c_sigemptyset(*defaults);
     c_sigaddset(*defaults, SIGPIPE);
-    c_posix_spawnattr_setsigmask(*attributes, *empty);
-    c_posix_spawnattr_setsigdefault(*attributes, *defaults);
+    note(c_posix_spawnattr_setsigmask(*attributes, *empty));
+    note(c_posix_spawnattr_setsigdefault(*attributes, *defaults));
     flags: s16 = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
     if group {
         // Done by the system before the child runs, so no process it starts can be missed. A zombie first stage
         // still names the group, since it isn't reaped until `wait`.
         flags |= POSIX_SPAWN_SETPGROUP;
-        c_posix_spawnattr_setpgroup(*attributes, group.id);
+        note(c_posix_spawnattr_setpgroup(*attributes, group.id));
     }
-    c_posix_spawnattr_setflags(*attributes, flags);
+    note(c_posix_spawnattr_setflags(*attributes, flags));
 
     // dup2 onto the same number is a no-op that would leave close-on-exec set, so the parent's own 0, 1 and 2 are
     // simply inherited.
-    if stdin != 0 c_posix_spawn_file_actions_adddup2(*actions, stdin, 0);
-    if stdout != 1 c_posix_spawn_file_actions_adddup2(*actions, stdout, 1);
-    if stderr != 2 c_posix_spawn_file_actions_adddup2(*actions, stderr, 2);
-    if directory c_posix_spawn_file_actions_addchdir_np(*actions, temp_c_string(directory));
+    if stdin != 0 note(c_posix_spawn_file_actions_adddup2(*actions, stdin, 0));
+    if stdout != 1 note(c_posix_spawn_file_actions_adddup2(*actions, stdout, 1));
+    if stderr != 2 note(c_posix_spawn_file_actions_adddup2(*actions, stderr, 2));
+    if directory note(c_posix_spawn_file_actions_addchdir_np(*actions, temp_c_string(directory)));
+
+    if problem return .{}, os_error_text(problem);
 
     c_argv := NewArray(argv.count + 1, *u8,, temp);
     for argv c_argv[it_index] = temp_c_string(it);
@@ -308,7 +350,7 @@ os_get_env :: (name: string) -> string, found: bool {
 }
 
 // "NAME=value" for every variable, in temporary storage.
-os_env_list :: () -> [..] string {
+os_env_list :: () -> [..] string, error: string {
     result: [..] string;
     result.allocator = temp;
     cursor := os_environ();
@@ -316,7 +358,7 @@ os_env_list :: () -> [..] string {
         array_add(*result, copy_string(to_string(cursor.*),, temp));
         cursor += 1;
     }
-    return result;
+    return result, "";
 }
 
 os_is_tty :: (fd: Fd) -> bool { return c_isatty(fd) == 1; }
@@ -393,6 +435,7 @@ forward_signals_once :: () {
     Spawn_Attributes :: *void;
     SIG_BLOCK :: 1;
     F_SETNOSIGPIPE :: 73;
+    F_DUPFD_CLOEXEC :: 67;
     O_CREAT :: 0x200; O_TRUNC :: 0x400; O_APPEND :: 0x8; O_CLOEXEC :: 0x1000000; O_NONBLOCK :: 0x4;
     EINTR :: 4;
     EAGAIN :: 35;
@@ -412,6 +455,7 @@ forward_signals_once :: () {
     Spawn_File_Actions :: struct { opaque: [10] u64; }    // 80 bytes in glibc
     Spawn_Attributes :: struct { opaque: [42] u64; }      // 336 bytes in glibc
     SIG_BLOCK :: 0;
+    F_DUPFD_CLOEXEC :: 1030;
     O_CREAT :: 0x40; O_TRUNC :: 0x200; O_APPEND :: 0x400; O_CLOEXEC :: 0x80000; O_NONBLOCK :: 0x800;
     EINTR :: 4;
     EAGAIN :: 11;
@@ -426,6 +470,7 @@ forward_signals_once :: () {
 
 O_RDONLY :: 0;
 O_WRONLY :: 1;
+F_GETFD :: 1;
 F_SETFD :: 2;
 F_GETFL :: 3;
 F_SETFL :: 4;

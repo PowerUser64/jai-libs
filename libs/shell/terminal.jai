@@ -39,7 +39,7 @@ prompt :: (question: string) -> string, ok: bool {
     got_any := false;
     c: u8;
     while true {
-        n := os_read(os_stdin(), *c, 1);
+        n, _ := os_read(os_stdin(), *c, 1);
         if n <= 0 break;
         got_any = true;
         if c == #char "\n" break;

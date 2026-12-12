@@ -45,7 +45,7 @@ Shell_Command :: struct {
     argv: [..] string;
     dir: string;                       // the child's working directory, if not the current one
     env: [..] Shell_Env_Change;        // added to (or removed from) the inherited environment; see [set_env]
-    clear_env: bool;                   // start from an empty environment instead of this program's
+    clear_env: bool;                   // start from an empty environment instead of this program's; it's still found on this program's PATH, unless it sets or unsets its own
     stdin: Shell_Redirect;
     stdout: Shell_Redirect;
     stderr: Shell_Redirect;
@@ -275,9 +275,22 @@ Shell_Job :: struct {
 }
 
 // Starts it in the background and returns at once. With `capture_output` its standard output is kept for [wait].
+//
+// `error` says when nothing could be started. If only some stages of a pipeline could, [wait] reports the rest. A
+// `timeout_ms` is acted on by [wait] and by [is_running], whichever looks first once it has passed: nothing watches a job
+// that no one asks about.
 start :: (p: Shell_Pipeline, capture_output := false) -> Shell_Job, error: string {
     job, error := launch(p, capture_output, background = true);
     if error return .{}, report(error);
+    // With nothing running, there's no job to have. In a pipeline that did start in part, [wait] says what didn't.
+    state := job.state;
+    nothing_started := state.processes.count == state.stage_count;
+    for state.processes if !it.start_error nothing_started = false;
+    if nothing_started {
+        result, wait_error := wait(*job);
+        free_result(*result);
+        return .{}, wait_error;
+    }
     return job, "";
 } @Opens
 start :: (c: Shell_Command, capture_output := false) -> Shell_Job, error: string { j, e := start(to_pipeline(c), capture_output); return j, e; } @Opens
@@ -286,6 +299,15 @@ start :: (c: Shell_Command, capture_output := false) -> Shell_Job, error: string
 is_running :: (job: *Shell_Job) -> bool {
     s := job.state;
     if !s return false;
+    if s.timeout_ms >= 0 {
+        late := to_milliseconds(current_time_monotonic() - s.start_time) - s.timeout_ms;
+        if late >= 0 && !s.timed_out time_out(s);
+        // What escaped the kill can hold a pipe open, as in [wait].
+        if late >= KILL_GRACE_MS for s.pumps {
+            it.stop = true;
+            if !thread_is_done(*it.thread, 0) os_interrupt_io(*it.thread);
+        }
+    }
     // Not reaped here: on Linux and macOS a process waiting to be reaped keeps its group's number from being reused,
     // so [kill] can't reach a stranger however long this job is kept.
     for *s.processes if !it.finished && os_wait_end(*it.process, 0, false) != .ENDED return true;
@@ -319,7 +341,7 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     push_allocator(s.allocator);
     deadline_ms := s.timeout_ms;
     start_time := s.start_time;
-    timed_out := false;
+    timed_out := s.timed_out;
 
     // Every process is left unreaped until the end, so the number naming its group can't be given to another process
     // while anything here may still signal that group.
@@ -350,7 +372,7 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
             pass_on_interrupt(s);
             if deadline_ms >= 0 && !timed_out && to_milliseconds(current_time_monotonic() - start_time) >= deadline_ms {
                 timed_out = true;
-                stop_processes(s, true);
+                time_out(s);
             }
             sleep_milliseconds(nap);
             if nap < PROCESS_LOOK_MS nap += 1;
@@ -380,7 +402,8 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
             r.error = it.start_error;
         } else if needed_terminal && !it.wait.exited {
             r.status = .NEEDS_TERMINAL;
-        } else if timed_out {
+        } else if it.timed_out && (OS == .WINDOWS || !it.wait.exited) {
+            // Not one that had ended by itself by then. (On Windows a killed process has an exit code like any other.)
             r.status = .TIMED_OUT;
         } else if it.wait.exited {
             r.status = .EXITED;
@@ -398,6 +421,11 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         r.exit_code = ifx it.error then 1 else 0;
         if it.error r.error = copy_string(it.error,, temp);
     }
+    // Moving a stage's data failed on this program's side: the stage may have done well, but what came of it is cut short.
+    for s.pumps if it.kind != .FILTER && it.error {
+        r := *stages[it.stage];
+        if !r.error r.error = copy_string(it.error,, temp);
+    }
     if s.collector result.output = builder_to_string(*s.collector.builder);
     stderr_builder: String_Builder;
     any_stderr := false;
@@ -412,7 +440,7 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
     // With nothing failing, the last stage's own ending (an unchecked exit code, say) is the answer.
     if stages {
         last := stages[stages.count - 1];
-        result.status = ifx last.status == .NOT_RUN then .EXITED else last.status;
+        result.status = last.status;
         result.exit_code = ifx last.status == .EXITED then last.exit_code else 0;
         result.signal = last.signal;
     }
@@ -440,9 +468,18 @@ wait :: (job: *Shell_Job) -> Shell_Result, error: string {
         if r.error && r.status != .NOT_STARTED ok = false;
         if ok continue;
         result.status = r.status;
-        result.exit_code = r.exit_code;
+        result.exit_code = ifx r.error && r.exit_code == 0 then 1 else r.exit_code;
         result.signal = r.signal;
         array_add(*failures, describe_failure(r, i, stages.count, s.timeout_ms));
+    }
+    if timed_out {
+        told := false;
+        for stages if it.status == .TIMED_OUT told = true;
+        if !told {
+            result.status = .TIMED_OUT;
+            result.exit_code = -1;
+            array_add(*failures, tprint("timed out after % ms: `%` had ended, but something it started held a pipe open, or a Jai stage was still busy", s.timeout_ms, stages[stages.count-1].command));
+        }
     }
     result.stages = stages;
 
@@ -514,6 +551,8 @@ Pump :: struct {
     tail_total: int;
     error: string;   // from the job's allocator
     allocator: Allocator;
+    called_off: bool;     // the launch failed after the thread was made, and a thread has to run to be released
+    has_thread: bool;
     stop: bool;           // set by [join_pumps]: give up on the pipes
     stopped_early: bool;  // a filter that returned before the end of its input
 }
@@ -527,6 +566,7 @@ Process_Entry :: struct {
     start_error: string;   // temporary
     finished: bool;        // collected, or never started
     ended: bool;           // seen to have ended, not yet collected
+    timed_out: bool;       // still running when the time was up
     needed_terminal: bool;
     wait: Os_Wait;
     tail: *Pump;
@@ -543,6 +583,7 @@ Job_State :: struct {
     group: Os_Group;
     grouped: bool;
     killed: bool;
+    timed_out: bool;
     interrupt_was_set: bool;   // Extensions/Io's flag, as it was when this job started or last passed it on
 }
 
@@ -553,6 +594,13 @@ pass_on_interrupt :: (s: *Job_State) {
     now_set := program_was_interrupted();
     if now_set && !s.interrupt_was_set os_group_interrupt(*s.group);
     s.interrupt_was_set = now_set;
+}
+
+// The time is up: notes who was still running, and kills them.
+time_out :: (s: *Job_State) {
+    s.timed_out = true;
+    for *s.processes if !it.finished && !it.ended && os_wait_end(*it.process, 0, false) != .ENDED it.timed_out = true;
+    stop_processes(s, true);
 }
 
 stop_processes :: (s: *Job_State, force: bool) {
@@ -581,7 +629,7 @@ join_pumps :: (s: *Job_State, deadline_ms: int, already_timed_out: bool) -> bool
             if give_up_at < 0 {
                 if deadline_ms < 0 || now() < deadline_ms continue;
                 timed_out = true;
-                stop_processes(s, true);
+                time_out(s);
                 give_up_at = now() + KILL_GRACE_MS;
                 continue;
             }
@@ -595,10 +643,6 @@ join_pumps :: (s: *Job_State, deadline_ms: int, already_timed_out: bool) -> bool
     return timed_out;
 }
 
-is_ok_code :: (c: Shell_Command, code: int) -> bool {
-    if code == 0 && !c.ok_exit_codes return true;
-    return is_ok_code(c.ok_exit_codes, code);
-}
 is_ok_code :: (codes: [] int, code: int) -> bool {
     for codes if it == code return true;
     return false;
@@ -678,40 +722,40 @@ append_shell_quoted :: (builder: *String_Builder, s: string) {
 
 pump_proc :: (thread: *Thread) -> s64 {
     p := cast(*Pump) thread.data;
+    if p.called_off return 0;
     os_block_sigpipe_on_this_thread();
     push_allocator(p.allocator);
     buffer: [65536] u8;
     if p.kind == {
         case .FEED;
-            os_write_all_stoppable(p.output, p.text.data, p.text.count, *p.stop);
-        case .COLLECT;
-            while true {
-                n := os_read_stoppable(p.input, buffer.data, buffer.count, *p.stop);
-                if n <= 0 break;
-                append(*p.builder, buffer.data, n);
-            }
+            written, error := os_write_all_stoppable(p.output, p.text.data, p.text.count, *p.stop);
+            if written == .FAILED p.error = sprint("writing its input failed: %", error);
+        case .COLLECT; #through;
         case .TEE_TAIL;
             while true {
-                n := os_read_stoppable(p.input, buffer.data, buffer.count, *p.stop);
+                n, error := os_read_stoppable(p.input, buffer.data, buffer.count, *p.stop);
+                if error p.error = sprint("reading its % failed: %", ifx p.kind == .COLLECT then "output" else "stderr", error);
                 if n <= 0 break;
                 append(*p.builder, buffer.data, n);
-                for 0..n-1 {
-                    p.tail[(p.tail_total + it) % TAIL_BYTES] = buffer[it];
-                }
+                if p.kind == .COLLECT continue;
+                for 0..n-1 p.tail[(p.tail_total + it) % TAIL_BYTES] = buffer[it];
                 p.tail_total += n;
             }
         case .FILTER;
             reader := Shell_Reader.{fd = p.input, stop = *p.stop};
             writer := Shell_Writer.{fd = p.output, stop = *p.stop};
             error := p.filter.proc(*reader, *writer, *p.filter);
+            if error p.error = copy_string(error);
             flush(*writer);
             p.stopped_early = !reader.eof;
+            // A reader that went away (`... | head -1`) is no failure, so `writer.error` isn't set for that.
+            if !p.error && writer.error p.error = sprint("can't write: %", writer.error);
+            if !p.error && reader.error p.error = sprint("can't read: %", reader.error);
+            free(reader.error);
+            free(writer.error);
             array_free(reader.data);
             array_free(writer.buffer);
-            // A filter whose reader went away (`... | head -1`) has done its job.
-            if error && !writer.closed p.error = copy_string(error);
-            // Drain what's left so the stage before isn't blocked or killed for nothing... unless the filter chose to
-            // stop early, which is like a program exiting before the end of its input.
+            // What's left of its input isn't drained: stopping early is like a program exiting before the end of its input.
     }
     if p.input_owned os_close(*p.input);
     if p.output_owned os_close(*p.output);
@@ -728,12 +772,6 @@ new_pump :: (s: *Job_State, kind: Pump_Kind, stage: int) -> *Pump {
     return p;
 }
 
-start_pump :: (p: *Pump) {
-    thread_init(*p.thread, pump_proc, name = "shell pump");
-    p.thread.data = p;
-    thread_start(*p.thread);
-}
-
 End :: struct {
     fd: Fd = INVALID_FD;
     owned: bool;
@@ -744,52 +782,189 @@ close_end :: (e: *End) {
     e.* = .{};
 }
 
-open_redirect_in :: (r: Shell_Redirect, s: *Job_State, stage: int, feeders: *[..] *Pump) -> End, error: string {
+// This program's own standard handle, or the null device if it was started without one.
+own_handle :: (fd: Fd, for_writing: bool) -> End, error: string {
+    if os_is_open(fd) return .{fd, false}, "";
+    null_fd, error := os_open_null(for_writing);
+    return .{null_fd, null_fd != INVALID_FD}, error;
+}
+
+// A redirection's end. `fatal` is for what isn't the redirection's own fault: no more descriptors for a pipe, say.
+open_redirect_in :: (r: Shell_Redirect, s: *Job_State, stage: int) -> End, error: string, fatal: bool {
+    fd: Fd = INVALID_FD;
+    error: string;
     if r.kind == {
         case .DEFAULT; #through;
-        case .INHERIT; return .{os_stdin(), false}, "";
+        case .INHERIT;
+            end: End;
+            end, error = own_handle(os_stdin(), false);
+            return end, error, true;
         case .NULL;
-            fd, error := os_open_null(false);
-            return .{fd, fd != INVALID_FD}, error;
+            fd, error = os_open_null(false);
+            return .{fd, fd != INVALID_FD}, error, true;
         case .READ_FILE;
-            fd, error := os_open_read(r.value);
-            return .{fd, fd != INVALID_FD}, error;
+            fd, error = os_open_read(r.value);
+            return .{fd, fd != INVALID_FD}, error, false;
         case .TEXT;
-            read_end, write_end, error := os_pipe();
-            if error return .{}, error;
+            write_end: Fd;
+            fd, write_end, error = os_pipe();
+            if error return .{}, error, true;
             feeder := new_pump(s, .FEED, stage);
             os_no_sigpipe(write_end);
             os_prepare_stoppable_write(write_end);
             feeder.output = write_end;
             feeder.output_owned = true;
             feeder.text = r.value;
-            array_add(feeders, feeder);
-            return .{read_end, true}, "";
+            return .{fd, true}, "", false;
     }
-    return .{}, tprint("% can't be used for standard input", r.kind);
+    return .{}, tprint("% can't be used for standard input", r.kind), false;
 }
 
-open_redirect_out :: (r: Shell_Redirect, is_stderr: bool) -> End, error: string {
+open_redirect_out :: (r: Shell_Redirect, is_stderr: bool) -> End, error: string, fatal: bool {
+    fd: Fd = INVALID_FD;
+    error: string;
     if r.kind == {
         case .DEFAULT; #through;
-        case .INHERIT; return .{ifx is_stderr then os_stderr() else os_stdout(), false}, "";
+        case .INHERIT;
+            end: End;
+            end, error = own_handle(ifx is_stderr then os_stderr() else os_stdout(), true);
+            return end, error, true;
         case .NULL;
-            fd, error := os_open_null(true);
-            return .{fd, fd != INVALID_FD}, error;
+            fd, error = os_open_null(true);
+            return .{fd, fd != INVALID_FD}, error, true;
         case .WRITE_FILE;
-            fd, error := os_open_write(r.value, false);
-            return .{fd, fd != INVALID_FD}, error;
+            fd, error = os_open_write(r.value, false);
+            return .{fd, fd != INVALID_FD}, error, false;
         case .APPEND_FILE;
-            fd, error := os_open_write(r.value, true);
-            return .{fd, fd != INVALID_FD}, error;
+            fd, error = os_open_write(r.value, true);
+            return .{fd, fd != INVALID_FD}, error, false;
     }
-    return .{}, tprint("% can't be used for standard %", r.kind, ifx is_stderr then "error" else "output");
+    return .{}, tprint("% can't be used for standard %", r.kind, ifx is_stderr then "error" else "output"), false;
+}
+
+// What's wrong with a stage before anything is tried, or "". A NUL would end the text there for the system: the program
+// would get an argument cut short, or be another file than the one that was looked at.
+check_stage :: (stage: Shell_Stage) -> string {
+    has_nul :: (s: string) -> bool { for cast([] u8) s if it == 0 return true; return false; }
+    if stage.is_filter return ifx stage.filter.proc then "" else "a filter with no procedure";
+    c := stage.command;
+    if !c.argv return "a command with no program";
+    for c.argv if has_nul(it) return tprint("`%`: % holds a NUL byte, which no program can be given", printable(command_text(c)), ifx it_index then tprint("argument %", it_index) else "the program's name");
+    for c.env {
+        if has_nul(it.name) || has_nul(it.value) return tprint("`%`: the environment variable % holds a NUL byte", command_text(c), printable(it.name));
+        if !it.name || contains(it.name, "=") return tprint("`%`: \"%\" can't be the name of an environment variable", command_text(c), it.name);
+    }
+    if has_nul(c.dir) return tprint("`%`: the folder's name holds a NUL byte", command_text(c));
+    for Shell_Redirect.[c.stdin, c.stdout, c.stderr] if it.kind != .TEXT && has_nul(it.value) return tprint("`%`: a redirection's path holds a NUL byte", command_text(c));
+    return "";
+}
+
+printable :: (s: string) -> string { return replace(s, "\0", "\\0",, temp); }
+
+// A stage's three ends, until they've been given to its process or its thread.
+Stage_Ends :: struct {
+    input, output, err: End;
+    tail: *Pump;       // reads its stderr
+    error: string;     // why this stage can't start, though the others can
+}
+
+// Opens everything the stages need to talk to each other and to the outside, so that nothing has started if any of it
+// fails. Text here, and the launch is off. (A stage whose own redirection can't be opened only stays out itself.)
+connect :: (p: Shell_Pipeline, s: *Job_State, capture_stdout: bool, ends: [] Stage_Ends) -> error: string {
+    n := p.stages.count;
+    first, last := p.stages[0], p.stages[n-1];
+    error: string;
+    fatal: bool;
+
+    in_redirect := p.stdin;
+    if !first.is_filter && first.command.stdin.kind != .DEFAULT in_redirect = first.command.stdin;
+    // A background group that reads the terminal is stopped by the system, so it gets nothing to read, as a shell gives
+    // `command &` when job control is off.
+    #if OS != .WINDOWS {
+        if s.grouped && !first.is_filter && in_redirect.kind == .DEFAULT && os_is_tty(os_stdin()) in_redirect = NULL_DEVICE;
+    }
+    ends[0].input, error = open_redirect_in(in_redirect, s, 0);
+    if error return tprint("`%`: %", ifx first.is_filter then first.filter.name else command_text(first.command), error);
+
+    if last.is_filter || last.command.stdout.kind == .DEFAULT {
+        if capture_stdout {
+            read_end, write_end, pipe_error := os_pipe();
+            if pipe_error return pipe_error;
+            s.collector = new_pump(s, .COLLECT, n - 1);
+            s.collector.input = read_end;
+            s.collector.input_owned = true;
+            ends[n-1].output = .{write_end, true};
+        } else {
+            ends[n-1].output, error = open_redirect_out(p.stdout, false);
+            if error return error;
+        }
+    }
+    for 0..n-2 {
+        read_end, write_end, pipe_error := os_pipe();
+        if pipe_error return pipe_error;
+        ends[it].output = .{write_end, true};
+        ends[it + 1].input = .{read_end, true};
+    }
+
+    for stage, i: p.stages {
+        e := *ends[i];
+        if stage.is_filter {
+            f := new_pump(s, .FILTER, i);
+            f.filter = stage.filter;
+            f.input, f.input_owned = e.input.fd, e.input.owned;
+            f.output, f.output_owned = e.output.fd, e.output.owned;
+            if f.output_owned { os_no_sigpipe(f.output); os_prepare_stoppable_write(f.output); }
+            e.input = .{};
+            e.output = .{};
+            continue;
+        }
+        c := stage.command;
+        // A command's own redirections win over the pipe, as in a shell: `a > f | b` leaves `b` an empty input.
+        if i > 0 && c.stdin.kind != .DEFAULT {
+            close_end(*e.input);
+            e.input, error, fatal = open_redirect_in(c.stdin, s, i);
+            if error { if fatal return error; e.error = error; }
+        }
+        if c.stdout.kind != .DEFAULT && c.stdout.kind != .TO_STDERR {
+            close_end(*e.output);
+            e.output, error, fatal = open_redirect_out(c.stdout, false);
+            if error { if fatal return error; if !e.error e.error = error; }
+        }
+        if c.stderr.kind == {
+            case .CAPTURE;
+                read_end, write_end, pipe_error := os_pipe();
+                if pipe_error return pipe_error;
+                e.tail = new_pump(s, .TEE_TAIL, i);
+                e.tail.input = read_end;
+                e.tail.input_owned = true;
+                e.err = .{write_end, true};
+            case .TO_STDOUT;
+                if c.stdout.kind == .TO_STDERR && !e.error e.error = "stdout and stderr can't each go to the other";
+                e.err = .{e.output.fd, false};
+            case;
+                e.err, error, fatal = open_redirect_out(c.stderr, true);
+                if error { if fatal return error; if !e.error e.error = error; }
+        }
+        if c.stdout.kind == .TO_STDERR {
+            close_end(*e.output);
+            e.output = .{e.err.fd, false};
+        }
+    }
+
+    // Made now, as a thread can be refused too, and let go once the processes are there.
+    for s.pumps {
+        // No name: setting one can fail, with few descriptors left, and that's logged on this program's stdout.
+        if !thread_init(*it.thread, pump_proc) return "can't make a thread";
+        it.thread.data = it;
+        it.has_thread = true;
+    }
+    return "";
 }
 
 launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shell_Job, error: string {
     if !p.stages return .{}, "an empty pipeline";
-    for p.stages if !it.is_filter && !it.command.argv return .{}, "a command with no program";
-    for p.stages if it.is_filter && !it.filter.proc return .{}, "a filter with no procedure";
+    for p.stages { error := check_stage(it); if error return .{}, error; }
+    for Shell_Redirect.[p.stdin, p.stdout] if it.kind != .TEXT for c: cast([] u8) it.value if c == 0 return .{}, "a redirection's path holds a NUL byte";
 
     s := New(Job_State);
     s.allocator = context.allocator;
@@ -802,12 +977,6 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
         if s.timeout_ms < 0 || it.command.timeout_ms < s.timeout_ms s.timeout_ms = it.command.timeout_ms;
     }
 
-    feeders: [..] *Pump;
-    feeders.allocator = temp;
-    n := p.stages.count;
-    first := p.stages[0];
-    last := p.stages[n-1];
-
     // Something that can be killed gets a process group or job object of its own, so that a kill reaches all of it.
     // Anything else stays in this program's group, where Ctrl-C and the terminal reach it.
     if background || s.timeout_ms >= 0 {
@@ -819,37 +988,12 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
         }
     }
 
-    // The two ends.
-    in_redirect := p.stdin;
-    if !first.is_filter && first.command.stdin.kind != .DEFAULT in_redirect = first.command.stdin;
-    // A background group that reads the terminal is stopped by the system, so it gets nothing to read, as a shell gives
-    // `command &` when job control is off.
-    #if OS != .WINDOWS {
-        if s.grouped && !first.is_filter && in_redirect.kind == .DEFAULT && os_is_tty(os_stdin()) in_redirect = NULL_DEVICE;
-    }
-    start_in, in_error := open_redirect_in(in_redirect, s, 0, *feeders);
-    out_redirect := p.stdout;
-    last_owns_stdout := !last.is_filter && last.command.stdout.kind != .DEFAULT;
-    end_out: End;
-    if capture_stdout && !last_owns_stdout {
-        read_end, write_end, error := os_pipe();
-        if error { close_end(*start_in); abandon(s); return .{}, error; }
-        s.collector = new_pump(s, .COLLECT, n - 1);
-        s.collector.input = read_end;
-        s.collector.input_owned = true;
-        end_out = .{write_end, true};
-    } else if !last_owns_stdout && out_redirect.kind != .DEFAULT {
-        e, error := open_redirect_out(out_redirect, false);
-        if error { close_end(*start_in); abandon(s); return .{}, error; }
-        end_out = e;
-    } else {
-        end_out = .{os_stdout(), false};
-    }
-    if in_error {
-        close_end(*end_out);
+    ends := NewArray(p.stages.count, Stage_Ends,, temp);
+    connect_error := connect(p, s, capture_stdout, ends);
+    if connect_error {
+        for *ends { close_end(*it.input); close_end(*it.output); close_end(*it.err); }
         abandon(s);
-        name := ifx first.is_filter then first.filter.name else command_text(first.command);
-        return .{}, tprint("`%`: %", name, in_error);
+        return .{}, connect_error;
     }
 
     if shell_options.trace {
@@ -859,82 +1003,20 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
         write_error_line(tprint("+ %", join(..parts, " | ",, temp)));
     }
 
-    next_in := start_in;
     for stage, i: p.stages {
-        stage_in := next_in;
-        next_in = .{};
-        stage_out: End;
-        if i == n - 1 {
-            stage_out = end_out;
-        } else {
-            read_end, write_end, error := os_pipe();
-            if error { write_error_line(error); }
-            stage_out = .{write_end, true};
-            next_in = .{read_end, true};
-        }
-
-        if stage.is_filter {
-            f := new_pump(s, .FILTER, i);
-            f.filter = stage.filter;
-            f.input = stage_in.fd;
-            f.input_owned = stage_in.owned;
-            f.output = stage_out.fd;
-            f.output_owned = stage_out.owned;
-            if stage_out.owned { os_no_sigpipe(stage_out.fd); os_prepare_stoppable_write(stage_out.fd); }
-            if f.input == INVALID_FD { f.input, _ = os_open_null(false); f.input_owned = true; }
-            if f.output == INVALID_FD { f.output, _ = os_open_null(true); f.output_owned = true; }
-            continue;
-        }
-
+        if stage.is_filter continue;
         c := stage.command;
+        e := *ends[i];
         entry: Process_Entry;
         entry.stage = i;
         entry.display = copy_string(command_text(c));
         entry.check = c.check;
         entry.ok_codes = c.ok_exit_codes;
+        entry.tail = e.tail;
 
-        error: string;
-        // A command's own redirections win over the pipe, as in a shell: `a > f | b` leaves `b` an empty input.
-        if i > 0 && c.stdin.kind != .DEFAULT {
-            close_end(*stage_in);
-            stage_in, error = open_redirect_in(c.stdin, s, i, *feeders);
-        }
-        if c.stdout.kind != .DEFAULT && c.stdout.kind != .TO_STDERR {
-            close_end(*stage_out);
-            e, out_error := open_redirect_out(c.stdout, false);
-            stage_out = e;
-            if out_error && !error error = out_error;
-        }
-
-        stage_err: End;
-        if c.stderr.kind == {
-            case .CAPTURE;
-                read_end, write_end, pipe_error := os_pipe();
-                if pipe_error { stage_err = .{os_stderr(), false}; }
-                else {
-                    tee := new_pump(s, .TEE_TAIL, i);
-                    tee.input = read_end;
-                    tee.input_owned = true;
-                    entry.tail = tee;
-                    stage_err = .{write_end, true};
-                }
-            case .TO_STDOUT;
-                if c.stdout.kind == .TO_STDERR && !error error = "stdout and stderr can't each go to the other";
-                stage_err = .{stage_out.fd, false};
-            case;
-                e, err_error := open_redirect_out(c.stderr, true);
-                stage_err = e;
-                if err_error && !error error = err_error;
-        }
-        if c.stdout.kind == .TO_STDERR {
-            close_end(*stage_out);
-            stage_out = .{stage_err.fd, false};
-        }
-
+        error := e.error;
         program: string;
-        if !error {
-            program, error = resolve_program(c);
-        }
+        if !error program, error = resolve_program(c);
         if !error && c.dir {
             is_dir, found := is_directory(c.dir);
             if !found || !is_dir error = tprint("the folder % doesn't exist", c.dir);
@@ -942,44 +1024,52 @@ launch :: (p: Shell_Pipeline, capture_stdout: bool, background := false) -> Shel
         if !error {
             environment: [] string;
             use_environment := c.env.count > 0 || c.clear_env;
-            if use_environment environment = child_environment(c);
-            child_in := stage_in.fd;
-            child_out := stage_out.fd;
-            child_err := stage_err.fd;
-            #if OS != .WINDOWS {
-                // A missing handle (this program started with one closed) becomes /dev/null.
-                if child_in < 0 { child_in, _ = os_open_null(false); }
-                if child_out < 0 { child_out, _ = os_open_null(true); }
-                if child_err < 0 { child_err, _ = os_open_null(true); }
-            }
-            entry.process, error = os_spawn(program, c.argv, environment, use_environment, c.dir, child_in, child_out, child_err, c.script, ifx s.grouped then *s.group else null);
+            if use_environment environment, error = child_environment(c);
+            if !error entry.process, error = os_spawn(program, c.argv, environment, use_environment, c.dir, e.input.fd, e.output.fd, e.err.fd, c.script, ifx s.grouped then *s.group else null);
             if error error = tprint("can't start %: %", program, error);
         }
         if error {
             entry.start_error = error;
             entry.finished = true;
         }
-        close_end(*stage_in);
-        close_end(*stage_out);
-        close_end(*stage_err);
+        close_end(*e.input);
+        close_end(*e.output);
+        close_end(*e.err);
         array_add(*s.processes, entry);
     }
 
-    for s.pumps start_pump(it);
+    for s.pumps thread_start(*it.thread);
     return .{s}, "";
 }
 
+// For a launch that came to nothing: no process was started.
 abandon :: (s: *Job_State) {
-    for s.pumps { free_buffers(*it.builder); free(it); }
+    for s.pumps {
+        if it.has_thread {
+            it.called_off = true;
+            thread_start(*it.thread);
+            thread_is_done(*it.thread, -1);
+            thread_deinit(*it.thread);
+        }
+        if it.input_owned os_close(*it.input);
+        if it.output_owned os_close(*it.output);
+        free_buffers(*it.builder);
+        free(it);
+    }
+    os_group_close(*s.group);
     array_free(s.pumps);
     array_free(s.processes);
     free(s);
 }
 
-child_environment :: (c: Shell_Command) -> [] string {
+child_environment :: (c: Shell_Command) -> [] string, error: string {
     result: [..] string;
     result.allocator = temp;
-    if !c.clear_env array_add(*result, ..os_env_list());
+    if !c.clear_env {
+        inherited, error := os_env_list();
+        if error return result, error;
+        array_add(*result, ..inherited);
+    }
     for change: c.env {
         for < result {
             eq := find_index_from_left(it, #char "=");
@@ -989,7 +1079,7 @@ child_environment :: (c: Shell_Command) -> [] string {
         if !change.unset array_add(*result, tprint("%=%", change.name, change.value));
     }
     #if OS == .WINDOWS quick_sort(result, compare_env_names);   // Windows documents the block as sorted by name
-    return result;
+    return result, "";
 }
 
 same_env_name :: (a: string, b: string) -> bool {
@@ -1011,9 +1101,8 @@ same_env_name :: (a: string, b: string) -> bool {
 // command's own PATH, if it sets one). The current folder isn't searched, also on Windows.
 resolve_program :: (c: Shell_Command) -> string, error: string {
     name := c.argv[0];
-    path_value, found := os_get_env("PATH");
-    for c.env if same_env_name(it.name, "PATH") { path_value = ifx it.unset then "" else it.value; found = !it.unset; }
-    if c.clear_env && !c.env found = false;
+    path_value, _ := os_get_env("PATH");
+    for c.env if same_env_name(it.name, "PATH") path_value = ifx it.unset then "" else it.value;
     program := find_program(name, path_value);
     if !program {
         if has_separator(name) return "", tprint("% doesn't exist or isn't executable", name);

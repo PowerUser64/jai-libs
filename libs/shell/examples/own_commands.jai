@@ -1,16 +1,16 @@
 #!/usr/bin/env -S jaic -interp
-// own_commands: what this library leaves out is a few lines of your own. An `rm` that runs the system's, with the check you
-// want, and a stage for a pipeline. It removes nothing: `dry_run` stays on, and it only prints what it would have run.
+// own_commands: what this library leaves out is a few lines of your own. A command with the check you want, and a stage for a
+// pipeline. `dry_run` stays on here, so it only prints what it would have run.
 #import "Basic";
 #import "String";
 #import,dir "..";
 
 dry_run := true;
 
-// rm -r, only under build/. Windows has no rm: there it would be system_shell("rmdir /s /q ...") or File_Utilities.
-my_rm :: (path: string) -> error: string {
-    if !begins_with(path, "build/") || contains(path, "..") return tprint("my_rm: % isn't in build/", path);
-    c := cmd("rm", "-r", "--", path);
+// `git tag`, only for something that looks like a version.
+tag_release :: (version: string) -> error: string {
+    if !glob_match("v[0-9]*.[0-9]*.[0-9]*", version) return tprint("% isn't a version like v1.2.3", version);
+    c := cmd("git", "tag", "-a", version, "-m", tprint("Release %", version));
     if dry_run { print("would run: %\n", command_text(c)); return ""; }
     _, error := run(c);
     return error;
@@ -30,8 +30,8 @@ number_lines :: (input: *Shell_Reader, output: *Shell_Writer, first: *int) -> er
 }
 
 main :: () {
-    for string.["build/old objects", "src", "build/../src"] {
-        error := my_rm(it);
+    for string.["v1.2.3", "1.2.3", "--delete"] {
+        error := tag_release(it);
         if error print("refused: %\n", error);
     }
 

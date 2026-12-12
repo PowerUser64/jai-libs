@@ -272,6 +272,59 @@ main :: () {
             job, error := start(c);
             if error fail(error);
             sleep_milliseconds(60000);
+        case "lines-to-stderr";
+            // `n` numbered lines, and a failure.
+            for 1..number(rest[0]) err(tprint("line %\n", it));
+            exit(4);
+        case "exit-on-error";
+            // `set -e`: what's asked about may fail, and what's run may not.
+            shell_options.exit_on_error = true;
+            out(tprint("asked: %\n", succeeds(cmd(args[0], "exit", "1"))));
+            run(cmd(args[0], "exit", "3"));
+            out("still here\n");
+        case "trace";
+            shell_options.trace = true;
+            run(cmd(args[0], "args", "a b") | map_lines((line: string) -> string { return line; }));
+        case "die";
+            die("the reason", number(rest[0]));
+        case "echo";
+            echo("one", "two  words", "", "end");
+            echo();
+        case "prompt";
+            for 1..3 {
+                answer, ok := prompt(tprint("question %? ", it));
+                out(tprint("[%] %\n", answer, ok));
+            }
+        case "colored";
+            out(tprint("%|%|%", colored("red", .RED), colored("err", .BOLD, .STDERR), is_terminal(.STDOUT)));
+        case "job-reading-stdin";
+            // A job with no stdin of its own has this program's, when that's not a terminal.
+            job, error := start(cmd(args[0], "cat"), capture_output = true);
+            if error fail(error);
+            result, wait_error := wait(*job);
+            out(tprint("%[%]", result.output, wait_error));
+        case "capture-three-ways";
+            // For a program started with some of its standard handles closed. The answers go to a file.
+            b: String_Builder;
+            text, error := output(cmd(args[0], "args", "x"));
+            print_to_builder(*b, "[%] [%]\n", text, error);
+            c := cmd(args[0], "cat");
+            c.stdin = from_text("text");
+            text, error = output(c);
+            print_to_builder(*b, "[%] [%]\n", text, error);
+            c = cmd(args[0], "both");
+            c.stderr = CAPTURE;
+            result: Shell_Result;
+            result, error = capture(c | cmd(args[0], "cat") | sort());
+            print_to_builder(*b, "[%] [%] [%]\n", trim(result.output), trim(result.stderr), error);
+            // Nothing captured: it writes to this program's own two.
+            result, error = run(cmd(args[0], "both"));
+            print_to_builder(*b, "[%]\n", error);
+            text, error = output(cmd(args[0], "count"));
+            print_to_builder(*b, "[%] [%]\n", text, error);
+            text, error = output(to_pipeline(sort()));
+            print_to_builder(*b, "[%] [%]\n", text, error);
+            if !write_entire_file(rest[0], builder_to_string(*b)) exit(98);
         case "timeout-reading-stdin";
             // A Jai stage reading this program's stdin, which never ends, with a timeout on the pipeline.
             pass :: (line: string) -> string { return line; }
@@ -294,6 +347,7 @@ main :: () {
             if error fail(error);
             out(tprint("%\n", text));
         case;
+            #if OS != .WINDOWS { if unix_command(args, rest) return; }
             fail(tprint("unknown command %", args[1]));
     }
 }
@@ -331,7 +385,7 @@ out :: (text: string) {
 }
 
 err :: (text: string) {
-    write_handle(2, text);
+    if !write_handle(2, text) exit(WRITE_FAILED);
 }
 
 // Copies stdin to stdout, up to `limit` bytes if it isn't negative.
@@ -378,6 +432,53 @@ copy_input :: (limit: int) {
     c_getpid :: () -> s32 #foreign libc "getpid";
     c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
     c_signal :: (signal: s32, handler: *void) -> *void #foreign libc "signal";
+    c_getrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign libc "getrlimit";
+    c_setrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign libc "setrlimit";
+    RLIMIT_NOFILE :: #ifx OS == .MACOS then 8 else 7;
+    c_fcntl_get :: (fd: s32, command: s32) -> s32 #foreign libc "fcntl";
+    c_sigaddset :: (set: *[128] u8, signal: s32) -> s32 #foreign libc "sigaddset";
+    c_pthread_sigmask :: (how: s32, set: *[128] u8, old: *void) -> s32 #foreign libc "pthread_sigmask";
+
+    unix_command :: (args: [] string, rest: [] string) -> bool {
+        if args[1] == {
+            case "few-descriptors";
+                // With room for fewer and fewer descriptors, a pipeline works or fails with an error. It never loses the data
+                // quietly, or reads this program's own stdin. The limit is this process's own.
+                worked, failed := 0;
+                for < room: 3..30 {
+                    limit: [2] u64;
+                    c_getrlimit(RLIMIT_NOFILE, *limit);
+                    limit[0] = cast(u64) room;
+                    c_setrlimit(RLIMIT_NOFILE, *limit);
+                    result, error := capture(cmd(args[0], "args", "x") | cmd(args[0], "cat") | sort() | cmd(args[0], "cat"));
+                    if !error && result.output == "[x]\n" worked += 1;
+                    else if error && result.output == "" failed += 1;
+                    else out(tprint("with %: [%] [%]\n", room, result.output, error));
+                // One program, with both its outputs captured.
+                c := cmd(args[0], "both");
+                c.stderr = CAPTURE;
+                result, error = capture(c);
+                if !error && (result.output != "to-out\n" || result.stderr != "to-err\n") out(tprint("both, with %: [%] [%]\n", room, result.output, result.stderr));
+                }
+                out(tprint("% %\n", worked > 5, failed > 3));
+            case "open-descriptors";
+                // Those beside the standard ones.
+                for 3..255 if c_fcntl_get(cast(s32) it, 1) >= 0 out(tprint("% ", it));
+                out("\n");
+            case "signals-set-aside";
+                // This program ignores SIGPIPE and has SIGTERM blocked. What it runs starts with neither.
+                c_signal(13, cast(*void) 1);
+                set: [128] u8;
+                c_sigaddset(*set, 15);
+                c_pthread_sigmask(cast(s32) ifx OS == .MACOS then 1 else 0, *set, null);
+                for string.["PIPE", "TERM"] {
+                    result, error := run(cmd("sh", "-c", tprint("kill -% $$; echo alive", it)));
+                    out(tprint("% %\n", result.status, result.signal));
+                }
+            case; return false;
+        }
+        return true;
+    }
 
     read_input :: (buffer: *u8, count: int) -> int {
         return c_read(0, buffer, cast(u64) count);

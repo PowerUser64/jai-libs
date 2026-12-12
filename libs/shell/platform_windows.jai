@@ -24,23 +24,43 @@ os_close :: (fd: *Fd) {
     fd.* = INVALID_FD;
 }
 
-os_read :: (fd: Fd, buffer: *u8, count: int) -> int {
+// Whether this program has the handle: it may have been started without some of its standard ones.
+os_is_open :: (fd: Fd) -> bool { return fd != INVALID_FD; }
+
+// -1 with an error, 0 at the end. -1 without one when os_interrupt_io ended it.
+os_read :: (fd: Fd, buffer: *u8, count: int) -> int, error: string {
     got: u32;
     if !ReadFile(fd, buffer, cast(u32) min(count, 0x40000000), *got, null) {
         code := GetLastError();
-        if code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF return 0;
-        return -1;
+        if code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF return 0, "";
+        if code == ERROR_OPERATION_ABORTED return -1, "";
+        return -1, os_error_text(cast(s32) code);
     }
-    return got;
+    return got, "";
 }
 
 // As os_read. The stop flag isn't looked at: ReadFile is ended from outside, by os_interrupt_io.
-os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int {
-    return os_read(fd, buffer, count);
+os_read_stoppable :: (fd: Fd, buffer: *u8, count: int, stop: *bool) -> int, error: string {
+    n, error := os_read(fd, buffer, count);
+    return n, error;
 }
 
-os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> bool {
-    return os_write_all(fd, data, count);
+Os_Written :: enum u8 { ALL; READER_GONE; STOPPED; FAILED; }
+
+// WriteFile is ended from outside too.
+os_write_all_stoppable :: (fd: Fd, data: *u8, count: int, stop: *bool) -> Os_Written, error: string {
+    done := 0;
+    while done < count {
+        wrote: u32;
+        if !WriteFile(fd, data + done, cast(u32) min(count - done, 0x40000000), *wrote, null) {
+            code := GetLastError();
+            if code == ERROR_BROKEN_PIPE || code == ERROR_NO_DATA return .READER_GONE, "";
+            if code == ERROR_OPERATION_ABORTED return .STOPPED, "";
+            return .FAILED, os_error_text(cast(s32) code);
+        }
+        done += wrote;
+    }
+    return .ALL, "";
 }
 
 os_prepare_stoppable_write :: (fd: Fd) {}
@@ -136,7 +156,6 @@ os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_en
 
     // The child inherits private duplicates, and only those (PROC_THREAD_ATTRIBUTE_HANDLE_LIST), so a pipe end being set
     // up for another stage or job can't leak into it, and spawns on other threads never see a shared handle's flags change.
-    // A handle that can't be duplicated (this program started without it) leaves the child without one.
     this_process := GetCurrentProcess();
     child_handles: [3] Fd;
     inherited: [3] Fd;
@@ -146,7 +165,7 @@ os_spawn :: (program_in: string, argv: [] string, environment: [] string, use_en
     for h, i: parent_handles {
         if !h continue;
         duplicate: *void;
-        if !DuplicateHandle(this_process, h, this_process, *duplicate, 0, 1, DUPLICATE_SAME_ACCESS) continue;
+        if !DuplicateHandle(this_process, h, this_process, *duplicate, 0, 1, DUPLICATE_SAME_ACCESS) return .{}, tprint("DuplicateHandle: %", os_error_text());
         child_handles[i] = duplicate;
         inherited[inherited_count] = duplicate;
         inherited_count += 1;
@@ -255,11 +274,11 @@ os_get_env :: (name: string) -> string, found: bool {
     return narrow(buffer.data, n), true;
 }
 
-os_env_list :: () -> [..] string {
+os_env_list :: () -> [..] string, error: string {
     result: [..] string;
     result.allocator = temp;
     block := GetEnvironmentStringsW();
-    if !block return result;
+    if !block return result, "can't read this program's environment";
     cursor := block;
     while cursor.* {
         n := 0;
@@ -269,7 +288,7 @@ os_env_list :: () -> [..] string {
         cursor += n + 1;
     }
     FreeEnvironmentStringsW(block);
-    return result;
+    return result, "";
 }
 
 os_is_tty :: (fd: Fd) -> bool {
@@ -309,6 +328,7 @@ os_error_text :: (code: s32 = -1) -> string {
         case 3;   return "the path doesn't exist";
         case 5;   return "access is denied";
         case 32;  return "the file is in use by another process";
+        case 112; return "the disk is full";
         case 145; return "the folder isn't empty";
         case 183; return "it already exists";
         case 193; return "not a valid Windows program";
@@ -415,6 +435,8 @@ EXTENDED_STARTUPINFO_PRESENT :: 0x80000;
 PROC_THREAD_ATTRIBUTE_HANDLE_LIST :: 0x20002;
 ERROR_HANDLE_EOF :: 38;
 ERROR_BROKEN_PIPE :: 109;
+ERROR_NO_DATA :: 232;              // the reader of a pipe has gone
+ERROR_OPERATION_ABORTED :: 995;
 ERROR_ENVVAR_NOT_FOUND :: 203;
 CP_UTF8 :: 65001;
 

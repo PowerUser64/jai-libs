@@ -7,16 +7,19 @@ Shell_Reader :: struct {
     data: [..] u8;
     start: int;
     scanned: int;   // bytes after `start` known to hold no newline
-    eof: bool;
+    eof: bool;      // nothing more will come; at the end of the input, or because of `error`
+    error: string;  // why reading failed, or ""; the stage then fails, whatever it returns
     stop: *bool;    // set when the job gives up on its pipes (a timeout or a kill); reads then end
 }
 
-// The output of a filter stage, buffered. `closed` turns true when the next stage stopped reading (as `head` does);
-// a filter should then stop, which isn't an error.
+// The output of a filter stage, buffered. `closed` turns true when nothing more can be written, and a filter should then
+// stop. If that's because the next stage stopped reading (as `head` does), it isn't an error, so return "". If a write
+// failed, as on a full disk, `error` says why, and the stage fails whatever it returns.
 Shell_Writer :: struct {
     fd: Fd;
     buffer: [..] u8;
     closed: bool;
+    error: string;
     stop: *bool;
 }
 
@@ -89,7 +92,11 @@ write_line :: (w: *Shell_Writer, text: string) -> bool {
 
 flush :: (w: *Shell_Writer) -> bool {
     if w.closed return false;
-    if w.buffer.count && !os_write_all_stoppable(w.fd, w.buffer.data, w.buffer.count, w.stop) w.closed = true;
+    if w.buffer.count {
+        written, error := os_write_all_stoppable(w.fd, w.buffer.data, w.buffer.count, w.stop);
+        if written != .ALL w.closed = true;
+        if written == .FAILED w.error = copy_string(error);    // not temporary: stages reset that storage
+    }
     w.buffer.count = 0;
     return !w.closed;
 }
@@ -128,7 +135,7 @@ each_line :: (use: (line: string, data: *$T), data: *T) -> Shell_Filter {
     return .{proc = run_each_line, name = "each_line", user_proc = cast(*void) use, data = data};
 }
 
-// A stage running any procedure over the reader and writer. Return an error to fail the stage.
+// A stage running any procedure over the reader and writer. Return an error to fail the stage, and the pipeline with it.
 stage :: (proc: (input: *Shell_Reader, output: *Shell_Writer, data: *$T) -> error: string, data: *T, name := "stage") -> Shell_Filter {
     return .{proc = run_stage, name = name, user_proc = cast(*void) proc, data = data};
 }
@@ -207,8 +214,12 @@ fill :: (r: *Shell_Reader) {
         r.start = 0;
     }
     array_reserve(*r.data, r.data.count + 65536);
-    n := os_read_stoppable(r.fd, r.data.data + r.data.count, 65536, r.stop);
-    if n <= 0 { r.eof = true; return; }
+    n, error := os_read_stoppable(r.fd, r.data.data + r.data.count, 65536, r.stop);
+    if n <= 0 {
+        r.eof = true;
+        if error r.error = copy_string(error);
+        return;
+    }
     r.data.count += n;
 }
 
@@ -300,7 +311,7 @@ matches :: (m: *Line_Matcher, line: string) -> bool {
     found: bool;
     if m.params.regex found = regex_matches(*m.re, line);
     else if m.params.ignore_case found = contains_nocase(line, m.lowered);
-    else found = contains(line, m.params.pattern);
+    else found = !m.params.pattern || contains(line, m.params.pattern);   // an empty pattern is in every line
     return found != m.params.invert;
 }
 
