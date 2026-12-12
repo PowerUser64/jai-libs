@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs taglib` runs this. VERSION is the release tag's version: release taglib-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "2.3.2-2";
+VERSION :: "2.3.2-3";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

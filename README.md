@@ -15,7 +15,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 | Games and fonts | [box2d](bindings/box2d/), [kbtextshape](bindings/kbtextshape/), [font](libs/font/) |
 | Scripts and tests | [shell](libs/shell/), [testkit](libs/testkit/) |
 
-**Look at a library's [status](#libraries) first:** taglib and kbtextshape aren't ready for use, and git2's package can lose files.
+**Look at a library's [status](#libraries) first:** git2's package can lose files, and the ORM in sqlite's package can lose data.
 
 - **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler), which needs [other steps](#with-only-the-official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
@@ -156,9 +156,9 @@ Bindings, in [bindings/](bindings/):
 | [ffmpeg](bindings/ffmpeg/) | 🟢 | ⚠️ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
 | [ggml](bindings/ggml/) | 🟢 | ✅ | - | ggml tensor library, shared by whisper and llama |
 | [git2](bindings/git2/) | 🟡 | ⚠️ | **The package can lose files,** and the code in this repository in fewer cases: [details](bindings/git2/README.md#what-can-lose-files). | libgit2: Git repositories, history, diffs, clone, fetch and push |
-| [kbtextshape](bindings/kbtextshape/) | 🔴 | ⚠️ | **Don't use packages before 2.33-2:** they can write outside their memory with some texts. Some punctuation and joined emoji come out wrong, [as upstream](bindings/kbtextshape/README.md#upstreams-limits). The package has wrong callback types in its raw C API. | kb_text_shape text shaping for every script |
+| [kbtextshape](bindings/kbtextshape/) | 🟡 | ⚠️ | **Don't use packages before 2.33-2:** they can write outside their memory with some texts. Some breaks between characters and lines are wrong, mostly in Myanmar, Balinese and Khmer: [details](bindings/kbtextshape/README.md#unicodes-own-tests). Only use fonts that you trust. | kb_text_shape text shaping for every script |
 | [llama](bindings/llama/) | 🟢 | ✅ | - | llama.cpp: running LLMs on the CPU |
-| [llvm-faust](bindings/llvm-faust/) | 🟢 | ⚠️ | - | LLVM, as used by libfaust: IR, object files and JIT |
+| [llvm-faust](bindings/llvm-faust/) | 🟢 | ✅ | - | LLVM, as used by libfaust: IR, object files and JIT |
 | [lv2](bindings/lv2/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | LV2 plugin API, as Jai types |
 | [miniaudio](bindings/miniaudio/) | 🟢 | ✅ | Plays and records through each system's own audio, into virtual devices. Real hardware was tried only on Linux. One device for both at once is tested only on simulated devices, and JACK not at all. | miniaudio audio devices: playback, capture and decoding |
 | [onnxruntime](bindings/onnxruntime/) | 🟢 | ✅ | - | ONNX Runtime (CPU): running ONNX models |
@@ -169,7 +169,7 @@ Bindings, in [bindings/](bindings/):
 | [soloud](bindings/soloud/) | 🟡 | ✅ | 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). Both are SoLoud's own bugs. | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | ✅ | - | libsoxr sample-rate conversion |
 | [sqlite](bindings/sqlite/) | 🟡 | ⚠️ | SQLite itself is solid. **Don't use the published ORM (3.54.1-1) for data you can't lose.** [Its bugs](bindings/sqlite/README.md#breaking-changes) are fixed here, for the next release. | SQLite, with an ORM, full-text search and user functions |
-| [taglib](bindings/taglib/) | 🔴 | ✅ | **Saving can destroy a file's audio**, so [work on copies](bindings/taglib/README.md#quick-start). Only MP3, WAV and FLAC are tested. | TagLib audio metadata reading and writing |
+| [taglib](bindings/taglib/) | 🟢 | ✅ | A crash or a power cut in the middle of a save can still break the file. | TagLib audio metadata reading and writing |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | ✅ | - | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars |
 | [vst3](bindings/vst3/) | 🟢 | ✅ | The types of procedures' parameters are checked only by reading. | VST3 C API, as Jai types |
 | [whisper](bindings/whisper/) | 🟢 | ✅ | - | whisper.cpp speech to text |
@@ -222,9 +222,9 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [font](libs/font/) | ✅ | Draws nearly the same pixels as FreeType, and exactly those of the stored images. |
 | [ggml](bindings/ggml/) | ✅ | Matrix products are exactly right. |
 | [git2](bindings/git2/) | ⚠️ | What's tested works, with an unpublished package. SSH, HTTPS, symbolic links and much of applying patches are untested. |
-| [kbtextshape](bindings/kbtextshape/) | ⚠️ | Works with an unpublished package. The published one probably doesn't link. |
+| [kbtextshape](bindings/kbtextshape/) | ⚠️ | An older version worked, with an archive built for that trial. 2.33-2 and its new code for mixed directions are untested. |
 | [llama](bindings/llama/) | ✅ | Text, tokens and embeddings are upstream's, with small models. Chat runs. |
-| [llvm-faust](bindings/llvm-faust/) | ⚠️ | Works with unmerged code and the package that belongs to it. |
+| [llvm-faust](bindings/llvm-faust/) | ✅ | Code that it compiles gives exactly the right results, also from several threads. Packages up to 23.1.3-4 probably don't link. |
 | [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. The package is too old. |
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The package is too old. |
 | [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so are the newest changes, to closing a PulseAudio device and to errors. The package is too old. |
@@ -239,7 +239,7 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The package is too old. |
 | [sqlite](bindings/sqlite/) | ⚠️ | SQLite, vector search and nearly all of the ORM work. One of the ORM's test files didn't compile and has been rewritten. That and the latest changes are untested. Constants below zero need a variable in some filters. |
 | [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit, if Audacity's code uses the same math functions. The package is too old. |
-| [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
+| [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. The new package, 2.3.2-3, saves in another way and is untested, and so are the other formats. |
 | [testkit](libs/testkit/) | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. |
 | [tree-sitter](bindings/tree-sitter/) | ✅ | Parses as the grammars' own test files say. |
 | [uniform](libs/uniform/) | ✅ | Its answers are RE2's. |
@@ -263,9 +263,9 @@ What your program contains when you use a library. **LGPL** marks those that ask
 | ffmpeg | **LGPL-2.1-or-later**; zlib under the zlib License; dav1d BSD-2-Clause, its x86inc.asm ISC; AV1 patents under the AOM Patent License 1.0 | yes |
 | ggml | MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | git2 | GPL-2.0 with a linking exception; parts under LGPL, BSD, zlib and MIT; mbedTLS on Linux Apache-2.0 | yes |
-| kbtextshape | zlib | |
+| kbtextshape | zlib; Unicode License for its Unicode data | |
 | llama | MIT, with ggml (MIT); Unicode License v3 for its character tables; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
-| llvm-faust | Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; libstdc++ on Linux (GCC Runtime Library Exception) | |
+| llvm-faust | Apache-2.0 with LLVM exception, with BSD, ISC, Unicode and MIT parts; libstdc++ and libgcc on Linux (GCC Runtime Library Exception), with parts under GPL-2.0-or-later and LGPL-2.1-or-later ([details](bindings/llvm-faust/README.md#license)) | |
 | lv2 | ISC | |
 | miniaudio | Unlicense or MIT-0 | |
 | onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts, and Lucent's notice; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
