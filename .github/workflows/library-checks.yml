@@ -1,0 +1,27 @@
+# Two checks over every library. tests/exports: its public names are the ones listed, so that nothing becomes public by mistake. tests/nan: no test that a NaN would pass on
+# the official compiler. Each begins with fixtures of its own. One job on Linux is enough: the first asks for all three systems, and the second is about the tests' source.
+name: library-checks
+on:
+  push:
+    branches: [trunk, "ci/next", "ci/nan-tests"]
+    paths: ["tests/exports/**", "tests/nan/**", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**"]
+  pull_request:
+    paths: ["tests/exports/**", "tests/nan/**", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**"]
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Get every archive
+        run: jaic build.jai -interp -- libs prebuilt-only
+      - name: Each library's public names are the listed ones
+        run: jaic tests/exports/check.jai
+      - name: No test that a NaN would pass on the official compiler
+        if: ${{ !cancelled() }}
+        run: jaic tests/nan/check.jai

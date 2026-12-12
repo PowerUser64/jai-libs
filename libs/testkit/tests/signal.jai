@@ -105,7 +105,7 @@ cross_correlation_finds_the_delay :: (t: *Test) {
         expect_equal(d.samples, lag);
         expect_close(d.fractional, cast(float64) lag, .{ absolute = 0.05 }, tprint("lag %", lag));
         // Correlation over the overlap against both whole energies: a little under 1 by what was cut off.
-        expect(d.correlation > 0.95 && d.correlation <= 1 + 1.0e-12, tprint("lag %: correlation %", lag, d.correlation));
+        if !assert_that(d.correlation, greater_than(0.95)) || !assert_that(d.correlation, at_most(cast(float64) 1 + 1.0e-12)) print("lag %: correlation %\n", lag, d.correlation);
     }
 
     silent: [100] float64;

@@ -83,7 +83,7 @@ compare :: (name: string, got: Ort_Tensor, want: Proto_Tensor) {
             g, error := tensor_data(got, float32);
             w := raw_as(want, float32);
             if !expect_equal(g.count, w.count, name) return;
-            for g expect(abs(it - w[it_index]) <= 1.0e-6 + 1.0e-5 * abs(w[it_index]), tprint("%: element %: % vs %", name, it_index, it, w[it_index]));
+            for g { if !assert_that(abs(it - w[it_index]), at_most(1.0e-6 + 1.0e-5 * abs(w[it_index]))) print("%: element %: % vs %\n", name, it_index, it, w[it_index]); }
         case .FLOAT16;
             #if #exists(float16) {
                 g, error := tensor_data(got, float16);

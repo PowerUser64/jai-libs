@@ -12,9 +12,11 @@
 #import "Math";
 #import "File";
 
-// Passed to tests that take one. Only its address matters here.
+// Passed to tests that take one. testkit reads the last two.
 Test :: struct {
     name: string;
+    parent: *Test;
+    temp_dir: string;
 }
 
 // Says which module answered `#import "Extensions/Testing"`: Jacket's has no such name.
@@ -45,9 +47,43 @@ expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> b
 
 // Checks that `got` is within `tolerance` of `want`. NaN is near nothing.
 expect_near :: (got: float64, want: float64, tolerance: float64, loc := #caller_location) -> bool {
-    near := got == want || abs(got - want) <= tolerance;
+    // Each comparison is the whole condition of an `if`. As values, and inside && and ||, comparisons with a NaN are true on the official
+    // compiler (rounds 8 and 9), and this let every NaN through until round 10.
+    near := false;
+    if got == want near = true;
+    difference := got - want;
+    if difference < 0 difference = -difference;
+    if difference <= tolerance near = true;
     if !near record_failure(tprint("got %, expected % within %", got, want, tolerance), loc);
     return near;
+}
+
+// What [assert_that] wants of a value.
+Matcher :: struct {
+    kind: enum { LESS; AT_MOST; GREATER; AT_LEAST; };
+    limit: float64;
+}
+
+less_than    :: (limit: $T) -> Matcher { return .{.LESS,     number_of(limit)}; }
+at_most      :: (limit: $T) -> Matcher { return .{.AT_MOST,  number_of(limit)}; }
+greater_than :: (limit: $T) -> Matcher { return .{.GREATER,  number_of(limit)}; }
+at_least     :: (limit: $T) -> Matcher { return .{.AT_LEAST, number_of(limit)}; }
+
+// Checks a number: `assert_that(error, less_than(0.01))`. A NaN fails each of them, on every compiler, which it doesn't in
+// `expect(error < 0.01)`: on the official compiler that argument is true for a NaN. For numbers that a float64 holds.
+assert_that :: (value: $T, matcher: Matcher, loc := #caller_location) -> bool {
+    v := number_of(value);
+    limit := matcher.limit;
+    holds := false;  // as in expect_near
+    words := "";
+    if matcher.kind == {
+        case .LESS;     words = "less than";    if v < limit  holds = true;
+        case .AT_MOST;  words = "at most";      if v <= limit holds = true;
+        case .GREATER;  words = "greater than"; if v > limit  holds = true;
+        case .AT_LEAST; words = "at least";     if v >= limit holds = true;
+    }
+    if !holds record_failure(tprint("got %, expected % %", v, words, limit), loc);
+    return holds;
 }
 
 // As [expect], but a failure ends the test.
@@ -58,6 +94,30 @@ require :: (condition: bool, message := "", loc := #caller_location) {
 // As [expect_equal], but a failure ends the test.
 require_equal :: (got: $T, want: $U, loc := #caller_location) {
     if !expect_equal(got, want, "", loc) testing_finish();
+}
+
+// Records a failure.
+fail :: (t: *Test, message := "failed", loc := #caller_location) {
+    record_failure(message, loc);
+}
+
+// Checks that a pointer is null. Returns whether it is.
+expect_null :: (pointer: *$T, loc := #caller_location) -> bool {
+    if pointer record_failure("expected null, got a pointer", loc);
+    return pointer == null;
+}
+
+// Runs `body` as part of this test. Jacket's counts it as a test of its own; here it's only more checks.
+run :: (t: *Test, name: string, body: (t: *Test)) -> bool {
+    before := failures;
+    body(t);
+    return failures == before;
+}
+
+run :: (t: *Test, name: string, body: (t: *Test, data: *$T), data: *T) -> bool {
+    before := failures;
+    body(t, data);
+    return failures == before;
 }
 
 // Ends the test as skipped, or as failed if a check has already failed.
@@ -76,7 +136,7 @@ log :: (t: *Test, format: string, args: ..Any) {
 }
 
 // A folder for the test's own files, empty when the kit starts the test. The name is in permanent storage.
-temp_dir :: (t: *Test) -> string {
+temp_dir :: (t: *Test, loc := #caller_location) -> string {
     make_directory_if_it_does_not_exist(scratch);
     return scratch;
 }
@@ -160,6 +220,7 @@ values_equal :: (a: *void, a_type: *Type_Info, b: *void, b_type: *Type_Info) -> 
         case .BOOL;    return (cast(*bool) a).* == (cast(*bool) b).*;
         case .STRING;  return (cast(*string) a).* == (cast(*string) b).*;
         case .POINTER; return (cast(**void) a).* == (cast(**void) b).*;
+        case .PROCEDURE; return (cast(**void) a).* == (cast(**void) b).*;
         case .STRUCT;
             if a_info != b_info {
                 assert(false, "expect_equal can't compare two different struct types");
@@ -190,6 +251,13 @@ without_wrapping :: (info: *Type_Info) -> *Type_Info {
 
 is_number :: (info: *Type_Info) -> bool {
     return info.type == .INTEGER || info.type == .FLOAT;
+}
+
+number_of :: (value: $T) -> float64 {
+    v := value;
+    info := without_wrapping(type_info(T));
+    assert(is_number(info), "this isn't a number");
+    return read_float(*v, info);
 }
 
 read_float :: (p: *void, info: *Type_Info) -> float64 {

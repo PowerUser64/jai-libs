@@ -231,16 +231,16 @@ embeds_as_upstream :: (t: *Test) {
     for e worst = max(worst, abs(cast(float64) it - EMBEDDING[it_index]));
     // This input sits on a rounding tie (see golden.jai), so CPU variants and compilers land on either side of it. Upstream's
     // own builds differ from this value by up to 0.0023. The strict comparison is agrees_with_upstream_to_rounding, below.
-    expect(worst < 0.005, tprint("largest difference from upstream %", worst));
+    if !assert_that(worst, less_than(0.005)) print("largest difference from upstream %\n", worst);
     norm: float64;
     for e norm += cast(float64) it * it;
-    expect(abs(norm - 1) < 1.0e-5, tprint("|e|² = %", norm));
+    if !assert_that(abs(norm - 1), less_than(1.0e-5)) print("|e|² = %\n", norm);
 
     // Like texts are closer than unlike ones.
     cat2:, error = embed(*ctx, "A cat was sitting on the mat.",, temp);
     other:, error = embed(*ctx, "The stock market fell sharply on Tuesday.",, temp);
     cosine :: (a: [] float32, b: [] float32) -> float64 { s: float64; for a s += cast(float64) it * b[it_index]; return s; }
-    expect(cosine(e, cat2) > cosine(e, other), tprint("cat·cat2 %, cat·other %", cosine(e, cat2), cosine(e, other)));
+    if !assert_that(cosine(e, cat2), greater_than(cosine(e, other))) print("cat·cat2 %, cat·other %\n", cosine(e, cat2), cosine(e, other));
     // And the same text gives the same embedding.
     again:, error = embed(*ctx, EMBEDDING_TEXT,, temp);
     for again expect(it == e[it_index], "a second embedding differs");
@@ -270,7 +270,7 @@ agrees_with_upstream_to_rounding :: (t: *Test) {
         require(e.count == want.count, tprint("% values for %", e.count, text));
         worst: float64 = 0;
         for e worst = max(worst, abs(cast(float64) it - want[it_index]));
-        expect(worst < 1.0e-4, tprint("largest difference from upstream on \"%\": %", text, worst), loc = loc);
+        if !assert_that(worst, less_than(1.0e-4), loc = loc) print("largest difference from upstream on \"%\": %\n", text, worst);
     }
     check(*ctx, "Hello", EMBEDDING_HELLO);
     check(*ctx, "Be kind to others.", EMBEDDING_KIND);

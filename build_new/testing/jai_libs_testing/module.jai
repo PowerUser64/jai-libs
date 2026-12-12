@@ -10,7 +10,7 @@
 // in, so its `defer`s run; in a subtest they end the subtest only. A test that leaks memory fails, as does one that frees what isn't its own:
 // see memory.jai.
 //
-// What it doesn't do, and Jacket's `Extensions/Testing` does: cases, properties, snapshots and matchers.
+// What it doesn't do, and Jacket's `Extensions/Testing` does: cases, properties, snapshots, and matchers other than those in numbers.jai.
 
 #import "Basic";
 #import "Math";
@@ -18,6 +18,7 @@
 #import "Atomics";
 #load "memory.jai";
 #load "process.jai";
+#load "numbers.jai";
 
 // The running test or subtest.
 Test :: struct {
@@ -58,7 +59,10 @@ expect_equal :: (got: $T, want: $U, message := "", loc := #caller_location) -> b
 
 // Checks that `got` is within `tolerance` of `want`. NaN is near nothing.
 expect_near :: (got: float64, want: float64, tolerance: float64, loc := #caller_location) -> bool {
-    near := got == want || abs(got - want) <= tolerance;
+    // Each comparison is the whole condition of an `if`: see numbers.jai.
+    near := false;
+    if got == want near = true;
+    if abs(got - want) <= tolerance near = true;
     if !near record_failure(tprint("got %, expected % within %", got, want, tolerance), loc);
     return near;
 }

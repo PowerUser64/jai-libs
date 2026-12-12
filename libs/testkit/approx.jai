@@ -112,7 +112,9 @@ compare_close :: (got: [] $T, want: [] T, tolerance: Testkit_Tolerance) -> Testk
         }
 
         // A failing element always beats a passing one; among equals, the larger error wins and the first is kept.
-        better := c.worst_index < 0 || (!ok && !worst_beyond) || (ok == !worst_beyond && error > c.worst_error);
+        larger := false;
+        if error > c.worst_error larger = true;
+        better := c.worst_index < 0 || (!ok && !worst_beyond) || (ok == !worst_beyond && larger);
 
         if better {
             c.worst_index = i;

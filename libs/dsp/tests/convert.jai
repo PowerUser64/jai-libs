@@ -141,8 +141,8 @@ convert_tpdf_dither :: (t: *Test) {
         mean := sum / N;
         variance := sum2 / N - mean * mean;
         expect(within_one, tprint("at % a sample moved more than a step from rounding", offset));
-        expect(abs(mean) < 5 * 0.5 / sqrt(cast(float64) N), tprint("at % the mean error is %", offset, mean));
-        expect(abs(variance - 0.25) < 5 * 0.25 / sqrt(cast(float64) N), tprint("at % the error's variance is %", offset, variance));
+        if !assert_that(abs(mean), less_than(5 * 0.5 / sqrt(cast(float64) N))) print("at % the mean error is %\n", offset, mean);
+        if !assert_that(abs(variance - 0.25), less_than(5 * 0.25 / sqrt(cast(float64) N))) print("at % the error's variance is %\n", offset, variance);
     }
     // 24 bits too, and the same seed gives the same samples.
     a, b: [64] s32;
@@ -163,6 +163,6 @@ convert_tpdf_dither :: (t: *Test) {
         low = min(low, v);
         high = max(high, v);
     }
-    expect(low > -1 && high < 1);
-    expect(abs(sum / N) < 0.005 && abs(sum2 / N - 1.0 / 6) < 0.005, tprint("dither mean %, variance %", sum / N, sum2 / N));
+    assert_that(low, greater_than(-1)); assert_that(high, less_than(1));
+    if !assert_that(abs(sum / N), less_than(0.005)) || !assert_that(abs(sum2 / N - 1.0 / 6), less_than(0.005)) print("dither mean %, variance %\n", sum / N, sum2 / N);
 } @test

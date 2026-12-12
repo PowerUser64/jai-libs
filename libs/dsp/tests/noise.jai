@@ -57,9 +57,9 @@ noise_white_statistics :: (t: *Test) {
     }
     mean := sum / N;
     variance := sum2 / N - mean * mean;
-    expect(abs(mean) < 5 * sqrt(1.0 / 3 / N), tprint("mean %", mean));
-    expect(abs(variance - 1.0 / 3) < 5 * sqrt(4.0 / 45 / N), tprint("variance %", variance));
-    expect(low >= -1 && high < 1 && low < -0.9999 && high > 0.9999, tprint("range % to %", low, high));
+    if !assert_that(abs(mean), less_than(5 * sqrt(1.0 / 3 / N))) print("mean %\n", mean);
+    if !assert_that(abs(variance - 1.0 / 3), less_than(5 * sqrt(4.0 / 45 / N))) print("variance %\n", variance);
+    if !assert_that(low, at_least(-1)) || !assert_that(high, less_than(1)) || !assert_that(low, less_than(-0.9999)) || !assert_that(high, greater_than(0.9999)) print("range % to %\n", low, high);
 } @test
 
 // The power spectra, averaged over 100 Hann-windowed DFTs of 2048 samples at 48 kHz, fall 3.01 dB an octave for pink
@@ -79,11 +79,11 @@ noise_pink_falls_3_db_an_octave :: (t: *Test) {
     pink_slope, pink_off := octave_slope_db(averaged_power(pink, SIZE, SEGMENTS, SIZE / 4), first = 4, octaves = 7);
     white_slope, white_off := octave_slope_db(averaged_power(white, SIZE, SEGMENTS, SIZE / 4), first = 4, octaves = 7);
     print("    pink % dB an octave, bands within % dB of the line; white % dB an octave, within % dB\n", formatFloat(pink_slope, trailing_width = 2), formatFloat(pink_off, trailing_width = 2), formatFloat(white_slope, trailing_width = 2), formatFloat(white_off, trailing_width = 2));
-    expect(abs(pink_slope - -3.0103) < 0.5, tprint("pink falls % dB an octave", pink_slope));
-    expect(abs(white_slope) < 0.5, tprint("white falls % dB an octave", white_slope));
+    if !assert_that(abs(pink_slope - -3.0103), less_than(0.5)) print("pink falls % dB an octave\n", pink_slope);
+    if !assert_that(abs(white_slope), less_than(0.5)) print("white falls % dB an octave\n", white_slope);
     // Each octave on the line, as well as the slope: Kellett's filter is within 0.05 dB, and this measurement's own
     // scatter about 0.15 dB. Changing one of the filter's poles, 0.969 to 0.9, puts a band 0.76 dB off.
-    expect(pink_off < 0.3 && white_off < 0.3, tprint("a band is % dB (pink) or % dB (white) off the line", pink_off, white_off));
+    if !assert_that(pink_off, less_than(0.3)) || !assert_that(white_off, less_than(0.3)) print("a band is % dB (pink) or % dB (white) off the line\n", pink_off, white_off);
     // Its level: within ±1.5, with an RMS between 0.1 and 0.3.
     sum2: float64;
     peak: float64;
@@ -93,7 +93,7 @@ noise_pink_falls_3_db_an_octave :: (t: *Test) {
     }
     rms := sqrt(sum2 / pink.count);
     print("    pink RMS %, peak %\n", rms, peak);
-    expect(rms > 0.1 && rms < 0.3 && peak < 1.5, tprint("pink RMS %, peak %", rms, peak));
+    if !assert_that(rms, greater_than(0.1)) || !assert_that(rms, less_than(0.3)) || !assert_that(peak, less_than(1.5)) print("pink RMS %, peak %\n", rms, peak);
 } @test
 
 // Kellett's filter is linear, so pink noise is its white noise convolved with the filter's impulse response, which his
@@ -131,6 +131,6 @@ noise_pink_is_kelletts_impulse_response :: (t: *Test) {
             for k: 0..n want += h[k] * white[n - k];
             worst = max(worst, abs(pink[n] - want));
         }
-        expect(worst < 1.0e-12, tprint("seed %: pink differs from the response by up to %", seed, worst));
+        if !assert_that(worst, less_than(1.0e-12)) print("seed %: pink differs from the response by up to %\n", seed, worst);
     }
 } @test

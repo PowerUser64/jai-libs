@@ -783,6 +783,7 @@ Repo use (`#import` lines): `Basic` 494, `Math` 217, `String` 174, `File` 138, `
 - **Official, verified (official compiler probe report round 9, 2026-12-12, linux-x64; probes `nan_condition_*`):** as the whole condition of `if`, `while` or `ifx`, `x > 1` and the others are false with a NaN, as they should be. On either side of `&&` and `||`, and under `!`, they're **true**:
   `if !(x > 0)` isn't taken for a NaN.
 - **Instead, to refuse a NaN:** `if !(x == x && x > 0)`. A test that says `expect(a < b)` hands over a value, so a NaN passes it too.
+  Write `assert_that(a, less_than(b))`, or `at_most`, `greater_than`, `at_least`. `tests/nan` finds tests that don't, in CI.
 
 ### 50. A struct member with the name of the argument in its type: AVOID
 

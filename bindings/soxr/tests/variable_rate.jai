@@ -36,12 +36,12 @@ a_fixed_ratio_changes_the_pitch :: (t: *Test) {
         expect_equal(process(*r, input, *out), "");
         expect_equal(flush(*r, *out), "");
         frames := input.count / ratio;
-        expect(abs(out.count - frames) < 0.01 * frames + 200, tprint("ratio %: % frames, expected about %", ratio, out.count, frames));
+        if !assert_that(abs(out.count - frames), less_than(0.01 * frames + 200)) print("ratio %: % frames, expected about %\n", ratio, out.count, frames);
         middle := out.count / 2;
         frequency := frequency_between(out, middle - out.count / 4, middle + out.count / 4);
-        expect(abs(frequency - 1000 * ratio) < 0.001 * 1000 * ratio, tprint("ratio %: % Hz, expected %", ratio, frequency, 1000 * ratio));
+        if !assert_that(abs(frequency - 1000 * ratio), less_than(0.001 * 1000 * ratio)) print("ratio %: % Hz, expected %\n", ratio, frequency, 1000 * ratio);
         peak := peak_between(out, middle - out.count / 4, middle + out.count / 4);
-        expect(abs(peak - 0.5) < 0.005, tprint("ratio %: peak %, expected 0.5", ratio, peak));
+        if !assert_that(abs(peak - 0.5), less_than(0.005)) print("ratio %: peak %, expected 0.5\n", ratio, peak);
     }
 } @test
 
@@ -74,10 +74,10 @@ a_glide_moves_smoothly :: (t: *Test) {
     early := frequency_between(out, start + 1000, start + 3000);
     late := frequency_between(out, start + 21000, start + 23000);
     after := frequency_between(out, start + 26000, start + 40000);
-    expect(abs(before - 1000) < 1, tprint("before the glide: % Hz", before));
-    expect(early > 1000 && early < 1250, tprint("early in the glide: % Hz", early));
-    expect(late > 1750 && late < 2000, tprint("late in the glide: % Hz", late));
-    expect(abs(after - 2000) < 2, tprint("after the glide: % Hz", after));
+    if !assert_that(abs(before - 1000), less_than(1)) print("before the glide: % Hz\n", before);
+    if !assert_that(early, greater_than(1000)) || !assert_that(early, less_than(1250)) print("early in the glide: % Hz\n", early);
+    if !assert_that(late, greater_than(1750)) || !assert_that(late, less_than(2000)) print("late in the glide: % Hz\n", late);
+    if !assert_that(abs(after - 2000), less_than(2)) print("after the glide: % Hz\n", after);
 } @test
 
 ratio_limits :: (t: *Test) {

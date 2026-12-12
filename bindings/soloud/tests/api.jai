@@ -695,7 +695,7 @@ plain_ints_pass_straight_through :: (t: *Test) {
     wav, wav_error := wav_from_samples(samples, rate, channels);
     defer close(*wav);
     expect(wav_error.kind == .NONE);
-    expect(abs(length(wav) - 0.1) < 0.0001);
+    assert_that(abs(length(wav) - 0.1), less_than(0.0001));
 
     slot := 0;
     echo := make_echo_filter(0.01);

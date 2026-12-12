@@ -208,7 +208,7 @@ mover_collides_and_solves_planes :: (t: *Test) {
     expect_near(delta.x, -0.3 + SLOP, 0.0001);
     expect_near(delta.y, 0.1 - SLOP, 0.0001);
     expect(iterations >= 1 && iterations < 20);
-    for planes expect(it.push > 0, "each plane pushed");
+    for planes { if !assert_that(it.push, greater_than(0)) print("each plane pushed\n"); }
 
     // A velocity into both is clipped to nothing along either normal.
     v := clip_vector(.{ 3, -2 }, planes);

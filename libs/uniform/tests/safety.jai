@@ -96,7 +96,7 @@ quick_to_compile :: (t: *Test) {
         re, error := compile_regex(repeated(it, 100_000 / it.count));
         close(*re);
         seconds := seconds_since_init() - start;
-        expect(seconds < 10, tprint("% repeated took % s", it, seconds)); // under 1 s, not optimized
+        if !assert_that(seconds, less_than(10)) print("% repeated took % s\n", it, seconds); // under 1 s, not optimized
     }
 } @test
 
@@ -130,7 +130,7 @@ linear_time :: (t: *Test) {
         expect(!matches(*re, text), it);
         close(*re);
         seconds := seconds_since_init() - start;
-        expect(seconds < 20, tprint("% took % s", it, seconds)); // about 0.1 to 1 s
+        if !assert_that(seconds, less_than(20)) print("% took % s\n", it, seconds); // about 0.1 to 1 s
     }
 } @test
 

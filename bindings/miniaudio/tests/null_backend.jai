@@ -157,11 +157,11 @@ playback_delivers_frames_at_the_rate_asked :: (t: *Test) {
     require(points.count > 1, "the device made no calls");
     expect(points.count < trace.points.count, "more calls than a device at this rate can make in 10 s");
     elapsed := points[points.count - 1].at_s - points[0].at_s;
-    expect(elapsed > 0.8, tprint("the calls spanned only % s of the 1 s", elapsed));
+    if !assert_that(elapsed, greater_than(0.8)) print("the calls spanned only % s of the 1 s\n", elapsed);
     ahead, behind := rate_distances(points, 44100, started_s, judged_s, 441);
     log(t, "% calls over % s: at most % frames ahead of the clock, and within % of it in the last quarter", points.count, elapsed, ahead, behind);
-    expect(ahead <= TOLERANCE, tprint("% frames ahead of the clock: too fast", ahead));
-    expect(behind <= TOLERANCE, tprint("still % frames behind the clock after % s: too slow", behind, elapsed));
+    if !assert_that(ahead, at_most(TOLERANCE)) print("% frames ahead of the clock: too fast\n", ahead);
+    if !assert_that(behind, at_most(TOLERANCE)) print("still % frames behind the clock after % s: too slow\n", behind, elapsed);
 } @test
 
 // The judgement alone, on runs of known shape, so what it catches doesn't depend on this machine's timing. A run of
@@ -191,42 +191,42 @@ rate_judgement_tells_a_stall_from_a_wrong_rate :: (t: *Test) {
 
     made_up_run(*points, 1, 1);
     ahead, behind := rate_distances(points, 44100, 0, 1, 441);
-    expect(ahead <= TOLERANCE && behind <= TOLERANCE, "a right device, undisturbed");
+    if !assert_that(ahead, at_most(TOLERANCE)) || !assert_that(behind, at_most(TOLERANCE)) print("a right device, undisturbed\n");
 
     // A stall in the middle, then the catching up: the frames are short only for a moment.
     made_up_run(*points, 1, 1, stall_at = 0.5, stall_for = 0.2);
     ahead, behind = rate_distances(points, 44100, 0, 1, 441);
-    expect(ahead <= TOLERANCE && behind <= TOLERANCE, "a right device, stalled mid-run");
+    if !assert_that(ahead, at_most(TOLERANCE)) || !assert_that(behind, at_most(TOLERANCE)) print("a right device, stalled mid-run\n");
 
     // Stopped in the burst after a stall: behind at that moment, so the test goes on rather than judging here.
     made_up_run(*points, 1.3, 1, stall_at = 0.85, stall_for = 0.45, stop_in_burst = true);
     _, behind = rate_distances(points, 44100, 0, 1.3, 441);
-    expect(behind > TOLERANCE, "stopped mid-burst, the last quarter never got back to the clock");
+    if !assert_that(behind, greater_than(TOLERANCE)) print("stopped mid-burst, the last quarter never got back to the clock\n");
     // Looked at just after a stall, before the device has run at all: its calls from before the stall don't count.
     made_up_run(*points, 0.85, 1);
     _, behind = rate_distances(points, 44100, 0, 1.3, 441);
-    expect(behind > TOLERANCE, "no calls since the stall");
+    if !assert_that(behind, greater_than(TOLERANCE)) print("no calls since the stall\n");
     // The same device run on past the stall gets back to the clock.
     made_up_run(*points, 2, 1, stall_at = 0.85, stall_for = 0.45);
     _, behind = rate_distances(points, 44100, 0, 2, 441);
-    expect(behind <= TOLERANCE, "a right device, run past its stall");
+    if !assert_that(behind, at_most(TOLERANCE)) print("a right device, run past its stall\n");
 
     // The wrong rate fails, and neither more time nor a stall rescues it.
     for speed: float64.[0.5, 0.9, 0.95] for seconds: float64.[1, 2, 10] {
         made_up_run(*points, seconds, speed);
         _, behind = rate_distances(points, 44100, 0, seconds, 441);
-        expect(behind > TOLERANCE, tprint("% times the rate over % s", speed, seconds));
+        if !assert_that(behind, greater_than(TOLERANCE)) print("% times the rate over % s\n", speed, seconds);
         made_up_run(*points, seconds, speed, stall_at = 0.5 * seconds, stall_for = 0.1);
         _, behind = rate_distances(points, 44100, 0, seconds, 441);
-        expect(behind > TOLERANCE, tprint("% times the rate over % s, stalled", speed, seconds));
+        if !assert_that(behind, greater_than(TOLERANCE)) print("% times the rate over % s, stalled\n", speed, seconds);
     }
     for speed: float64.[1.05, 1.1, 2] for seconds: float64.[1, 2, 10] {
         made_up_run(*points, seconds, speed);
         ahead, _ = rate_distances(points, 44100, 0, seconds, 441);
-        expect(ahead > TOLERANCE, tprint("% times the rate over % s", speed, seconds));
+        if !assert_that(ahead, greater_than(TOLERANCE)) print("% times the rate over % s\n", speed, seconds);
         made_up_run(*points, seconds, speed, stall_at = 0.5 * seconds, stall_for = 0.1);
         ahead, _ = rate_distances(points, 44100, 0, seconds, 441);
-        expect(ahead > TOLERANCE, tprint("% times the rate over % s, stalled", speed, seconds));
+        if !assert_that(ahead, greater_than(TOLERANCE)) print("% times the rate over % s, stalled\n", speed, seconds);
     }
 } @test
 
