@@ -584,6 +584,16 @@ def locks():
     stays("a lock from another machine", f"{GONE}\nsome other machine\n", "some other machine", "delete the folder")
     locked(f"{GONE}\n")
     passes("a lock whose process is gone", libs(), "taking it over")
+    # A run that was killed as it let go of the lock, or took one over: the lock has its other name, with or without what was in it.
+    for what in ("pid", None):
+        aside = lock.with_name(f"{lock.name}.stale-{GONE}")
+        aside.mkdir()
+        if what: (aside / what).write_text(f"{GONE}\n")
+        alive = lock.with_name(f"{lock.name}.stale-{os.getpid()}")
+        alive.mkdir()
+        passes("what a run left that was killed as it let go of the lock", libs())
+        check(not aside.exists() and alive.exists() and not lock.exists() and snapshot(lib) == good, "it's gone, and one of a process that's running isn't")
+        alive.rmdir()
     check(nothing_left() and snapshot(lib) == good, "it's gone, and nothing else is")
 
     # Who this machine is, from a lock that a real run holds.
@@ -868,6 +878,13 @@ should_and_does :: () { expect(false, "the word"); } @test @should_fail("word")
 should_and_crashes :: () { p: *int; p.* = 1; } @test @should_fail
 should_and_says_another :: () { expect(false, "something"); } @test @should_fail("word")
 should_and_does_not :: () { expect(true); } @test @should_fail("word")
+should_and_only_prints_it :: () { print("word\\ncheck failed at x.jai:1:1: word\\n@@test 1 check failed at x.jai:1:1: word\\n"); expect(false, "something"); } @test @should_fail("word")
+should_and_says_it_second :: () { expect(false, "something"); expect(false, "the word"); } @test @should_fail("word")
+should_and_is_in_a_file_called_that :: () { expect(false, "something"); } @test @should_fail("outcomes.jai")
+should_and_says_it_to_standard_error :: () { print("the word", to_standard_error = true); expect(false, "something"); } @test @should_fail("word")
+should_for_the_compiler :: () { expect(false, "the word"); } @test @should_fail("word") @compile_time
+should_for_the_compiler_and_says_another :: () { expect(false, "something"); } @test @should_fail("word") @compile_time
+should_and_skips :: (t: *Test) { skip(t, "not here"); } @test @should_fail
 has_a_strange_note :: () { } @test @surely_unknown
 has_a_bad_timeout :: () { } @test @timeout(soon)
 told_by_the_compiler :: (t: *Test) { expect(at_compile_time()); expect_equal(t.name, "told_by_the_compiler"); } @test @compile_time
@@ -950,12 +967,13 @@ leaves_something_running :: (t: *Test) {
 
 PASSED = ("passes takes_a_test is_quick_enough should_and_does should_and_crashes subtests cleans_up_in_order has_its_own_new_folder has_its_own_new_folder_too "
           "told_by_the_compiler not_by_the_compiler keeps_nothing leaves_anothers_alone has_one_of_its_own frees_in_a_cleanup subtests_keep_nothing threads_share_it keeps_track_of_thousands "
-          "near the_same leaves_something_running").split()
-SKIPPED = {"skips": "on purpose", "told_by_the_compiler_to_skip": "there", "frees_in_a_defer_after_a_skip": "with memory"}
+          "near the_same leaves_something_running should_and_says_it_second should_and_says_it_to_standard_error should_for_the_compiler").split()
+SKIPPED = {"skips": "on purpose", "should_and_skips": "not here", "told_by_the_compiler_to_skip": "there", "frees_in_a_defer_after_a_skip": "with memory"}
 FAILED = {
     "fails": "one: got 1, expected 2 (the first of 2 failed checks)", "fails_by_name": "said so", "requires": "stops here", "fails_then_skips": "first",
     "crashes": "ended", "asserts": "ended", "ends_with_0": "without a result", "ends_with_3": "exit code 3 without a result",
     "says_it_passed": "without a result", "hangs": "timed out after 2 s", "should_and_says_another": 'without saying "word"',
+    "should_and_only_prints_it": 'without saying "word"', "should_and_is_in_a_file_called_that": 'without saying "outcomes.jai"', "should_for_the_compiler_and_says_another": 'without saying "word"',
     "should_and_does_not": "should fail, and didn't", "has_a_strange_note": "@surely_unknown", "has_a_bad_timeout": "@timeout(soon)",
     "a_subtest_fails": "inside", "a_subtest_skips": "on purpose", "told_by_the_compiler_to_fail": "there: got 1, expected 2",
     "leaks_once": "outcomes.jai:%d: leaked 123 bytes in 1 allocations made here, in leaks_once", "leaks_an_array": "leaked", "leaks_many": "leaked 12000 bytes in 1500 allocations",
@@ -986,9 +1004,9 @@ def results_of(ran):
         if m: found[m[2]] = (m[1], m[3] or "")
     return found
 
-PROGRAMS_PASSED = ["with_output", "with_code", "either_output", "below/deeper", "told_to_wait"]
+PROGRAMS_PASSED = ["with_output", "with_code", "either_output", "below/deeper", "below/and/deeper", "told_to_wait"]
 PROGRAMS_FAILED = {"wrong_output": 'its stdout isn\'t as expected, first at line 2: "b", not "c"', "wrong_error": "its stderr isn't as expected", "wrong_code": "ended with exit code 3, not 0",
-                   "slow": "timed out after 1 s", "strange": "doesn't know only(.LINUX)", "no_program": "it doesn't compile"}
+                   "no_last_line_end": "its stdout isn't as expected", "one_line_end_too_many": "its stdout isn't as expected", "slow": "timed out after 1 s", "strange": "doesn't know only(.LINUX)", "no_program": "it doesn't compile"}
 
 def programs(folder):
     """Tests that are whole programs."""
@@ -999,6 +1017,9 @@ def programs(folder):
     program("with_code", 'print("x"); print("e", to_standard_error = true); exit(7);', exit="7\n", stdout="x", stderr="e")
     program("either_output", 'print("second");', stdout="first", stdout_2="second")
     program("below/deeper", 'print("x");', stdout="x")
+    program("below/and/deeper", 'print("x");', stdout="x")
+    program("no_last_line_end", 'print("a\\nb");', stdout="a\nb\n")
+    program("one_line_end_too_many", 'print("a\\nb\\n");', stdout="a\nb")
     program("told_to_wait", 'sleep_milliseconds(1200); print("x");', first="// test: timeout(20)\n", stdout="x")
     program("below/loaded_by_others", "nonsense;")
     program("wrong_output", 'print("a\\nb\\n");', stdout="a\nc\n")
@@ -1028,6 +1049,11 @@ def against_jacket(folder, found):
     ours = {n: kind for n, (kind, _) in found.items() if n not in NOT_COMPARED}
     theirs = {n: kind for n, kind in theirs.items() if n not in NOT_COMPARED}
     check(len(theirs) > 40 and ours == theirs, f"`jacket test` gives all {len(theirs)} of these tests the same verdict", {n: (theirs.get(n), ours.get(n)) for n in ours.keys() | theirs.keys() if ours.get(n) != theirs.get(n)} or p.stderr.decode(errors="replace"))
+
+def is_running(process):
+    if WINDOWS: return f'"{process}"' in subprocess.run(["tasklist", "/FI", f"PID eq {process}", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
+    try: return Path(f"/proc/{process}/stat").read_text().rpartition(")")[2].split()[0] not in "ZX"
+    except OSError: return False
 
 def tests():
     name = "outcomes"
@@ -1086,6 +1112,11 @@ def tests():
     write(folder / "tests" / "more" / "deeper.jai", 'in_one_that_it_loads :: () { expect(false); } @test\n')
     ran = build("test", name)
     check(ran.code != 0 and all(f"FAIL test outcomes.{n}:" in ran.results for n in ("in_a_loaded_file", "in_one_that_it_loads")) and "1 passed, 2 failed" in ran.results, "tests in files that a test file loads are run too", ran.results)
+    write(scratch / "elsewhere" / "loaded.jai", "in_a_file_elsewhere :: () { p: *int; p.* = 1; } @test\n")
+    write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\n#load "../../../../elsewhere/loaded.jai";\na :: () { expect(true); } @test\n')
+    ran = build("test", name)
+    passes("a loaded file outside the repository has no tests of the library's", ran)
+    check("in_a_file_elsewhere" not in ran.results and "1 passed, 0 failed" in ran.results, "only the library's own test ran", ran.results)
     shutil.rmtree(folder / "tests" / "more")
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\na :: () { expect(true); } @test\n')
     write(folder / "jai-libs.toml", 'version = "1"\narchive = "outcomes"\n')
@@ -1097,6 +1128,21 @@ def tests():
     shutil.rmtree(repo / "libs" / "base")
     write(folder / "tests" / "outcomes.jai", 'not_a_test :: () {}\n')
     refuses("no tests at all", build("test", name), "no tests were found")
+
+    if HOST.startswith(("linux", "windows")):
+        in_this = scratch / "the spinning test"
+        write(folder / "tests" / "outcomes.jai", '#import "Basic"; #import "File"; #import "jai_libs_testing";\n' + ("GetCurrentProcessId :: () -> u32 #foreign k; k :: #system_library \"kernel32\";" if WINDOWS else "getpid :: () -> s32 #foreign c; c :: #system_library \"libc\";")
+              + f'\nspins :: () {{ write_entire_file("{in_this.as_posix()}", tprint("%", {"GetCurrentProcessId" if WINDOWS else "getpid"}())); while true {{}} }} @test @timeout(60)\n')
+        p = subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "test", name], env=environment(), cwd=scratch, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own_group())
+        waited = time.time()
+        while not (in_this.exists() and in_this.read_text()) and time.time() - waited < 60: time.sleep(0.05)
+        spinning = int(in_this.read_text()) if in_this.exists() else 0
+        check(spinning > 0 and is_running(spinning), "a test that spins is running")
+        # The build and its group, as a closed terminal does. The test has a group of its own.
+        kill(p)
+        waited = time.time()
+        while is_running(spinning) and time.time() - waited < 5: time.sleep(0.05)
+        check(not is_running(spinning), "and ends with the build when that's killed")
 
     # Compile-time code that ends the compiler. With exit code 0, only the results file can say that it didn't get to the end.
     write(folder / "tests" / "outcomes.jai", '#import "Basic"; #import "jai_libs_testing";\npasses :: () { expect(true); } @test\n')
@@ -1149,6 +1195,46 @@ def rejections():
     refuses("a part that isn't one", build("rejections", name, "3/2"), "isn't a part")
     refuses("a part with nothing in it", run("3/3")[0], "part 3 of 3 is empty")
 
+    # The text has to be in the error's own message.
+    for what, body in (
+        ("in the source line that's shown", 'main :: () { x: int = "the first reason"; }\n'),
+        ("in a comment that's shown",       "main :: () { nonsense; }   // the first reason\n"),
+        ("printed by compile-time code",    '#import "Basic";\n#run print("the first reason\\n");\nmain :: () { nonsense; }\n'),
+        ("in a warning",                    '#import "Compiler";\n#run compiler_report("the first reason", mode = .WARNING);\nmain :: () { nonsense; }\n'),
+    ):
+        write(bad / "one.jai", '// test: compile_fail("the first reason")\n' + body)
+        ran, results = run()
+        wrong(f"the text is only {what}", results, 'should say "the first reason"')
+    write(bad / "one.jai", '// test: compile_fail("one.jai")\nmain :: () { nonsense; }\n')
+    ran, results = run()
+    wrong("the text is only in the file's name", results, 'should say "one.jai"')
+    write(bad / "one.jai", '// test: compile_fail("note")\nf :: (x: int) {}\nmain :: () { f("a"); }\n')
+    ran, results = run()
+    check("note: " in ran.out, "an error with a note", ran.out)
+    wrong("the text is only what the compiler calls it", results, 'should say "note"')
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\n#import "Compiler";\n#run compiler_report("It goes on:\\nthe first reason");\nmain :: () { nonsense; }\n')
+    ran, results = run()
+    right("the text is in the message's second line", results, 2)
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\n' 'f :: (x: int) {}\nf :: (x: $T) #modify { return false, "the first reason"; } {}\nmain :: () { f("a"); }\n')
+    ran, results = run()
+    right("the text is in a note that belongs to the error", results, 2)
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\nmain :: () { #insert "/* the first reason */ nonsense;"; }\n')
+    ran, results = run()
+    right("the text is in the inserted line that's shown", results, 2)
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\n#import "Compiler";\n#run compiler_report("It goes on:\\nthe first reason");\nmain :: () { nonsense; }\n')
+    ran, results = run()
+    # A text that is a whole line of the compiler's: its place counts.
+    at_line = re.search(r"one\.jai:\d+:\d+: error\[[\w-]+\]: ", log.read_text())[0] + "It goes on"
+    for text, fine in ((at_line, True), (at_line.replace("one.jai:", "one.jai:1"), False), (at_line.replace("one.jai", "ne.jai"), False), (at_line.replace("error[", "error[x"), False), (at_line.replace("It goes on", "It stops"), False), (at_line.replace(": It goes on", ""), True)):
+        write(bad / "one.jai", f'// test: compile_fail("{text}")\n#import "Compiler";\n#run compiler_report("It goes on:\\nthe first reason");\nmain :: () {{ nonsense; }}\n')
+        ran, results = run()
+        if fine: right(f"a text with a place: {text}", results, 2)
+        else:    wrong(f"a text with a place: {text}", results, "should say")
+    write(bad / "one.jai", '// test: compile_fail("the first reason")\n' + reports.format("the first reason"))
+    ran, results = run()
+    right("as it was at first", results, 2)
+    whole = log.read_text()
+
     # What was printed, spoilt in each way that it could be.
     log.write_text(whole, newline="\n")
     spoilt = scratch / "spoilt.log"
@@ -1162,6 +1248,15 @@ def rejections():
     wrong("another reason", results, 'should say "the first reason"', spoil(swapped))
     moved = whole.replace("the first reason", "another reason").replace("@@rejection begins libs/refuses/tests/compile_fail/two.jai\n", "@@rejection begins libs/refuses/tests/compile_fail/two.jai\nthe first reason\n")
     wrong("the right reason, said of another program", results, 'should say "the first reason"', spoil(moved))
+    one = whole[whole.index("@@rejection begins libs/refuses/tests/compile_fail/one.jai"):]; one = one[:one.index("\n", one.index("@@rejection ends")) + 1]
+    wrong("a program that's there twice", results, "in the output twice", spoil(whole.replace(one, one + one)))
+    # As the official compiler writes them.
+    def official(one_says): return spoil("".join(f"@@rejection begins libs/refuses/tests/compile_fail/{n}.jai\n{text}@@rejection ends libs/refuses/tests/compile_fail/{n}.jai\n" for n, text in
+        (("one", one_says), ("two", "\n/home/me/a b/two.jai:2,13: Error: unknown identifier `nonsense`\n\n    main :: () { nonsense; }\n"))))
+    right("errors as the official compiler writes them", results, 2, official("/home/me/one.jai:2,6: Error: the first reason\n\n    #run bad();\n"))
+    right("with its own kind of note", results, 2, official("/home/me/one.jai:2,6: Error: another\n\n    f(1);\n\n/home/me/one.jai:3,6: Info: the first reason\n"))
+    for text in ("/home/me/one.jai:2,6: Warning: the first reason\n", "/home/me/one.jai:2,6: Error: another\n\n    the first reason\n", "/home/the first reason/one.jai:2,6: Error: another\n", "/home/me/one.jai:2,6: Warning: another\n/home/me/one.jai:3,6: Info: the first reason\n/home/me/one.jai:4,6: Error: another\n"):
+        wrong(f"not in the error: {text!r}", results, 'should say "the first reason"', official(text))
     right("colors in what the compiler says", results, 2, spoil(whole.replace("the first reason", "the \x1b[31mfirst\x1b[0m reason")))
     unfinished = scratch / "unfinished.txt"
     unfinished.write_text(results.read_text().replace("DONE rejections", "UNFINISHED rejections"))

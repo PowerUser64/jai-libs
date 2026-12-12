@@ -8,7 +8,7 @@
 //     @serial       nothing else runs at the same time: true of every test here, as they run one after another
 //     @slow         it takes long: only a remark here
 //     @native_only  it isn't for an interpreter: only a remark here, where every test is compiled
-//     @should_fail("text")   it must fail, with that text in what it prints. Without text, any failure will do
+//     @should_fail("text")   it must fail, with that text in a failure's message or on standard error, where a crash says why. Without text, any failure will do
 //     @compile_time the compiler runs it, while it compiles the tests, and the program reports what it said
 //
 // Any other note is a failure, so that nothing is ignored by mistake. A test that leaks memory fails too.
@@ -191,9 +191,9 @@ run_test :: (l: Library, folder: string, what: string, program: string, t: Found
     else if !outcome.count                   why = "its program ended early, with exit code 0 and without a result";
 
     if must_fail && !timed_out && result.type != .FAILED_TO_LAUNCH && why.count && (outcome == "fail" || !exited_well) {
-        if !expected_text.count || holds(output, expected_text) || holds(error, expected_text) { pass(what); return; }
+        if !expected_text.count || holds(error, expected_text) || failure_says(output, mark, expected_text) { pass(what); return; }
         why = tprint("it failed, as it should, but without saying \"%\": %", expected_text, why);
-    } else if must_fail && !why.count why = "it should fail, and didn't";
+    } else if must_fail && !why.count && outcome != "skip" why = "it should fail, and didn't";
 
     if !why.count {
         if outcome == "skip" skip(what, text);
@@ -210,11 +210,22 @@ exit_code_text :: (code: s32) -> string {
     return tprint("0x%", formatInt(cast,no_check(u32) code, base = 16));
 }
 
+// Whether one of the test's failures has `text` in its message. What the test prints itself has no mark, so it doesn't count.
+failure_says :: (output: string, mark: string, text: string) -> bool {
+    start := tprint("@@test % check failed at ", mark);
+    for lines_of(output) if begins(it, start) {
+        place_and_message := from(it, start.count);
+        colon := find(place_and_message, ": ");    // after the file's name, line and column
+        if colon >= 0 && holds(from(place_and_message, colon + 2), text) return true;
+    }
+    return false;
+}
+
 // The last result line with this run's mark: "pass", "skip" or "fail", and what comes after it.
 read_outcome :: (output: string, mark: string) -> outcome: string, text: string {
     start := tprint("@@test % ", mark);
     found := "";
-    for lines_of(output) if begins(it, start) found = trimmed(from(it, start.count));
+    for lines_of(output) if begins(it, start) && !begins(it, tprint("%check failed at", start)) found = trimmed(from(it, start.count));
     space := find_byte(found, #char " ");
     if space < 0 return found, "";
     outcome := cut(found, 0, space);

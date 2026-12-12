@@ -198,7 +198,19 @@ testing_replay :: (text: string) {
     while line_end < text.count && text[line_end] != #char "\n" line_end += 1;
     result := text;
     result.count = line_end;
-    print("%1\n%2%3\n", text, mark, ifx result.count then result else "fail 1 the compiler ran it, and gave no result");
+    // The failures get their mark here, as it isn't known when the compiler runs the test.
+    rest := text;
+    while rest.count {
+        end := 0;
+        while end < rest.count && rest[end] != #char "\n" end += 1;
+        line := string.{end, rest.data};
+        is_failure := line.count > FAILED_AT.count && string.{FAILED_AT.count, line.data} == FAILED_AT;
+        print("%1%2\n", ifx is_failure then mark else "", line);
+        skipped := ifx end < rest.count then end + 1 else end;
+        rest.data += skipped;
+        rest.count -= skipped;
+    }
+    print("%1%2\n", mark, ifx result.count then result else "fail 1 the compiler ran it, and gave no result");
     passed := result == "pass" || (result.count >= 5 && string.{5, result.data} == "skip ");
     if !passed exit(1);
     exit(0);
@@ -218,6 +230,7 @@ mark_skipped :: (t: *Test, reason: string) {
 #scope_file
 
 mark := "@@test unmarked ";
+FAILED_AT :: "check failed at";   // after the mark, on a line for each failure: tests.jai looks there for the text of a @should_fail
 top: Test;
 failures: int;
 first_failure: string;
@@ -282,7 +295,7 @@ record_failure :: (message: string, loc: Source_Code_Location) {
     file.count -= i;
     text := tprint("%:%: %", file, loc.line_number, one_line(message));
     if failures == 1 first_failure = copy_string(text,, own_allocator);
-    say(tprint("check failed at %", text));
+    say(tprint("%1%2 %3", ifx reported then "" else mark, FAILED_AT, text));
 }
 
 #scope_file

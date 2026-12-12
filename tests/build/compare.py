@@ -3,6 +3,7 @@
     python3 -I tests/build/compare.py <library>...
 
 For each library: `libs` (which downloads), `imports`, `examples` and `test`, each in a run of its own that must exit with 0 and end its results file with a DONE line.
+A binding with a generator also does `generate <library> check`.
 `rejections` follows for a library with programs that must not compile, in parts, each part's reasons checked by check_rejections.
 Then `jacket test`, as the old build runs it. Every @test procedure and every such program must be in both, with the same result, but for those the new
 build says it can't run yet (LATER). Only examples in doc comments aren't compared. It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
@@ -24,12 +25,12 @@ for name in ("jaic", "jacket"):
         (shims / name).write_text(f'#!/bin/sh\necho {name} >> "{started}"\nexit 99\n')
         (shims / name).chmod(0o755)
 
-def new_build(command, library):
+def new_build(command, library, *words):
     folders = [f for f in os.environ["PATH"].split(os.pathsep) if not (os.name == "nt" and any((Path(f) / f"{n}.exe").exists() for n in ("jaic", "jacket")))]
     env = dict(os.environ, PATH=os.pathsep.join([str(shims), *folders]))
     results = REPO / ".build" / "results" / f"{command}-{library}.txt"
     start = time.time()
-    p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", command, library], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", command, library, *words], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     took = time.time() - start
     lines = results.read_text().splitlines() if results.exists() else [""]
     ok = p.returncode == 0 and lines[-1].startswith("DONE ")
@@ -92,6 +93,8 @@ def compare(library):
         m = re.match(r"(PASS|FAIL|SKIP) program (\S+)\.jai(:|$)", line)
         if m: new[program_key(library, folder, m[2])] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
     new.update(rejections(library, folder))
+    # On linux-x64 what comes out has to be what's in git. Elsewhere, it has to compile.
+    if (folder / "tools" / "generate.jai").exists(): new_build("generate", library, "check")
     start = time.time()
     p = subprocess.run([jacket, "test", "--format", "json"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     old_took = time.time() - start

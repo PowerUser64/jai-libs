@@ -38,7 +38,7 @@ WORDS = {"if", "for", "while", "return", "case", "then", "else", "ifx", "defer",
 
 # The test module runs in the tests, not in the build. It may do this more: make the test's own folder, and say in which process it is.
 IN_TESTS = {"proc", "write_entire_file", "make_directory_if_it_does_not_exist", "compare_and_swap", "atomic_exchange", "memset", "type_info", "talloc_string", "abs", "array_resize", "type_info_to_string"}
-TEST_C = {"setpgid", "getpid", "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject", "GetCurrentProcess"}
+TEST_C = {"setpgid", "prctl", "getpid", "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject", "GetCurrentProcess"}
 
 def code_of(text):
     """Without comments, here-strings, strings and #char."""

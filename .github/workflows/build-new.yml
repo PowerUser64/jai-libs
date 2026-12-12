@@ -6,8 +6,8 @@
 name: build-new
 on:
   push:
-    branches: [trunk, "ci/build-port", "ci/build-port-2"]
-    paths: ["build_new.jai", "build_new/**", "tests/build/**", "tools/sha256.jai", ".github/workflows/build-new.yml"]
+    branches: [trunk, "ci/build-port", "ci/build-port-2", "ci/build-port-3"]
+    paths: ["build_new.jai", "build_new/**", "tests/build/**", "tools/sha256.jai", "tools/raw_module.jai", "tools/reserved_names.jai", "tools/generator.jai", ".github/workflows/build-new.yml"]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -36,6 +36,9 @@ jobs:
         run: jaic tests/build/owned.jai - real "${{ runner.temp }}"
       - name: Reading the first line of a test that's a program
         run: jaic tests/build/pieces.jai
+      - name: llvm-nm on PATH, which the generators need
+        if: runner.os == 'Linux'
+        run: command -v llvm-nm || sudo ln -s "$(ls /usr/bin/llvm-nm-* /usr/lib/llvm-*/bin/llvm-nm 2>/dev/null | sort -V | tail -1)" /usr/local/bin/llvm-nm
       - name: Downloads, locks, old builds, and every way a test can end
         if: ${{ !cancelled() }}
         run: ${{ matrix.python }} tests/build/check.py "$(${{ matrix.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check" --net

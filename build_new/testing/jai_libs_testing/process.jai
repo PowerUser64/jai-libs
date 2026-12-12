@@ -5,6 +5,12 @@
 //   - on Windows it's in a job that ends every process in it once nobody holds it open, and only this process does. So they go when it does,
 //     however it ends.
 //
+// The same for a build that's killed, or stopped with Ctrl-C, which a test doesn't hear of in a group of its own: it would go on, and one that never ends would do so past its time limit too.
+//
+//   - on Linux the system kills the test when the build's process ends. What the test had started goes on;
+//   - on Windows the test and what it started are in the build's own job as well (end_children_with_this), so all of it ends;
+//   - macOS has nothing as simple. There a test goes on until it ends by itself, as with `jacket test` on both.
+//
 // A child that makes a group or session of its own gets away, as it would from a terminal.
 
 #scope_module
@@ -20,6 +26,11 @@ lead_own_processes :: (process_file: string) {
         // The job stays open until the process ends: that's the point of it.
         if SetInformationJobObject(job, EXTENDED_LIMITS, limits.data, size_of(type_of(limits))) AssignProcessToJobObject(job, GetCurrentProcess());
     } else {
+        #if OS == .LINUX {
+            WHEN_THE_PARENT_ENDS :: 1;   // PR_SET_PDEATHSIG
+            KILL :: 9;
+            c_prctl(WHEN_THE_PARENT_ENDS, KILL, 0, 0, 0);
+        }
         if c_setpgid(0, 0) == 0 write_entire_file(process_file, tprint("%\n", c_getpid()));
     }
 }
@@ -36,4 +47,5 @@ lead_own_processes :: (process_file: string) {
     libc_for_groups :: #system_library "libc";
     c_setpgid :: (process: s32, group: s32) -> s32 #foreign libc_for_groups "setpgid";
     c_getpid  :: () -> s32 #foreign libc_for_groups "getpid";
+    #if OS == .LINUX c_prctl :: (what: s32, a: u64, b: u64, c: u64, d: u64) -> s32 #foreign libc_for_groups "prctl";
 }

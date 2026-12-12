@@ -491,8 +491,9 @@ links :: (run: Owned, in_library: string) {
         check(write_file(o, "mine.txt", "x").count > 0 && write_file(o, "new.txt", "x").count > 0, "nothing is written through a link at %", below);
         problem, taken := make_place(o, new = true);
         check(problem.count > 0, "nor made");
-        check(clear_place(o).count > 0 && (place != .LIB || delete_unlisted(library, .[]).count > 0), "nor deleted");
+        check(clear_place(o).count > 0 && link_at(real) == .LINK && (place != .LIB || delete_unlisted(library, .[]).count > 0), "nor deleted");
         if place != .LIB check(move_place(o, owned(library, .LIB_BEFORE_BUILD)).count > 0, "nor moved");
+        check(link_at(real) == .LINK, "the link itself is as it was too, as it may be the user's");
         check(text_of(hidden) == "mine" && names_beside(hidden) == 1, "and what it leads to, through %, is as it was", below);
         remove_link(real);
         check(file_move(aside, real), "moving % back", below);

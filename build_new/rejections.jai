@@ -6,6 +6,8 @@
 //     jaic build_new.jai - rejections sqlite 3/10 > rejections.log 2>&1
 //     <the path it names> rejections.log .build/results/rejections-sqlite-3-of-10.txt
 //
+// Do the second before the library's next run of any kind: the program is in this run's own folder, which that one clears. So with parts it's one part, its check, the next part, its check.
+//
 // The first always ends with an error when a program was rejected, as a compiler does once any program in it was. The second says how it went: it succeeds only if the first
 // got to its end with no failure, and each program's own part of the output holds the text that its first line says.
 //
@@ -60,7 +62,7 @@ try_rejections :: (l: Library, part: int, parts: int) {
         else if program.ok fail(name, "it compiles, and must not");
         else reject(name);
     }
-    print("\nNow check why they were rejected, with this run's output in a file:\nCHECK WITH %1 <that file> %2\n", made.path, results_path);
+    print("\nNow check why they were rejected, with this run's output in a file, and before the next run or part, which deletes this program:\nCHECK WITH %1 <that file> %2\n", made.path, results_path);
 }
 
 // "3/10" is 3 and 10.
