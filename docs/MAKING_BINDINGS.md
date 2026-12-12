@@ -218,7 +218,24 @@ On 2026-12-10 a test called `rm(home, recursive = true, force = true)`, trusting
 
 ## 7. Write the README
 
-Quick start first, with a program someone can paste. Then what you need, the API, how to regenerate, and the wrapped library's license. Only claim what has been run: list which platforms ran and which were only compile-checked.
+It's for someone who knows some Jai and has never heard of this repository. Leave out how we got here, CI run numbers and branches. Aim for at most 150 lines, 200 for a large library, and 100 for one that has only types. [zstd's](../bindings/zstd/README.md) is the model, and [dsp's](../libs/dsp/README.md) for a large one. The sections, in this order, without those that have nothing to say:
+
+| Section | What's in it |
+|---|---|
+| `# name` | What it does and for whom, in two to four sentences, and the table of platforms, license, what it needs at run time, and status |
+| Quick start | A complete program that has been run, and the command |
+| Install | The same text in every README, but for the names |
+| API | A table of calls. A large library has a section for each area |
+| Good to know | Untrusted input, errors, memory, threads |
+| Limits | What's missing, known bugs, and what isn't tested |
+| Examples | A table |
+| The raw C API, Using it at compile time | |
+| Testing | Which platforms the tests run on and what they compare with. Only claim what has been run |
+| License | What a program that's distributed has to come with |
+
+- **Other pages,** beside the README: `MAINTAINING.md` says how the library is built, generated and checked. `CHANGELOG.md` lists the changes that can break a program, under "After <version of the last package>", newest first. Long reference material gets a page with its own name.
+- **Links** out of the library's folder are absolute (`https://github.com/PowerUser64/jai-libs/...`), because a package holds only the folder, without `tools/` and `tests/`.
+- **Code:** a block that starts with `jai` is a complete program, and one that starts with `jai,ignore` is a part of one.
 
 ## 8. Add it to the repository
 
@@ -542,11 +559,7 @@ Use only the second list (program parameters), so every importer shares one set 
 
 ### Getting it into a project
 
-Every README shows, in this order:
-
-1. Copy `bindings/<lib>/` into `modules/` beside your program. It needs nothing else.
-2. `jaic main.jai -import_dir path/to/jai-libs/bindings`.
-3. `jacket dep add <repo> --name <lib> --module bindings/<lib>`, then `jacket run`.
+Every README has the Install section of [zstd's](../bindings/zstd/README.md#install), with the library's own name and folder. For a library without an archive, the steps that download one are left out. The steps for Jacket need `--min-release-age 0`: without it, `jacket dep add` refuses this repository, whose tags it can't read as versions.
 
 ## Ports
 
