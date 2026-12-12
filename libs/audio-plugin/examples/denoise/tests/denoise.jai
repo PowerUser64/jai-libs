@@ -18,6 +18,7 @@
 #import "audio-plugin/host";
 #import "vst3";
 #import "rnnoise";
+#load "../../../tests/helper/near.jai";
 
 ID :: "org.jai-libs.audio-plugin.denoise";
 MIX :: 1;
@@ -214,7 +215,7 @@ vst3_checks :: () {
             seconds, status := latency(unit);
             expect_equal(status, 0);
             expected_samples := ifx rate == 48000 then RNNOISE_STREAM_LATENCY else 0;
-            expect(abs(seconds * rate - expected_samples) < 1.0e-6, tprint("AU latency % s at % Hz, not % samples", seconds, rate, expected_samples));
+            expect(below(abs(seconds * rate - expected_samples), 1.0e-6), tprint("AU latency % s at % Hz, not % samples", seconds, rate, expected_samples));
             out := outputs();
             for b: blocks(.[512]) {
                 expect_equal(process(unit, view(in, b.at, b.n), view(out, b.at, b.n)), 0);

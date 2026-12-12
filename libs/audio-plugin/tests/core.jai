@@ -85,7 +85,7 @@ values_are_clamped_rounded_and_printed :: (t: *Test) {
     expect_equal(clamp_param(voices, 3.49), 3.0);
 
     expect_equal(param_to_text(drive, 1.26), "1.3 x");
-    expect_equal(param_to_text(drive, 1.25), "1.2 x");   // an exact tie rounds to even, as C's printf("%.1f") does
+    expect_equal(param_to_text(drive, 1.24), "1.2 x");   // not 1.25: the compilers' formatFloat differ for an exact tie, and either text is right
     expect_equal(param_to_text(drive, 1.0), "1.0 x");
     expect_equal(param_to_text(voices, 12), "12");
     expect_equal(param_to_text(shape, 0), "Sine");
@@ -101,6 +101,11 @@ values_are_clamped_rounded_and_printed :: (t: *Test) {
     expect(!ok);
     v, ok = text_to_param(PARAMS[4], "Off");
     expect(ok && v == 0);
+    for string.["nan", "-nan", "NaN", "nan x"] { _, ok = text_to_param(drive, it); expect(!ok, it); }
+    v, ok = text_to_param(drive, "inf");
+    expect(ok && v == drive.max, "an infinity is the range's end");
+    v, ok = text_to_param(drive, "-inf");
+    expect(ok && v == drive.min, "an infinity is the range's end");
     _, ok = text_to_param(drive, "1.5 x and more");
     expect(!ok);
 } @test
@@ -256,10 +261,14 @@ the_audio_allocator_counts_allocations :: (t: *Test) {
 } @test
 
 decibels :: (t: *Test) {
-    expect(abs(db_to_amplitude(-6.0206) - 0.5) < 1.0e-6);
+    // `x == x &&` for a NaN, as in helper/near.jai. The official compiler's trial kit compiles this file by itself, without that one.
+    half := db_to_amplitude(-6.0206);
+    expect(half == half && abs(half - 0.5) < 1.0e-6);
     expect_equal(db_to_amplitude(0), 1.0);
-    expect(abs(db_to_amplitude(20) - 10) < 1.0e-5);
-    expect(abs(amplitude_to_db(0.5) - -6.0206) < 1.0e-4);
+    ten := db_to_amplitude(20);
+    expect(ten == ten && abs(ten - 10) < 1.0e-5);
+    minus_six := amplitude_to_db(0.5);
+    expect(minus_six == minus_six && abs(minus_six - -6.0206) < 1.0e-4);
 } @test
 
 denormals_flush_inside_process_only :: (t: *Test) {
@@ -285,5 +294,5 @@ denormals_flush_inside_process_only :: (t: *Test) {
     expect_equal(after & AUDIO_FLOAT_FLAGS, 0);
     // Outside, a denormal stays one.
     product := input[0] * tester.drive;
-    expect(product > 0, "denormals were left flushing after the block");
+    expect(product == product && product > 0, "denormals were left flushing after the block");
 } @test

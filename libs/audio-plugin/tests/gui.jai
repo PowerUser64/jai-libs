@@ -102,11 +102,11 @@ deterministic_math_is_close_to_libm :: (t: *Test) {
     // same everywhere, which the golden images check.
     for i: 0..100 {
         x: float64 = -7.0 + i * 0.14;
-        expect(abs(det_sin(x) - sin(x)) < 1.0e-9, tprint("det_sin(%)", x));
-        expect(abs(det_cos(x) - cos(x)) < 1.0e-9, tprint("det_cos(%)", x));
+        expect(below(abs(det_sin(x) - sin(x)), 1.0e-9), tprint("det_sin(%)", x));
+        expect(below(abs(det_cos(x) - cos(x)), 1.0e-9), tprint("det_cos(%)", x));
         y := det_sin(x * 1.3);
         z := det_cos(x * 0.7);
-        expect(abs(det_atan2(y, z) - atan2(y, z)) < 2.0e-5, tprint("det_atan2(%, %)", y, z));
+        expect(below(abs(det_atan2(y, z) - atan2(y, z)), 2.0e-5), tprint("det_atan2(%, %)", y, z));
     }
 }  @test
 
@@ -169,7 +169,7 @@ bitmap_text_renders_as_before :: (t: *Test) {
         defer { destroy_editor(e); destroy_instance(instance); }
         e.ui.text_style = .BITMAP;
         render(e);
-        expect_golden(e.canvas, ifx scale == 1 then "generic_editor_bitmap" else "generic_editor_2x_bitmap");
+        expect_golden(e.canvas, ifx scale == 1 then "generic_editor_bitmap" else "generic_editor_2x_bitmap");      // no NaN: the loop's own scales
     }
     custom := make_plugin_class(Custom_Tester);
     host: Fake_Host;
@@ -189,7 +189,8 @@ generic_editor_renders_at_one_and_a_half :: (t: *Test) {
     defer { destroy_editor(e); destroy_instance(instance); }
     render(e);
     expect_golden(e.canvas, "generic_editor_1_5x");
-    expect(label_width(*e.ui, "Gain") > 15 && label_width(*e.ui, "Gain") < 30, tprint("%", label_width(*e.ui, "Gain")));
+    width := label_width(*e.ui, "Gain");
+    expect(above(width, 15) && below(width, 30), tprint("%", width));
 } @test
 
 press :: (e: *Editor, x: float64, y: float64, time := 0) { ev := Ui_Event.{kind = .PRESS, x = x, y = y, time_ms = time}; render(e, *ev); }
@@ -235,7 +236,7 @@ wheel_and_double_click :: (t: *Test) {
     defer { destroy_editor(e); destroy_instance(instance); }
     // A notch is 0.02 of the range: 1.44 dB.
     wheel(e, KNOB_X, KNOB_Y, 1);
-    expect(abs(host.values[0] - -4.56) < 1.0e-9, tprint("%", host.values[0]));
+    expect(below(abs(host.values[0] - -4.56), 1.0e-9), tprint("%", host.values[0]));
     expect(host.log.count == 3 && host.log[0] == "begin 0" && host.log[2] == "end 0", tprint("%", host.log));
     // Steps (third knob, cell 4 at x 332..388): one step a notch.
     wheel(e, 360, KNOB_Y, 1);
