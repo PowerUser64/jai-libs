@@ -2,7 +2,7 @@
 archive = "llama"
 run = ["hello"]
 compile = ["generate", "chat", "embed"]
-version = "b12359"
-license = "MIT, with ggml (MIT); libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception"
+version = "b12359-1"
+license = "MIT, with ggml (MIT); Unicode License v3 for its character tables; libstdc++ and libgcc on Linux, GPL-3.0 with the GCC Runtime Library Exception; in them parts under LGPL-2.1-or-later (linux-arm64) and GPL-2.0-or-later, each with a permission to link"
 needs = ["ggml"]
-license_files = ["vendor/licenses/LICENSE-llama.cpp", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/LICENSE-ggml", "vendor/licenses/NOTICE-ggml.txt", "vendor/licenses/NOTICE-llama.cpp.txt"]
+license_files = ["vendor/licenses/LICENSE-llama.cpp", "vendor/licenses/libstdc++-COPYING.RUNTIME", "vendor/licenses/libstdc++-COPYING3", "vendor/licenses/LICENSE-ggml", "vendor/licenses/NOTICE-ggml.txt", "vendor/licenses/NOTICE-llama.cpp.txt", "vendor/licenses/libstdc++-more-notices.txt", "vendor/licenses/libgcc-soft-fp.txt", "vendor/licenses/LGPL-2.1.txt", "vendor/licenses/Unicode-LICENSE.txt"]

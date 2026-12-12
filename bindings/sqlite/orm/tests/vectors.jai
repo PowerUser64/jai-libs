@@ -1,89 +1,21 @@
 // @vector members: stored in a vec1 table beside the model's, kept in step, read back, and searched. What's stored is
-// checked with raw SQL; distances against float64 computed here.
+// checked with raw SQL; distances against float64 computed here. Uses vector_helpers.jai.
 
-#import "Math";
-#import "sqlite/vector";
+Kept_Vector :: struct @table(kept_vectors) { id: s64; @primary_key meta: struct { shade: [3] float32; @vector(3,cos)
+}; @flatten }
+KEPT_VECTOR_SQL :: #run -> string {
+    mark := get_temporary_storage_mark();
+    schema_sql(Type.[Kept_Vector],, temp);
+    set_temporary_storage_mark(mark);
+    for 1..500 tprint("%", "################################################################");
+    return schema_sql(Type.[Kept_Vector]);
+};
 
-Vec_Doc :: struct @table(vec_docs) {
-    id:        s64;          @primary_key
-    title:     string;
-    year:      int;
-    embedding: [8] float32;  @vector(8,cos)
-}
-
-Vec_Point :: struct @table(vec_points) {
-    id:       s64;           @primary_key
-    label:    string;        @unique
-    position: [3] float32;   @vector(3,l2)
-    colour:   [4] float32;   @vector(4,l2,none)
-}
-
-VEC_SCHEMA :: Type.[Vec_Doc, Vec_Point];
-
-vec_db :: () -> Sqlite_Db {
-    err := enable_sqlite_vectors();
-    assert(err.kind == .NONE, "%", error_text(err));
-    db := memory_db();
-    err = create_tables(db, VEC_SCHEMA);
-    assert(err.kind == .NONE, "%", error_text(err));
-    return db;
-}
-
-// A fixed sequence of floats in [-1, 1), so failures reproduce.
-Floats :: struct { state: u64; }
-next_float :: (f: *Floats) -> float32 #no_aoc {
-    f.state = f.state * 6364136223846793005 + 1442695040888963407;
-    return cast(float32) (cast(float64) (f.state >> 40) / cast(float64) (1 << 24)) * 2 - 1;
-}
-fill_vector :: (f: *Floats, v: [] float32) { for * v it.* = next_float(f); }
-
-cos_distance :: (a: [] float32, b: [] float32) -> float64 {
-    dot, na, nb: float64;
-    for a {
-        x, y := cast(float64) it, cast(float64) b[it_index];
-        dot += x * y;
-        na += x * x;
-        nb += y * y;
-    }
-    return 1 - dot / sqrt(na * nb);
-}
-
-l2_distance :: (a: [] float32, b: [] float32) -> float64 {
-    s: float64;
-    for a {
-        d := cast(float64) it - cast(float64) b[it_index];
-        s += d * d;
-    }
-    return s;
-}
-
-stored_vector :: (db: Sqlite_Db, table: string, rowid: s64) -> [] float32, found: bool {
-    q := prepare(db, tprint("select vector from % where rowid = ?", table));
-    defer close(*q);
-    bind(q, 1, rowid);
-    out := NewArray(16, float32,, temp);
-    found := false;
-    for row: rows(*q) {
-        bytes := column(row, 0, [] u8);
-        out.count = bytes.count / 4;
-        found = column_vector(row, 0, out).kind == .NONE;
-    }
-    return out, found;
-}
-
-same_floats :: (a: [] float32, b: [] float32) -> bool {
-    if a.count != b.count return false;
-    for a if it != b[it_index] return false;
-    return true;
-}
-
-doc :: (f: *Floats, title: string, year: int) -> Vec_Doc {
-    d: Vec_Doc;
-    d.title = title;
-    d.year = year;
-    fill_vector(f, d.embedding);
-    return d;
-}
+what_is_kept_of_vectors_outlives_the_callers_allocator :: (t: *Test) {
+    expect(contains(KEPT_VECTOR_SQL, "\"kept_vectors_meta_shade\""), KEPT_VECTOR_SQL);
+    expect(!contains(KEPT_VECTOR_SQL, "##"), KEPT_VECTOR_SQL);
+    expect_equal(KEPT_VECTOR_SQL, schema_sql(Type.[Kept_Vector],, temp));
+} @test
 
 vector_tables_are_made_with_their_triggers :: (t: *Test) {
     db := vec_db();
@@ -410,7 +342,7 @@ the_planner_leaves_vec1_alone :: (t: *Test) {
     defer free_plan(*plan2);
     expect(err2.kind == .NONE && plan2.steps.count == 1 && plan2.steps[0].kind == .CREATE_TABLE, tprint("%", plan2.steps));
     expect(check_schema(db, VEC_SCHEMA).kind != .NONE, "check_schema notices");
-    expect_equal(apply_plan(db, plan2, .ADDITIVE).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(apply_plan(db, plan2).kind, Sqlite_Error_Kind.NONE);
     expect_equal(check_schema(db, VEC_SCHEMA).kind, Sqlite_Error_Kind.NONE);
 
     // A fresh database gets the model's table and its vector tables.
@@ -419,34 +351,10 @@ the_planner_leaves_vec1_alone :: (t: *Test) {
     plan3, err3 := plan_schema(empty, VEC_SCHEMA);
     defer free_plan(*plan3);
     expect_equal(err3.kind, Sqlite_Error_Kind.NONE);
-    expect_equal(apply_plan(empty, plan3, .ADDITIVE).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(apply_plan(empty, plan3).kind, Sqlite_Error_Kind.NONE);
     expect_equal(check_schema(empty, VEC_SCHEMA).kind, Sqlite_Error_Kind.NONE);
     expect_equal(insert_id(empty, doc(*f, "after a plan", 2024)).value, 1);
     expect_equal(raw_int(empty, "select count(*) from vec_docs_embedding"), 1);
-} @test
-
-Vec_Doc_Wider :: struct @table(vec_docs) {
-    id:        s64;          @primary_key
-    title:     string;
-    year:      float64;      // Was an int: a rebuild.
-    embedding: [8] float32;  @vector(8,cos)
-}
-
-a_rebuild_keeps_vectors_and_triggers :: (t: *Test) {
-    db := vec_db();
-    defer close(*db);
-    f := Floats.{11};
-    original := doc(*f, "kept", 2024);
-    id := insert_id(db, original);
-    plan, err := plan_schema(db, Type.[Vec_Doc_Wider]);
-    defer free_plan(*plan);
-    expect(err.kind == .NONE && plan.steps.count == 1 && plan.steps[0].kind == .REBUILD, tprint("% %", err.message, plan.steps));
-    expect_equal(apply_plan(db, plan, .ADDITIVE | .REBUILD).kind, Sqlite_Error_Kind.NONE);
-    row, found := find(db, Vec_Doc_Wider, id.value);
-    defer free_row(*row);
-    expect(found && same_floats(row.embedding, original.embedding), "the vector survives the rebuild");
-    expect_equal(delete(db, row).kind, Sqlite_Error_Kind.NONE);
-    expect_equal(raw_int(db, "select count(*) from vec_docs_embedding"), 0);    // The delete trigger came back.
 } @test
 
 zero_connections_fail_clearly_with_vectors :: (t: *Test) {

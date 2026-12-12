@@ -157,4 +157,4 @@ The headers use no `long` or `wchar_t`, so one generated module fits every platf
 
 ## License
 
-libsodium is under the **ISC License**, copyright (c) 2013-2026 Frank Denis, as its `LICENSE` file says; a copy is in [vendor/licenses/](vendor/licenses/). It's permissive: a program you distribute with this binding linked in should carry that notice.
+libsodium is under the **ISC License**, copyright (c) 2013-2026 Frank Denis, as its `LICENSE` file says; a copy is in [vendor/licenses/](vendor/licenses/). SHA-256, SHA-512 and scrypt contain code under the BSD 2-Clause License, by Colin Percival and Alexander Peslyak, whose notices libsodium has only in those files: they're in [vendor/licenses/libsodium-third-party.txt](vendor/licenses/libsodium-third-party.txt). Both licenses are permissive: a program you distribute with this binding linked in should carry both files.

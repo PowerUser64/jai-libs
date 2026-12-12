@@ -3,6 +3,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "shell";
+#import,dir "helper";
 
 big_pipeline_through_three_processes :: (t: *Test) {
     // 50 MiB, more than any pipe buffer, through three processes and a Jai stage: no deadlock and every byte.
@@ -57,7 +58,7 @@ stdin_from_text_and_file :: (t: *Test) {
     text, error := output(c);
     expect_equal(trim(text), "3000000");
     free(text);
-    write_file(path, "b\na\nc\n");
+    write_text(path, "b\na\nc\n");
     c = cmd("sort");
     c.stdin = from_file(path);
     text, error = output(c);
@@ -111,11 +112,11 @@ arguments_are_never_split :: (t: *Test) {
 
 dir_and_clear_env :: (t: *Test) {
     root := scratch(t);
+    write_text(tprint("%/mark", root), "");
     c := cmd("pwd");
     c.dir = root;
     text, error := output(c);
-    real, _ := realpath(root);
-    expect_equal(text, real);
+    expect(is_marked(text), text);
     free(text);
     c = cmd("/usr/bin/env");
     c.clear_env = true;

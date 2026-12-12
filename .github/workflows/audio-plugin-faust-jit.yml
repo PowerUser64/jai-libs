@@ -5,9 +5,9 @@ name: audio-plugin-faust-jit
 on:
   push:
     branches: [trunk, "ci/demo-faust-jit"]
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/faust/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-faust-jit.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

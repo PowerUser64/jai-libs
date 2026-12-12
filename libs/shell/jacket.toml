@@ -1,5 +1,5 @@
 [project]
-entry = "examples/find_large_files.jai"
+entry = "examples/log_grep.jai"
 import-path = [".."]
 
 [test]

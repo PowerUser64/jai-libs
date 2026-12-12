@@ -6,9 +6,9 @@ name: sherpa-onnx
 on:
   push:
     branches: [trunk, "ci/ort-windows"]
-    paths: ["bindings/sherpa-onnx/**", "libs/testkit/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**"]
+    paths: ["bindings/sherpa-onnx/**", "libs/testkit/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   pull_request:
-    paths: ["bindings/sherpa-onnx/**", "libs/testkit/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**"]
+    paths: ["bindings/sherpa-onnx/**", "libs/testkit/**", "bindings/onnxruntime/**", "tools/**", ".github/workflows/sherpa-onnx.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
