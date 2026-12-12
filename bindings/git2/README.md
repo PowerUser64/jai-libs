@@ -16,7 +16,7 @@ Git from Jai, through [libgit2](https://libgit2.org) 1.9.7: create, open and clo
 
 ## What can lose files
 
-**Versions up to 1.9.7-3 can lose files without an error, in `apply`, `stash_save`, `stash_apply` and `stash_pop`, and edits in files marked `--skip-worktree` also in `reset(.HARD)` and checkouts with `.FORCE`. If you use one of those, update to a later one, or to the code in this repository.** [CHANGELOG.md](CHANGELOG.md#after-197-3-lost-files-and-edits) lists how, and what changes for your code. After 1.9.7-3 that's fixed, except for what is still open here.
+**Versions up to 1.9.7-3 can lose files without an error, in `apply`, `stash_save`, `stash_apply` and `stash_pop`, and edits in files marked `--skip-worktree` also in `reset(.HARD)` and checkouts with `.FORCE`. If you use one of those, update.** [CHANGELOG.md](CHANGELOG.md#197-4-lost-files-and-edits) lists how, and what changes for your code. After 1.9.7-3 that's fixed, except for what is still open here.
 
 Still open:
 

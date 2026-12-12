@@ -2,7 +2,7 @@
 
 Only what can break a program or matters for your files, newest first. Versions are those of the packages.
 
-## After 1.9.7-3: lost files and edits
+## 1.9.7-4: lost files and edits
 
 **1.9.7-3 and earlier can lose files without an error.** If you use `apply`, `stash_save`, `stash_apply` or `stash_pop`, update. What 1.9.7-3 does wrong, each of it returning `.OK`:
 
