@@ -155,7 +155,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 46 | Object files' folder, `.build/` | Make it first (probe, trial) | nested workspaces, read-only sources |
 | 47 | Taking every procedure noted `@test` for a test of ours | AVOID (trial) | test discovery |
 | 48 | Backticks in macros (`` `return ``) | AVOID: deprecated (trial: the compiler's own warning); `return,invoker` is its replacement | none on trunk |
-| 49 | Comparisons with a NaN | AVOID `if a == b`, which is taken with a NaN, and `a != b`, `<`, `<=`, `>`, `>=` as values (probes). AVOID `!=`, `<`, `<=`, `>`, `>=` beside `&&` and `\|\|`, and the last four under `!`, but for `x == x && x > 0` (probes). `!(x == y)`, `!(x == x)`, `x == x && x > 0` and `!(x == x && x > 0)` are OK alone as a condition, as a value and as an argument (probes). Beside `&&` and `\|\|`, `x == y` and `!(x == x)` are OK (probes) | changed, but for testkit, which `ci/nan-tests` changes. `!=` beside `&&` and `\|\|` hasn't been searched for |
+| 49 | Comparisons with a NaN | AVOID `if a == b`, which is taken with a NaN, and `a != b`, `<`, `<=`, `>`, `>=` as values (probes). AVOID `!=`, `<`, `<=`, `>`, `>=` beside `&&` and `\|\|`, and the last four under `!`, but for `x == x && x > 0` (probes). `!(x == y)`, `!(x == x)`, `x == x && x > 0` and `!(x == x && x > 0)` are OK alone as a condition, as a value and as an argument (probes). Beside `&&` and `\|\|`, `x == y` is OK, and so is `!(x == x)` before `&&` and beside `\|\|` (probes) | changed, but for testkit, which `ci/nan-tests` changes. `!=` beside `&&` and `\|\|` hasn't been searched for |
 | 50 | A struct member `name: type_of(name)`, for an argument `name` | AVOID (trial: "circular dependencies") | sherpa-onnx, whisper, llama: changed on `ci/sherpa-official` |
 | 51 | Linking a static archive | OK (trial), if it doesn't ask for an executable stack | sherpa-onnx's linux-x64 archive up to 2.0.3-5 did |
 | 52 | Enum members written with `=` | AVOID (trial): `NAME :: 1;` | chromaprint, llvm-faust: changed |
@@ -852,7 +852,7 @@ answers. With numbers alone every answer was right. Round 12's (official compile
 - `d := x - x; return d == d;`, inlined in optimized code, is false for a NaN and for both infinities, and true for numbers (round 11, probe `nan_is_number_optimized`).
 - **Jacket:** right everywhere.
 - **Instead:**
-  - To look for a NaN: `!(x == x)`, alone as a condition, as a value, or beside `&&` and `||`. It only helps the number it names: in `!(x == x) || x > y` a NaN in `y` still goes wrong, so ask for both, `!(x == x) || !(y == y)`.
+  - To look for a NaN: `!(x == x)`, alone as a condition, as a value, before `&&`, or beside `||`. (After `&&` it was only asked as `yes && (!(x == x) || ...)`.) It only helps the number it names: in `!(x == x) || x > y` a NaN in `y` still goes wrong, so ask for both, `!(x == x) || !(y == y)`.
   - To refuse one: `if !(x == x && x > 0) return error;`.
   - For `if a == b`, where one could be a NaN: `same := a == b;` and then `if same`. Both halves are shown: `a == b` is right as a value, and the probes read their values with `if value`.
   - For `differs := a != b`: `differs := !(a == b)`. For `if a != b && c`: make `!(a == b)` a value first.

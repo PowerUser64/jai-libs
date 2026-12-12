@@ -44,7 +44,7 @@ Bindings, in [bindings/](bindings/):
 | [llama](bindings/llama/) | 🟢 | llama.cpp: running LLMs on the CPU | - |
 | [llvm-faust](bindings/llvm-faust/) | 🟢 | LLVM, as used by libfaust: IR, object files and JIT | - |
 | [lv2](bindings/lv2/) | 🟢 | LV2 plugin API, as Jai types | - |
-| [miniaudio](bindings/miniaudio/) | 🟡 | miniaudio audio devices: playback, capture and decoding | Its tests use a null device. Playing and recording on real hardware is untested. |
+| [miniaudio](bindings/miniaudio/) | 🟡 | miniaudio audio devices: playback, capture and decoding | Tried on real speakers and a microphone on Linux. Windows' and macOS' sound systems are untested. |
 | [onnxruntime](bindings/onnxruntime/) | 🟢 | ONNX Runtime (CPU): running ONNX models | - |
 | [opus](bindings/opus/) | 🟢 | Opus codec, with opusfile and libogg for `.opus` files | - |
 | [rnnoise](bindings/rnnoise/) | 🟢 | RNNoise noise suppression for voice | - |
@@ -52,7 +52,7 @@ Bindings, in [bindings/](bindings/):
 | [sodium](bindings/sodium/) | 🟢 | libsodium encryption, signatures, key exchange and password hashing | - |
 | [soloud](bindings/soloud/) | 🟡 | SoLoud sound playback, mixing and synthesis | Two bugs of SoLoud's own: 3D distance gain is applied twice, and the [Doppler effect is reversed](bindings/soloud/README.md). |
 | [soxr](bindings/soxr/) | 🟢 | libsoxr sample-rate conversion | - |
-| [sqlite](bindings/sqlite/) | 🟡 | SQLite, with an ORM, full-text search and user functions | SQLite itself is solid. **The ORM can match or delete wrong rows, or store unreadable ones:** [known problems](bindings/sqlite/README.md#known-problems). |
+| [sqlite](bindings/sqlite/) | 🟡 | SQLite, with an ORM, full-text search and user functions | SQLite itself is solid. **Don't use the ORM yet for data you can't lose:** [known problems](bindings/sqlite/README.md#known-problems). |
 | [taglib](bindings/taglib/) | 🟡 | TagLib audio metadata reading and writing | **Saving can destroy a file's audio**, so [work on copies](bindings/taglib/README.md#quick-start). Only MP3, WAV and FLAC are tested. |
 | [tree-sitter](bindings/tree-sitter/) | 🟢 | tree-sitter incremental parsing, with JSON, C, Python and Bash grammars | - |
 | [vst3](bindings/vst3/) | 🟢 | VST3 C API, as Jai types | - |
@@ -91,7 +91,7 @@ How each library did when it was last tried on the official Jai compiler. That w
 
 | Library | Result | Notes |
 |---|:---:|---|
-| [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with changes that aren't merged yet. One small test failed. No real DAW tried it. |
+| [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with changes that aren't merged yet. One small test failed. No window was opened, and no real DAW tried it. |
 | [audio-unit](bindings/audio-unit/) | ⚠️ | Only its declarations were checked, on Linux. It waits for a trial on a Mac. |
 | [blake3](bindings/blake3/) | ⚠️ | Everything passed, with an archive that isn't published yet. The published one doesn't link there. |
 | [box2d](bindings/box2d/) | ⚠️ | Everything passed, with an archive that isn't published yet. The published one doesn't link there. |
@@ -103,15 +103,15 @@ How each library did when it was last tried on the official Jai compiler. That w
 | [ffmpeg](bindings/ffmpeg/) | ⚠️ | Everything passed, with changes and an archive that aren't out yet. Without them nothing of it compiles. |
 | [font](libs/font/) | ✅ | Draws the same pixels as FreeType and the stored images. |
 | [ggml](bindings/ggml/) | ✅ | Matrix products are exactly right. |
-| [git2](bindings/git2/) | ⚠️ | What was tried passed, with an archive that isn't published yet. SSH, HTTPS and the latest fixes weren't tried. |
+| [git2](bindings/git2/) | ⚠️ | What was tried passed, with an archive that isn't published yet. SSH, HTTPS, symbolic links and the latest fixes weren't tried. |
 | [kbtextshape](bindings/kbtextshape/) | ⚠️ | Everything passed, with an archive that isn't published yet. The published one probably doesn't link there. |
-| [llama](bindings/llama/) | ✅ | Writes, chats and makes embeddings as upstream does, with small models. |
+| [llama](bindings/llama/) | ✅ | Its text, tokens and embeddings are upstream's, with small models. Chat runs. |
 | [llvm-faust](bindings/llvm-faust/) | ⚠️ | Everything passed, with an archive and one added line that aren't out yet. |
 | [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. The published package is too old. |
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The published package is too old. |
 | [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. No real audio device was opened. The published package is too old. |
 | [onnxruntime](bindings/onnxruntime/) | ✅ | Runs ONNX's own operator tests, but for one that needs `float16`. |
-| [opus](bindings/opus/) | ✅ | Encodes and decodes, and works together with ffmpeg. |
+| [opus](bindings/opus/) | ✅ | Encodes and decodes. Two tests with ffmpeg passed, with ffmpeg's unmerged changes. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers passed between threads in order. The published package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech wasn't tried. |
 | [shell](libs/shell/) | ❔ | This version wasn't tried. Of its replacement, 53 tests passed and two ran into their time limit. |
@@ -122,7 +122,7 @@ How each library did when it was last tried on the official Jai compiler. That w
 | [sqlite](bindings/sqlite/) | ⚠️ | SQLite and vector search passed, and most of the ORM, with changes that aren't merged yet. Without them nothing compiles. |
 | [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit. The published package is too old. |
 | [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
-| [testkit](libs/testkit/) | ⚠️ | Everything passed, with a change that isn't merged yet, and without Jacket's test module, which it still needs. |
+| [testkit](libs/testkit/) | ⚠️ | Passed with a change that isn't merged yet. Without it, its checks seem to take a NaN as close. Still needs Jacket's test module. |
 | [tree-sitter](bindings/tree-sitter/) | ✅ | Parses as the grammars' own test files say. |
 | [uniform](libs/uniform/) | ⚠️ | Everything passed, with a small change that isn't merged yet. Without it, patterns take twice the memory. |
 | [vst3](bindings/vst3/) | ✅ | Sizes, offsets and IDs are C's. The published package is too old. |
