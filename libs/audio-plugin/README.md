@@ -47,7 +47,7 @@ jacket test
 
 ## Getting it into a project
 
-`libs/audio-plugin` needs `libs/dsp`, `libs/font`, `bindings/clap`, `bindings/vst3`, `bindings/lv2` and `bindings/audio-unit` beside it, and `bindings/miniaudio` with its archive for a standalone build, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself. So:
+`libs/audio-plugin` needs `libs/dsp`, `libs/font`, `bindings/clap`, `bindings/vst3`, `bindings/lv2` and `bindings/audio-unit` beside it, and `bindings/miniaudio` with its archive for a standalone build, in the same jai-libs layout: `build_plugin` adds both `libs/` and `bindings/` to the plugin's import path itself, before the folders that are there already. On Linux it also looks whether a host could load what was built: if the plugin calls something that none of its libraries has, the build fails and says what. So:
 
 1. Clone jai-libs and point your build script at it: `jaic build.jai -import_dir path/to/jai-libs/libs`.
 2. Or copy `libs/audio-plugin/`, `libs/dsp/` (its decibel helpers and floating-point mode come from there), `libs/font/` (the editors' text), `bindings/clap/`, `bindings/vst3/`, `bindings/lv2/`, `bindings/audio-unit/` and, for a standalone build, `bindings/miniaudio/` into one folder and pass that folder, plus `import_dirs` in `Plugin_Build` if you move them apart. `Plugin_Build.link_args` passes more linker arguments, as `-link_arg` takes them.

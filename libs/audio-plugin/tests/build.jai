@@ -56,6 +56,23 @@ bytes_of :: (path: string) -> string {
     return bytes;
 }
 
+// On Linux a linker doesn't mind a procedure that no library has, and a host then can't load the plugin. The build says so, and writes nothing.
+#if OS == .LINUX a_plugin_that_no_host_could_load_fails_its_build :: (t: *Test) {
+    root := scratch(t);
+    out := write_plugin(root, "Mine", level = "nowhere(0.5)");
+    source := inside(tprint("%/a/b/c/mine.jai", root));
+    whole := read_entire_file(source,, temp);
+    write_entire_file(source, tprint("%\nnowhere_lib :: #system_library \"libc\";\nnowhere :: (x: float) -> float #foreign nowhere_lib \"jai_libs_no_such_procedure\";\n", whole));
+    code, said := run_build(root);
+    expect(code != 0, said);
+    expect(contains(said, "Mine.so calls jai_libs_no_such_procedure, and none of the libraries that it's linked with has it"), said);
+    for binaries(out, "Mine") expect(!file_exists(it), tprint("% was written", it));
+    // One that's in a library which the plugin names.
+    write_entire_file(source, tprint("%\nnowhere_lib :: #system_library \"libm\";\nnowhere :: (x: float) -> float #foreign nowhere_lib \"tanf\";\n", whole));
+    code, said = run_build(root);
+    expect_equal(code, 0, said);
+} @test
+
 a_name_with_a_dot_is_kept_whole :: (t: *Test) {
     root := scratch(t);
     out := write_plugin(root, "Gain 1.0");
