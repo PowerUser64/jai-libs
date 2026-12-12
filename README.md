@@ -93,7 +93,7 @@ Ports to Jai, in [ports/](ports/):
 - **audio-unit:** it has only what plugins need, and not all of it has been checked against Apple's SDK.
 - **git2:** an edit that keeps a file's size and is made within the same few milliseconds as a checkout can be lost by a stash, or go unseen after a merge, a cherry-pick or an apply. A stash can also lose a file's text in a rare case where `core.ignorecase` is on. A fix for the first is being finished.
 - **kbtextshape:** some punctuation in mixed-direction text and some joined emoji come out wrong, as they do upstream.
-- **miniaudio:** its tests use a null device, so playing and recording on real hardware is untested.
+- **miniaudio:** playing and recording on real hardware is untested. On Linux it's tested through PulseAudio and ALSA with virtual devices, and on macOS and Windows only with devices that miniaudio simulates.
 - **sherpa-onnx:** the tests that need speech models don't run in CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
 - **shell:** it's being replaced by a smaller library for running commands and handling text. Programs written for this one will have to change.
 - **soloud:** two bugs of SoLoud's own remain: 3D distance gain is applied twice, and the Doppler effect is reversed.

@@ -13,3 +13,28 @@ jobs:
   binding:
     uses: ./.github/workflows/_binding.yml
     with: {lib: miniaudio}
+
+  # The real PulseAudio and ALSA backends, with virtual devices: runners have no others. See bindings/miniaudio/tests/virtual/run.sh.
+  virtual-devices:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: sudo apt-get update && sudo apt-get install -y pulseaudio pulseaudio-utils libasound2
+      - name: Provide the archive
+        run: jaic build.jai -interp -- libs miniaudio
+      - name: Play and record on virtual devices
+        working-directory: bindings/miniaudio
+        shell: bash
+        run: |
+          tests/virtual/run.sh jacket test -E "file(tests/virtual_devices.jai)" 2>&1 | tee out.txt
+          # Outside run.sh these tests are skipped, so a run that skips them must not pass here.
+          if grep -qi skipped out.txt; then echo "::error::tests were skipped"; exit 1; fi
+          for name in $(sed -n 's/^\([a-z_]*\) :: (t: \*Test) {$/\1/p' tests/virtual_devices.jai); do
+            grep -qE "PASS .* $name\$" out.txt || { echo "::error::$name didn't pass"; exit 1; }
+          done
