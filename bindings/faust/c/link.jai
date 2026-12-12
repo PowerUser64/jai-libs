@@ -40,6 +40,10 @@ else #if OS == .MACOS && CPU == .X64 faust_lib :: #library,no_dll "../lib/macos-
 else #if OS == .WINDOWS && CPU == .X64 faust_lib :: #library,no_dll "../lib/windows-x64/faust";
 else #assert false "faust: no prebuilt library for this OS and CPU";
 
+// From the LLVM in the archive, for ../target.jai. The text is LLVM's: "+sse2,+avx,-avx512f,...". Free it with LLVMDisposeMessage.
+LLVMGetHostCPUFeatures :: () -> *u8 #c_call #foreign faust_lib;
+LLVMDisposeMessage :: (message: *u8) -> void #c_call #foreign faust_lib;
+
 // What LLVM's BUILDINFO.txt lists, plus Faust's own ws2_32 and pthread. No program refers to these by name, hence
 // link_always. The names differ from llvm-faust's so both modules can be imported together.
 #if OS == .LINUX {
