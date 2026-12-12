@@ -1,0 +1,81 @@
+# Test files, examples and whole libraries that the kit doesn't try, each with the reason: <library or module> <path in it> <reason>. assemble.sh takes them out of the kit, and the report
+# has a SKIP line for each. Paths that end in / are folders. A path of "." is the library itself.
+# With a + in front, it's a folder that tests or examples use, and it stays.
+# The kit's check of itself fails for a file or a library that's in neither run_libs.jai's list nor this one, and for a line here that's about nothing.
++ dsp tests/fft_golden/ used by tests/fft.jai
++ dsp tests/synth_helpers/ used by several tests
+dsp benches/ it measures speed
++ faust tests/exceptions.jai run as a program, before the tests
++ font tests/data/ what the tests expect
++ git2 tests/support/ used by all tests
+git2 tests/ssh.jai it starts ssh and sshd and opens connections to this machine, and one of its tests reads the user's ~/.ssh/config
+git2 tests/tls/ certificates and a server program in Python, for tests that aren't in the kit
+blake3 tests/compile_fail/ each program must not compile, with a message in Jacket's words
+ffmpeg tests/compile_fail/ each program must not compile, with a message in Jacket's words
+ffmpeg tests/archive_features.jai it compares with Extensions/Deflate and deletes folders with delete_directory_tree, which are Jacket's, and starts ffprobe if there is one
+ffmpeg examples/sample.jai loaded by the other examples
++ lv2 tests/abi/ what the tests expect
++ vst3 tests/abi/ what the tests expect
++ midi tests/fixtures/ what the tests expect
+midi examples/audio_plugin_events/ it builds a plugin: the stage audio-plugin does that
+staffpad-timestretch examples/plugin/ it builds a plugin: the stage audio-plugin does that
++ realtime tests/shared/ used by the tests
+realtime tests/mutants/ each is the library broken on purpose, to show that its test notices: a check of the tests, for Jacket
+realtime examples/producer_thread.jai loaded by the example producer_consumer
+rnnoise examples/denoise_wav/ it needs a recording that isn't in the kit
+shell examples/log_grep.jai it runs programs other than sh
+shell examples/own_commands.jai it runs programs other than sh
+shell tests/processes.jai its helper program is built with Jacket's compiler, and it starts programs other than sh and signals them
+shell tests/failures.jai its helper program is built with Jacket's compiler, and it starts programs other than sh and signals them
+shell tests/helper/child.jai the helper program of those tests
+shell tests/helper/in_terminal.py used by those tests
+shell interp/ scripts run by Jacket's `jaic -interp`
+sqlite tests/compile_fail/ each program must not compile, with a message in Jacket's words
+sqlite tests/raw_module_by_path.jai it imports the raw module in a second way, which makes a second module on the official compiler
+sqlite examples/orm_tracker/ it reads its migrations while compiling, from a path in Jacket's project
+sqlite/orm tests/compile_fail/ each program must not compile, with a message in Jacket's words
+sqlite/orm tests/fail_support/ used by those
+sqlite/orm tests/json_beside_jackets/ it uses Jacket's JSON module
+sqlite/orm tests/no_check_library/ it looks for a note in Jacket's words
+sqlite/orm tests/vectors_not_enabled/ it looks for a message in Jacket's words
+sqlite/orm/json tests/compare.jai it compares with Jacket's JSON module
+sqlite/vector tests/dispatch.jai it asks Jacket's Extensions/SIMD what the processor has
+sqlite/vector tests/not_enabled/ it looks for a message in Jacket's words
+# audio-plugin: plugin.jai tries it, with the kit's own tests in plugin/tests and those of its own that need neither a window nor a compiler.
++ audio-plugin examples/gain/ the plugin that the stage builds
++ audio-plugin tests/core.jai run in the stage
++ audio-plugin tests/gui.jai run in the stage
++ audio-plugin tests/runtime_params.jai run in the stage
++ audio-plugin tests/golden/ what tests/gui.jai expects
+audio-plugin tests/build.jai its tests start Jacket's compiler
+audio-plugin tests/bundle.jai it signs bundles for macOS, and uses a file of libs/shell's tests
+audio-plugin tests/clap.jai its tests start Jacket's compiler: the kit's own plugin/tests/clap.jai is in its place
+audio-plugin tests/vst3.jai its tests start Jacket's compiler: the kit's own plugin/tests/vst3.jai is in its place
+audio-plugin tests/lv2.jai it opens a window: the kit's own plugin/tests/lv2.jai is in its place
+audio-plugin tests/au.jai Audio Units are macOS only
+audio-plugin tests/examples.jai it needs all the examples built as plugins, by Jacket's project tool
+audio-plugin tests/faust_reverb.jai it needs a plugin built by Jacket's project tool
+audio-plugin tests/features.jai its plugins are built by Jacket's compiler, and it opens windows
+audio-plugin tests/features/ the plugins of those tests
+audio-plugin tests/presets.jai its plugins are built by Jacket's compiler, and it opens windows
+audio-plugin tests/param_scale.jai its plugins are built by Jacket's compiler
+audio-plugin tests/param_scales/ the plugins of those tests
+audio-plugin tests/latency.jai its plugin is built by Jacket's compiler
+audio-plugin tests/latency/ the plugin of those tests
+audio-plugin tests/gui_clap.jai it opens a window
+audio-plugin tests/gui_scale.jai it opens a window
+audio-plugin tests/scale_probe/ the plugin of those tests
+audio-plugin tests/lv2_c_host/ a host in C, built by a C compiler
+audio-plugin tests/lv2_runtime/ its plugin is built by Jacket's compiler
+audio-plugin tests/lv2apply/ it starts lv2apply
+audio-plugin tests/null/ its plugin is built by Jacket's compiler
+audio-plugin tests/probe/ its plugins are built by Jacket's compiler
+audio-plugin tests/shared_library/ its library is built by Jacket's compiler
+audio-plugin tests/faust_aot_check/ it starts faust and Jacket's compiler
+audio-plugin examples/denoise/ it needs rnnoise, and a build by Jacket's project tool
+audio-plugin examples/faust_jit/ it needs faust, and a build by Jacket's project tool
+audio-plugin examples/faust_lowpass/ it needs a build by Jacket's project tool
+audio-plugin examples/faust_reverb/ it needs a build by Jacket's project tool
+audio-plugin examples/synth/ it needs a build by Jacket's project tool
+audio-plugin standalone/ it opens a window and a real audio device
+audio-plugin au/ Audio Units are macOS only

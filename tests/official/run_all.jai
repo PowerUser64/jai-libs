@@ -334,6 +334,45 @@ list_probes :: (here: string) {
     add("nan_form_not_guarded");
     add("nan_form_less");
     add("nan_is_number_optimized");
+    // Round 11: what sqlite, its ORM and the ORM's JSON code rely on. The nodes_* and code_* ones are about filters, `#code it.age > 3`.
+    add("import_dir_in_module", "-import_dir", modules);
+    add("note_on_struct_options");
+    add("note_quoted_text");
+    add("constant_array_indexed");
+    add("inserted_hex_escape");
+    add("initializer_in_run");
+    add("u64_arithmetic");
+    add("type_info_union");
+    add("type_info_enum_internal");
+    add("poly_kind_from_run");
+    add("poly_local_struct");
+    add("poly_recursive_insert");
+    add("vector3_members");
+    add("nodes_members");
+    add("nodes_filter");
+    add("nodes_text");
+    add("nodes_caller");
+    add("nodes_body");
+    add("code_default_constant");
+    add("code_struct_parameter");
+    add("report_at_place");
+    add("constant_procedure_minus_one");
+    add("temporary_storage_of_its_own");
+    add("nodes_subscript");
+    add("table_api");
+    add("table_type_info");
+    add("polymorph_alias");
+    add("constant_too_large");
+    // Round 11: what uniform relies on.
+    add("cast_before_shift");
+    add("custom_allocator_modes");
+    // Round 11: an enum's members joined as numbers, a form each, as a refused one doesn't compile.
+    add("joined_flags_declared");
+    add("joined_flags_returned");
+    add("joined_flags_two_added");
+    add("joined_flags_three_added");
+    add("joined_flags_one_at_a_time");
+    add("joined_flags_in_parentheses");
     // Round 11 too: the new build's test runner, as it is.
     add("test_runner_process");
 }

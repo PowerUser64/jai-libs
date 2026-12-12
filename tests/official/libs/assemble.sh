@@ -30,6 +30,7 @@ cache=${KIT_CACHE:-${TMPDIR:-/tmp}/jai-libs-kit-cache}; mkdir -p "$cache"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
 show() { git -C "$repo" show "$commit:$1"; }
+for list in libraries sources left_out chosen_tests rebuilt_archives; do git -C "$repo" cat-file -e "$commit:tests/official/libs/$list.txt" 2>/dev/null || die "$commit has no tests/official/libs/$list.txt"; done
 # The commit that a library comes from, and one of its files.
 source_of() { local c; c=$(show tests/official/libs/sources.txt | awk -v l="$1" '$1 == l { print $2 }'); echo "${c:-$commit}"; }
 show_of() { git -C "$repo" show "$(source_of "$1"):$1/$2"; }

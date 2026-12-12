@@ -13,5 +13,8 @@
 .out/
 .build/
 !libs/libraries.txt
+!libs/sources.txt
+!libs/left_out.txt
+!libs/chosen_tests.txt
 !libs/*.sha256
 !libs/rebuilt_archives.txt

@@ -21,6 +21,10 @@ while read -r id; do
     grep -q "add(\"$id\"" "$to/run_all.jai" || die "run_all.jai doesn't list $id"
     # Files it names in helpers/.
     for helper in $(grep -oE 'helpers/[A-Za-z0-9_/]+\.jai' "$to/$id.jai" | sort -u); do take "$helper"; done
+    # A probe that's compiled with the folder of modules gets that.
+    if grep -q "add(\"$id\".*-import_dir" "$to/run_all.jai"; then
+        for module in $(git -C "$repo" ls-tree -r --name-only "$commit" tests/official/helpers/modules | sed 's|^tests/official/||'); do take "$module"; done
+    fi
 done < "$to/ROUND.txt"
 echo "$commit" > "$to/COMMIT"
 (cd "$to" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | sort | xargs sha256sum > SHA256SUMS)
