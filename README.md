@@ -98,15 +98,15 @@ What you ship when you use each library, from its `jai-libs.toml` and the licens
 | llvm-faust | Apache-2.0 with LLVM exception | |
 | lv2 | ISC | |
 | miniaudio | Unlicense or MIT-0 | |
-| onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts | |
+| onnxruntime | MIT, with Apache-2.0, BSD, BSL-1.0 and MPL-2.0 (Eigen) parts; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
 | opus | BSD-3-Clause (opus, opusfile and libogg) | |
 | rnnoise | BSD-3-Clause | |
-| sherpa-onnx | Apache-2.0; ONNX Runtime and its parts as above; Kaldi and OpenFst parts Apache-2.0; KissFFT BSD-3-Clause; utf8proc MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
-| sodium | ISC | |
+| sherpa-onnx | Apache-2.0; ONNX Runtime and its parts as above; Kaldi and OpenFst parts Apache-2.0; KissFFT BSD-3-Clause; Darts-clone and fastcluster BSD-2-Clause; utf8proc MIT; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |
+| sodium | ISC; SHA-2 and scrypt parts BSD-2-Clause | |
 | soloud | zlib/libpng; bundled parts Unlicense, MIT-0, public domain or WTFPL | |
 | soxr | **LGPL-2.1-or-later**; PFFFT BSD-style; Ooura notice | yes |
 | sqlite | Public domain | |
-| taglib | MPL-1.1, chosen from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0 | yes |
+| taglib | MPL-1.1, chosen from MPL-1.1 or LGPL-2.1; utfcpp BSL-1.0; libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | yes |
 | tree-sitter | MIT; ICU's UTF macros under the ICU license | |
 | vst3 | BSD-3-Clause; no right to the VST name or logo | |
 | whisper | MIT, with ggml (MIT); libstdc++ and libgcc on Linux (GCC Runtime Library Exception) | |

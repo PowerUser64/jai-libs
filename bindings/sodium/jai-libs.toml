@@ -4,5 +4,5 @@ run = ["hello", "encrypt_file", "public_key"]
 compile = []
 shared = ["linux-x64"]
 version = "1.0.22-1"
-license = "ISC"
-license_files = ["vendor/licenses/libsodium-LICENSE"]
+license = "ISC; SHA-2 and scrypt parts BSD-2-Clause"
+license_files = ["vendor/licenses/libsodium-LICENSE", "vendor/licenses/libsodium-third-party.txt"]

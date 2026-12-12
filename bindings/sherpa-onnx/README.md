@@ -271,4 +271,4 @@ To publish, run the `publish-prebuilts` workflow with `lib: sherpa-onnx`, `versi
 
 ## License
 
-sherpa-onnx is Apache-2.0, and onnxruntime is MIT. The archives also contain upstream's third-party dependencies under their own licenses; on Linux they contain libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception. Models have licenses of their own.
+sherpa-onnx is Apache-2.0, and onnxruntime is MIT. The archives also contain upstream's third-party dependencies under their own licenses: Kaldi and OpenFst parts (Apache-2.0), KissFFT (BSD-3-Clause), Darts-clone and fastcluster (BSD-2-Clause), utf8proc (MIT), and what onnxruntime contains. On Linux they contain libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception. The texts are in [vendor/licenses/](vendor/licenses/), and a program you distribute should carry them. Models have licenses of their own.

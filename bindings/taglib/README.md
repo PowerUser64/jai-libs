@@ -164,7 +164,7 @@ TagLib is **dual-licensed: LGPL 2.1 (`COPYING.LGPL`) or MPL 1.1 (`COPYING.MPL`),
 |---|---|---|
 | TagLib 2.3.2, less the tracker formats | LGPL 2.1 or MPL 1.1, your choice | Yes |
 | utfcpp 4.2.0 | Boost Software License 1.0 | Yes, inlined into TagLib's string code. The BSL asks for its notice with source copies only, not with binaries |
-| libstdc++ and libgcc, on Linux | GPL 3 with the GCC Runtime Library Exception | Yes, on Linux. The exception lets programs built with GCC carry these under terms of their choice |
+| libstdc++ and libgcc, on Linux | GPL 3 with the GCC Runtime Library Exception | Yes, on Linux. The exception lets programs built with GCC carry these under terms of their choice ([vendor/licenses/libstdc++-COPYING3](vendor/licenses/libstdc++-COPYING3), [libstdc++-COPYING.RUNTIME](vendor/licenses/libstdc++-COPYING.RUNTIME)) |
 | This binding's shim and Jai code | MIT, as the repository | Yes |
 
 **Which to rely on, for a program you distribute.** This binding links TagLib statically, so the program contains TagLib's code.

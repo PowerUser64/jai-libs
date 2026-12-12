@@ -213,4 +213,4 @@ ONNX Runtime is MIT ([vendor/LICENSE-onnxruntime](vendor/LICENSE-onnxruntime)). 
 | HowardHinnant/date | MIT |
 | Boost (Mp11) | BSL-1.0 |
 
-These were found in the Linux archive's symbols; the notices file lists more that a CPU build doesn't contain (MKL, TensorRT parsers, sentencepiece and others). On Linux the archives also contain libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception. The headers in `vendor/include` are ONNX Runtime's, MIT. The test data in `tests/data/onnx_node` is ONNX's, Apache-2.0.
+These were found in the Linux archive's symbols; the notices file lists more that a CPU build doesn't contain (MKL, TensorRT parsers, sentencepiece and others). On Linux the archives also contain libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception ([vendor/licenses/](vendor/licenses/) has both texts). The headers in `vendor/include` are ONNX Runtime's, MIT. The test data in `tests/data/onnx_node` is ONNX's, Apache-2.0.

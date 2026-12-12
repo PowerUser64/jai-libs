@@ -382,9 +382,10 @@ What's in the archive, as libgit2's COPYING and each component's own files state
 | SHA-1 collision detection (`src/util/hash/sha1dc`) | MIT |
 | SHA-224/256 from RFC 6234 (`src/util/hash/rfc6234`) | The IETF Trust's BSD-style terms, in COPYING |
 | wildmatch, `git_fs_path_basename_r` (from Android), xoroshiro256**, sheredom's utf8.h | BSD; BSD; public domain; public domain (the Unlicense), as COPYING lists them |
+| Binary search, histogram diff (from JGit), hash tables (from khash), UTF-8 (from utf8proc), sorting | BSD; BSD; MIT; MIT; MIT. COPYING doesn't have these: [vendor/licenses/libgit2-third-party.txt](vendor/licenses/libgit2-third-party.txt) does |
 | mbedTLS 3.6.8, Linux only | Apache-2.0 or GPL-2.0-or-later, at your option ([vendor/licenses/mbedtls-LICENSE](vendor/licenses/mbedtls-LICENSE)). Apache-2.0 asks that programs carry its notice |
 | This binding's Jai code and `tools/git2_jai.c` | MIT, as the repository |
 
 Not in the archive, though their notices are in COPYING: ntlmclient (and the portions of Team Explorer Everywhere, LLVM, Unicode and RFC 1320 it uses), the WinHTTP definitions for MinGW, the OpenSSL headers, and the Clar test framework.
 
-A program you distribute should carry these notices: libgit2's COPYING covers most of them, and mbedTLS's LICENSE the rest on Linux.
+A program you distribute should carry these notices: libgit2's COPYING covers most of them, `libgit2-third-party.txt` the rest of libgit2's, and mbedTLS's LICENSE its own on Linux.
