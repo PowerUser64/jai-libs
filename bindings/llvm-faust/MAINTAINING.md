@@ -35,7 +35,7 @@ A program on Linux can't normally hold both libstdc++ and a static libc++, as bo
 
 **Exceptions:** after 23.1.3-4, the archive also has GCC's unwinder, and the JIT tells that copy about the code that it compiles. The system's copy, in `libgcc_s`, doesn't know that code. So an exception of the system's C++ runtime can't pass through it.
 
-**Arithmetic that a processor lacks:** `c/runtime_helpers.jai` and `jit_helpers.jai` give compiled code the archive's own copies of what LLVM calls for it.
+**Arithmetic that a processor lacks:** on Linux, `c/runtime_helpers.jai` and `jit_helpers.jai` give compiled code the archive's own copies of what LLVM calls for it.
 
 **Your own C++ beside it,** if it uses LLVM's C++ API: compile it with libstdc++ and the `__cxx11` ABI, and apply the table of names to your objects:
 
