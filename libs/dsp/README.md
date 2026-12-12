@@ -46,6 +46,8 @@ process_ramped(*f, input, output, design_butterworth(4, new_cutoff, rate = 48000
 | Smoothing | `Smoother` (`.EXPONENTIAL`, a one-pole with time constant `time_ms`; `.LINEAR`, a ramp of exactly `time_ms`); targets take effect at the next sample |
 | Offline, as SciPy | `lfilter`, `sosfilt`, `filtfilt` (for `b, a` and for a `Sos`) |
 
+- **Changed after 0.2.0:** `design_rbj` gives an error for an infinite `q`, such as `rbj_q_from_bandwidth` gives for 0 octaves. It used to return a
+  filter that rings for ever.
 - **Matches SciPy.** The IIR designs follow SciPy's route (prototype zeros, poles and gain; frequency transform;
   bilinear transform with prewarping; `zpk2sos` pairing), and give the same sections as `butter`, `cheby1`, `cheby2`
   and `bessel` with `output='sos', fs=rate`: over 199 designs in the tests, the largest relative coefficient error is
