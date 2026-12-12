@@ -132,14 +132,14 @@ On Linux, the workflow builds the archives on Ubuntu 22.04, so they're expected 
 
 ### What has been run
 
-The tests that need speech models don't run in this binding's CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
+CI runs every test that needs a model, and a missing model is a failure there. Which kinds of model those are is under [Configs](#configs).
 
 | Platform | Status |
 |---|---|
-| linux-x64 | Tests pass, including real inference with every model below, and transcripts identical to upstream's own shared library on the same input |
-| linux-arm64 | Tests that need no model and examples run by CI on a native arm64 runner, with archives built by CI; the onnxruntime workflow's `with-sherpa-onnx` job transcribes a clip there (run 48503907000). Earlier, with a cross-built archive, recognition and text to speech ran under qemu |
+| linux-x64, linux-arm64, windows-x64 | All tests pass in CI, with real models: recognition, streaming, Whisper, hotwords, keywords, voice activity, speakers and text to speech (commit a10f4be5, run 48949433168) |
+| macos-arm64, macos-x64 | The same tests passed on commit 89c0134e (run 48947589564, which failed on Windows, by what [Int8 models](#int8-models) says). Since then the 32-bit models have become the default, and that hasn't run on a Mac yet. The 32-bit streaming model had, the offline one hadn't |
+| The examples | `hello` runs in CI on every platform. The others were run with models on linux-x64, by hand, on 2026-12-11, before that change; CI only builds them |
 | linux-x64, the official Jai compiler | On 2026-12-11, with the trial kit in [tests/official/libs/](../../tests/official/libs/README.md): an exact transcription, voice detection, and the tests that need no model or only those two models passed. Streaming, keywords, speaker identification and text to speech compile and link there, and haven't run. It needs an archive that doesn't ask for an executable stack: releases up to 2.0.3-5 do, on linux-x64 |
-| macos-arm64, macos-x64, windows-x64 | Tests that need no model and examples run by CI, with archives built by CI. Inference with a model runs there in the onnxruntime workflow's `with-sherpa-onnx` job, which transcribes a clip |
 
 ## API
 
@@ -186,7 +186,7 @@ Each config is a plain struct mirroring upstream's, with the same member names a
 
 ### Int8 models
 
-Many model folders have each model twice: in 32-bit floats, and quantized to 8-bit integers (`.int8.onnx`). The `*_config_from_folder` calls take the floats when both are there, the int8 one with `prefer_int8 = true`, and whichever there is when there's only one.
+Many model folders have each model twice: in 32-bit floats, and quantized to 8-bit integers (`.int8.onnx`). The `*_config_from_folder` calls take the floats when both are there, the int8 one with `prefer_int8 = true`, and whichever there is when there's only one. Packages up to 2.0.3-8 take the int8 one: see [CHANGELOG.md](CHANGELOG.md).
 
 **What an int8 model hears can depend on the computer.** With the streaming model in `fetch_model online` and one test clip, GitHub's machines gave three different texts: what the 32-bit model gives, one with another last word (which the model mishears anyway), and, on one Windows machine, one without its first three words. The 32-bit model gave upstream's text in every run that had it, also on that Windows machine. It wasn't there yet in the run with the other last word. The offline int8 model gave the right text everywhere it was tried.
 
@@ -279,13 +279,6 @@ Upstream publishes whole models only as `.tar.bz2`, which Jai's archive reader c
 - The Piper voice is the full 64 MB one. The 21 MB quantized one exists only inside a `.tar.bz2`.
 
 For any other model, unpack upstream's `.tar.bz2` with `tar` and point a `*_config_from_folder` call at the folder. See upstream's [model list](https://k2-fsa.github.io/sherpa/onnx/).
-
-## Changes
-
-Since 2.0.3-6, not released yet:
-
-- **Breaking:** `offline_config_from_folder`, `online_config_from_folder`, `keyword_config_from_folder` and `tts_config_from_folder` take a model in 32-bit floats, not the int8 one, when the folder has both. Pass `prefer_int8 = true` for what they did before. [Why](#int8-models).
-- `fetch_model offline` and `online` download the 32-bit models too, and `tts` another voice, whose license is clear.
 
 ## Maintainers
 
