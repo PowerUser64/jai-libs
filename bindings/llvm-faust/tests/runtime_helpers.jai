@@ -51,8 +51,10 @@ short_floats_round_once :: (t: *Test) {
 
 // A module's own procedure is taken, and not the archive's.
 a_programs_own_helper_is_used :: (t: *Test) {
-    #if OS != .LINUX skip(t, ONLY_LINUX);
+    #if OS == .MACOS skip(t, "for Linux and Windows: nobody has tried macOS");
     own := "define i128 @__udivti3(i128 %a, i128 %b) {\n  ret i128 7\n}\n";
+    // On Windows, LLVM passes the addresses of both numbers, and takes the result from xmm0.
+    #if OS == .WINDOWS own = "define <2 x i64> @__udivti3(ptr %a, ptr %b) {\n  ret <2 x i64> <i64 7, i64 0>\n}\n";
     expect_wide(t, "i128", "%z = udiv i128 %x, %y", "i128", .{100, 1}, .{3, 1}, .{7, 0}, own);
 } @test
 
