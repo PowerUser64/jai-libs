@@ -785,8 +785,8 @@ With_Union :: struct @table(with_union) {
     v: struct {
         x: int;
         name: string = "n"; @json(skip)
-        u: union { a: int; b: string; } = .{a = 5}; @json(skip)
-        live: union { a: int; b: string; } = .{b = "a literal"}; @json(skip)
+        u: union { a: int = 5; b: string; }; @json(skip)
+        live: union { b: string = "a literal"; a: int; }; @json(skip)
     }; @json
 }
 

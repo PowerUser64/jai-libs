@@ -466,13 +466,11 @@ walk_constant :: (w: *Filter_Walk, node: *Code_Node) -> Operand {
                 return out;
         }
     }
-    if node.kind == .BINARY_OPERATOR {
-        b := cast(*Code_Binary_Operator) node;
-        if b.operator_type == #char "." && !b.left {
-            out.kind = .ENUM_LITERAL;
-            out.text = (cast(*Code_Ident) b.right).name;
-            return out;
-        }
+    bare := dot_name(node);
+    if bare {
+        out.kind = .ENUM_LITERAL;
+        out.text = bare;
+        return out;
     }
     if node.kind == .UNARY_OPERATOR {
         // -3 is often a literal under a unary operator. Keep it in the SQL.
@@ -1930,6 +1928,7 @@ append_binds :: (b: *String_Builder, w: *Filter_Walk, from: int, to: int, first:
 // `5`, `-5`, `"text"`, `.NAME`, `.[1, 2]`: what takes its type from where it stands.
 is_written_out :: (node: *Code_Node) -> bool {
     if node.kind == .LITERAL return true;
+    if dot_name(node) return true;
     if node.kind == .UNARY_OPERATOR return is_written_out((cast(*Code_Unary_Operator) node).subexpression);
     if node.kind != .BINARY_OPERATOR return false;
     b := cast(*Code_Binary_Operator) node;
@@ -1944,6 +1943,49 @@ is_signed_complement :: (p: Filter_Parameter) -> bool {
     if !type && p.column type = p.column.value_type;
     if type && (is_u64(type) || is_float(type)) return false;
     return p.expected != .FLOAT || p.numeric;
+}
+
+// What checks a parameter's type does it here, where the type has a name. In the inserted code itself, the official compiler says of `P0` in
+// `#run f(type_of(P0))` and `#assert type_of(P0)` that it's used before its declaration (official compiler library trial report, round 12, 2026-12-12,
+// linux-x64).
+check_parameter_of :: inline (value: *$V, $T: Type, $column_member: string, $expected: Value_Class, $numeric: bool, $nullable_allowed: bool, $list: bool, $file: string, $line: int, $character: int, $text: string, $context_text: string, $json_type: int, $single: Single, $stays_single: bool) {
+    #run check_parameter(type_info(V), T, column_member, expected, numeric, nullable_allowed, list, file, line, character, text, context_text, json_type, single, stays_single);
+}
+
+check_vector_parameter_of :: inline (value: *$V, $dimensions: int, $member: string, $file: string, $line: int, $character: int, $text: string) {
+    #run check_vector_parameter(type_info(V), dimensions, member, file, line, character, text);
+}
+
+// For a whole @json column: what was given, as the member's type. If it isn't one, check_parameter says so.
+take_json_value :: inline (out: *$M, given: *$G) {
+    NULLABLE :: #run is_poly(type_info(M), type_info(Orm_Nullable(int)));
+    #if M == G {
+        out.* = given.*;
+    } else #if NULLABLE {
+        FITS :: #run fits(type_info(G), type_info(type_of(out.value)));
+        #if FITS { out.value = given.*; out.has_value = true; }
+    } else {
+        FITS :: #run fits(type_info(G), type_info(M));
+        #if FITS out.* = given.*;
+    }
+}
+
+// `.NAME`, with nothing before the dot: its name. How the syntax tree holds one isn't the same on both compilers.
+dot_name :: (node: *Code_Node) -> string {
+    if !node return "";
+    if node.kind == .BINARY_OPERATOR {
+        b := cast(*Code_Binary_Operator) node;
+        if b.operator_type != #char "." || b.left || !b.right || b.right.kind != .IDENT return "";
+        return (cast(*Code_Ident) b.right).name;
+    }
+    text := trim(expression_text(node), "() \n");
+    if text.count < 2 || text[0] != #char "." return "";
+    name := slice(text, 1, text.count - 1);
+    for i: 0..name.count - 1 {
+        if !is_word_character(name[i]) || name[i] == #char "." return "";
+        if !i && name[i] >= #char "0" && name[i] <= #char "9" return "";    // `.5`
+    }
+    return name;
 }
 
 append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Filter_Walk) {
@@ -1963,36 +2005,33 @@ append_parameter :: (b: *String_Builder, p: Filter_Parameter, index: int, w: *Fi
     } else if p.binding == .JSON {
         // An Orm_Nullable as it is, and anything else as the member's type, so that an array can be given for a view.
         member := tprint("(cast(*T) null).%", p.column.member);
-        print_to_builder(b, "GIVEN%1 := (#insert,scope(call) %2);\n", index, value);
-        if p.column.nullable print_to_builder(b, "#if type_of(GIVEN%1) == type_of(%2) { P%1 := GIVEN%1; } else { P%1: type_of(%2.value); #if #run fits(type_info(type_of(GIVEN%1)), type_info(type_of(P%1))) P%1 = GIVEN%1; }\n", index, member);
-        else                 print_to_builder(b, "P%1: type_of(%2); #if #run fits(type_info(type_of(GIVEN%1)), type_info(type_of(P%1))) P%1 = GIVEN%1;\n", index, member);
+        print_to_builder(b, "GIVEN%1 := (#insert,scope(call) %2);\nP%1: type_of(%3);\ntake_json_value(*P%1, *GIVEN%1);\n", index, value, member);
     } else {
         print_to_builder(b, "P%1 := (#insert,scope(call) %2);\n", index, value);
     }
     if p.binding == .VECTOR {
-        print_to_builder(b, "#run check_vector_parameter(type_info(type_of(P%1)), %2, %3, %4, %5, %6, %7);\n", index, p.vector.dimensions,
+        print_to_builder(b, "check_vector_parameter_of(*P%1, %2, %3, %4, %5, %6, %7);\n", index, p.vector.dimensions,
                          quoted(tprint("%.%", w.info.name, p.vector.member)), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)));
         return;
     }
     // A constant of 2^63 or more, such as `1 << 63`, turns into a negative s64 as soon as it has a type. Before that it isn't below zero.
     // For bits that's what is wanted, but not in JSON, where a number has none.
     counts := p.use != .BITS && p.binding != .VECTOR && (p.expected == .INT || p.expected == .FLOAT || p.expected == .ID);
-    given := ifx p.binding == .JSON && !literal then "GIVEN" else "P";
     stored_json := p.binding == .JSON && p.column.value_type.type == .INTEGER && !is_u64(p.column.value_type);
     if p.json_type || counts || stored_json {
         why := "SQLite has no integers of 2^63 or more, so nothing here can be one. For the bits of a number, use a @u64_bits member";
         if p.json_type why = "SQLite has no integers of 2^63 or more, so a value inside JSON can't be compared with one: what it found would be wrong";
         if stored_json why = tprint("`%` is a %, so it can't be one", p.column.member, type_text(p.column.value_type));
-        print_to_builder(b, "#if type_of(%3%1) == s64 { #if is_constant(#insert,scope(call) %2) { #run check_constant(cast,no_check(s64) (#insert,scope(call) %2), (#insert,scope(call) %2) < 0, ", index, value, given);
+        print_to_builder(b, "#if is_constant(#insert,scope(call) %2) { CONSTANT_%1 :: (#insert,scope(call) %2);\n#if type_of(CONSTANT_%1) == s64 { #run check_constant(cast,no_check(s64) (#insert,scope(call) %2), (#insert,scope(call) %2) < 0, ", index, value);
         print_to_builder(b, "%, %, %, %, %, %, %, %); } }\n", quoted(why), is_signed_complement(p), says_its_sign(p.node), quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)), quoted(p.context_text));
     }
     if p.unsigned && p.binding != .LIST {
-        print_to_builder(b, "IS_CONSTANT_%1 :: is_constant(#insert,scope(call) %2);\n#if IS_CONSTANT_%1 && type_of(P%1) == s64 { #run check_not_below_zero((#insert,scope(call) %2) < 0, ", index, value);
-        print_to_builder(b, "%, %, %, %); }\n", quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)));
+        print_to_builder(b, "IS_CONSTANT_%1 :: is_constant(#insert,scope(call) %2);\n#if IS_CONSTANT_%1 { UNSIGNED_%1 :: (#insert,scope(call) %2);\n#if type_of(UNSIGNED_%1) == s64 { #run check_not_below_zero((#insert,scope(call) %2) < 0, ", index, value);
+        print_to_builder(b, "%, %, %, %); } }\n", quoted(file), location.line_number, location.character_number, quoted(display_text(p.node)));
     }
     column_member := ifx p.column then p.column.member else "";
     if p.column && p.column.inside_json column_member = "";    // Not a column of its own.
-    print_to_builder(b, "#run check_parameter(type_info(type_of(%1)), T, %2, .%3, %4, %5, %6, %7, %8, %9, ",
+    print_to_builder(b, "check_parameter_of(*%1, T, %2, .%3, %4, %5, %6, %7, %8, %9, ",
                      ifx p.binding == .JSON && !literal then tprint("GIVEN%", index) else tprint("P%", index), quoted(column_member), p.expected, p.numeric, p.nullable_allowed, p.binding == .LIST, quoted(file), location.line_number, location.character_number);
     print_to_builder(b, "%, %, %, .%, %);\n", quoted(display_text(p.node)), quoted(p.context_text), type_number(p.json_type), p.single, p.stays_single);
 }

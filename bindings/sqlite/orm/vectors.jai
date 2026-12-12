@@ -502,11 +502,10 @@ rowid_code :: (T: Type, from: string) -> string {
 // The vector member a `.name`, `it.name` or `it.a.name` names, or null with the problem reported at `call`.
 vector_member_for :: (T: Type, member: Code, call: Code) -> *Vector_Member {
     root := code_root(member);
-    name := "";
-    if root && root.kind == .BINARY_OPERATOR {
-        op := cast(*Code_Binary_Operator) root;
-        if op.operator_type == #char "." && !op.left && op.right && op.right.kind == .IDENT name = (cast(*Code_Ident) op.right).name;
-        else name = it_path(root);
+    name := dot_name(root);
+    if name {
+    } else if root && root.kind == .BINARY_OPERATOR {
+        name = it_path(root);
     } else if root && root.kind == .IDENT {
         name = (cast(*Code_Ident) root).name;
     }

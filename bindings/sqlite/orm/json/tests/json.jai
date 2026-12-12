@@ -1242,7 +1242,8 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
     check(t, Table(string, *int), "User.prefs[\"\"]: @json can't store a pointer (*s64)");
     check(t, *int, "User.prefs: @json can't store a pointer (*s64)");
     check(t, [] *int, "User.prefs[]: @json can't store a pointer (*s64)");
-    check(t, () -> int, "User.prefs: @json can't store a procedure (procedure () -> s64)");
+    A_Procedure :: #type () -> int;
+    check(t, A_Procedure, "User.prefs: @json can't store a procedure (procedure () -> s64)");
     check(t, Any, "User.prefs: @json can't store an Any");
     check(t, Type, "User.prefs: @json can't store a Type");
     check(t, Union, "User.prefs: @json can't store a union, since nothing says which member is live");

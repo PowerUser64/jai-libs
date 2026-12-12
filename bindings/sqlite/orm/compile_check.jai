@@ -237,7 +237,11 @@ load_check_library :: () -> bool, reason: string {
         sqlite.column_decltype_ = cast(Ct_Name) symbol(lib, "sqlite3_column_decltype");
         sqlite.column_text_ = cast(Ct_Name) symbol(lib, "sqlite3_column_text");
         sqlite.parameter_count_ = cast(Ct_Int) symbol(lib, "sqlite3_bind_parameter_count");
-        if !sqlite.open_ || !sqlite.prepare_ || !sqlite.parameter_count_ return false, tprint("% is not a SQLite library", path);
+        if !sqlite.open_ || !sqlite.prepare_ || !sqlite.parameter_count_ {
+            missing := ifx !sqlite.open_ then "sqlite3_open" else ifx !sqlite.prepare_ then "sqlite3_prepare_v2" else "sqlite3_bind_parameter_count";
+            why := Dl.dlerror();
+            return false, tprint("% has no % (%)", path, missing, ifx why then to_string(why) else "and nothing says why");
+        }
         // vec1 is in the same archive. Registering it is C calling C, so it works while compiling.
         vec1_init := symbol(lib, "sqlite3_vec1_init");
         auto_extension := cast(Ct_Auto) symbol(lib, "sqlite3_auto_extension");
