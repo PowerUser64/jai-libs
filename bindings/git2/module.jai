@@ -2129,7 +2129,9 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
         if !proof.passed return proof.error;
         opts: C.git_apply_options;
         C.git_apply_options_init(*opts, C.GIT_APPLY_OPTIONS_VERSION);
-        code := raw_apply(proof, repo, diff.handle, location, *opts);
+        refusal: Git_Error;
+        code := raw_apply(proof, repo, diff.handle, location, *opts, *refusal);
+        if refusal.code != .OK return refusal;
         if code < 0 return make_error(code, "apply");
         return .{};
     }
@@ -2204,7 +2206,9 @@ apply :: (repo: Git_Repository, diff: Git_Diff, location: Git_Apply_Location, op
     opts.delta_cb = keep_delta;
     opts.hunk_cb = keep_hunk;
     opts.payload = *filter;
-    code = raw_apply(proof, repo, chosen_diff, location, *opts);
+    refusal: Git_Error;
+    code = raw_apply(proof, repo, chosen_diff, location, *opts, *refusal);
+    if refusal.code != .OK return refusal;
     if code < 0 return make_error(code, "apply");
     return .{};
 }
@@ -5705,9 +5709,135 @@ raw_stash_pop :: (proof: Guard_Passed, repo: Git_Repository, index: int, opts: *
     if !proof.passed return GUARD_REFUSED;
     return C.git_stash_pop(repo.handle, cast(u64) index, opts);
 }
-raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, location: Git_Apply_Location, opts: *C.git_apply_options) -> s32 {
+// `refusal` is set if the patch deletes a file that isn't what it says: libgit2 would delete it.
+raw_apply :: (proof: Guard_Passed, repo: Git_Repository, diff: *C.git_diff, location: Git_Apply_Location, opts: *C.git_apply_options, refusal: *Git_Error) -> s32 {
+    check := Apply_Check.{ repo = repo, diff = diff, location = location, caller = *context, delta_cb = opts.delta_cb, hunk_cb = opts.hunk_cb, payload = opts.payload };
+    opts.delta_cb = check_delta;
+    if check.hunk_cb opts.hunk_cb = check_hunk;
+    opts.payload = *check;
     if !proof.passed return GUARD_REFUSED;
-    return C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, opts);
+    code := C.git_apply(repo.handle, diff, cast(C.git_apply_location_t) location, opts);
+    if check.why refusal.* = .{ .APPLY_FAIL, .PATCH, tprint("git2.apply: %: %", check.path, check.why) };
+    return code;
+}
+
+// git_apply (libgit2 1.9.7) applies a deletion without comparing the file with what the patch removes, so it deletes whatever is at
+// the path. `git` refuses. git_apply calls back for each file of the patch before it has written anything, with the index locked,
+// and an error from there ends it: so the files to delete are compared there.
+Apply_Check :: struct {
+    repo: Git_Repository;
+    diff: *C.git_diff;
+    location: Git_Apply_Location;
+    caller: *#Context;
+    path: string; // Of a deletion that doesn't fit, and why.
+    why: string;
+    next: int; // The delta the next call is for.
+    delta_cb: C.git_apply_delta_cb; // The caller's own, like the two after it.
+    hunk_cb: C.git_apply_hunk_cb;
+    payload: *void;
+}
+
+check_delta :: (delta: *C.git_diff_delta, payload: *void) -> s32 #c_call {
+    check := cast(*Apply_Check) payload;
+    index := check.next;
+    check.next += 1;
+    if delta.status == .DELETED {
+        code: s32;
+        push_context check.caller.* {
+            code = check_deletion(check, index);
+        }
+        if code < 0 return code;
+    }
+    return ifx check.delta_cb then check.delta_cb(delta, check.payload) else cast(s32) 0;
+}
+
+check_hunk :: (hunk: *C.git_diff_hunk, payload: *void) -> s32 #c_call {
+    check := cast(*Apply_Check) payload;
+    return check.hunk_cb(hunk, check.payload);
+}
+
+// 0 if the file is what the patch removes, or isn't there, which libgit2 refuses itself.
+check_deletion :: (check: *Apply_Check, number: int) -> s32 {
+    auto_release_temp();
+    patch: *C.git_patch;
+    code := C.git_patch_from_diff(*patch, check.diff, cast(u64) number);
+    if code < 0 return code;
+    defer C.git_patch_free(patch);
+    delta := C.git_patch_get_delta(patch); // It knows whether the file is binary; the diff's own may not yet.
+    path := to_string(C.git_diff_get_delta(check.diff, cast(u64) number).old_file.path); // It outlives the patch.
+
+    refuse :: (check: *Apply_Check, number: int, path: string, why: string) -> s32 {
+        // Where the same patch made or changed the file before this, what it deletes is that, which isn't on disk yet. libgit2 then
+        // leaves the file as the patch had made it, as `git` does, so nothing's lost.
+        for 0..number - 1 {
+            earlier := C.git_diff_get_delta(check.diff, cast(u64) it);
+            if earlier.status != .DELETED && earlier.new_file.path && to_string(earlier.new_file.path) == path return 0;
+        }
+        check.path = path;
+        check.why = why;
+        return xx Git_Error_Code.APPLY_FAIL;
+    }
+
+    expected: C.git_oid;
+    if delta.flags & cast(u32) C.git_diff_flag_t.BINARY {
+        // As `git` does: by its ID, so there has to be a whole one.
+        if delta.old_file.id_abbrev != 40 return refuse(check, number, path, "can't delete a binary file without its full ID in the patch");
+        expected = delta.old_file.id;
+    } else {
+        contents, whole := removed_contents(patch);
+        if !whole return refuse(check, number, path, "patch does not apply: it would leave some of the file it deletes");
+        code = C.git_odb_hash(*expected, contents.data, cast(u64) contents.count, .BLOB);
+        if code < 0 return code;
+    }
+    same :: (a: *C.git_oid, b: *C.git_oid) -> bool { return memcmp(a, b, size_of(C.git_oid)) == 0; }
+
+    if check.location != .WORKDIR {
+        // For `.BOTH`, libgit2 sees to it that the file is the index's.
+        index: *C.git_index;
+        code = C.git_repository_index(*index, check.repo.handle);
+        if code < 0 return code;
+        defer C.git_index_free(index);
+        entry := C.git_index_get_bypath(index, delta.old_file.path, 0);
+        if entry && !same(*entry.id, *expected) return refuse(check, number, path, "patch does not apply");
+        return 0;
+    }
+    on_disk := tprint("%1%2", to_string(C.git_repository_workdir(check.repo.handle)), path);
+    state := link_state(on_disk);
+    if state == .ABSENT || state == .LINK return 0;
+    // With the line endings it has in a commit, as the rest of a patch is compared, or just as it is, if the patch has those.
+    actual: C.git_oid;
+    code = C.git_repository_hashfile(*actual, check.repo.handle, delta.old_file.path, .BLOB, null);
+    if code < 0 return code;
+    if same(*actual, *expected) return 0;
+    code = C.git_repository_hashfile(*actual, check.repo.handle, delta.old_file.path, .BLOB, "\0".data); // Not "", whose data is null, which asks for the filters.
+    if code < 0 return code;
+    if same(*actual, *expected) return 0;
+    return refuse(check, number, path, "patch does not apply");
+}
+
+// The file that a patch of text deletes: all the lines it removes. False if it says that any stay.
+removed_contents :: (patch: *C.git_patch) -> string, whole: bool {
+    text: String_Builder;
+    text.allocator = temp;
+    last: string;
+    for hunk: 0..cast(int) C.git_patch_num_hunks(patch) - 1 {
+        for number: 0..C.git_patch_num_lines_in_hunk(patch, cast(u64) hunk) - 1 {
+            line: *C.git_diff_line;
+            if C.git_patch_get_line_in_hunk(*line, patch, cast(u64) hunk, cast(u64) number) < 0 return "", false;
+            if cast(Git_Line_Origin) line.origin == {
+                case .DELETION;
+                    append(*text, last);
+                    last = .{ cast(int) line.content_len, line.content };
+                case .ADD_EOFNL; #through;
+                case .DEL_EOFNL; // "\ No newline at end of file", about the line before.
+                    if last.count && last[last.count - 1] == #char "\n" last.count -= 1;
+                case;
+                    return "", false;
+            }
+        }
+    }
+    append(*text, last);
+    return builder_to_string(*text,, temp), true;
 }
 
 Submodule_Clone :: struct {
