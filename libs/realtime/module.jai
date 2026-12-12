@@ -23,7 +23,7 @@
 // Memory orderings are written out per operation, with the reason, beside each atomic access. They use the compiler's
 // ordered atomic intrinsics (`atomic_load_order` and friends, declared in atomics.jai), because the stdlib's Atomics
 // module offers only sequentially consistent operations. A compiler without those intrinsics gets the stdlib's: see
-// "Memory orderings" in the README.
+// MEMORY_ORDERINGS.md.
 
 // test: skip_on(.WASM, reason = "needs threads")
 
