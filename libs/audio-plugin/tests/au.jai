@@ -94,7 +94,7 @@ au_minus_six_db_halves_the_signal :: () {
     out_left := NewArray(256, float,, temp);
     out_right := NewArray(256, float,, temp);
     expect_equal(process(unit, .[left, right], .[out_left, out_right]), 0);
-    for 0..255 if out_left[it] != left[it] || out_right[it] != right[it] { expect(false, tprint("0 dB changed sample %", it)); break; }
+    for 0..255 if !(out_left[it] == left[it]) || !(out_right[it] == right[it]) { expect(false, tprint("0 dB changed sample %", it)); break; }
 
     expect_equal(set_param_now(unit, au_GAIN_PARAM, -6.0206), 0);
     value := param_value(unit, au_GAIN_PARAM);
