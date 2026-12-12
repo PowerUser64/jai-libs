@@ -45,8 +45,8 @@ compare_output :: (l: Library, folder: string, what: string, file: string, progr
     if !program.ok { fail(what, "it doesn't compile: see the compiler's messages above"); return; }
     number, files, problem := next_folder();
     if problem.count { fail(what, tprint("can't make a folder for what it prints: %", problem)); return; }
-    result, output, error, timed_out := run_command(program.path, working_directory = from_anywhere(folder), capture_and_return_output = true,
-        timeout_ms = ifx h.timeout_s then h.timeout_s * 1000 else -1);
+    keep_results_so_far(tprint("running %", what));
+    ended, unknown := run_by_itself(number, copy_string(from_anywhere(folder)), h.timeout_s, program.path);
     expected := without_jai(file);
     wanted_code := 0;
     why := "";
@@ -55,15 +55,17 @@ compare_output :: (l: Library, folder: string, what: string, file: string, progr
         wanted_code = whole_number(trimmed(code_text));
         if wanted_code < 0 why = "its .exit file doesn't hold a number";
     }
-    if timed_out                                why = tprint("timed out after % s", h.timeout_s);
-    else if result.type == .FAILED_TO_LAUNCH    why = "it couldn't be started";
-    else if result.type != .EXITED              why = tprint("ended by signal %", result.signal);
-    else if !why.count && result.exit_code != wanted_code why = tprint("ended with exit code %, not %", result.exit_code, wanted_code);
-    if !why.count why = difference(expected, "stdout", output);
-    if !why.count why = difference(expected, "stderr", error);
-    if !why.count { pass(what); return; }
-    show_output(file_name_of(file), number, files, output, error);
-    fail(what, why);
+    if unknown.count                    why = unknown_end(unknown);
+    else if ended.how == .LOST          why = unknown_end("something else took its exit code, or it couldn't be ended");
+    else if ended.timed_out             why = tprint("timed out after % s", h.timeout_s);
+    else if ended.how == .NOT_STARTED   why = "it couldn't be started";
+    else if ended.how == .SIGNALED      why = tprint("ended by signal %", ended.code);
+    else if !why.count && ended.code != wanted_code why = tprint("ended with exit code %, not %", ended.code, wanted_code);
+    if !why.count why = difference(expected, "stdout", ended.output);
+    if !why.count why = difference(expected, "stderr", ended.error);
+    if why.count || show_passed show_output(file_name_of(file), number, files, ended.output, ended.error);
+    if why.count fail(what, why);
+    else         pass(what);
 }
 
 in_repository :: (path: string) -> string { return copy_string(from(path, repository.count + 1)); }

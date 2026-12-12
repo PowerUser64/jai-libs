@@ -2,6 +2,7 @@
 
 Job :: struct {
     alone: bool;                         // nothing else runs at the same time
+    may_leave_nothing: bool;             // say whether something that it started still runs when it has ended
     timeout_s: int;                      // 0 is none
     output_file, error_file: string;     // there already, and empty. Not used on Windows
     command: [..] string;                // the program first, an absolute path
@@ -11,6 +12,7 @@ Ended :: struct {
     how: enum { NOT_STARTED; EXITED; SIGNALED; LOST; };   // LOST: somebody else took its exit code, or it couldn't be ended
     code: s32;            // the exit code, or the signal
     timed_out: bool;
+    left_running: bool;   // it ended, and something that it had started hadn't. Only looked for if the job asks, and only on Linux
     output, error: string;
     note: string;         // what went wrong in ending it, or ""
 }
@@ -21,6 +23,7 @@ text_of_jobs :: (jobs: [] Job) -> string {
     field :: (b: *String_Builder, text: string) { append(b, text); append(b, "\0"); }
     for jobs {
         field(*b, ifx it.alone then "alone" else "together");
+        field(*b, ifx it.may_leave_nothing then "leaves nothing" else "may leave something");
         field(*b, tprint("%", it.timeout_s));
         field(*b, it.output_file);
         field(*b, it.error_file);
@@ -35,14 +38,17 @@ jobs_of_text :: (text: string) -> jobs: [..] Job, ok: bool {
     left := text;
     while left.count {
         job: Job;
-        how, timeout, count, ok := "", "", "", true;
+        how, leaves, timeout, count, ok := "", "", "", "", true;
         how, ok = next_field(*left);             if !ok return jobs, false;
+        leaves, ok = next_field(*left);          if !ok return jobs, false;
         timeout, ok = next_field(*left);         if !ok return jobs, false;
         job.output_file, ok = next_field(*left); if !ok return jobs, false;
         job.error_file, ok = next_field(*left);  if !ok return jobs, false;
         count, ok = next_field(*left);           if !ok return jobs, false;
         if how != "alone" && how != "together" return jobs, false;
         job.alone = how == "alone";
+        if leaves != "leaves nothing" && leaves != "may leave something" return jobs, false;
+        job.may_leave_nothing = leaves == "leaves nothing";
         job.timeout_s = whole_number(timeout);
         words := whole_number(count);
         if job.timeout_s < 0 || words < 1 return jobs, false;
@@ -59,7 +65,7 @@ jobs_of_text :: (text: string) -> jobs: [..] Job, ok: bool {
 
 // How long each text is comes first, so that nothing a test prints can be taken for a result.
 text_of_ended :: (number: int, e: Ended) -> string {
-    return tprint("ended % % % % % % %\n%\n%\n%\n", number, cast(int) e.how, e.code, ifx e.timed_out then 1 else 0, e.output.count, e.error.count, e.note.count, e.output, e.error, e.note);
+    return tprint("ended % % % % % % % %\n%\n%\n%\n", number, cast(int) e.how, e.code, ifx e.timed_out then 1 else 0, ifx e.left_running then 1 else 0, e.output.count, e.error.count, e.note.count, e.output, e.error, e.note);
 }
 
 // `results` has one for each job. `told` says which of them came.
@@ -68,7 +74,7 @@ read_ended :: (text: string, results: [] Ended, told: [] bool) -> ok: bool {
     while left.count {
         line_end := find_byte(left, #char "\n");
         if line_end < 0 || !begins(left, "ended ") return false;
-        numbers: [7] int;
+        numbers: [8] int;
         words := parts_of(cut(left, 6, line_end - 6), #char " ");
         if words.count != numbers.count return false;
         for words {
@@ -79,7 +85,7 @@ read_ended :: (text: string, results: [] Ended, told: [] bool) -> ok: bool {
         }
         left = from(left, line_end + 1);
         number := numbers[0];
-        if number >= results.count || told[number] || numbers[1] > 3 || numbers[3] > 1 return false;
+        if number >= results.count || told[number] || numbers[1] > 3 || numbers[3] > 1 || numbers[4] > 1 return false;
         e := *results[number];
         if numbers[1] == {
             case 0; e.how = .NOT_STARTED;
@@ -89,7 +95,8 @@ read_ended :: (text: string, results: [] Ended, told: [] bool) -> ok: bool {
         }
         e.code = cast,no_check(s32) numbers[2];
         e.timed_out = numbers[3] == 1;
-        for count, which: int.[numbers[4], numbers[5], numbers[6]] {
+        e.left_running = numbers[4] == 1;
+        for count, which: int.[numbers[5], numbers[6], numbers[7]] {
             if left.count < count + 1 || left[count] != #char "\n" return false;
             part := cut(left, 0, count);
             if which == { case 0; e.output = part; case 1; e.error = part; case 2; e.note = part; }
@@ -114,6 +121,15 @@ checks_passed :: (output: string, label: string) -> int {
     return count;
 }
 
+// The process group that Linux's /proc/<id>/stat names, and whether that process runs: "<id> (<its name, with anything in it>) <state> <parent> <group> ...".
+group_in_stat :: (text: string) -> group: int, running: bool {
+    close := find_last_byte(text, #char ")");
+    if close < 0 return 0, false;
+    words := parts_of(trimmed(from(text, close + 1)), #char " ");
+    if words.count < 3 return 0, false;
+    return whole_number(words[2]), words[0] != "Z" && words[0] != "X";
+}
+
 // Why a job has no result, going by how the runner itself ended. `understood` is what read_ended said of all that it printed.
 why_untold :: (runner: Ended, understood: bool) -> string {
     if runner.how == .NOT_STARTED return "the test runner couldn't be started";
@@ -124,6 +140,8 @@ why_untold :: (runner: Ended, understood: bool) -> string {
 
 // What's wrong with how a program ended that should have ended with exit code 0 in time, or "".
 how_it_failed :: (e: Ended, timeout_s: int) -> string {
+    if e.timed_out && e.how == .EXITED && !e.code return tprint("it ended, but something it started still held its output after % s", timeout_s);   // on Windows
+    if e.left_running        return "it ended, but something it started was still running, which has been stopped";
     if e.timed_out           return tprint("it was stopped after % s, with what it had started", timeout_s);
     if e.how == .NOT_STARTED return "it was built, and couldn't be started";
     if e.how == .SIGNALED    return tprint("it was ended by signal %", e.code);

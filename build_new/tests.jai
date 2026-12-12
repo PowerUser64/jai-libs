@@ -28,6 +28,7 @@ test_library :: (l: Library) {
     for folders_with_tests(l) found += test_folder(l, it);
     if !found fail(what, "no tests were found");
     test_doc_examples(l);
+    for texts_without_a_test(chosen_tests, tests_there) fail(tprint("tests chosen by \"%\"", it), "no test has that in its name");
 }
 
 // The library's folder, and those of modules inside it that have tests of their own, such as bindings/sqlite/orm.
@@ -52,6 +53,7 @@ test_program :: (l: Library, folder: string, files: [] string, rules: Import_Rul
     r.import_paths = paths;
     r.run_in = copy_string(from_anywhere(folder));
     r.tests = true;
+    r.optimized = optimized_tests;
     return r;
 }
 
@@ -74,6 +76,9 @@ test_main :: (tests: [] Found_Test) -> string {
 }
 
 tests_run := 0;
+chosen_tests: [..] string;    // parts of the names of those to run, or none for all
+tests_there: [..] string;     // the names of all that there are
+show_passed, optimized_tests: bool;
 tests_at_once := 0;   // 0 is one for each processor
 
 // The next test's own folder in this run's, new and empty. A short name: some tests put a socket in it, and a socket's path can be about 100 characters long.
@@ -130,6 +135,9 @@ test_folder :: (l: Library, folder: string) -> int {
     }
     for files.with_output {
         found += 1;
+        name := in_repository(it);
+        add_once(*tests_there, name);
+        if !is_chosen(name, chosen_tests) continue;
         run_program_with_output(l, folder, it, rules);
     }
     return found;
@@ -150,6 +158,8 @@ Planned :: struct {
 run_tests :: (l: Library, folder: string, prefix: string, program: Program) {
     planned: [..] Planned;
     for t: program.tests {
+        add_once(*tests_there, t.name);
+        if !is_chosen(t.name, chosen_tests) continue;
         p: Planned;
         p.name = t.name;
         p.what = copy_string(tprint("test %.%", prefix, t.name));
@@ -207,10 +217,11 @@ new_job :: (name: string, timeout_s: int, command: ..string) -> Job, problem: st
 }
 
 // Runs one program in `folder`, an absolute path, with a time limit that ends what it started too. `problem` is for how it ended not being known.
-run_by_itself :: (name: string, folder: string, timeout_s: int, command: ..string) -> Ended, problem: string {
+run_by_itself :: (name: string, folder: string, timeout_s: int, command: ..string, may_leave_nothing := false) -> Ended, problem: string {
     nothing: Ended;
     job, problem := new_job(name, timeout_s, ..command);
     if problem.count return nothing, problem;
+    job.may_leave_nothing = may_leave_nothing;
     jobs: [..] Job;
     array_add(*jobs, job);
     results, told, why := run_in_runner(folder, jobs);
@@ -261,7 +272,9 @@ judge :: (p: *Planned) {
     if p.ended.note.count print("note  %: %\n", p.what, p.ended.note);
     verdict, text := verdict_of(p.plan, p.ended, p.mark);
     if verdict == {
-        case .PASS; pass(p.what);
+        case .PASS;
+            if show_passed show_output(p.name, p.number, p.files, p.ended.output, p.ended.error);
+            pass(p.what);
         case .SKIP; skip(p.what, text);
         case .FAIL;
             show_output(p.name, p.number, p.files, p.ended.output, p.ended.error);

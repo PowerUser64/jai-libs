@@ -1531,10 +1531,10 @@ def imports():
     text = limit.read_text()
     limit.write_text(text.replace("EXAMPLE_TIME_LIMIT_S :: 120;", "EXAMPLE_TIME_LIMIT_S :: 2;"))
     write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\nmain :: () { sleep_milliseconds(60000); }\n')
-    refuses("an example that hangs", build("examples", "middle"), "killed after 2 s")
+    refuses("an example that hangs", build("examples", "middle"), "stopped after 2 s, with what it had started")
     if not WINDOWS:
         write(repo / "libs" / "middle" / "examples" / "hello.jai", '#import "Basic";\n#import "Process";\nmain :: () { p: Process; create_process(*p, "sh", "-c", "sleep 6 &", kill_process_if_parent_exits = false); }\n')
-        refuses("an example that ends well and leaves something running that holds its output", build("examples", "middle"), "something it started still held its output")
+        refuses("an example that ends well and leaves something running that holds its output", build("examples", "middle"), "something it started was still running")
     limit.write_text(text)
     for name in ("base", "middle"): shutil.rmtree(repo / "libs" / name)
 

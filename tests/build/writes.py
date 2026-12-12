@@ -25,7 +25,7 @@ STANDARD = set("""
     file_exists read_entire_file visit_files file_modtime_and_size current_time_consensus seconds_to_apollo to_lower_copy memcpy utf8_to_wide wide_to_utf8
     get_path_of_running_executable faults_in_raw_file declared_name
     get_build_options set_build_options set_build_options_dc compiler_create_workspace compiler_begin_intercept compiler_end_intercept compiler_wait_for_message compiler_report
-    add_build_file add_build_string get_filename
+    add_build_file add_build_string get_filename set_optimization
 """.split())
 C = set("""
     memmem readlink realpath getenv setenv fopen fread fclose gethostname time sysctlbyname gethostuuid

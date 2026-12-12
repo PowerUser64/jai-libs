@@ -27,6 +27,7 @@ Compile_Request :: struct {
     run_in: string;            // the folder to be in while compiling, where a compiler started on the file would be
     name: string;              // the executable's name, without .exe, or "" to only type-check. Plain
     may_write_nothing: bool;   // it can be a build script, which writes its own files and no executable
+    optimized: bool;           // with optimization
     tests: bool;               // find @test procedures, and add a main that runs the one named on the command line
 }
 
@@ -94,6 +95,7 @@ compile :: (r: Compile_Request) -> Program {
     } else {
         options.output_type = .NO_OUTPUT;
     }
+    if r.optimized set_optimization(*options, .OPTIMIZED);
     // A new array each time: the options are a copy, but the array in them would be shared.
     paths: [..] string;
     array_add(*paths, ..r.import_paths);

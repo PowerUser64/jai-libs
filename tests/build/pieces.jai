@@ -68,6 +68,10 @@ notes :: () {
     check(!read_notes(string.["only(.WINDOWS)"], "WINDOWS").skip_reason.count && read_notes(string.["only(.LINUX,.MACOS)"], "WINDOWS").skip_reason.count > 0, "and the other way round on Windows");
     for string.["only", "only()", "only(LINUX)", "only(.WASM)", "timeout", "timeout()", "timeout(-1)", "timeout(soon)", "serial(2)", "slow()", "frobnicate", "timeoutt(5)", "only(.LINUX"]
         check(plan(it).problem.count > 0, "@% isn't understood, so it's a problem", it);
+    T :: string.["round_trip", "a_round_trip_of_zeros", "bindings/x/tests/mutants/no_tag.jai"];
+    chosen :: (texts: ..string) -> string { names: [..] string; for T if is_chosen(it, texts) array_add(*names, it); return joined(names, " "); }
+    check(chosen() == joined(T, " ") && chosen("zeros") == T[1] && chosen("round_trip") == tprint("% %", T[0], T[1]) && chosen("no_tag", "zeros") == tprint("% %", T[1], T[2]) && chosen("nothing") == "", "tests chosen by a part of their names");
+    check(joined(texts_without_a_test(string.["zeros", "gone", "no_tag", "x y"], T), ",") == "gone,x y" && !texts_without_a_test(string.[], T).count, "a text that finds none");
     check(plan("serial", "nonsense", "timeout(5)").problem == "this build doesn't know its note @nonsense", "and it's named: %", plan("serial", "nonsense", "timeout(5)").problem);
 }
 
@@ -78,23 +82,24 @@ job_texts :: () {
     list[0].error_file = "/a b/1-stderr.txt";
     array_add(*list[0].command, "/p q/tests", "name", "", "with\na line");
     list[1].alone = true;
+    list[1].may_leave_nothing = true;
     array_add(*list[1].command, "/p");
     text := text_of_jobs(list);
     back, ok := jobs_of_text(text);
     check(ok && back.count == 2 && back[0].timeout_s == 5 && !back[0].alone && back[0].output_file == "/a b/1-stdout.txt" && back[0].error_file == "/a b/1-stderr.txt", "jobs come back: %", back);
-    check(ok && back[0].command.count == 4 && back[0].command[2] == "" && back[0].command[3] == "with\na line" && back[1].alone && back[1].command.count == 1 && back[1].command[0] == "/p", "with their words: %", back);
+    check(ok && back[0].command.count == 4 && back[0].command[2] == "" && back[0].command[3] == "with\na line" && back[1].alone && back[1].may_leave_nothing && !back[0].may_leave_nothing && back[1].command.count == 1 && back[1].command[0] == "/p", "with their words: %", back);
     back, ok = jobs_of_text("");
     check(ok && back.count == 0, "none");
     second := text_of_jobs(array_view(list, 0, 1)).count;
     for 1..text.count-1 if it != second { _, whole := jobs_of_text(cut(text, 0, it)); check(!whole, "a text that ends after % bytes isn't whole", it); }
-    for string.["maybe\05\0a\0b\01\0p\0", "alone\0-5\0a\0b\01\0p\0", "alone\05\0a\0b\00\0"] { _, good := jobs_of_text(it); check(!good, "a job that can't be"); }
+    for string.["maybe\0leaves nothing\05\0a\0b\01\0p\0", "alone\0maybe\05\0a\0b\01\0p\0", "alone\0leaves nothing\0-5\0a\0b\01\0p\0", "alone\0leaves nothing\05\0a\0b\00\0"] { _, good := jobs_of_text(it); check(!good, "a job that can't be"); }
 }
 
 ended_texts :: () {
     one, two: Ended;
     one.how = .EXITED;
     one.code = -1073741819;                                             // an access violation on Windows
-    one.output = "ended 1 1 0 0 0 0 0\n\n\n\n";                          // what a test could print to look like a result
+    one.output = "ended 1 1 0 0 0 0 0 0\n\n\n\n";                          // what a test could print to look like a result
     one.error = "no line end";
     two.how = .SIGNALED;
     two.code = 9;
@@ -106,7 +111,8 @@ ended_texts :: () {
     check(read_ended(text, results, told) && told[0] && told[1] && !told[2], "two of three: %", told);
     check(results[0].how == .EXITED && results[0].code == one.code && !results[0].timed_out && results[0].output == one.output && results[0].error == one.error, "the first: %", results[0]);
     check(results[1].how == .SIGNALED && results[1].code == 9 && results[1].timed_out && results[1].note == "a note" && !results[1].output.count, "the second: %", results[1]);
-    for string.["x", "ended 0 1 0 0 0 0\n\n\n\n", "ended 3 1 0 0 0 0 0\n\n\n\n", "ended 0 1 0 0 5 0 0\nabc\n\n\n", "ended 0 4 0 0 0 0 0\n\n\n\n", "ended 0 1 0 0 0 0 0\n\n\n\nended 0 1 0 0 0 0 0\n\n\n\n"] {
+    for string.["x", "ended 0 1 0 0 0 0 0\n\n\n\n", "ended 3 1 0 0 0 0 0 0\n\n\n\n", "ended 0 1 0 0 0 5 0 0\nabc\n\n\n", "ended 0 4 0 0 0 0 0 0\n\n\n\n", "ended 0 1 0 0 2 0 0 0\n\n\n\n",
+                "ended 0 1 0 0 0 0 0 0\n\n\n\nended 0 1 0 0 0 0 0 0\n\n\n\n"] {
         results, told = .{}, .{};
         check(!read_ended(it, results, told), "this isn't a result: \"%\"", it);
     }
@@ -120,7 +126,13 @@ ended_texts :: () {
     check(how_it_failed(good, 120) == "" && how_it_failed(nothing, 120) == "it was built, and couldn't be started" && how_it_failed(one, 120) == "it ended with exit code 0xc0000005", "how a program failed: %", how_it_failed(one, 120));
     check(how_it_failed(two, 120) == "it was stopped after 120 s, with what it had started", "one that's out of time: %", how_it_failed(two, 120));
     good.timed_out = true;
-    check(how_it_failed(good, 120).count > 0, "that's a failure, however it ended");
+    check(holds(how_it_failed(good, 120), "still held its output"), "out of time, though it ended well: %", how_it_failed(good, 120));
+    good.timed_out = false;
+    good.left_running = true;
+    check(holds(how_it_failed(good, 120), "was still running"), "one that leaves something running: %", how_it_failed(good, 120));
+    group, running := group_in_stat("77 (a (b) c) S 5 70 70 0 -1");
+    check(group == 70 && running, "a process's group: % %", group, running);
+    for string.["77 (x) Z 5 70 70", "77 (x) X 5 70 70", "77 (x) S 5", "", "77"] { group, running = group_in_stat(it); check(!running, "\"%\" isn't a running process", it); }
     two.timed_out = false;
     check(how_it_failed(two, 120) == "it was ended by signal 9", "one that was ended by a signal");
 
