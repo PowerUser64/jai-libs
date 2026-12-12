@@ -29,9 +29,9 @@ on:
         options: [release, build]
         default: release
       platforms:
-        description: "Only for mode=build: linux leaves out macOS and Windows"
+        description: "Only for mode=build: no-macos leaves out macOS, linux leaves out Windows too"
         type: choice
-        options: [all, linux]
+        options: [all, no-macos, linux]
         default: all
       reuse:
         description: "Take the archives from this published version instead of building them, such as 1.2.3-1. Empty builds them"
@@ -62,9 +62,11 @@ jobs:
           PLATFORMS: ${{ inputs.platforms }}
         run: |
           linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
-          others='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"},{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
+          macos='{"os":"macos-15","plat":"macos-arm64","shell":"bash"},{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
+          windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
           case "$MODE/$PLATFORMS" in
-            release/all|release/|build/all) matrix="[$linux,$others]" ;;
+            release/all|release/|build/all) matrix="[$linux,$macos,$windows]" ;;
+            build/no-macos) matrix="[$linux,$windows]" ;;
             build/linux) matrix="[$linux]" ;;
             *) echo "::error::No such combination: mode '$MODE', platforms '$PLATFORMS'. A release is always for all platforms."; exit 1 ;;
           esac
@@ -179,7 +181,8 @@ jobs:
           cd "$RUNNER_TEMP/reuse"
           curl -fsSL --retry 3 -o "$asset" "https://github.com/$GITHUB_REPOSITORY/releases/download/$LIB-$REUSE/$asset"
           if command -v sha256sum >/dev/null; then echo "$line" | sha256sum -c -; else echo "$line" | shasum -a 256 -c -; fi
-          if [ "$PLAT" = windows-x64 ]; then unzip -q "$asset"; else tar -xzf "$asset"; fi
+          # Windows' own tar reads zip files. Git's bash has another tar, and no unzip.
+          if [ "$PLAT" = windows-x64 ]; then "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$asset"; else tar -xzf "$asset"; fi
           [ -n "$(ls "$LIB/lib/$PLAT")" ] || { echo "::error::$asset has no compiled files."; exit 1; }
           mkdir -p "$to"
           cp -R "$LIB/lib/$PLAT" "$to/"
