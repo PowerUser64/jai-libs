@@ -32,8 +32,8 @@ Orm_Id :: struct(Target: Type, Key: Type = s64) {
 operator == :: (a: Orm_Id($T, $K), b: Orm_Id(T, K)) -> bool { return a.value == b.value; }
 
 // The `Orm_Id` of a stored row. With a text key it shares the row's string.
-id_of :: (row: $T) -> Orm_Id(T, #run orm_key_type(T)) #modify { ok, message := orm_id_modify(T); return ok, message; } {
-    out: Orm_Id(T, #run orm_key_type(T));
+id_of :: (row: $T) -> Orm_Id(T, Orm_Key_Of(T).Key) #modify { ok, message := orm_id_modify(T); return ok, message; } {
+    out: Orm_Id(T, Orm_Key_Of(T).Key);
     key := #insert #run tprint("row.%;", single_key_member(T));
     out.value = cast(type_of(out.value)) key;
     return out;
@@ -448,6 +448,11 @@ orm_key_type :: (T: Type) -> Type {
     key := single_key(cast(*Type_Info_Struct) T);
     if key.sql_type == "TEXT" && (key.class == .TEXT || key.class == .ID) return string;
     return s64;
+}
+
+// The same for a return list, where the official compiler takes no #run.
+Orm_Key_Of :: struct(T: Type) {
+    Key :: #run orm_key_type(T);
 }
 
 single_key_member :: (T: Type) -> string {
