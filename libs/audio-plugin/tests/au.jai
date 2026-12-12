@@ -142,6 +142,15 @@ au_a_ramp_moves_between_its_ends :: () {
     rising := true;
     for 1..255 if output[it] < output[it - 1] rising = false;
     expect(rising, "the ramp went down somewhere");
+    // From infinity and from a NaN, the end is still reached.
+    inf := 1.0e308;
+    inf *= 10;
+    for start: float64.[inf, inf - inf] {
+        set_param_now(unit, au_GAIN_PARAM, 0);
+        expect_equal(ramp_param(unit, au_GAIN_PARAM, start, -60, 64, 128), 0);
+        expect_equal(process(unit, .[ones, ones], .[output, output]), 0);
+        expect(abs(output[255] - 0.001) < 1.0e-6, tprint("after a ramp from %: %", start, output[255]));
+    }
 }
 
 au_state_round_trips_through_class_info :: () {

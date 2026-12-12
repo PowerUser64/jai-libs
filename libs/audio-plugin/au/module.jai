@@ -354,7 +354,7 @@ schedule :: (p: *Au_Plugin, events: *C.AudioUnitParameterEvent, count: u32) -> C
             t := max(start, 0);
             while t <= start + duration && t < p.max_frames {
                 fraction := cast(float64) (t - start) / cast(float64) duration;
-                v := r.startValue + (r.endValue - r.startValue) * fraction;
+                v := ramp_value(class.params[index], r.startValue, r.endValue, fraction);
                 queue(p, .{kind = .PARAM, time = cast(s32) t, param_index = cast(s32) index, value = v});
                 if t == start + duration break;
                 t = min(t + RAMP_STEP, start + duration);

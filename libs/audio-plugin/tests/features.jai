@@ -354,6 +354,36 @@ what_counts_as_a_number :: (t: *Test) {
     for 0..NOT_NUMBERS.count - 1 expect(!FC.is_tempo(not_a_number(it)), tprint("%", it));
 } @test
 
+// The points of an Audio Unit's ramp: its ends are the host's, whatever the other one is.
+a_ramp_keeps_the_end_that_is_a_number :: (t: *Test) {
+    param := FC.Param_Info.{min = -60, max = 20, default_value = 0};
+    value :: (param: FC.Param_Info, start: float64, end: float64, fraction: float64, want: float64, loc := #caller_location) {
+        got := FC.ramp_value(param, start, end, fraction);
+        expect(same_bits(got, want), tprint("% to %, at %: %, want %", start, end, fraction, got, want), loc = loc);
+    }
+    for float64.[0, 1] value(param, -10, 10, it, ifx it == 0 then -10.0 else 10.0);
+    value(param, -10, 10, 0.25, -5);
+    value(param, 100, 0, 0.5, 50);              // beyond the range: the ramp keeps its slope, and is clamped later
+    inf, minus_inf := not_a_number(2), not_a_number(3);
+    value(param, inf, -20, 0, inf);
+    value(param, inf, -20, 0.5, 0);             // from 20
+    value(param, inf, -20, 1, -20);
+    value(param, minus_inf, 20, 0.75, 0);       // from -60
+    value(param, 0, inf, 0, 0);
+    value(param, 0, inf, 0.5, 10);
+    value(param, 0, minus_inf, 0.5, -30);
+    value(param, minus_inf, inf, 0.5, -20);
+    for 0..1 {
+        nan := not_a_number(it);
+        value(param, nan, -20, 1, -20);
+        value(param, -20, nan, 0, -20);
+        between := FC.ramp_value(param, nan, -20, 0.5);
+        expect(between != between, "a NaN at the start gives a value on the way");
+        between = FC.ramp_value(param, -20, nan, 0.5);
+        expect(between != between, "a NaN at the end gives a value on the way");
+    }
+} @test
+
 Event_Log :: struct {
     INFO :: FC.Plugin_Info.{id = "org.jai-libs.test.event-log", name = "Event Log", vendor = "jai-libs", audio_inputs = 1, audio_outputs = 1};
     gain: float64 = 1;      @Param(min=0,max=4)

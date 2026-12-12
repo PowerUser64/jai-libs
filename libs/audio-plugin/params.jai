@@ -214,6 +214,17 @@ clamp_param :: (param: Param_Info, value: float64) -> float64 {
     return v;
 } @UseResult
 
+// A host's ramp for the parameter, from `start` to `end`, at `fraction` of its way. At 0 and 1 it's exactly what the host gave. Between
+// them an infinity counts as the range's end, since a way from or to infinity has no points. With a NaN for an end they're NaNs, so no change.
+ramp_value :: (param: Param_Info, start: float64, end: float64, fraction: float64) -> float64 #no_context {
+    if fraction <= 0 return start;
+    if fraction >= 1 return end;
+    a, b := start, end;
+    if a == a && !is_number(a) a = ifx a > 0 then param.max else param.min;
+    if b == b && !is_number(b) b = ifx b > 0 then param.max else param.min;
+    return a + (b - a) * fraction;
+} @UseResult
+
 // The value as hosts show it, in temporary storage: "-6.02 dB", "On", an enum's name.
 param_to_text :: (param: Param_Info, value: float64) -> string {
     v := clamp_param(param, value);
