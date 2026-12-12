@@ -217,8 +217,12 @@ jobs:
           otool -ov examples/gain/Gain.component/Contents/MacOS/Gain > classes.txt
           grep JaiAUViewFactoryC classes.txt
           grep uiViewForAudioUnit:withSize: classes.txt
+      # One at a time: with several names, jacket is content if one of them matches.
       - name: Open and drag the editors, with the test host
-        run: jacket test --exact gain_in_every_format presets_through_the_formats a_signed_bundle_can_be_built_again
+        run: |
+          jacket test --exact gain_in_every_format
+          jacket test --exact presets_through_the_formats
+          jacket test --exact a_signed_bundle_can_be_built_again
       - name: The tests built it that way too
         run: nm examples/gain/.build/Gain/au_view_factory.o | grep l_jai_class
       - name: Validate it with auval

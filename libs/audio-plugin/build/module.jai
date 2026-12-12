@@ -16,8 +16,8 @@
 // a second compile of the source as an executable (see audio-plugin/standalone). It needs bindings/miniaudio.
 //
 // Building again writes over the files it names, and deletes no folder: what else is in a bundle stays. See bundle.jai. What
-// can't be built or written is a compile error, and no file of the last build has changed then, unless a disk was full or a
-// file in use.
+// can't be built or written is a compile error, and no file of the last build has changed then, unless a disk was full, a file in
+// use, or, on Windows, a folder closed to this user.
 
 #import "Basic";
 #import "Compiler";
@@ -39,8 +39,10 @@ Plugin_Build :: struct {
     link_args: [] string;               // more linker arguments, as -link_arg takes them ("--gc-sections" is translated for each linker)
 }
 
-// Builds `b`, whose paths are relative to the folder of the build script calling this. If anything fails, it reports a
-// compile error that says why, so that the build script fails, and returns false. Call it from `#run` in a build script.
+// Builds `b`, whose paths are relative to the folder of the build script calling this. Call it from `#run` in a build script.
+// Returns true if it worked. If anything fails, it reports a compile error that says why. Jacket ends the `#run` there, so nothing
+// after the call happens, such as the build of a second plugin. Don't count on that or on a false: a compiler may go on after an
+// error, and the build has failed either way.
 build_plugin :: (b: Plugin_Build, loc := #caller_location) -> ok: bool {
     set_build_options_dc(.{do_output = false});
     problem := build(b, path_strip_filename(loc.fully_pathed_filename));

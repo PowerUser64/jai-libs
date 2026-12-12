@@ -102,18 +102,20 @@ Put :: struct {
 }
 
 // Writes them all, having checked them all first: if one can't go where it should, none is written. The result says why, and is
-// empty if it worked. What no check foresees, such as a full disk or a file in use, can still stop it half way.
+// empty if it worked. What no check foresees, such as a full disk, a file in use, or on Windows a permission, can still stop it half way.
 put_files :: (files: [] Put) -> problem: string {
     for files {
         problem := problem_with(it.folder, it.inside, path_kind, it.any_folder);
         if problem return problem;
         if it.source && path_kind(it.source) == .MISSING return tprint("there's no %", it.source);
+        closed := closed_folder(tprint("%1/%2", it.folder, it.inside));
+        if closed return tprint("% can't be written in: this user has no permission, or the disk is read-only", closed);
     }
     for files {
         problem := make_room(it.folder, it.inside, it.any_folder);
         if problem return problem;
         path := tprint("%1/%2", it.folder, it.inside);
-        if !it.source   { if !write_entire_file(path, it.text) return tprint("couldn't write %", path); }
+        if !it.source   { if !write_entire_file(path, it.text) return tprint("couldn't write %: the disk may be full, or this user may not write there", path); }
         else if it.move { if !file_move(it.source, path)       return tprint("couldn't move % to %", it.source, path); }
         else            { if !copy_file(it.source, path)       return tprint("couldn't copy % to %", it.source, path); }
     }
@@ -203,6 +205,23 @@ first_bytes :: (text: string, count: int) -> string {
     return result;
 }
 
+// The folder that `path` would be made in, or that its missing folders would, if this user can't write there. Otherwise "". Not
+// known on Windows, where only trying tells: always "".
+closed_folder :: (path: string) -> string {
+    #if OS != .WINDOWS {
+        folder := path;
+        while true {
+            while folder.count > 0 && folder[folder.count - 1] != #char "/" folder.count -= 1;
+            while folder.count > 1 && folder[folder.count - 1] == #char "/" folder.count -= 1;
+            if !folder folder = ".";
+            if path_kind(folder) == .MISSING && folder != "." continue;
+            // Writing in a folder takes the permission to write it and to go through it.
+            return ifx access(temp_c_string(folder), 2 | 1) == 0 then "" else folder;       // W_OK | X_OK
+        }
+    }
+    return "";
+}
+
 folder_problem :: (path: string, kind: Path_Kind) -> string {
     if kind == {
         case .LINK; return tprint("% is a link, and a build doesn't write through one: move it away", path);
@@ -224,7 +243,7 @@ make_room :: (folder: string, inside: string, any_folder: bool) -> problem: stri
     if problem return problem;
     make_folders(folder, inside);
     path := tprint("%1/%2", folder, inside);
-    if path_kind(path) != .MISSING && !file_delete(path) return tprint("couldn't replace %: is it in use?", path);
+    if path_kind(path) != .MISSING && !file_delete(path) return tprint("couldn't replace %: it may be in use, or this user may not write in its folder", path);
     return "";
 }
 
@@ -238,6 +257,7 @@ make_room :: (folder: string, inside: string, any_folder: bool) -> problem: stri
 } else {
     bundle_libc :: #system_library "libc";
     readlink :: (path: *u8, target: *u8, size: u64) -> s64 #c_call #foreign bundle_libc;
+    access :: (path: *u8, mode: s32) -> s32 #c_call #foreign bundle_libc;
     open  :: (path: *u8, flags: s32) -> s32 #c_call #foreign bundle_libc;      // only without a third argument
     flock :: (file: s32, operation: s32) -> s32 #c_call #foreign bundle_libc;
     close :: (file: s32) -> s32 #c_call #foreign bundle_libc;
