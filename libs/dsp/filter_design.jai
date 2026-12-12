@@ -405,7 +405,7 @@ fir_windowed :: (window: [] float64, cutoff: float64, rate: float64, kind := Dsp
 // The gain (as a ratio) and phase (radians) of a section at `frequency` Hz.
 response_at :: (c: Biquad_Coefficients, frequency: float64, rate: float64) -> gain: float64, phase: float64 {
     h := biquad_response(c, TAU64 * frequency / rate);
-    return cabs(h), atan2(h.im, h.re);
+    return cabs(h), atan2_f64(h.im, h.re);
 }
 
 // The gain (as a ratio) and phase (radians, in -pi..pi) of a cascade at `frequency` Hz.
@@ -413,7 +413,7 @@ response_at :: (sos: Sos, frequency: float64, rate: float64) -> gain: float64, p
     h := Zc.{ 1, 0 };
     w := TAU64 * frequency / rate;
     for sos h = mul(h, biquad_response(it, w));
-    return cabs(h), atan2(h.im, h.re);
+    return cabs(h), atan2_f64(h.im, h.re);
 }
 
 // The gain (as a ratio) and phase (radians) at `frequency` Hz of the filter with numerator `b` and denominator `a`,
@@ -421,7 +421,7 @@ response_at :: (sos: Sos, frequency: float64, rate: float64) -> gain: float64, p
 response_at :: (b: [] float64, a: [] float64, frequency: float64, rate: float64) -> gain: float64, phase: float64 {
     w := TAU64 * frequency / rate;
     h := div(polynomial_response(b, w), polynomial_response(a, w));
-    return cabs(h), atan2(h.im, h.re);
+    return cabs(h), atan2_f64(h.im, h.re);
 }
 
 // The gain in dB at `frequency` Hz of a section, a cascade, or `b` over `a`: anything [response_at] takes.
@@ -1018,6 +1018,8 @@ bessel_polynomial :: (n: int, x: Zc) -> Zc, Zc {
     return y1, d1;
 }
 
+#scope_module // For atan2.jai too
+
 // Double-double numbers (Dekker, Knuth): an unevaluated sum hi + lo, good to about 32 digits.
 Dd :: struct {
     hi, lo: float64;
@@ -1029,17 +1031,19 @@ two_sum :: (a: float64, b: float64) -> Dd {
     return .{ s, (a - (s - v)) + (b - v) };
 }
 
-split :: (a: float64) -> float64, float64 {
-    c := 134217729.0 * a; // 2^27 + 1
-    hi := c - (c - a);
-    return hi, a - hi;
-}
-
 two_product :: (a: float64, b: float64) -> Dd {
     p := a * b;
     ah, al := split(a);
     bh, bl := split(b);
     return .{ p, ((ah * bh - p) + ah * bl + al * bh) + al * bl };
+}
+
+#scope_file
+
+split :: (a: float64) -> float64, float64 {
+    c := 134217729.0 * a; // 2^27 + 1
+    hi := c - (c - a);
+    return hi, a - hi;
 }
 
 dd_add :: (a: Dd, b: Dd) -> Dd {

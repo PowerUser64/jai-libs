@@ -135,7 +135,7 @@ tone_phase :: (x: [] $T, f: float64) -> float64 {
         re += w[it_index] * it * cos(TAU64 * f * it_index);
         im -= w[it_index] * it * sin(TAU64 * f * it_index);
     }
-    return atan2(im, re);
+    return phase(Complex64.{ re, im }); // Not Math's atan2: see atan2.jai
 }
 
 // A stage's output is SciPy's upfirdn of the same half-band filter, and the way back its upfirdn with down = 2.
