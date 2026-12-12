@@ -672,6 +672,7 @@ is_null :: (s: Sqlite_Stmt, index: int) -> bool {
 // A string or [] u8 is borrowed from SQLite, valid until the next step, reset or close. `copy_string` to keep it.
 column :: (s: Sqlite_Stmt, index: int, $T: Type) -> T
 #modify { ok, message := column_modify(T, "column"); return ok, message; } {
+    KIND :: #run type_info(T).type;
     i := cast(s32) index;
     #if T == string {
         p := C.column_text(s.handle, i);
@@ -693,7 +694,7 @@ column :: (s: Sqlite_Stmt, index: int, $T: Type) -> T
         return out;
     } else #if T == bool {
         return C.column_int64(s.handle, i) != 0;
-    } else #if type_info(T).type == .FLOAT {
+    } else #if KIND == .FLOAT {
         return cast(T) C.column_double(s.handle, i);
     } else {
         return cast,no_check(T) C.column_int64(s.handle, i);
@@ -1389,7 +1390,8 @@ free_owned :: (type: *Type_Info, p: *void) {
 // a table is laid out is the Hash_Table module's business, so these go through its procedures, which takes the type while
 // compiling. Anything without a table goes to the two above.
 own_any :: (p: *$T) {
-    #if #run !has_table(type_info(T)) {
+    HAS_TABLE :: #run has_table(type_info(T));
+    #if !HAS_TABLE {
         own(type_info(T), p);
     } else #if #run is_string_table(type_info(T)) {
         owned: T;
@@ -1429,7 +1431,8 @@ own_any :: (p: *$T) {
 }
 
 free_any :: (p: *$T) {
-    #if #run !has_table(type_info(T)) {
+    HAS_TABLE :: #run has_table(type_info(T));
+    #if !HAS_TABLE {
         free_owned(type_info(T), p);
     } else #if #run is_string_table(type_info(T)) {
         for * value, key: p {
@@ -1762,6 +1765,7 @@ function_type_name :: (type: *Type_Info) -> string {
 }
 
 argument :: (v: *C.value, $T: Type) -> T {
+    KIND :: #run type_info(T).type;
     #if T == string {
         p := C.value_text(v);
         return to_string(p, C.value_bytes(v));
@@ -1782,7 +1786,7 @@ argument :: (v: *C.value, $T: Type) -> T {
         return out;
     } else #if T == bool {
         return C.value_int64(v) != 0;
-    } else #if type_info(T).type == .FLOAT {
+    } else #if KIND == .FLOAT {
         return cast(T) C.value_double(v);
     } else {
         return cast,no_check(T) C.value_int64(v);
@@ -1921,7 +1925,7 @@ log_trampoline :: (user: *void, code: s32, message: *u8) #c_call {
         context.logger_data = log_target_data;
         info: Log_Info;
         kind := code & 0xff;
-        info.common_flags = ifx kind == C.NOTICE then Log_Flags.VERBOSE_ONLY else ifx kind == C.WARNING then Log_Flags.WARNING else .ERROR;
+        info.common_flags = ifx kind == C.NOTICE then Log_Flags.VERBOSE_ONLY else ifx kind == C.WARNING then Log_Flags.WARNING else Log_Flags.ERROR;
         log_target(to_string(message), log_target_data, info);
     });
 }
