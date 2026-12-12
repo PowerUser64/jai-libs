@@ -69,8 +69,11 @@ make_folder :: (path: string, loc := #caller_location) {
 
 // 0 when there's no such file.
 size_of_file :: (path: string) -> int {
-    _, size, found := file_modtime_and_size(path);
-    return ifx found then size else 0;
+    text, found := read_entire_file(path, log_errors = false);
+    size := text.count;
+    if !found return 0;
+    free(text);
+    return size;
 }
 
 // A process number a child wrote, to signal. 0, 1 and negative ones would reach whole groups or everything.
@@ -123,8 +126,10 @@ stop :: (why: string, path: string) {
     libc :: #system_library "libc";
     setenv :: (name: *u8, value: *u8, overwrite: s32) -> s32 #foreign libc;
     unsetenv :: (name: *u8) -> s32 #foreign libc;
+    readlink_for_tests :: (path: *u8, target: *u8, size: u64) -> s64 #foreign libc "readlink";
     is_a_link :: (path: string) -> bool {
-        info: POSIX.stat_t;
-        return POSIX.lstat(temp_c_string(path), *info) == 0 && (info.st_mode & 0xf000) == 0xa000;
+        // Only a link has something to read that way.
+        target: [8] u8;
+        return readlink_for_tests(temp_c_string(path), target.data, cast(u64) target.count) >= 0;
     }
 }

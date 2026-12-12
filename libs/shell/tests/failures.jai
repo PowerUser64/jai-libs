@@ -6,6 +6,7 @@
 #import "File_Utilities";
 #import "Extensions/Testing";
 #import "shell";
+#import,dir "helper";
 
 // Runs it and checks that it failed with this in its error, and not with success as its status.
 fails_with :: (p: Shell_Pipeline, want: string, loc := #caller_location) -> Shell_Result {
@@ -434,13 +435,6 @@ nothing_but_a_job_is_signalled :: (t: *Test) {
     free(text);
 } @test @only(.LINUX,.MACOS)
 
-make_pipe :: (dir: string, name: string) -> string {
-    path := inside(tprint("%/%", dir, name));
-    _, error := run(cmd("mkfifo", path));
-    expect_equal(error, "");
-    return path;
-}
-
 // A program has the named pipe itself, so nothing is read on its behalf, and what it leaves is there for the next.
 readers_of_a_named_pipe_in_turn :: (t: *Test) {
     child := build_child(t);
@@ -718,7 +712,8 @@ named_pipes :: (t: *Test) {
     expect(to_milliseconds(current_time_monotonic() - began) < 8000, "it waited for the other writer");
     close(*job);
     // One that nobody ever opens: starting comes back, and a timeout or a close ends it.
-    for *Shell_Redirect.[to_file(pipe), from_file(pipe)] {
+    ways := Shell_Redirect.[to_file(pipe), from_file(pipe)];
+    for *ways {
         c := cmd(child, "cat");
         if it.kind == .WRITE_FILE { c = cmd(child, "args", "x"); c.stdout = it.*; }
         else c.stdin = it.*;

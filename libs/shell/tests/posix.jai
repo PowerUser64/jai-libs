@@ -3,6 +3,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "shell";
+#import,dir "helper";
 
 big_pipeline_through_three_processes :: (t: *Test) {
     // 50 MiB, more than any pipe buffer, through three processes and a Jai stage: no deadlock and every byte.

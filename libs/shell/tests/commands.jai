@@ -3,6 +3,7 @@
 #import "String";
 #import "Extensions/Testing";
 #import "shell";
+#import,dir "helper";
 
 #if OS == .WINDOWS {
     FAIL_WITH_STDERR :: "echo oops-from-stderr 1>&2 & exit 3";

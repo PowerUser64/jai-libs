@@ -6,7 +6,7 @@
 #import "File";
 #import "System";
 #load "../../module.jai";   // as part of this program, for what it reads of its environment and for its Io
-#if OS != .WINDOWS POSIX :: #import "POSIX";
+#if OS != .WINDOWS Child_POSIX :: #import "POSIX";     // module.jai's files have a POSIX and a libc of their own
 
 WRITE_FAILED :: 7;
 
@@ -76,7 +76,7 @@ main :: () {
         case "crash";
             // What the system does to a process on an access violation, by the shortest way: Jai's checks would catch a null pointer.
             #if OS == .WINDOWS TerminateProcess(cast(*void) -1, 0xC000_0005);
-            else c_kill(c_getpid(), 11);
+            else child_kill(child_getpid(), 11);
         case "big-stderr";
             buffer := talloc_string(number(rest[0]));
             memset(buffer.data, #char "e", buffer.count);
@@ -95,13 +95,13 @@ main :: () {
             // Starts a background job, then waits to be signalled or killed. It's in a group of its own, so it escapes a
             // kill of this process's group on Unix, holding this one's stderr. Inner job objects die with outer ones.
             // Whoever started the tests may have left these ignored (`tests &` in a script), which is what stays then.
-            #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
+            #if OS != .WINDOWS for s32.[1, 2, 3, 15] child_signal(it, null);
             program := ifx rest.count > 3 then rest[3] else args[0];
             c := cmd(program, "beat", rest[0], rest[1]);
             c.stdin = ifx rest.count > 4 then INHERIT else NULL_DEVICE;
             c.stdout = INHERIT;
             c.stderr = INHERIT;
-            #if OS != .WINDOWS { if rest.count > 2 write_entire_file(rest[2], tprint("%", c_getpid())); }
+            #if OS != .WINDOWS { if rest.count > 2 write_entire_file(rest[2], tprint("%", child_getpid())); }
             job, error := start(c);
             if error fail(error);
             sleep_milliseconds(60000);
@@ -124,7 +124,9 @@ main :: () {
                 p.kind = it;
                 #if OS == .WINDOWS {
                     // By what it reads, at so many ms past the time.
-                    p.reads, p.reads_seen, p.reads_seen_at = 0;
+                    p.reads = 0;
+                    p.reads_seen = 0;
+                    p.reads_seen_at = 0;
                     check("at once:", only_catching_up(*p, 0), true);
                     check("nothing read for 60 ms:", only_catching_up(*p, 60), false);
                     p.reads += 1;
@@ -160,7 +162,7 @@ main :: () {
             out("all asked\n");
         case "leave-behind-holding-stdout";
             // The same with stdout, which the test captures. The first thing written is this process's number.
-            #if OS != .WINDOWS write_entire_file(rest[2], tprint("%", c_getpid()));
+            #if OS != .WINDOWS write_entire_file(rest[2], tprint("%", child_getpid()));
             c := cmd(args[0], "beat", rest[0], rest[1]);
             c.stdin = NULL_DEVICE;
             job, error := start(c);
@@ -184,7 +186,7 @@ main :: () {
             if error fail(error);
         case "catch-and-wait";
             // A program with Extensions/Io's handler, whose job is in a group of its own.
-            Io.catch_interrupts();
+            catch_ctrl_c();
             c := cmd(args[0], "sleep", "20000");
             if rest[0] == "stopped" c = cmd("sh", "-c", "kill -STOP $$");
             if rest[0] == "draining" c = cmd("sh", "-c", "\"$0\" sleep-taking-interrupts 20000 & exit 0", args[0]);
@@ -201,7 +203,7 @@ main :: () {
                 if start_error fail(start_error);
                 result, error = wait(*job);
             }
-            write_string(tprint("% % % %\n", result.status, result.signal, Io.interrupted(), ifx to_milliseconds(current_time_monotonic() - began) < 10000 then "in time" else "late"));
+            write_string(tprint("% % % %\n", result.status, result.signal, caught_ctrl_c(), ifx to_milliseconds(current_time_monotonic() - began) < 10000 then "in time" else "late"));
             // The flag is still set now, and that's no reason to stop what comes next, such as cleaning up.
             c = cmd(args[0], "sleep", "300");
             c.timeout_ms = 60000;
@@ -228,7 +230,7 @@ main :: () {
             write_string(tprint("% %\n", result.status, contains(wait_error, "set `foreground`")));
         case "sleep-taking-interrupts";
             // A shell starts `command &` with SIGINT ignored, which is exactly what this mustn't be.
-            #if OS != .WINDOWS c_signal(2, null);
+            #if OS != .WINDOWS child_signal(2, null);
             sleep_milliseconds(number(rest[0]));
         case "stopped-by-hand";
             // The signal a terminal would send, sent by hand. With no terminal it's only a stop.
@@ -238,7 +240,7 @@ main :: () {
             out(tprint("%\n", result.status));
         case "stopped-job-then-signalled";
             // A job stopped, and this program signalled, with a subreaper taking the job over when this ends.
-            #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
+            #if OS != .WINDOWS for s32.[1, 2, 3, 15] child_signal(it, null);
             write_entire_file(rest[1], tprint("%", c_getpid_any()));
             c := cmd("sh", "-c", tprint("echo $$ > '%'; kill -STOP $$", rest[0]));
             c.stdin = NULL_DEVICE;
@@ -273,31 +275,31 @@ main :: () {
         case "handlers-left-alone";
             #if OS != .WINDOWS {
                 // A handler with flags that can't be set through signal(), an ignored signal, and one left at its default.
-                ours: POSIX.sigaction_t;
-                ours.sa_sigaction = cast(type_of(ours.sa_sigaction)) noted;
-                ours.sa_flags = cast(s32) POSIX.SA_SIGINFO;
-                POSIX.sigaction(POSIX.SIGINT, *ours, null);
-                ignored: POSIX.sigaction_t;
+                ours: Child_POSIX.sigaction_t;
+                ours.sa_handler = cast(type_of(ours.sa_handler)) noted;
+                ours.sa_flags = SA_SIGINFO;
+                Child_POSIX.sigaction(2, *ours, null);
+                ignored: Child_POSIX.sigaction_t;
                 ignored.sa_handler = cast(type_of(ignored.sa_handler)) cast(*void) 1;
-                POSIX.sigaction(POSIX.SIGHUP, *ignored, null);
-                before_int, before_hup: POSIX.sigaction_t;
-                POSIX.sigaction(POSIX.SIGINT, null, *before_int);
-                POSIX.sigaction(POSIX.SIGHUP, null, *before_hup);
+                Child_POSIX.sigaction(1, *ignored, null);
+                before_int, before_hup: Child_POSIX.sigaction_t;
+                Child_POSIX.sigaction(2, null, *before_int);
+                Child_POSIX.sigaction(1, null, *before_hup);
                 job, error := start(cmd(args[0], "exit", "0"));
                 if error fail(error);
                 wait(*job);
-                after_int, after_hup, after_term: POSIX.sigaction_t;
-                POSIX.sigaction(POSIX.SIGINT, null, *after_int);
-                POSIX.sigaction(POSIX.SIGHUP, null, *after_hup);
-                POSIX.sigaction(POSIX.SIGTERM, null, *after_term);
+                after_int, after_hup, after_term: Child_POSIX.sigaction_t;
+                Child_POSIX.sigaction(2, null, *after_int);
+                Child_POSIX.sigaction(1, null, *after_hup);
+                Child_POSIX.sigaction(15, null, *after_term);
                 out(tprint("int % % hup % term %\n",
-                    cast(*void) after_int.sa_sigaction == cast(*void) before_int.sa_sigaction, after_int.sa_flags == before_int.sa_flags,
+                    cast(*void) after_int.sa_handler == cast(*void) before_int.sa_handler, after_int.sa_flags == before_int.sa_flags,
                     cast(*void) after_hup.sa_handler == cast(*void) 1,
                     cast(*void) after_term.sa_handler != null));
             }
         case "many-jobs-then-a-tree";
             // More jobs, one after another, than there are places for groups to be remembered.
-            #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
+            #if OS != .WINDOWS for s32.[1, 2, 3, 15] child_signal(it, null);
             for 1..1100 {
                 job, error := start(cmd(args[0], "exit", "0"));
                 if error fail(error);
@@ -311,7 +313,7 @@ main :: () {
             sleep_milliseconds(60000);
         case "stop-in-a-job";
             // Its job stops itself, as something held by a debugger is, and says where it is; this then waits to be signalled.
-            #if OS != .WINDOWS for s32.[1, 2, 3, 15] c_signal(it, null);
+            #if OS != .WINDOWS for s32.[1, 2, 3, 15] child_signal(it, null);
             write_entire_file(rest[1], tprint("%", c_getpid_any()));
             c := cmd("sh", "-c", tprint("echo $$ > '%'; kill -STOP $$", rest[0]));
             c.stdin = NULL_DEVICE;
@@ -380,11 +382,11 @@ main :: () {
             result, error := run(p);
             out(tprint("% %\n", result.status, ifx to_milliseconds(current_time_monotonic() - began) < 3000 then "in time" else "late"));
         case "process-group";
-            #if OS != .WINDOWS out(tprint("%\n", c_getpgrp()));
+            #if OS != .WINDOWS out(tprint("%\n", child_getpgrp()));
         case "process-group-and-input";
             #if OS != .WINDOWS {
                 copy_input(-1);
-                out(tprint("%\n", c_getpgrp()));
+                out(tprint("%\n", child_getpgrp()));
             }
         case "stdin-through-a-filter";
             // A Jai stage first in a pipeline with no stdin set reads this program's own.
@@ -398,6 +400,15 @@ main :: () {
     }
 }
 
+// Extensions/Io is Jacket's alone. BUILD_OS is a name that only Jacket declares.
+#if #exists(BUILD_OS) {
+    catch_ctrl_c :: () { Io.catch_interrupts(); }
+    caught_ctrl_c :: () -> bool { return Io.interrupted(); }
+} else {
+    catch_ctrl_c :: () { fail("this needs Jacket's Extensions/Io"); }
+    caught_ctrl_c :: () -> bool { return false; }
+}
+
 beat :: (path: string, ms: s32) {
     began := current_time_monotonic();
     file, error := os_open_write(path, true);
@@ -409,8 +420,8 @@ beat :: (path: string, ms: s32) {
 }
 
 #if OS != .WINDOWS {
-    noted :: (signal: s32, info: *POSIX.siginfo_t, context_: *void) #c_call {}
-    c_getpid_any :: () -> s32 { return c_getpid(); }
+    noted :: (signal: s32, info: *void, context_: *void) #c_call {}
+    c_getpid_any :: () -> s32 { return child_getpid(); }
 } else {
     c_getpid_any :: () -> s32 { return 0; }
 }
@@ -471,24 +482,24 @@ copy_input :: (limit: int) {
         return true;
     }
 } else {
-    libc :: #system_library "libc";
-    c_read :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign libc "read";
-    c_write :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign libc "write";
-    c_getpgrp :: () -> s32 #foreign libc "getpgrp";
-    c_getpid :: () -> s32 #foreign libc "getpid";
-    c_kill :: (pid: s32, signal: s32) -> s32 #foreign libc "kill";
-    c_signal :: (signal: s32, handler: *void) -> *void #foreign libc "signal";
-    c_getrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign libc "getrlimit";
-    c_setrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign libc "setrlimit";
-    RLIMIT_NOFILE :: #ifx OS == .MACOS then 8 else 7;
-    c_fcntl_get :: (fd: s32, command: s32) -> s32 #foreign libc "fcntl";
-    c_sigaddset :: (set: *[128] u8, signal: s32) -> s32 #foreign libc "sigaddset";
-    c_pthread_sigmask :: (how: s32, set: *[128] u8, old: *void) -> s32 #foreign libc "pthread_sigmask";
+    child_libc :: #system_library "libc";
+    child_read :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign child_libc "read";
+    child_write :: (fd: s32, buffer: *void, count: u64) -> s64 #foreign child_libc "write";
+    child_getpgrp :: () -> s32 #foreign child_libc "getpgrp";
+    child_getpid :: () -> s32 #foreign child_libc "getpid";
+    child_kill :: (pid: s32, signal: s32) -> s32 #foreign child_libc "kill";
+    child_signal :: (signal: s32, handler: *void) -> *void #foreign child_libc "signal";
+    child_getrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign child_libc "getrlimit";
+    child_setrlimit :: (what: s32, limit: *[2] u64) -> s32 #foreign child_libc "setrlimit";
+    #if OS == .MACOS { RLIMIT_NOFILE :: 8; SA_SIGINFO :: 0x40; } else { RLIMIT_NOFILE :: 7; SA_SIGINFO :: 4; }
+    child_fcntl_get :: (fd: s32, command: s32) -> s32 #foreign child_libc "fcntl";
+    child_sigaddset :: (set: *[128] u8, signal: s32) -> s32 #foreign child_libc "sigaddset";
+    child_pthread_sigmask :: (how: s32, set: *[128] u8, old: *void) -> s32 #foreign child_libc "pthread_sigmask";
 
     starter_program, starter_folder: string;
     starter :: (thread: *Thread) -> s64 {
         for 1..40 {
-            c := cmd(starter_program, "beat", tprint("%/%-%", starter_folder, thread.index, it), "20000");
+            c := cmd(starter_program, "beat", tprint("%/%-%", starter_folder, (cast(*int) thread.data).*, it), "20000");
             c.stdin = NULL_DEVICE;
             c.stdout = NULL_DEVICE;
             c.stderr = NULL_DEVICE;
@@ -501,11 +512,12 @@ copy_input :: (limit: int) {
         if args[1] == {
             case "start-on-threads";
                 // Eight threads start jobs as fast as they can, and whichever thread the signal comes to isn't all of them.
-                for s32.[1, 2, 3, 15] c_signal(it, null);
+                for s32.[1, 2, 3, 15] child_signal(it, null);
                 starter_program, starter_folder = args[0], rest[0];
                 threads: [8] Thread;
-                for *threads { thread_init(it, starter, temporary_storage_size = 1_000_000); thread_start(it); }
-                write_entire_file(tprint("%/pid", rest[0]), tprint("%", c_getpid()));
+                numbers: [8] int;
+                for *threads { numbers[it_index] = it_index; thread_init(it, starter); it.data = *numbers[it_index]; thread_start(it); }
+                write_entire_file(tprint("%/pid", rest[0]), tprint("%", child_getpid()));
                 sleep_milliseconds(30000);
             case "few-descriptors";
                 // With room for fewer and fewer descriptors, a pipeline works or fails with an error. It never loses the data
@@ -513,16 +525,18 @@ copy_input :: (limit: int) {
                 worked, failed := 0;
                 for < room: 3..30 {
                     limit: [2] u64;
-                    c_getrlimit(RLIMIT_NOFILE, *limit);
+                    child_getrlimit(RLIMIT_NOFILE, *limit);
                     limit[0] = cast(u64) room;
-                    c_setrlimit(RLIMIT_NOFILE, *limit);
+                    child_setrlimit(RLIMIT_NOFILE, *limit);
                     result, error := capture(cmd(args[0], "args", "x") | cmd(args[0], "cat") | sort() | cmd(args[0], "cat"));
                     if !error && result.output == "[x]\n" worked += 1;
                     else if error && result.output == "" failed += 1;
                     else out(tprint("with %: [%] [%]\n", room, result.output, error));
                 // One Jai stage, which reads this program's own stdin: that's "not this", once.
                 result, error = capture(to_pipeline(sort()));
-                if ifx error then result.output != "" else result.output != "" && result.output != "not this\n" out(tprint("a stage, with %: [%] [%]\n", room, result.output, error));
+                wrong := result.output != "";
+                if !error && result.output == "not this\n" wrong = false;
+                if wrong out(tprint("a stage, with %: [%] [%]\n", room, result.output, error));
                 // One program, with both its outputs captured.
                 c := cmd(args[0], "both");
                 c.stderr = CAPTURE;
@@ -534,14 +548,14 @@ copy_input :: (limit: int) {
                 for s32.[-5, -1, 0, 1, 2, 12345] out(tprint("% ", can_be_a_job(it)));
             case "open-descriptors";
                 // Those beside the standard ones.
-                for 3..255 if c_fcntl_get(cast(s32) it, 1) >= 0 out(tprint("% ", it));
+                for 3..255 if child_fcntl_get(cast(s32) it, 1) >= 0 out(tprint("% ", it));
                 out("\n");
             case "signals-set-aside";
                 // This program ignores SIGPIPE and has SIGTERM blocked. What it runs starts with neither.
-                c_signal(13, cast(*void) 1);
+                child_signal(13, cast(*void) 1);
                 set: [128] u8;
-                c_sigaddset(*set, 15);
-                c_pthread_sigmask(cast(s32) ifx OS == .MACOS then 1 else 0, *set, null);
+                child_sigaddset(*set, 15);
+                child_pthread_sigmask(cast(s32) ifx OS == .MACOS then 1 else 0, *set, null);
                 for string.["PIPE", "TERM"] {
                     result, error := run(cmd("sh", "-c", tprint("kill -% $$; echo alive", it)));
                     out(tprint("% %\n", result.status, result.signal));
@@ -552,13 +566,13 @@ copy_input :: (limit: int) {
     }
 
     read_input :: (buffer: *u8, count: int) -> int {
-        return c_read(0, buffer, cast(u64) count);
+        return child_read(0, buffer, cast(u64) count);
     }
 
     write_handle :: (which: int, text: string) -> bool {
         done := 0;
         while done < text.count {
-            n := c_write(cast(s32) which, text.data + done, cast(u64) (text.count - done));
+            n := child_write(cast(s32) which, text.data + done, cast(u64) (text.count - done));
             if n < 0 return false;
             done += n;
         }
