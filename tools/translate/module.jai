@@ -177,7 +177,8 @@ try_to_write_generated_from :: (path: string, from: string) -> problem: string {
     return try_to_write_generated(path, text);
 }
 
-// Writes the whole text or nothing: beside the file first, and then in its place. The file keeps its mode, and a link stays one.
+// Writes the whole text or nothing: beside the file first, and then in its place. The file keeps its mode, and a link stays one. A file that can't be written to stays as it is, and so does one
+// that has the name of what is written beside it.
 write_safely :: (path: string, text: string) -> bool {
     target := path;
     #if OS != .WINDOWS {
@@ -185,6 +186,8 @@ write_safely :: (path: string, text: string) -> bool {
         if Posix.realpath(temp_c_string(path), resolved.data) target = copy_string(to_string(resolved.data),, temp);
     }
     beside := tprint("%.translate-part", target);
+    if file_exists(beside) || is_directory(beside) return false;
+    #if OS != .WINDOWS { if file_exists(target) && Posix.access(temp_c_string(target), Posix.W_OK) != 0 return false; }
     written := write_entire_file(beside, text);
     #if OS == .WINDOWS {
         if written && MoveFileExW(Windows_Utf8.utf8_to_wide(beside,, temp), Windows_Utf8.utf8_to_wide(target,, temp), 1) != 0 return true;
@@ -218,6 +221,7 @@ what_is_left :: (t: Translation, path: string) -> string {
 } else Posix :: #import "POSIX";
 #import "Basic";
 #import "File";
+#import "File_Utilities";
 #import "Hash_Table";
 #import "String";
 

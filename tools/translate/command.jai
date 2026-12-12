@@ -124,7 +124,7 @@ run_command_line :: (arguments: [] string) -> s32 {
         destination := "";
         if write destination = path;
         if output destination = tprint("%1%2", part, slice(path, named[0].count, path.count - named[0].count));
-        if destination && !Translate.write_safely(destination, t.text) { print("%: can't be written\n", destination); unwritten += 1; }
+        if destination && !Translate.write_safely(destination, t.text) { print("%: can't be written. Is it read-only, or is there a %.translate-part beside it?\n", destination, path_filename(destination)); unwritten += 1; }
     }
 
     print("translate: % files, % %", files.count, changed_files, ifx write || output then "changed:" else "would change:");

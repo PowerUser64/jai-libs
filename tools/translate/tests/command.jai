@@ -43,6 +43,8 @@ Result :: struct {
     linked: string;
     still_a_link, mode_kept, part_left: bool;
     values_code: s32;
+    beside_code, read_only_code: s32;
+    beside, beside_file, read_only: string;
 }
 
 RESULT :: #run,stallable run_commands();
@@ -230,6 +232,16 @@ the_library_of_a_program_that_fails_is_unknown :: (t: *Test) {
     failed := report_text(*report);
     expect(contains(failed, "library\tFails\tunknown\tunknown\n"), failed);
     expect(contains(failed, tprint("failed\t% for %\n", path, OS)), failed);
+} @test
+
+what_is_not_to_be_written_stays :: (t: *Test) {
+    expect_equal(RESULT.beside_code, 3);
+    expect_equal(RESULT.beside, MODULE);
+    expect_equal(RESULT.beside_file, "mine");
+    #if OS != .WINDOWS {
+        expect_equal(RESULT.read_only_code, 3);
+        expect_equal(RESULT.read_only, MODULE);
+    }
 } @test
 
 // What differs only for some values is listed apart, and changes neither the verdict nor the exit code, and stops no generator.
@@ -560,6 +572,21 @@ run_commands :: () -> Result {
     r.not_read_code = run_command_line(.["-quiet", "-no_problems", "-text_only", "-output", tprint("%/bad_copy", base), tprint("%/bad", base)]);
     r.not_read_report = get(tprint("%/bad_copy/official_compatibility.txt", base));
     r.not_read_copy = get(tprint("%/bad_copy/libs/Bad/module.jai", base));
+
+    // A file of somebody's with the name of what is written first, and one that isn't to be written.
+    with_beside := tprint("%/beside.jai", base);
+    put(with_beside, MODULE);
+    put(tprint("%.translate-part", with_beside), "mine");
+    r.beside_code = run_command_line(.["-quiet", "-text_only", "-write", with_beside]);
+    r.beside, r.beside_file = get(with_beside), get(tprint("%.translate-part", with_beside));
+    #if OS != .WINDOWS {
+        read_only := tprint("%/read_only.jai", base);
+        if file_exists(read_only) file_delete(read_only);
+        put(read_only, MODULE);
+        assert(Posix.chmod(temp_c_string(read_only), 0x124) == 0);   // 0444
+        r.read_only_code = run_command_line(.["-quiet", "-text_only", "-write", read_only]);
+        r.read_only = get(read_only);
+    }
 
     unwritten := tprint("%/unwritten.jai", base);
     put(unwritten, MODULE);

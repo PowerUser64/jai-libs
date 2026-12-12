@@ -28,7 +28,7 @@ Reach :: struct {
         SAME;        // nothing to say
         NARROW;      // a shift in fewer bits than the cast has
         ENUM;        // an enum with an integer
-        ENUM_LOSES;  // the same, where the integer may have more bits than the enum
+        ENUM_LOSES;  // the same, where brackets around the cast could change the value or the type
         DIFFERS;     // not the same in all programs
     };
 }
@@ -170,7 +170,7 @@ note_values :: (facts: *Facts, node: *Compiler.Code_Node, system: int) {
             declaration := cast(*Compiler.Code_Declaration) node;
             if declaration.type_inst && number_type(declaration.type_inst.result) == "float64" && declaration.expression && number_type(declaration.expression.type) == "float32"
                 note_float32(v, place(declaration.expression.l0, declaration.expression.c0), declaration.expression);
-            if declaration.flags & .IS_CONSTANT return;
+            if declaration.flags & .IS_CONSTANT { note_constant_value(facts, declaration); return; }
             if declaration.type_inst note_integer(f, declaration.expression, .DECLARATION, system);
             // `rate := RATE`, or `rate: int = RATE`
             if declaration.expression && number_type(declaration.type) == "s64" {
@@ -289,6 +289,12 @@ points_to_struct :: (node: *Compiler.Code_Node) -> *Type_Info {
     return ifx to && look(to).type == .STRUCT then to else null;
 }
 
+is_signed :: (type: *Type_Info) -> bool {
+    under := type;
+    if under && look(under).type == .ENUM under = cast(*Type_Info) (cast(*Type_Info_Enum) look(under)).internal_type;
+    return under && look(under).type == .INTEGER && (cast(*Type_Info_Integer) look(under)).signed;
+}
+
 // 0 for what is neither an integer nor an enum.
 bits_of :: (type: *Type_Info) -> int, is_enum: bool {
     if !type || look(type).type != .INTEGER && look(type).type != .ENUM return 0, false;
@@ -307,15 +313,21 @@ note_reach :: (v: *Value_Facts, key: s64, conversion: *Compiler.Code_Cast) {
     bits := bits_of(conversion.type);
     left_bits, left_enum := bits_of(own_type(binary.left));
     right_bits, right_enum := bits_of(own_type(binary.right));
+    signed := is_signed(conversion.type);
     if !bits || !left_bits return;
     plain_right := binary.right.kind == .LITERAL;
     if left_enum != right_enum && !shift && !plain_right {
         reach.kind = .ENUM;
-        // `cast(u32) E.B` has no more bits than the enum has.
-        other := ifx left_enum then binary.right else binary.left;
-        if other.kind == .CAST { inner_bits, inner_enum := bits_of(own_type((cast(*Compiler.Code_Cast) other).expression)); if inner_enum right_bits = inner_bits; }
-        if left_enum && right_bits > left_bits reach.kind = .ENUM_LOSES;
-        if right_enum reach.kind = .ENUM_LOSES;
+        // With `(cast(T) E.A) | x`, nothing may be lost that wasn't, and the other way round. So T has all the bits of both, the enum has all of x's, and all have the same sign or none.
+        loses := right_enum || !right_bits || conversion.cast_flags != 0 || bits < left_bits || bits < right_bits;
+        if is_signed(own_type(binary.left)) != signed || is_signed(own_type(binary.right)) != signed loses = true;
+        // `cast(u32) E.B` has no more bits set than that enum has.
+        if binary.right.kind == .CAST {
+            inner := own_type((cast(*Compiler.Code_Cast) binary.right).expression);
+            inner_bits, inner_enum := bits_of(inner);
+            if inner_enum && is_signed(inner) == signed right_bits = min(right_bits, inner_bits);
+        }
+        if loses || right_bits > left_bits reach.kind = .ENUM_LOSES;
     } else if sign == "<<" && left_bits < bits reach.kind = .NARROW;
     found, before := table_find(*v.reaches, key);
     if found && before.kind != reach.kind reach.kind = .DIFFERS;
@@ -413,6 +425,8 @@ rule_values :: (t: *Translator, at: int) {
     v := *t.facts.values;
     token := s.tokens[at];
     key := place(token.line, token.column);
+    while t.reaches && at >= t.reaches[t.reaches.count - 1].end pop(*t.reaches);
+    if is(s, at, "cast") note_text_reach(t, at);
     if !table_find_pointer(*v.noted, key) return;
 
     if is(s, at, "cast") {
@@ -459,6 +473,42 @@ rule_values :: (t: *Translator, at: int) {
     if is_integer_constant rule_integer_constant(t, at, integer);
 }
 
+// A cast that takes in what follows it, by the text: from `at` to just before `end`.
+Text_Reach :: struct { at, end: int; sign, type: string; edited: bool; }
+
+note_text_reach :: (t: *Translator, at: int) {
+    s := t.syntax;
+    open := at + 1;
+    while is(s, open, ",") open += 2;
+    if !is(s, open, "(") return;
+    operand := s.match[open] + 1;
+    sign := unary_end(s, operand);
+    if is_bit_operator(s, sign) array_add(*t.reaches, .{at = at, end = expression_end(s, operand), sign = s.tokens[sign].text, type = text_of(s, open + 1, s.match[open])});
+}
+
+// `x` is cast(T) a | b | c. Is it the same as `(cast(T) a) | b | c` where it stands? Only if every sign in it is the same one, and what's beside it doesn't bind to a part of it.
+can_have_brackets :: (t: *Translator, at: int, sign: string) -> bool {
+    s := t.syntax;
+    if sign == "<<" || sign == ">>" return false;
+    this := t.reaches[t.reaches.count - 1];
+    i := at;
+    while i < this.end {
+        if is_bit_operator(s, i) && s.tokens[i].text != sign return false;
+        i = ifx opens_here(s, i) then s.match[i] + 1 else i + 1;
+    }
+    after := false;
+    for string.[";", ")", ",", ",,", "]", "}", "{", "then", "else"] if is(s, this.end, it) after = true;
+    if !after return false;
+    // In what another cast takes in: all of it has to become one row, so that one has brackets now, the same sign and the same type.
+    if t.reaches.count > 1 {
+        outer := t.reaches[t.reaches.count - 2];
+        return outer.edited && outer.sign == sign && outer.type == this.type && is(s, at - 1, sign) && outer.end == this.end;
+    }
+    if is(s, at - 1, sign) return true;
+    for string.["(", ",", "=", ":=", "::", ":", "[", ".[", ".{", "{", "|=", "&=", "^=", "return", "then", "else"] if is(s, at - 1, it) return true;
+    return false;
+}
+
 is_bit_operator :: (s: *Syntax, i: int) -> bool { return is(s, i, "|") || is(s, i, "&") || is(s, i, "^") || is(s, i, "<<") || is(s, i, ">>"); }
 
 rule_cast_reach :: (t: *Translator, at: int, reach: Reach) {
@@ -474,16 +524,19 @@ rule_cast_reach :: (t: *Translator, at: int, reach: Reach) {
         return;
     }
     sign := s.tokens[end].text;
-    if reach.kind == {
+    kind := reach.kind;
+    if kind == .ENUM && !can_have_brackets(t, at, sign) kind = .ENUM_LOSES;
+    if kind == {
         case .SAME; return;
         case .NARROW;
             problem(t, .SOME_VALUES, .CAST_REACH, at, "the shift comes before the cast, on both compilers, so in the fewer bits of what is shifted: write (cast(T) a) << n if all of them are meant");
         case .ENUM;
             edit(t, .CAST_REACH, s.tokens[at].start, s.tokens[at].start, "(");
             edit(t, .CAST_REACH, s.tokens[end - 1].end, s.tokens[end - 1].end, ")");
+            t.reaches[t.reaches.count - 1].edited = true;
             changed(t, .CAST_REACH, at, tprint("cast(T) a % b, where the cast takes in both, and an enum with an integer -> (cast(T) a) % b", sign, sign));
         case .ENUM_LOSES;
-            problem(t, .REJECTED, .CAST_REACH, at, tprint("the cast takes in both sides of the %, which are an enum and an integer: put brackets around the cast and the enum", sign));
+            problem(t, .REJECTED, .CAST_REACH, at, tprint("the cast takes in both sides of the %, which are an enum and an integer: put brackets where they're meant. (cast(T) E.A) % ... isn't surely the same here", sign, sign));
         case .DIFFERS;
             problem(t, .UNDECIDED, .CAST_REACH, at, tprint("the cast takes in both sides of the %, which may be an enum and an integer, depending on the program: put brackets where they're meant", sign));
     }
@@ -546,7 +599,7 @@ rule_comparison :: (t: *Translator, at: int, comparison: Comparison) {
             else problem(t, .SOME_VALUES, .NAN_COMPARISON, sign, "if a == b is true there where one is a NaN. As a value it's right: same := a == b;");
         case .UNEQUAL_VALUE;
             if same return;   // rule_nan
-            problem(t, .SOME_VALUES, .NAN_COMPARISON, sign, "a != b as a value is false there where one is a NaN: !(a == b) is right");
+            problem(t, .SOME_VALUES, .NAN_COMPARISON, sign, "a != b is false there where one is a NaN, unless it's the whole condition of an if: !(a == b) is right");
         case .ORDERED_VALUE;
             if is_guarded(s, at, sign) return;
             problem(t, .SOME_VALUES, .NAN_COMPARISON, sign, tprint("a % b is true there where one is a NaN, unless it's the whole condition of an if: x == x && x % b is right", text, text));
@@ -600,8 +653,26 @@ rule_integer_constant :: (t: *Translator, at: int, constant: Integer_Constant) {
         problem(t, .UNDECIDED, .INTEGER_CONSTANT, at, tprint("%, in a polymorphic procedure, or not for every system: cast it", what));
         return;
     }
+    known, value := constant_value(t.all_facts, constant.name);
+    if !known || !fits_integer(value, type) {
+        problem(t, .REJECTED, .INTEGER_CONSTANT, at, tprint("% where a % is wanted, which may not hold it", what, type));
+        return;
+    }
     edit(t, .INTEGER_CONSTANT, s.tokens[at].start, s.tokens[at].start, sprint("cast(%) ", type));
     changed(t, .INTEGER_CONSTANT, at, tprint("% where a % is wanted -> cast", what, type));
+}
+
+fits_integer :: (value: s64, type: string) -> bool {
+    if type == {
+        case "u8";  return value >= 0 && value <= 0xff;
+        case "u16"; return value >= 0 && value <= 0xffff;
+        case "u32"; return value >= 0 && value <= 0xffff_ffff;
+        case "u64"; return value >= 0;
+        case "s8";  return value >= -0x80 && value <= 0x7f;
+        case "s16"; return value >= -0x8000 && value <= 0x7fff;
+        case "s32"; return value >= -0x8000_0000 && value <= 0x7fff_ffff;
+    }
+    return false;
 }
 
 WHERE :: string.["an argument", "a result", "the value of a declaration", "the value assigned", "a member", "an operand", "a side of a comparison"];

@@ -19,6 +19,7 @@ Facts :: struct {
     constants: Table(string, bool);   // the constants in all these files and the structs in them, by name: whether one of that name is an s64
     integers: Table(string, bool);    // the names of all integer constants there, with a type of their own or not
     float32_constants: Table(string, bool);   // the names of float32 constants that a float32 can't hold as they're written
+    constant_values: Table(string, Constant_Value);   // by name
     settled: Table(string, bool);     // the names of integer constants without a type that a variable or a parameter has its type from
     macros: Table(string, bool);      // the names of all macros seen, the standard library's too
     operator_macros: bool;   // is there one outside the standard library? It's used without a name
@@ -68,6 +69,7 @@ Number :: struct {
     };
     systems: int;   // those for which that was seen
     member: string; // the X of `Module.X`, for which the compiler says only that it's a constant
+    exact: [] string;   // a cast in an expression of constants is only right if a float32 holds all of these constants
 }
 
 Target :: struct {
@@ -348,8 +350,30 @@ is_standard :: (path: string) -> bool {
     return begins_with(normalized_path(path,, temp), normalized_path(Compiler.compiler_get_base_path(),, temp));
 }
 
+// Two constants of one name with different values, or one that isn't a number by itself, aren't known.
+Constant_Value :: struct { known: bool; value: s64; }
+
+note_constant_value :: (facts: *Facts, declaration: *Compiler.Code_Declaration) {
+    if !declaration.name return;
+    this: Constant_Value;
+    if declaration.expression && declaration.expression.kind == .LITERAL && is_constant_integer(declaration.expression) {
+        literal := cast(*Compiler.Code_Literal) declaration.expression;
+        this.value = literal._s64;
+        this.known = this.value >= 0 || (literal.value_flags & .MINUS_SIGN) != 0;
+    }
+    found, before := table_find(*facts.constant_values, declaration.name);
+    if found && (before.known != this.known || before.value != this.value) this = .{};
+    table_set(*facts.constant_values, ifx found then declaration.name else copy_string(declaration.name), this);
+}
+
+constant_value :: (facts: *Facts, name: string) -> known: bool, value: s64 {
+    _, constant := table_find(*facts.constant_values, name);
+    return constant.known, constant.value;
+}
+
 note_constant :: (facts: *Facts, declaration: *Compiler.Code_Declaration) {
     if !(declaration.flags & .IS_CONSTANT) || !declaration.name return;
+    note_constant_value(facts, declaration);
     type := declaration.type;
     if declaration.type_inst && declaration.type_inst.result type = declaration.type_inst.result;
     if is_rounded_constant(declaration) && !table_find_pointer(*facts.float32_constants, declaration.name) table_add(*facts.float32_constants, copy_string(declaration.name), true);
@@ -711,6 +735,40 @@ is_constant_number :: (node: *Compiler.Code_Node) -> bool {
     return is_constant_number((cast(*Compiler.Code_Binary_Operator) node).left) && is_constant_number((cast(*Compiler.Code_Binary_Operator) node).right);
 }
 
+LARGEST_EXACT :: 1 << 24;   // a float32 holds every integer up to it
+
+is_single_constant :: (node: *Compiler.Code_Node) -> bool { return node.kind != .BINARY_OPERATOR || is_member(node); }
+
+// Only numbers and constants? Adds the constants' names, and says if a number is too large for a float32.
+is_of_constants :: (node: *Compiler.Code_Node, names: *[..] string, literals_fit: *bool) -> bool {
+    if !node return false;
+    if node.kind == {
+        case .LITERAL;
+            literal := cast(*Compiler.Code_Literal) node;
+            if literal.value_type != .NUMBER return false;
+            // An integer that Jacket has made a float may be in either member.
+            value := ifx is_float(node.type) then literal._float64 else cast(float64) literal._s64;
+            if value > LARGEST_EXACT || value < -LARGEST_EXACT literals_fit.* = false;
+            return true;
+        case .IDENT;
+            declaration := (cast(*Compiler.Code_Ident) node).resolved_declaration;
+            if !declaration || !(declaration.flags & .IS_CONSTANT) return false;
+            array_add(names, copy_string(declaration.name));
+            return true;
+        case .UNARY_OPERATOR; return is_of_constants((cast(*Compiler.Code_Unary_Operator) node).subexpression, names, literals_fit);
+        case .BINARY_OPERATOR;
+            binary := cast(*Compiler.Code_Binary_Operator) node;
+            if is_member(node) {
+                if !is_namespace(binary.left) || !binary.right || binary.right.kind != .IDENT return false;
+                array_add(names, copy_string((cast(*Compiler.Code_Ident) binary.right).name));
+                return true;
+            }
+            if !is_of_constants(binary.left, names, literals_fit) return false;
+            return is_of_constants(binary.right, names, literals_fit);
+    }
+    return false;
+}
+
 // Adds the integers in it that Jacket turns into floats.
 nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
     if !node || !is_float(node.type) return .OTHER;
@@ -784,10 +842,19 @@ nature_of :: (node: *Compiler.Code_Node, parts: *[..] Integer_Part) -> Nature {
                 return ifx type && look(type).type == .STRING then integer(.SIMPLE) else .OTHER;
             }
             if is_integer_type(binary.left.type) && is_integer_type(binary.right.type) return integer(.COMPOUND);
+            first_part := parts.count;
             left, right := nature_of(binary.left, parts), nature_of(binary.right, parts);
             if left == .OTHER || right == .OTHER return .OTHER;
             if left == .FLOAT || right == .FLOAT return .FLOAT;
             if left == .PLAIN && right == .PLAIN return .PLAIN;
+            // Jacket works out an expression of constants before it makes it a float, and one cast inside would round a number earlier. With one sign between two numbers that a float32 holds, that's the same.
+            names: [..] string;
+            literals_fit := true;
+            if is_of_constants(node, *names, *literals_fit) {
+                one_sign := is_single_constant(binary.left) && is_single_constant(binary.right);
+                if one_sign && literals_fit for first_part..parts.count-1 parts.*[it].number.exact = names;
+                else { parts.count = first_part; array_add(parts, .{node, .{form = .COMPOUND}}); }
+            }
             return .INTEGER;   // also `xx a * 3`: beside a plain number, it stays an integer
     }
     return .OTHER;

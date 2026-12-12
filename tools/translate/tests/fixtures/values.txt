@@ -17,7 +17,30 @@ joined :: (more: u32) -> u32 {
     flags |= cast(u32) Low.A | cast(u32) BIT;   // problem: REJECTED CAST_REACH
     flags |= more | cast(u32) Flags.B;
     flags |= cast(u32) Flags.A | .B;
-    return flags & cast(u32) ~Flags.C ^ cast(u32) Flags.A ^ 1;
+    flags |= more | cast(u32) Flags.A | cast(u32) Flags.B;
+    flags |= ifx more then cast(u32) Flags.A | cast(u32) Flags.B else cast(u32) 0;
+    take_flags(cast(u32) Flags.A | cast(u32) Flags.B);
+    // What stands beside it, or another sign in the row, could bind to a part
+    flags &= more & cast(u32) ~Flags.C ^ cast(u32) Flags.A;   // problem: REJECTED CAST_REACH
+    flags |= more & cast(u32) Flags.A | cast(u32) Flags.B;   // problem: REJECTED CAST_REACH
+    flags |= ~cast(u32) Flags.A | cast(u32) Flags.B;   // problem: REJECTED CAST_REACH
+    flags += more * cast(u32) Flags.A | cast(u32) Flags.B;   // problem: REJECTED CAST_REACH
+    flags += cast(u32) Flags.A | cast(u32) Flags.B + 1;   // problem: REJECTED CAST_REACH
+    flags |= cast(u32) Flags.A & cast(u32) Flags.B | cast(u32) Flags.C;   // problem: REJECTED CAST_REACH and REJECTED CAST_REACH
+    flags |= cast(u32) cast(u32) Flags.A | cast(u32) Flags.B;   // problem: REJECTED CAST_REACH
+    return flags;
+}
+take_flags :: (flags: u32) { }
+Big :: enum u32 { A :: 1; BIG :: 0x1234; TOP :: 0x8000_0000; }
+Signed :: enum s32 { NEGATIVE :: -2; ONE :: 1; }
+// Found by the check of 49d9e260: here the brackets would change the value or the type.
+not_the_same :: () -> s64 {
+    a := cast,trunc(u8) Big.BIG | cast(u32) Big.TOP;   // problem: REJECTED CAST_REACH
+    b := cast(s64) Big.A | cast(s32) Signed.NEGATIVE;   // problem: REJECTED CAST_REACH
+    c := cast(s64) Signed.ONE | cast(u32) Big.TOP;   // problem: REJECTED CAST_REACH
+    d := cast,trunc(u32) Big.A | cast(u32) Big.BIG;   // problem: REJECTED CAST_REACH
+    e := cast(u8) Low.A | cast(u32) Low.B;   // problem: REJECTED CAST_REACH
+    return a + b + c + d + e;
 }
 // libs/testkit/files.jai:168 and probe cast_before_shift. The rest is read the same way on both (probe cast_reach)
 shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
@@ -124,6 +147,9 @@ mathematics :: (d: float64, f: float32) -> float64 {
 // soloud/tests/render.jai:912, and what passes in blake3, clap and lv2
 RATE :: 44100;
 LENGTH :: 32;
+RATE_16 :: 1 << 4;
+engine_16 :: (rate := RATE_16) -> int { return rate; }
+half :: (x: s16) -> s16 { return x; }
 #if OS == .WINDOWS { Word :: u32; } else { Word :: u64; }
 #if OS == .WINDOWS { Long :: u32; } else { Long :: s64; }
 wav :: (channels: u16, rate: u32, where := #caller_location) -> u32 { return rate; }
@@ -136,6 +162,8 @@ integers :: () -> u32 {
     z: s64 = RATE;
     v: Long = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
     w: Word = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
+    small: s16 = LENGTH;
+    halves := half(RATE_16);   // problem: REJECTED INTEGER_CONSTANT
     return x + y + cast(u32) (engine(RATE) + z) + LENGTH;
 }
 
@@ -195,7 +223,30 @@ joined :: (more: u32) -> u32 {
     flags |= cast(u32) Low.A | cast(u32) BIT;   // problem: REJECTED CAST_REACH
     flags |= more | cast(u32) Flags.B;
     flags |= cast(u32) Flags.A | .B;
-    return flags & (cast(u32) ~Flags.C) ^ cast(u32) Flags.A ^ 1;
+    flags |= more | (cast(u32) Flags.A) | cast(u32) Flags.B;
+    flags |= ifx more then (cast(u32) Flags.A) | cast(u32) Flags.B else cast(u32) 0;
+    take_flags((cast(u32) Flags.A) | cast(u32) Flags.B);
+    // What stands beside it, or another sign in the row, could bind to a part
+    flags &= more & cast(u32) ~Flags.C ^ cast(u32) Flags.A;   // problem: REJECTED CAST_REACH
+    flags |= more & cast(u32) Flags.A | cast(u32) Flags.B;   // problem: REJECTED CAST_REACH
+    flags |= ~cast(u32) Flags.A | cast(u32) Flags.B;   // problem: REJECTED CAST_REACH
+    flags += more * cast(u32) Flags.A | cast(u32) Flags.B;   // problem: REJECTED CAST_REACH
+    flags += cast(u32) Flags.A | cast(u32) Flags.B + 1;   // problem: REJECTED CAST_REACH
+    flags |= cast(u32) Flags.A & cast(u32) Flags.B | cast(u32) Flags.C;   // problem: REJECTED CAST_REACH and REJECTED CAST_REACH
+    flags |= cast(u32) cast(u32) Flags.A | cast(u32) Flags.B;   // problem: REJECTED CAST_REACH
+    return flags;
+}
+take_flags :: (flags: u32) { }
+Big :: enum u32 { A :: 1; BIG :: 0x1234; TOP :: 0x8000_0000; }
+Signed :: enum s32 { NEGATIVE :: -2; ONE :: 1; }
+// Found by the check of 49d9e260: here the brackets would change the value or the type.
+not_the_same :: () -> s64 {
+    a := cast,trunc(u8) Big.BIG | cast(u32) Big.TOP;   // problem: REJECTED CAST_REACH
+    b := cast(s64) Big.A | cast(s32) Signed.NEGATIVE;   // problem: REJECTED CAST_REACH
+    c := cast(s64) Signed.ONE | cast(u32) Big.TOP;   // problem: REJECTED CAST_REACH
+    d := cast,trunc(u32) Big.A | cast(u32) Big.BIG;   // problem: REJECTED CAST_REACH
+    e := cast(u8) Low.A | cast(u32) Low.B;   // problem: REJECTED CAST_REACH
+    return a + b + c + d + e;
 }
 // libs/testkit/files.jai:168 and probe cast_before_shift. The rest is read the same way on both (probe cast_reach)
 shifted :: (a: u64, b: u8, c: s32, bytes: [] u8) -> u64 {
@@ -302,6 +353,9 @@ mathematics :: (d: float64, f: float32) -> float64 {
 // soloud/tests/render.jai:912, and what passes in blake3, clap and lv2
 RATE :: 44100;
 LENGTH :: 32;
+RATE_16 :: 1 << 4;
+engine_16 :: (rate := RATE_16) -> int { return rate; }
+half :: (x: s16) -> s16 { return x; }
 #if OS == .WINDOWS { Word :: u32; } else { Word :: u64; }
 #if OS == .WINDOWS { Long :: u32; } else { Long :: s64; }
 wav :: (channels: u16, rate: u32, where := #caller_location) -> u32 { return rate; }
@@ -314,6 +368,8 @@ integers :: () -> u32 {
     z: s64 = RATE;
     v: Long = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
     w: Word = RATE;   // problem: UNDECIDED INTEGER_CONSTANT
+    small: s16 = LENGTH;
+    halves := half(RATE_16);   // problem: REJECTED INTEGER_CONSTANT
     return x + y + cast(u32) (engine(RATE) + z) + LENGTH;
 }
 

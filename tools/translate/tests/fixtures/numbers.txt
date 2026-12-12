@@ -93,6 +93,14 @@ compound :: (i: int, b: bool, f: float32) {
     c = f < (i << 2);                       // problem: REJECTED INTEGER_TO_FLOAT
     c = (ifx b then i else i + 1) > f;      // problem: REJECTED INTEGER_TO_FLOAT
 }
+// Jacket works these out before it rounds them
+BIG :: 16777217;
+rounded :: () -> float64 {
+    x := take(BIG - 3);             // problem: REJECTED INTEGER_TO_FLOAT
+    x += take(RATE * 1000 + 1);     // problem: REJECTED INTEGER_TO_FLOAT
+    x += take(BIG) + take(RATE * 3);
+    return x;
+}
 generic :: (x: $T) -> bool { return x > RATE; }      // problem: UNDECIDED INTEGER_TO_FLOAT
 #if OS == .WINDOWS { Size :: float32; } else { Size :: int; }
 differs :: (s: Size, f: float32) -> bool { return s > f; }       // problem: UNDECIDED INTEGER_TO_FLOAT
@@ -194,6 +202,14 @@ compound :: (i: int, b: bool, f: float32) {
     c := i * 2 > f;                         // problem: REJECTED INTEGER_TO_FLOAT
     c = f < (i << 2);                       // problem: REJECTED INTEGER_TO_FLOAT
     c = (ifx b then i else i + 1) > f;      // problem: REJECTED INTEGER_TO_FLOAT
+}
+// Jacket works these out before it rounds them
+BIG :: 16777217;
+rounded :: () -> float64 {
+    x := take(BIG - 3);             // problem: REJECTED INTEGER_TO_FLOAT
+    x += take(RATE * 1000 + 1);     // problem: REJECTED INTEGER_TO_FLOAT
+    x += take(cast(float32) BIG) + take(cast(float32) RATE * 3);
+    return x;
 }
 generic :: (x: $T) -> bool { return x > RATE; }      // problem: UNDECIDED INTEGER_TO_FLOAT
 #if OS == .WINDOWS { Size :: float32; } else { Size :: int; }

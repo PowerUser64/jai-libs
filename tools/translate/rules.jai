@@ -74,7 +74,7 @@ Rule :: enum u8 {
 
     // `x != x`, the test for NaN -> `!(x == x)`. Round 8, probes nan_from_bits_float64 and the other nan_* ones that compare at run time: with a NaN, `x != x` is false as a
     // value ("x!=x false, if x!=x true, x==x false, !(x==x) true"). Both compilers agree on the result, which is the same as `x != x` for everything but a NaN.
-    // It's done where it stands as a condition of its own too: that's right there, but what `x != x || y` does wasn't asked.
+    // It's done where it stands as a condition of its own too: that's right there, and needed beside `&&` and `||` (round 12, probes nan_form_not_equal_*).
     // Only a whole operand against an equal one, of names, members, indexes, numbers, casts and arithmetic. With a call in it, which may do something each time, it's reported.
     // The result is right wherever it stands: as a value, as a condition of its own, and beside `&&` and `||` (rounds 8 and 11, probes nan_*). `x == x` by itself isn't: as a whole condition it's true with a NaN
     // (round 11, probe nan_form_itself). That and the other comparisons of floats are reported, by what stands in values.jai.
@@ -124,7 +124,7 @@ Rule :: enum u8 {
     // a float (dsp/examples/eq.jai:49), and `xx it * 3` for a float32 member (box2d/tests/api.jai:422), where `xx` doesn't look beyond the `*`: "Number mismatch. Type wanted:
     // float32; type given: s64." What passes there is arithmetic between an integer and a float, as `f / n` (opus, font and ebur128 have 50 such places), a plain number, a cast, and an s64 as a
     // float64 argument (soxr/examples/hello.jai:18). The cast is to the type that
-    // Jacket gives the integer, so nothing changes there. By the compiler: only it has the types.
+    // Jacket gives the integer, so nothing changes there. In an expression of constants that's only so with one sign between two numbers that a float32 holds. Others are reported. By the compiler: only it has the types.
     INTEGER_TO_FLOAT;
 
     // `.{}` for an array of a fixed size: reported. Round 9, vst3/module.jai:87: "Unary struct literals only cast to array views". A variable without a value
@@ -145,8 +145,8 @@ Rule :: enum u8 {
     SHARED_NAME;
 
     // `cast(u32) E.A | cast(u32) E.B` -> `(cast(u32) E.A) | cast(u32) E.B`. A cast takes in the `|` and `<<` that follow, on both compilers: there the enum then meets an integer. Round 11, probes
-    // joined_flags_*, and git2/module.jai:1690: "Type mismatch. Type wanted: transport_flags; type given: u32." The result passes there (same probes). The brackets change nothing as long as the integer
-    // has no more bits than the enum: if it may, it's reported.
+    // joined_flags_*, and git2/module.jai:1690: "Type mismatch. Type wanted: transport_flags; type given: u32." The result passes there (same probes). It's only done where the
+    // brackets change neither value nor type: with the bits and signs that note_reach asks for, one sign in the whole row, and nothing beside it that could bind to a part. Elsewhere it's reported.
     // `&`, `^`, `>>` and `<<` are taken in too, and `%`, `+`, `-`, `*` and `/` aren't, on both (round 12, probe cast_reach). So nothing else differs.
     // `cast(u64) a << 9` with a u8: the shift comes first, in 8 bits, on both (probe cast_before_shift gives 0). It's reported, as hardly anybody means that.
     // By the compiler for the types, and tokens for the brackets.
@@ -300,6 +300,7 @@ Translator :: struct {
     skip_to: int;                // the layout checks before this token have been dealt with
     headers_done: int;           // what stands before this token in parameters or results has been told
     foreign_names: Table(string, bool);
+    reaches: [..] Text_Reach;    // the casts whose reach this token is in, the innermost last
     needs_layout_helper: bool;
     layout_check, layout_of, layout_basic: string;   // the helper's names
     scope: string;               // the last scope directive outside procedures. "" for none
@@ -347,6 +348,7 @@ apply_rules :: (t: *Translator) {
         array_free(t.stack);
         deinit(*t.declared);
         deinit(*t.foreign_names);
+        array_free(t.reaches);
     }
 
     chain_depth := -1;   // the level at which an #if chain just ended, which an `else` may continue
@@ -1915,7 +1917,12 @@ rule_integer_to_float :: (t: *Translator, at: int) {
         problem(t, .UNDECIDED, .INTEGER_TO_FLOAT, at, tprint("%, in a polymorphic procedure, or not for every system: cast it", what));
         return;
     }
-    if number.form == .COMPOUND {
+    exact := true;
+    for number.exact {
+        known, value := constant_value(t.all_facts, it);
+        if !known || value > LARGEST_EXACT || value < -LARGEST_EXACT exact = false;
+    }
+    if number.form == .COMPOUND || !exact && number.type == "float32" {
         problem(t, .REJECTED, .INTEGER_TO_FLOAT, at, tprint("% (%): cast the whole of it", what, number.type));
         return;
     }
