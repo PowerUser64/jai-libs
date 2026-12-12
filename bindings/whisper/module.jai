@@ -25,9 +25,7 @@
 #import "Basic";
 #import "ggml";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // whisper.cpp's version, "1.9.6". Static.
 whisper_version :: () -> string {

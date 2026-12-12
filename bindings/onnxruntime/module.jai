@@ -27,7 +27,7 @@
 #import "Basic";
 
 #scope_module
-C :: #import,file "c/module.jai";
+#load "raw.jai";
 #if OS == .WINDOWS Utf8 :: #import "Windows_Utf8";
 #scope_export
 

@@ -46,9 +46,7 @@
 #scope_file
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The context in which types, constants and modules live. Not safe to share between threads. Get one from
 // [llvm_context_create], or borrow `jit.llvm_context`.

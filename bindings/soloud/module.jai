@@ -43,9 +43,7 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // ---- Errors -------------------------------------------------------------------------------------------------------
 

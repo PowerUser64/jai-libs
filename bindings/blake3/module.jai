@@ -15,9 +15,7 @@
 
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The size of a [Blake3_Key], in bytes.
 BLAKE3_KEY_LEN :: C.KEY_LEN;

@@ -24,9 +24,7 @@
 
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // Every declaration in vst3_c_api.h: interfaces (`Vst3.IComponent`, whose `lpVtbl` points to a `Vst3.IComponentVtbl`),
 // structs, enums, constants and interface IDs (`Vst3.IComponent_iid`). Calling convention: every vtable entry is

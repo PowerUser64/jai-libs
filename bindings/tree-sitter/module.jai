@@ -27,7 +27,7 @@
 #import "String";
 
 #scope_module
-C :: #import,file "c/module.jai";
+#load "raw.jai";
 Regex :: #import "Extensions/Regex";
 Atomics :: #import "Atomics";
 

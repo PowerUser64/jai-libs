@@ -40,9 +40,7 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // FFmpeg's pixel formats, under its own short names: `.YUV420P`, `.RGB24`, `.NONE`.
 Ffmpeg_Pixel_Format :: C.AVPixelFormat;

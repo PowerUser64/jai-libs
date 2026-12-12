@@ -21,9 +21,7 @@
 #import "Math";
 #import "String";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // Which of soxr's filter recipes to use: the five qualities of SoX, and the precisions between. The more bits, the
 // lower the aliasing and noise, and the more work. Each recipe's stopband attenuation, how far it suppresses what

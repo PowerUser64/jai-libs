@@ -20,9 +20,7 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // What a [Loudness_Meter] measures, chosen when it's opened. Each costs time and memory, so ask for what you'll read.
 // Some imply others, as in libebur128: every meter has `.MOMENTARY`, `.RANGE` brings `.SHORT_TERM`, and `.TRUE_PEAK`

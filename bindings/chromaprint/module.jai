@@ -19,9 +19,7 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // Which of Chromaprint's fingerprint recipes to use. Fingerprints only compare within one algorithm. AcoustID uses
 // `.TEST2`, the default everywhere here. `.TEST4` is `.TEST2` with leading silence removed. They also differ in how

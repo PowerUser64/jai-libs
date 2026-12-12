@@ -51,9 +51,7 @@
 // one uses, so `x.handle` passes straight to it. Punctuation, audio tagging, diarization, denoising, source separation,
 // language identification, forced alignment and diacritization are reachable there.
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 #load "config.jai";
 
