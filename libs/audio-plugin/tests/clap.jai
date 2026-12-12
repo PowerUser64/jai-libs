@@ -42,8 +42,7 @@ PLUGIN_OWNERS :: Plugin_Owner.[
 // Alone, after the others: [scale_editor_checks] changes the X server's Xft.dpi and XSETTINGS, which the other tests'
 // editors would take their scale from.
 gain_in_every_format :: (t: *Test) {
-    building_test = t.name;
-    use_configuration(copy_string(temp_dir(t),, temp));     // the editors mustn't follow a scale that the person running this has chosen
+    begin_building(t);
     lists_the_gain_plugin();
     a_missing_plugin_is_an_error();
     gain_parameter_is_described();
@@ -68,7 +67,7 @@ gain_in_every_format :: (t: *Test) {
 } @test @serial
 
 probe_in_every_format :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     probe_parameters_come_from_notes();
     notes_and_midi_land_on_their_samples();
     a_midi_control_change_comes_back_on_its_sample();
@@ -97,7 +96,13 @@ build :: (script: string, plugin: string) -> string {
     return path;
 }
 built: [..] string;
-building_test: string;      // the running test's name, which each test that builds sets first
+building_test: string;      // the running test's name
+
+// First in each test that builds. Its editors mustn't follow a scale that the person running this has chosen, either.
+begin_building :: (t: *Test) {
+    building_test = t.name;
+    use_configuration(copy_string(temp_dir(t),, temp));
+}
 
 gain_path :: () -> string { return build("examples/gain/build.jai", "examples/gain/Gain.clap"); }
 probe_path :: () -> string { return build("tests/probe/build.jai", "tests/probe/Probe.clap"); }

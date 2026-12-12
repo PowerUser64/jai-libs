@@ -205,9 +205,12 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
                 h = cast(s32) floor(lh * scale + 0.5);
             }
             if editor_scales_with_window(class) {
-                fw, fh := fit_window_size(class, rect.right - rect.left, rect.bottom - rect.top);
-                w = cast(s32) fw;
-                h = cast(s32) fh;
+                // `w` and `h` are its own size, which it can always have.
+                if rect.right - rect.left != w || rect.bottom - rect.top != h {
+                    fw, fh := fit_window_size(class, rect.right - rect.left, rect.bottom - rect.top);
+                    w = cast(s32) fw;
+                    h = cast(s32) fh;
+                }
             }
             rect.right = rect.left + w;
             rect.bottom = rect.top + h;

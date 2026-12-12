@@ -86,7 +86,7 @@ gui_extension := C.clap_plugin_gui.{
         if !p.gui.editor || !width || !height return false;
         if editor_scales_with_window(class) {
             with_main_context(#code {
-                w, h := fit_window_size(class, width.*, height.*);
+                w, h := fit_window_size(p.gui.editor, width.*, height.*);
                 width.* = cast(u32) w;
                 height.* = cast(u32) h;
             });
@@ -109,7 +109,7 @@ gui_extension := C.clap_plugin_gui.{
         ok := false;
         if editor_scales_with_window(class) {
             with_main_context(#code {
-                w, h := fit_window_size(class, width, height);
+                w, h := fit_window_size(p.gui.editor, width, height);
                 ok = w == width && h == height;
                 if ok take_window_size(p.gui.editor, w, h);
             });

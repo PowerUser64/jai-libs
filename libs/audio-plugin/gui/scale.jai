@@ -197,7 +197,7 @@ detect_system_scale :: (parent: *void = null, e: *Editor = null) -> scale: float
 // [detect_system_scale] for `parent`, `e` and `system_read`.
 decide_scale :: (host_scale: float64, parent: *void = null, e: *Editor = null) -> scale: float64, source: Scale_Source, system_read: bool {
     #if OS != .MACOS {
-        chosen := user_scale();
+        chosen := ifx e && e.has_choice then e.choice else user_scale();
         if chosen > 0 return chosen, .USER, true;
     }
     if host_scale > 0 return host_scale, .HOST, true;
@@ -206,10 +206,11 @@ decide_scale :: (host_scale: float64, parent: *void = null, e: *Editor = null) -
 }
 
 // The host's own scale: it wins over the system's from now on, and not over the user's choice. An open window takes the new size; the
-// host, having said the scale, asks for the size itself. Whether the size in pixels changed.
+// host, having said the scale, asks for the size itself. A host that says the same one again, as around a resize, changes nothing, so a window
+// that was dragged keeps its size. Whether the size in pixels changed.
 set_host_scale :: (e: *Editor, scale: float64) -> size_changed: bool {
+    if e.host_scale != scale e.window_sized = false;
     e.host_scale = scale;
-    e.window_sized = false;
     return use_system_scale(e);
 }
 

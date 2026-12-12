@@ -50,6 +50,13 @@ set :: (name: string, value: string) {
 
 asked_for_size: int;
 
+// Ends a pass as [render] does, and says whether a scale was chosen in it.
+scale_menu_takes :: (e: *Editor) -> bool {
+    before := e.ui.scale_menu.has_chosen;
+    if before render(e);
+    return before && !e.ui.scale_menu.has_chosen;
+}
+
 open_test_editor :: (class: *Plugin_Class, host: *Fake_Host) -> *Editor, *Plugin_Instance {
     e, instance := make_test_editor(class, host);
     asked_for_size = 0;
@@ -170,6 +177,78 @@ send :: (e: *Editor, kind: Ui_Event_Kind, x: float64, y: float64) { ev := Ui_Eve
         expect(e.ui.scale_menu.open, "no menu");
     } @test
 
+    // Where the file can't be written, and while the environment says a scale, a choice still holds for the editor that it was made in.
+    a_choice_that_cant_be_kept_holds_for_its_editor :: (t: *Test) {
+        dir := copy_string(temp_dir(t),, temp);
+        class := make_plugin_class(One_Knob);
+        row :: (n: int) -> float64 { return (n + 0.5) * 152 / 9; }
+        choose :: (e: *Editor, n: int) { send(e, .MENU, 4, 4); send(e, .PRESS, 60, row(n)); send(e, .RELEASE, 60, row(n)); }
+
+        blocked := tprint("%/file", dir);
+        write_entire_file(blocked, "a file where the folder should be");
+        use_configuration(blocked);
+        {
+            host: Fake_Host;
+            e, instance := open_test_editor(*class, *host);
+            defer { destroy_editor(e); destroy_instance(instance); }
+            set_host_scale(e, 1);
+            choose(e, 4);
+            expect(e.scale == 1.5 && e.scale_source == .USER && asked_for_size == 1, tprint("% %, asked %", e.scale, e.scale_source, asked_for_size));
+            set_host_scale(e, 2);
+            expect(e.scale == 1.5, tprint("the host's scale took its place: %", e.scale));
+            choose(e, 0);
+            expect(e.scale == 2 && e.scale_source == .HOST, tprint("Automatic: % %", e.scale, e.scale_source));
+        }
+        use_configuration(dir);
+        set("JAI_PLUGIN_SCALE", "2");
+        defer set("JAI_PLUGIN_SCALE", "");
+        {
+            host: Fake_Host;
+            e, instance := open_test_editor(*class, *host);
+            defer { destroy_editor(e); destroy_instance(instance); }
+            set_host_scale(e, 1);
+            expect_equal(e.scale, 2.0);
+            choose(e, 3);
+            expect(e.scale == 1.25, tprint("with JAI_PLUGIN_SCALE=2 a choice of 125 gives %", e.scale));
+            choose(e, 0);
+            expect(e.scale == 1 && e.scale_source == .HOST, tprint("Automatic: % %", e.scale, e.scale_source));
+        }
+        // A plugin's own control can say any number.
+        host: Fake_Host;
+        e, instance := open_test_editor(*class, *host);
+        defer { destroy_editor(e); destroy_instance(instance); }
+        for float64.[9, 4, 0.1, 0.5] {
+            choose_user_scale(*e.ui, it);
+            // The pass that's going on takes it at its end.
+            expect(scale_menu_takes(e) && e.scale == ifx it_index < 2 then 4.0 else 0.5, tprint("% gives %", it, e.scale));
+        }
+        zero := 0.0;
+        choose_user_scale(*e.ui, zero / zero);
+        expect(!scale_menu_takes(e) && e.scale == 0.5, tprint("a NaN gives %", e.scale));
+    } @test
+
+    // An editor can always have the size that it has, at every DPI: hosts give it back.
+    an_editor_takes_its_own_size :: (t: *Test) {
+        use_configuration(copy_string(temp_dir(t),, temp));
+        one := make_plugin_class(One_Knob);
+        own := make_plugin_class(Own_Layout);
+        differ := 0;
+        for class: (*Plugin_Class).[*one, *own] {
+            host: Fake_Host;
+            e, instance := open_test_editor(class, *host);
+            defer { destroy_editor(e); destroy_instance(instance); }
+            for dpi: 97..288 {
+                set_host_scale(e, dpi / 96.0);
+                w, h := physical_size(e);
+                fw, fh := fit_window_size(class, w, h);
+                if fw != w || fh != h differ += 1;
+                scale := e.scale;
+                if !expect(take_window_size(e, w, h) && !e.window_sized && e.scale == scale && e.scale_source == .HOST, tprint("at % DPI % x % became %, %", dpi, w, h, e.scale, e.scale_source)) break;       // no NaN: the loop's own scales
+            }
+        }
+        expect(differ > 0, "no size here needs it");
+    } @test
+
     a_window_of_another_size_scales_the_editor :: (t: *Test) {
         use_configuration(copy_string(temp_dir(t),, temp));
         one := make_plugin_class(One_Knob);     // 120 x 152, higher than wide
@@ -207,7 +286,10 @@ send :: (e: *Editor, kind: Ui_Event_Kind, x: float64, y: float64) { ev := Ui_Eve
         expect(!use_system_scale(e) && e.scale == 2, "the system's scale took the window's place");
         expect(!take_window_size(e, 900, 300), "a size with another shape was exact");
         expect(e.canvas.width == 821 && e.canvas.height == 300, tprint("% x %", e.canvas.width, e.canvas.height));      // the most that fits: 300.4 is 300
-        // The host says a scale, as for a window that moved to another screen: that counts again.
+        // A host that says the scale it said before, around a resize, leaves the window as it was dragged.
+        set_host_scale(e, 1);
+        expect(e.canvas.width == 821 && e.scale_source == .WINDOW, tprint("the same scale again: % %", e.canvas.width, e.scale_source));
+        // The host says another, as for a window that moved to another screen: that counts again.
         set_host_scale(e, 1.5);
         expect(e.scale == 1.5 && e.scale_source == .HOST, tprint("% %", e.scale, e.scale_source));
     } @test

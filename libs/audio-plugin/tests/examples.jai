@@ -9,7 +9,7 @@
 // - equal temperament with A4 = 440 Hz: key 60 is 261.6256 Hz, 64 is 329.6276 Hz, 67 is 391.9954 Hz, 81 is 880 Hz.
 
 faust_lowpass_in_every_format :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     lowpass_follows_the_analytic_response();
     lowpass_cutoff_moves_with_its_parameter();
     lowpass_in_other_formats();
@@ -18,7 +18,7 @@ faust_lowpass_in_every_format :: (t: *Test) {
 } @test
 
 synth_in_every_format :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     synth_plays_in_tune();
     synth_notes_start_and_stop_on_their_samples();
     synth_release_lasts_its_time();
@@ -29,7 +29,7 @@ synth_in_every_format :: (t: *Test) {
 } @test
 
 parameter_scales_in_every_format :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     every_scale_in_every_format();
 } @test
 
