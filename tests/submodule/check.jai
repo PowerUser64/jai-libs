@@ -151,6 +151,7 @@ NETWORK_EXEMPTIONS :: string.[
     "libs/shell/tests/processes.jai", "if which(\"npm\") {", "looks npm up on PATH; no network",
     "libs/shell/tests/processes.jai", "text, text_error := output(cmd(\"npm\", \"--version\"));", "a version query only; no network",
     "tests/names/with_http.jai", "#import \"Extensions/Http\";", "names Http's types only; no_other_network_path checks that it calls nothing",
+    "bindings/git2/tests/workflows.jai", "Socket :: #import \"Socket\";", "a server on 127.0.0.1 and the test's own connection to it; no_other_network_path checks that",
 ];
 
 // `found` (network_scripts' list) less the files NETWORK_EXEMPTIONS lets off, failing for any exemption that no longer
@@ -214,10 +215,10 @@ no_other_network_path :: (repo: string, scratch: string) {
     check(!contains(found_in_trial, "innocent"), "the search leaves ordinary git alone", found_in_trial);
 
     found := without_exemptions(repo, network_scripts(repo));
-    want := "bindings/kbtextshape/tools/oracle/make_golden.py\nlibs/audio-plugin/tools/build_vst3_validator.jai\nlibs/audio-plugin/tools/fetch_validator.jai\ntests/submodule/download.jai\ntools/build_common.jai";
+    want := "bindings/kbtextshape/tools/oracle/make_golden.py\nbuild_new/archive_tool.jai\nlibs/audio-plugin/tools/build_vst3_validator.jai\nlibs/audio-plugin/tools/fetch_validator.jai\ntests/build/check.py\ntests/submodule/download.jai\ntools/build_common.jai";
     check(found == want, "the only scripts that can reach the network are the guarded ones", found);
     // download.jai is here for its server, on loopback, which it needs to count what tools/build_common.jai connects to.
-    for string.["libs/audio-plugin/tools/build_vst3_validator.jai", "libs/audio-plugin/tools/fetch_validator.jai", "bindings/kbtextshape/tools/oracle/make_golden.py", "tests/submodule/download.jai"] {
+    for string.["build_new/archive_tool.jai", "tests/build/check.py", "libs/audio-plugin/tools/build_vst3_validator.jai", "libs/audio-plugin/tools/fetch_validator.jai", "bindings/kbtextshape/tools/oracle/make_golden.py", "tests/submodule/download.jai"] {
         text := read_entire_file(tprint("%/%", repo, it));
         check(contains(text, "die_if_offline") || contains(text, "JAI_LIBS_OFFLINE"), tprint("% checks for offline", it));
     }
@@ -225,6 +226,19 @@ no_other_network_path :: (repo: string, scratch: string) {
     // file's only ones are in these two lines.
     with_http := read_entire_file(tprint("%/tests/names/with_http.jai", repo));
     check(split(with_http, "(").count == 3 && contains(with_http, "#assert !#exists(Note);") && contains(with_http, "check_http :: () -> bool {"), "tests/names/with_http.jai calls nothing", with_http);
+    // git2's workflows.jai has a server of its own, on this machine. Its exempted line is an import, which would cover any connection.
+    workflows := read_entire_file(tprint("%/bindings/git2/tests/workflows.jai", repo));
+    local_only := true;
+    sockets := 0;
+    for split(workflows, "\n") {
+        line := trim(it);
+        if begins_with(line, "//") continue;
+        if contains(line, "Socket.bind(") || contains(line, "Socket.connect(") {
+            sockets += 1;
+            if !contains(line, "\"127.0.0.1\"") && !contains(line, "Socket.connect(client, cast(*Socket.sockaddr) *server.address,") local_only = false;
+        }
+    }
+    check(local_only && sockets == 2 && !contains(workflows, "Socket.getaddrinfo"), "bindings/git2/tests/workflows.jai connects only to its own server on 127.0.0.1", tprint("% lines that bind or connect", sockets));
     // git2's example talks HTTPS through its library. build.jai may only compile it.
     git2 := read_entire_file(tprint("%/bindings/git2/jai-libs.toml", repo));
     run_line := "";

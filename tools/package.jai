@@ -144,8 +144,8 @@ write_note :: (dest: string, lib: *Library, platform: string) {
     b: String_Builder;
     print_to_builder(*b, "% %, from https://github.com/PowerUser64/jai-libs\nLicense: %\n\n", lib.name, lib.version, lib.license);
     if platform == "any" append(*b, "Written in Jai or types only, so this works on every platform jai-libs supports.\n\n");
-    else print_to_builder(*b, "For %. Static archives are included, so a linker is all you need beside Jacket.\n\n", platform);
-    print_to_builder(*b, "Copy this folder into your modules folder and `#import \"%\";`, or use `jaic main.jai -import_dir <the folder holding it>`.\n", lib.name);
+    else print_to_builder(*b, "For %. Static archives are included, so a linker is all you need beside the compiler.\n\n", platform);
+    print_to_builder(*b, "Copy this folder into your modules folder and `#import \"%\";`, or use `jaic main.jai -import_dir <the folder holding it>`.\njaic is Jacket's compiler. Whether this library works with the official Jai compiler: https://github.com/PowerUser64/jai-libs/blob/trunk/docs/OFFICIAL_STATUS.md\n", lib.name);
     needs := lib.needs;
     if needs.count print_to_builder(*b, "It imports these, which you need beside it: %.\n", join(..needs, ", "));
     write_what_examples_need(*b, lib);

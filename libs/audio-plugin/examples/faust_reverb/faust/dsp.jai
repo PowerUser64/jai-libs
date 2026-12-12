@@ -52,5 +52,5 @@ else TARGET_DSP :: "";
     if OS == .WINDOWS && CPU == .X64   host = "windows-x64/reverb_faust.lib";
     if host != TARGET_DSP return;
     if file_exists(tprint("%lib/%", #filepath, TARGET_DSP)) return;
-    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%lib/%). In a clone or submodule of jai-libs, get it with:\n    jaic <path to jai-libs>/build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
+    compiler_report(tprint("audio-plugin: the compiled DSP for this example isn't here (%lib/%). A package holds one platform's compiled DSP, and the others are at https://github.com/PowerUser64/jai-libs/releases. In a clone or submodule of jai-libs, get it with:\n    jaic <path to jai-libs>/build.jai -interp -- libs audio-plugin", #filepath, TARGET_DSP));
 }

@@ -223,7 +223,7 @@ AT_COMPILE_TIME, WITH_TEXT :: #run -> (int, string) { result, result_2 := pair()
 call :: (f: () -> (int, string)) -> int { n, s := f(); return n; }
 
 // The macro's caller may want one value or several.
-from_caller :: () #expand { `return pair(); }   // problem: REJECTED RETURN_FORWARD
+from_caller :: () #expand { return,invoker pair(); }   // problem: REJECTED RETURN_FORWARD
 
 // Nothing to do:
 returns_one :: () -> int { return one(); }

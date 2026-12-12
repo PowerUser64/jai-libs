@@ -1,0 +1,107 @@
+// before: question ifx_literals of round 7, libs/midi/ump.jai:103 and :291; after: the cast of sherpa-onnx's config.jai:528 and of midi's own lines
+#import "Basic";
+NUMBER :: 5;
+Pair :: struct { small: u8; number := 1; }
+pick :: (yes: bool) -> u8 { return ifx yes then 2 else 0; }
+two :: (yes: bool) -> u16, int { return ifx yes then 2 else 0, ifx yes then 3 else 1; }
+main :: () {
+    c := true;
+    w: u32 = 1;
+    b: u8 = 3;
+    u: u64 = 3;
+    i: s64 = 4;
+    f: float32 = 2;
+    w |= ((cast(u32) b & 0x7F) << 8) | (ifx c then 2 else 0) | (ifx c then 1 else 0);   // a comment
+    b = (ifx c then 0x10 else 0) | b;
+    u = u + ((ifx c then 1 else 2)) * 2;
+    w = w + ifx c then 1 else ifx b == 2 then 3 else 4;
+    w = w - (ifx c then NUMBER else 0);
+    w = ((ifx c then #char "a" else #char "b") << 2) + w;
+    w |= ifx c then 2 else 0;
+    if u == (ifx c then 2 else 0) exit(1);
+    w = ifx c then 2 else 0;
+    d: u32 = ifx c /* why */ then 0x2 else 0x1;
+    take(ifx c then 2 else 0, ifx c then 2 else 0);
+    p := Pair.{ small = ifx c then 2 else 0, number = ifx c then 2 else 0 };
+    a := u8.[ifx c then 2 else 0, 1];
+    f = f * (ifx c then 2 else 1);            // problem: UNPROBED IFX_LITERALS
+    g: float = ifx c then 2 else 1;           // problem: UNPROBED IFX_LITERALS
+    generic(w, c);
+
+    // Nothing to do:
+    h := ifx c then 2 else 0;
+    i = i + (ifx c then 2 else 1);
+    i = ifx c then 2 else 1;
+    w = w + (ifx c then w else 0);
+    w = w + cast(u32) (ifx c then 2 else 0);
+    w = cast(u32) ifx c then 2 else 0;
+    w = w << (ifx c then 2 else 0);
+    b = a[ifx c then 1 else 0];
+    f = f * (ifx c then 2.0 else 1.0);
+    text := "w | (ifx c then 2 else 0)";   // w | (ifx c then 2 else 0)
+}
+take :: (x: u32, y: int) { }
+generic :: (x: $T, c: bool) -> T { return x | (ifx c then 2 else 0); }   // problem: UNDECIDED IFX_LITERALS
+never_called :: (x: $T, c: bool) -> T { return x | (ifx c then 2 else 0); }   // problem: UNDECIDED IFX_LITERALS
+check :: () -> bool {
+    c := false;
+    w: u32 = 1;
+    w = (w << 4) | (ifx c then 2 else 8) | (ifx !c then 4 else 0);
+    x, y := two(true);
+    return w == 0x1C && pick(true) == 2 && pick(false) == 0 && x == 2 && y == 3;
+}
+#assert #run check();
+---- after ----
+// before: question ifx_literals of round 7, libs/midi/ump.jai:103 and :291; after: the cast of sherpa-onnx's config.jai:528 and of midi's own lines
+#import "Basic";
+NUMBER :: 5;
+Pair :: struct { small: u8; number := 1; }
+pick :: (yes: bool) -> u8 { return cast(u8) (ifx yes then 2 else 0); }
+two :: (yes: bool) -> u16, int { return cast(u16) (ifx yes then 2 else 0), ifx yes then 3 else 1; }
+main :: () {
+    c := true;
+    w: u32 = 1;
+    b: u8 = 3;
+    u: u64 = 3;
+    i: s64 = 4;
+    f: float32 = 2;
+    w |= ((cast(u32) b & 0x7F) << 8) | cast(u32) (ifx c then 2 else 0) | cast(u32) (ifx c then 1 else 0);   // a comment
+    b = cast(u8) (ifx c then 0x10 else 0) | b;
+    u = u + cast(u64) ((ifx c then 1 else 2)) * 2;
+    w = w + cast(u32) (ifx c then 1 else ifx b == 2 then 3 else 4);
+    w = w - cast(u32) (ifx c then NUMBER else 0);
+    w = (cast(u32) (ifx c then #char "a" else #char "b") << 2) + w;
+    w |= cast(u32) (ifx c then 2 else 0);
+    if u == cast(u64) (ifx c then 2 else 0) exit(1);
+    w = cast(u32) (ifx c then 2 else 0);
+    d: u32 = cast(u32) (ifx c /* why */ then 0x2 else 0x1);
+    take(cast(u32) (ifx c then 2 else 0), ifx c then 2 else 0);
+    p := Pair.{ small = cast(u8) (ifx c then 2 else 0), number = ifx c then 2 else 0 };
+    a := u8.[cast(u8) (ifx c then 2 else 0), 1];
+    f = f * (ifx c then 2 else 1);            // problem: UNPROBED IFX_LITERALS
+    g: float = ifx c then 2 else 1;           // problem: UNPROBED IFX_LITERALS
+    generic(w, c);
+
+    // Nothing to do:
+    h := ifx c then 2 else 0;
+    i = i + (ifx c then 2 else 1);
+    i = ifx c then 2 else 1;
+    w = w + (ifx c then w else 0);
+    w = w + cast(u32) (ifx c then 2 else 0);
+    w = cast(u32) ifx c then 2 else 0;
+    w = w << (ifx c then 2 else 0);
+    b = a[ifx c then 1 else 0];
+    f = f * (ifx c then 2.0 else 1.0);
+    text := "w | (ifx c then 2 else 0)";   // w | (ifx c then 2 else 0)
+}
+take :: (x: u32, y: int) { }
+generic :: (x: $T, c: bool) -> T { return x | (ifx c then 2 else 0); }   // problem: UNDECIDED IFX_LITERALS
+never_called :: (x: $T, c: bool) -> T { return x | (ifx c then 2 else 0); }   // problem: UNDECIDED IFX_LITERALS
+check :: () -> bool {
+    c := false;
+    w: u32 = 1;
+    w = (w << 4) | cast(u32) (ifx c then 2 else 8) | cast(u32) (ifx !c then 4 else 0);
+    x, y := two(true);
+    return w == 0x1C && pick(true) == 2 && pick(false) == 0 && x == 2 && y == 3;
+}
+#assert #run check();

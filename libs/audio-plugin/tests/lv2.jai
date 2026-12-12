@@ -478,7 +478,7 @@ ui_mouse :: (w: *Ui_Parent, what: H.Mouse, x: int, y: int, time_ms: u64) {
     } else #if OS == .MACOS {
         frame_h := H.send_frame_height(w.child);
         p := H.NS_Point.{cast(float64) x, frame_h - y};
-        type: u64 = ifx what == .PRESS then 1 else ifx what == .RELEASE then 2 else 6;
+        type: u64 = cast(u64) (ifx what == .PRESS then 1 else ifx what == .RELEASE then 2 else 6);
         e := H.make_ns_mouse_event(w.window, type, p, time_ms / 1000.0);
         selector := ifx what == .PRESS then "mouseDown:" else ifx what == .RELEASE then "mouseUp:" else "mouseDragged:";
         H.send(w.child, selector, e);

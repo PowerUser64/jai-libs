@@ -11492,7 +11492,7 @@ AVFilterContext :: struct {
 //
 // If this field is left unset, libavfilter will use its internal implementation, which may or may
 // not be multithreaded depending on the platform and build options.
-  execute: *avfilter_execute_func;
+  execute: avfilter_execute_func;
   aresample_swr_opts: *u8; // swr options to use for the auto-inserted aresample filters, Access ONLY through AVOptions
 // Sets the maximum number of buffered frames in the filtergraph combined.
 //
@@ -11634,7 +11634,7 @@ avfilter_action_func :: #type (ctx: *AVFilterContext, arg: *void, jobnr: s32, nb
 // - nb_jobs: the number of jobs to execute
 //
 // Returns 0 on success, a negative AVERROR on error
-avfilter_execute_func :: #type (ctx: *AVFilterContext, func: *avfilter_action_func, arg: *void, ret: *s32, nb_jobs: s32) -> s32 #c_call;
+avfilter_execute_func :: #type (ctx: *AVFilterContext, func: avfilter_action_func, arg: *void, ret: *s32, nb_jobs: s32) -> s32 #c_call;
 AVFilterGraph :: struct {
  av_class: *AVClass #align 8;
  filters: **AVFilterContext;
@@ -11665,7 +11665,7 @@ AVFilterGraph :: struct {
 //
 // If this field is left unset, libavfilter will use its internal implementation, which may or may
 // not be multithreaded depending on the platform and build options.
- execute: *avfilter_execute_func;
+ execute: avfilter_execute_func;
  aresample_swr_opts: *u8; // swr options to use for the auto-inserted aresample filters, Access ONLY through AVOptions
 // Sets the maximum number of buffered frames in the filtergraph combined.
 //
