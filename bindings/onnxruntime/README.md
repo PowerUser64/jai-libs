@@ -213,7 +213,7 @@ ONNX Runtime is MIT ([vendor/LICENSE-onnxruntime](vendor/LICENSE-onnxruntime)). 
 | HowardHinnant/date | MIT |
 | Boost (Mp11) | BSL-1.0 |
 
-**Notices that ThirdPartyNotices.txt leaves out** are in [vendor/licenses/](vendor/licenses/): `onnxruntime-dependencies-more-notices.txt` (Lucent's in RE2, Florian Loitsch's and Björn Hoehrmann's in nlohmann/json, the authors of date, libc++'s in WIL on Windows, and Arm's Compute Library on ARM64), `onnx-NOTICE`, and `onnxruntime-more-copyrights.txt` (copyright lines of ONNX Runtime's own files). A program you distribute should carry them too.
+**Notices that ThirdPartyNotices.txt leaves out** are in [vendor/licenses/](vendor/licenses/): `onnxruntime-dependencies-more-notices.txt` (Lucent's in RE2, Florian Loitsch's and Björn Hoehrmann's in nlohmann/json, the authors of date, libc++'s in WIL on Windows, and Arm's Compute Library, for a function that ONNX Runtime's source has and these archives don't), `onnx-NOTICE`, and `onnxruntime-more-copyrights.txt` (copyright lines of ONNX Runtime's own files). A program you distribute should carry them too.
 
 **Eigen's source:** section 3.2 of the MPL-2.0 asks whoever distributes a program with it to "inform recipients of the Executable Form how they can obtain a copy of such Source Code Form". ONNX Runtime 1.28.2 pins this one in its `cmake/deps.txt`: https://github.com/eigen-mirror/eigen/archive/1d8b82b0740839c0de7f1242a3585e3390ff5f33/eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip. Its thread pool has a changed copy of Eigen's, in `include/onnxruntime/core/platform/` of https://github.com/microsoft/onnxruntime/tree/v1.28.2.
 

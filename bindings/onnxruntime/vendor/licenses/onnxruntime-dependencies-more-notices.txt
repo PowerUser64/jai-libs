@@ -123,8 +123,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-An exponential function from Arm's Compute Library, in ONNX Runtime's onnxruntime/core/mlas/lib/sve/elementwise_sve.cpp. Only on ARM64
+An exponential function from Arm's Compute Library, in ONNX Runtime's onnxruntime/core/mlas/lib/sve/elementwise_sve.cpp
 ================================================================================
+
+ONNX Runtime's source has this function, and these archives don't: it's compiled only with the option onnxruntime_USE_SVE, which is off by default.
 
 Copyright (c) 2020-2024 Arm Limited.
 
