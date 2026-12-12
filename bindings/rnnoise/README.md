@@ -4,7 +4,7 @@ Bindings for [RNNoise](https://gitlab.xiph.org/xiph/rnnoise) 0.2, Xiph's noise s
 
 ## Quick start
 
-Get the archive for your platform into `lib/`. It's published on this repository's release `rnnoise-0.2` and checked against `tools/prebuilts.sha256`; nothing compiled is committed. From the repository's root:
+Get the archive for your platform into `lib/`. It's published on this repository's release `rnnoise-0.2-2` and checked against `tools/prebuilts.sha256`; nothing compiled is committed. From the repository's root:
 
 ```sh
 jaic build.jai -interp -- libs rnnoise
@@ -106,7 +106,7 @@ Things worth knowing:
 | windows-x64 | No upstream build: only the committed golden data, see the gap under [Tests](#tests) |
 | linux-x64 | Also run locally on both 0.45.0 toolchains, and in one program with every other binding, including opus |
 
-The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `rnnoise-0.2`.
+The archives are published by the `publish-prebuilts` workflow (mode `release`) to this repository's release `rnnoise-0.2-2`.
 
 ## Maintainers
 
