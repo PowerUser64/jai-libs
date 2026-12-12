@@ -83,7 +83,7 @@ Things worth knowing:
 - **Clusters** are the byte offset of the first character each glyph came from, as HarfBuzz gives with its cluster level 2. Unlike HarfBuzz's default, marks and reordered glyphs keep their own character's offset rather than their base's: an Indic pre-base matra has a larger cluster than the glyph after it. A ligature takes its first character's offset.
 - **Fonts** are tried in the order added; the first one that has a character is used, for whole graphemes. kb_text_shape itself prefers the last font pushed; this module sets the flag that reverses it.
 - **Features** apply in order, so for one tag a later `Feature` wins (kb_text_shape on its own keeps the earlier one, contrary to its documentation; this module only passes the winner). Ranges are bytes and must fall between characters.
-- **Explicit settings.** `options.script` other than `.DONT_KNOW` shapes the whole text as one run in that script, flowing in `options.direction`, or in the script's own direction. Runs still split between fonts.
+- **Explicit settings.** `options.script` other than `.DONT_KNOW` shapes the whole text as one run in that script, flowing in `options.direction`, or in the script's own direction. Use it with one font: see below.
 - **Errors** are an `error: string` returned last, empty on success, in temporary storage. A failed `shape` leaves the shaper usable.
 - **Memory.** kb_text_shape allocates its context and each font's parsed tables with `malloc`, freed by `close`. `shape` and `find_breaks` return memory from `context.allocator`, so `,, temp` works; `Shaped_Text` remembers its allocator.
 - **Zero values.** A zero `Shaper` works once given a font, and fails clearly before; a zero `Kbts_Font` answers 0, false or "". `close` and `free_shaped_text` are safe twice.
@@ -121,9 +121,23 @@ From kb_text_shape's own documentation: no hinting; no explicit bidi controls (U
 | `emoji_skin_tone_and_flag`: 👍🏽 🇯🇵 🇫🇷 | An extra run break before the flags | One run. Glyphs agree |
 | `explicit_hebrew_ltr`: Hebrew forced left to right | Kerns differently | Right to left, as Hebrew is written, both agree |
 
-Not a shaping difference, but found here too: **[find_breaks] splits emoji ZWJ sequences with two or more joiners**, reporting a grapheme boundary and a line-break opportunity inside 👨‍👩‍👧, which Unicode's rules (UAX #29 GB11, UAX #14 LB8a) forbid. One joiner, as in 👩‍💻, is right. Shaping isn't affected. `tests/api.jai` pins this too.
+Not shaping differences, but found here too:
+
+- **Directions in mixed text are often wrong.** The first row above is one case of many. In Unicode 17's `BidiCharacterTest.txt`, 35,673 of the 91,605 cases without explicit controls get a wrong direction for at least one character. Those cases are made to be hard, but ordinary text is affected too: a closing bracket, punctuation at the end of a text, spaces between the two directions. kb_text_shape decides in one pass, and Unicode's rules need to look ahead. Text in one direction isn't affected.
+- **An explicit `options.script` doesn't choose between fonts.** With two fonts and `script = .HEBREW`, "שלום" was shaped with the first font, which has no Hebrew, and gave four missing glyphs. With one font, or without `script`, this doesn't happen.
 
 None of these are listed in upstream's documented limitations.
+
+## What's changed from upstream
+
+The archive is built from a copy of the header with two changes to how it finds breaks. `vendor/include/` has upstream's own header.
+
+| | kb_text_shape 2.33, and this library's 2.33-1 | Now |
+|---|---|---|
+| **Graphemes in emoji** | A boundary after the second joiner, as in 👨‍👩‍👧 | None, as UAX #29's GB11 says. This is upstream's open pull request [#114](https://github.com/JimmyLefevre/kb/pull/114), by Kelimion |
+| **Lines in emoji** | A line could break inside, with two joiners or with one and U+FE0F | None, as UAX #14's LB8a says. This change is ours |
+
+Of the 5,225 emoji in Unicode 17's `emoji-test.txt`, 1,555 got a break inside before. None do now, and `tests/unicode.jai` checks them all.
 
 ## How it was checked
 
@@ -148,12 +162,13 @@ With `lib/linux-x64/libkbtextshape.so` in place, which comes with the published 
 
 ## Maintainers
 
-`tools/build_libs.jai` downloads `kb_text_shape.h` at commit `0432c21` (the 2.33 release) with a pinned SHA-256, copies it to `vendor/include/`, and compiles it once with `KB_TEXT_SHAPE_IMPLEMENTATION` into the archive. It does nothing if the archive exists, unless given `-- force`. It needs `cc` and `ar` (Linux, macOS) or a Visual Studio prompt (Windows).
+`tools/build_libs.jai` downloads `kb_text_shape.h` at commit `0432c21` (the 2.33 release) with a pinned SHA-256, copies it to `vendor/include/`, changes two places in another copy, and compiles that once with `KB_TEXT_SHAPE_IMPLEMENTATION` into the archive. It stops if upstream's text at those places isn't as expected. It does nothing if the archive exists, unless given `-- force`. It needs `cc` and `ar` (Linux, macOS) or a Visual Studio prompt (Windows).
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive, and vendor/include/kb_text_shape.h
 jaic tools/generate.jai -interp                # c/module.jai, and enums.jai with the script and language enums
 jaic tools/make_shared.jai -interp             # the .so for compile-time use, on Linux
+jaic tools/make_unicode.jai -interp            # tests/unicode/, from Unicode's files
 ```
 
 The golden data and test fonts come from `tools/oracle/make_golden.py`, run once by a maintainer in a uv virtual environment, never by tests:
@@ -165,6 +180,8 @@ uv venv <scratch>/venv && VIRTUAL_ENV=<scratch>/venv uv pip install -r tools/ora
 
 ## License
 
-kb_text_shape is under the **zlib license**, © 2024-2025 Jimmy Lefevre, as its `LICENSE` file and the end of the header both say. It allows use in any software, including closed source, with no attribution required in binaries (an acknowledgment is appreciated), as long as altered sources are marked as such and the notice stays in source distributions. The header in `vendor/include/` is unmodified.
+kb_text_shape is under the **zlib license**, © 2024-2025 Jimmy Lefevre, as its `LICENSE` file and the end of the header both say. It allows use in any software, including closed source, with no attribution required in binaries (an acknowledgment is appreciated), as long as altered sources are marked as such and the notice stays in source distributions. The header in `vendor/include/` is unmodified. The archive comes from a changed copy, which says so in its first line: see [above](#whats-changed-from-upstream).
+
+The data in `tests/unicode/` comes from Unicode's files, © 1991-2026 Unicode, Inc., under the **Unicode License V3**: [vendor/licenses/Unicode-LICENSE.txt](vendor/licenses/Unicode-LICENSE.txt). `tools/make_unicode.jai` writes it.
 
 The test fonts in `tests/fonts/` are subsets of Noto Sans, Noto Sans Arabic, Hebrew, Devanagari, Thai and JP, and Noto Color Emoji, from [google/fonts](https://github.com/google/fonts), under the **SIL Open Font License 1.1**; [tests/fonts/OFL.txt](tests/fonts/OFL.txt) has each family's copyright line and the license. The subsets keep their names and notices, and are only used by the tests and examples. Noto Sans JP's license reserves the name "Source", which the subset doesn't use.
