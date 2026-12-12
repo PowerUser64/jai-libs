@@ -2,13 +2,32 @@
 //   jaic tools/fetch_model.jai -exe .build/fetch_model && .build/fetch_model all   (quick; hashing is slow when interpreted)
 //   jaic tools/fetch_model.jai -interp -- offline                                 (works too)
 //
-// The names are: offline, online, keywords, vad, speaker, tts, all. Run it with no name for the list.
+// The names are: offline, online, keywords, vad, speaker, whisper, voice, tts, all. Run it with no name for the list.
 // `dir=<path>` puts them somewhere other than models/.
 //
 // Upstream publishes whole models only as .tar.bz2, which Jai's archive reader cannot unpack, so these are the same
 // models' individual files, by commit, from Hugging Face and upstream's GitHub releases. Each is checked by SHA-256. The
 // keyword model's files are on a third-party Hugging Face mirror, as upstream's own repository needs a login; their
 // hashes are those of the files in upstream's official archive.
+//
+// Licenses, as their own sources state them. CI gets only what's stated clearly:
+//   offline, online   Apache-2.0: the Hugging Face repositories' cards
+//   keywords          Apache-2.0: README.md in upstream's archive, sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01. It
+//                     was trained on GigaSpeech, whose terms say: "Researcher shall use the Database only for non-commercial
+//                     research and educational purposes", huggingface.co/datasets/speechcolab/gigaspeech
+//   vad               MIT: github.com/snakers4/silero-vad
+//   speaker           NeMo's, Apache-2.0: catalog.ngc.nvidia.com/orgs/nvidia/teams/nemo/models/speakerverification_speakernet
+//   whisper           MIT, "code and model weights": github.com/openai/whisper
+//   voice             Public domain recordings from LibriVox, trained from scratch: MODEL_CARD. The one who trained it calls
+//                     the voice public domain too: brycebeattie.com/files/tts. Copies are in rhasspy/piper-voices, MIT
+//   tts               The same voice. Its lexicon's license isn't stated. The file says it's made from CMUdict and an "en_list",
+//                     very probably espeak-ng's, which is GPL version 3 or later: 187 of the 190 phrases in that file
+//                     (espeak-ng 1.52.0, dictsource/en_list) are in this one. So the tests have a small one of
+//                     their own, tests/lexicon.txt, and CI gets `voice`
+//
+// What the others were trained on, as their makers say: offline and online on LibriSpeech, CC BY 4.0 (openslr.org/12). speaker on
+// VoxCeleb 1 and 2, whose page states a license only for its metadata, CC BY-SA 4.0, and on MUSAN, CC BY 4.0 (openslr.org/17).
+// whisper on audio "collected from the internet". vad on "huge corpora" that aren't named.
 #load "../../../tools/build_common.jai";
 
 Remote :: struct {
@@ -26,7 +45,10 @@ Model :: struct {
 KWS_DIR :: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01";
 
 MODELS :: Model.[
-    .{ "offline", "28 MB, zipformer transducer, English", .[
+    .{ "offline", "123 MB, zipformer transducer, English, in 32-bit floats and int8", .[
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/encoder-epoch-99-avg-1.onnx", "6d9e1e0907a950567705304e1c3f9d8e8fb8a16ff6017e4a7ba53493eaddd4aa", "sherpa-onnx-zipformer-small-en-2023-06-26/encoder-epoch-99-avg-1.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/decoder-epoch-99-avg-1.onnx", "1621a13eaa7f6fc52380f025ee2a6a05b56a87754ab5a0f4f580a3928f3467a2", "sherpa-onnx-zipformer-small-en-2023-06-26/decoder-epoch-99-avg-1.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/joiner-epoch-99-avg-1.onnx", "8d77c92e2ca649e0a5d2b7d27276c65421b90c523d9318b73523276e7f6b3e0f", "sherpa-onnx-zipformer-small-en-2023-06-26/joiner-epoch-99-avg-1.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/encoder-epoch-99-avg-1.int8.onnx", "3a6ac78a31cc2c60ca8c1e2e2f43c878fbbcaf051ada4900e0a42ef8ba53d375", "sherpa-onnx-zipformer-small-en-2023-06-26/encoder-epoch-99-avg-1.int8.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/decoder-epoch-99-avg-1.int8.onnx", "f462ab9189ba6f9b2658774e6bf3d651913de54a3833655dc5e093e2f5e4c2b6", "sherpa-onnx-zipformer-small-en-2023-06-26/decoder-epoch-99-avg-1.int8.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-zipformer-small-en-2023-06-26/resolve/e8add5377a6cb7b629b5a0e08d6afe7a73442814/joiner-epoch-99-avg-1.int8.onnx", "6b183b6ec656e4d3ca6b86d0aeca992dac14df80aae6b416d7c068d0ff2bd4d7", "sherpa-onnx-zipformer-small-en-2023-06-26/joiner-epoch-99-avg-1.int8.onnx" },
@@ -36,7 +58,9 @@ MODELS :: Model.[
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/8k.wav", "f6f3c8b33e2534cdc154fe773ad2750f1f6a2ca5096179cdf037ae782456613e", "sherpa-onnx-zipformer-small-en-2023-06-26/test_wavs/8k.wav" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/test_wavs/trans.txt", "b9ac44e7b794abb1a2d5faf0005e98a665971e7ac2ed15435832cc34edaa9100", "sherpa-onnx-zipformer-small-en-2023-06-26/test_wavs/trans.txt" },
     ] },
-    .{ "online", "44 MB, streaming zipformer transducer, English", .[
+    .{ "online", "134 MB, streaming zipformer transducer, English, in 32-bit floats and int8", .[
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/encoder-epoch-99-avg-1.onnx", "f77a22f4ff94604e1afb2aeb13504d7699363528c047c97d3436087c95c9b659", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/encoder-epoch-99-avg-1.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/joiner-epoch-99-avg-1.onnx", "343e17dffa4f386ca206e00d3c406908f68f473c3d35968d6c3cddd5b8559a94", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/joiner-epoch-99-avg-1.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/encoder-epoch-99-avg-1.int8.onnx", "3810755ce7c3ab26b42a8bcf39d191308fa27fb0f53358823ba46141d03b7eb3", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/encoder-epoch-99-avg-1.int8.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/decoder-epoch-99-avg-1.onnx", "45a7f940ecfb53d89fa270ad11b88b961e53a317203eb24b1c8e95ed208b0f30", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/decoder-epoch-99-avg-1.onnx" },
         .{ "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/resolve/d42f2d9f7ca24806fb667456a18a9f1b60f70d16/joiner-epoch-99-avg-1.int8.onnx", "e085d73b593cf9b0707f370dbd656d58327d3fe36d80d849202ef81df02cb01e", "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/joiner-epoch-99-avg-1.int8.onnx" },
@@ -58,10 +82,21 @@ MODELS :: Model.[
     .{ "speaker", "22 MB, NeMo SpeakerNet embeddings", .[
         .{ "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_speakerverification_speakernet.onnx", "d204dc8aac0014b8543f05fc8e310510c7022bc65b6452c203ec205ef7a66b23", "nemo_en_speakerverification_speakernet.onnx" },
     ] },
-    .{ "tts", "70 MB, Piper voice with upstream's English lexicon", .[
-        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-amy-low/resolve/76da6ca287517a49f58b943c4c4fdb0c1e94d61f/en_US-amy-low.onnx", "8275b02c37c4ce6483b26a91704807e6de0c3f0bf8068e5d3b3598ab0da4253e", "vits-piper-en_US-amy-low/en_US-amy-low.onnx" },
-        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-amy-low/resolve/76da6ca287517a49f58b943c4c4fdb0c1e94d61f/tokens.txt", "42d1a69ed2b91a51928a711aa228ed9f3dc021c6d359a3e9c4f37eb1d20f80bd", "vits-piper-en_US-amy-low/tokens.txt" },
-        .{ "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt", "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a", "vits-piper-en_US-amy-low/lexicon-en-us.txt" },
+    .{ "whisper", "104 MB, OpenAI's Whisper tiny.en", .[
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-encoder.int8.onnx", "0ce578b827c94a961aacb8fa14b02f096504b337e5c94be37c36238cbe3e8bc6", "sherpa-onnx-whisper-tiny.en/tiny.en-encoder.int8.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-decoder.int8.onnx", "06c0e6ff6348d427e51839219d1c886c18cfdf411e629e33f5e1679bff9c1527", "sherpa-onnx-whisper-tiny.en/tiny.en-decoder.int8.onnx" },
+        .{ "https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny.en/resolve/d026532c022fa99fd789d6b32446a1df7b6bfc43/tiny.en-tokens.txt", "306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930", "sherpa-onnx-whisper-tiny.en/tiny.en-tokens.txt" },
+    ] },
+    .{ "voice", "64 MB, Piper voice, en_US-kristin-medium, without a lexicon", .[
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/en_US-kristin-medium.onnx", "f9a5c375c70ddc33ccdb3969c76a4d7cc5255ac08119a312b0034a1d07041be6", "vits-piper-en_US-kristin-medium/en_US-kristin-medium.onnx" },
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", "vits-piper-en_US-kristin-medium/tokens.txt" },
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/MODEL_CARD", "8c181b1d5f7d8152b914faab941fcbe6b8f0495e63e5189d6f27b8c68c8393fc", "vits-piper-en_US-kristin-medium/MODEL_CARD" },
+    ] },
+    .{ "tts", "70 MB, the same voice with upstream's English lexicon, whose license isn't stated", .[
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/en_US-kristin-medium.onnx", "f9a5c375c70ddc33ccdb3969c76a4d7cc5255ac08119a312b0034a1d07041be6", "vits-piper-en_US-kristin-medium/en_US-kristin-medium.onnx" },
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/tokens.txt", "ef3a7e4a8d1af0c9d4dc45aaae1a6242ebe24a7ed6f3d025a49eb29682784c6d", "vits-piper-en_US-kristin-medium/tokens.txt" },
+        .{ "https://huggingface.co/csukuangfj/vits-piper-en_US-kristin-medium/resolve/6fdc68249ba2b1b41c1c42ec74341d1599e2c96e/MODEL_CARD", "8c181b1d5f7d8152b914faab941fcbe6b8f0495e63e5189d6f27b8c68c8393fc", "vits-piper-en_US-kristin-medium/MODEL_CARD" },
+        .{ "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt", "8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a", "vits-piper-en_US-kristin-medium/lexicon-en-us.txt" },
     ] },
 ];
 

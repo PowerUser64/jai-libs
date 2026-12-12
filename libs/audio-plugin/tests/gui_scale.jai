@@ -127,7 +127,7 @@ custom_editor_renders_at_each_scale :: (t: *Test) {
         h := cast(int) floor(110 * scale + 0.5);
         expect(e.canvas.width == w && e.canvas.height == h, tprint("at % the canvas is % x %", scale, e.canvas.width, e.canvas.height));
         render(e);
-        expect_golden(e.canvas, ifx scale == 1.25 then "custom_editor_1_25x" else ifx scale == 1.5 then "custom_editor_1_5x" else "custom_editor_2x");
+        expect_golden(e.canvas, ifx scale == 1.25 then "custom_editor_1_25x" else ifx scale == 1.5 then "custom_editor_1_5x" else "custom_editor_2x");      // no NaN: the loop's own scales
     }
 } @test
 
@@ -173,7 +173,7 @@ scale_editor_checks :: () {
             send_mouse(plugin, .RELEASE, 93, 51, 1150);
             run_timers(plugin, 2);
             value := param_value(plugin, GAIN_PARAM);
-            expect(abs(value - 21) < 1.0e-9, tprint("after a 75-pixel drag at 1.5 Gain is %, want 21", value));
+            expect(below(abs(value - 21), 1.0e-9), tprint("after a 75-pixel drag at 1.5 Gain is %, want 21", value));
 
             set_x_resources("Xft.dpi:\t192\n");
             run_timers(plugin, 3);

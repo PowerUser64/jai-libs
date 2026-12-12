@@ -29,11 +29,11 @@
 //
 // Build and run it from the repo root with `jaic build.jai -interp -- demo`. It writes to out/ beside the program
 // (tests/demo/out/), and runs from any folder. To include speech, pass the models folder, or set SHERPA_ONNX_MODELS to
-// it (`tools/fetch_model.jai` in bindings/sherpa-onnx downloads them):
+// it (`tools/fetch_model.jai` in bindings/sherpa-onnx downloads them, under the names `offline` and `voice`):
 //     tests/demo/demo.bin bindings/sherpa-onnx/models
 // whisper also needs its model, in bindings/whisper/models or WHISPER_MODELS (`tools/fetch_model.jai` there). Without
-// them that part is skipped, and the last lines say so. CI doesn't fetch the voice, whose license isn't stated, so it
-// skips it there; sherpa-onnx's and whisper's inference run in CI in the integration test.
+// them that part is skipped, and the last lines say so. With JAI_LIBS_REQUIRE_MODELS set, as in the integration workflow, it
+// fails instead.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -119,6 +119,7 @@ check :: (ok: bool, format: string, args: ..Any) {
 }
 
 skip :: (what: string) {
+    if environment_variable("JAI_LIBS_REQUIRE_MODELS") fail("%, and JAI_LIBS_REQUIRE_MODELS is set", what);
     print("skip         %\n", what);
     array_add(*skips, copy_string(what));
 }
@@ -380,7 +381,7 @@ key_hz :: (key: int) -> float64 { return 440 * pow(2.0, (key - 69) / 12.0); }
 
 // Only with models: speak a sentence, then recognize what was spoken.
 speak_and_listen :: (folder: string) {
-    voice := tprint("%/vits-piper-en_US-amy-low", folder);
+    voice := tprint("%/vits-piper-en_US-kristin-medium", folder);
     ears  := tprint("%/sherpa-onnx-zipformer-small-en-2023-06-26", folder);
     if !file_exists(voice) || !file_exists(ears) {
         skip(tprint("sherpa-onnx's voice and recognizer: no models in %, so no sentence is spoken or transcribed", folder));
@@ -389,6 +390,11 @@ speak_and_listen :: (folder: string) {
     SENTENCE :: "the quick brown fox jumps over the lazy dog";
     tts_config, tts_config_error := Sherpa.tts_config_from_folder(voice);
     if tts_config_error fail("voice: %", tts_config_error);
+    // The words it says, as phonemes: sherpa-onnx's tests have them too. And no randomness, so that it's heard the same each
+    // time; the C API takes 0 for "the default".
+    tts_config.model.vits.lexicon = tprint("%bindings/sherpa-onnx/tests/lexicon.txt", REPO);
+    tts_config.model.vits.noise_scale = 1.0e-20;
+    tts_config.model.vits.noise_scale_w = 1.0e-20;
     tts, tts_error := Sherpa.open_tts(tts_config);
     if tts_error fail("voice: %", tts_error);
     defer Sherpa.close(*tts);

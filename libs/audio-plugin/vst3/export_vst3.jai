@@ -28,12 +28,9 @@ __audio_plugin_vst3_get_factory :: () -> *void #c_call { return __Audio_Plugin_V
 #run {
     __Compiler :: #import "Compiler";
     __File :: #import "File";
-    __String :: #import "String";
     __Basic :: #import "Basic";
     o := __Compiler.get_build_options();
-    name := o.output_executable_name;
-    dot := __String.find_index_from_right(name, ".");
-    if dot > 0 name.count = dot;
+    name := __Audio_Plugin.library_base_name(o.output_executable_name);
     path := ifx o.output_path then __Basic.tprint("%/moduleinfo.json", o.output_path) else "moduleinfo.json";
     __File.write_entire_file(path, __Audio_Plugin_Vst3.vst3_moduleinfo(__AUDIO_PLUGIN_TYPE.INFO, name));
 }
