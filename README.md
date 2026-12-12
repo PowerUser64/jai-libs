@@ -90,7 +90,6 @@ The libraries are new and have no users outside this project that we know of. Th
 
 | Status | Meaning |
 |:---:|---|
-| ⭐ | **Recommended:** as 🟢, and proven beyond its own tests, such as in trial programs, by an independent check or on the official compiler |
 | 🟢 | **Ready to use:** what it offers is tested against independently known results on all five platforms, and no known problem is serious |
 | 🟡 | **Use with care:** it works, but is thinly tested for what it does, lacks important parts, has a known problem that you may meet, or will change in a way that breaks programs |
 | 🔴 | **Don't use it yet:** it can lose data, give wrong results or fail in ordinary use, or it's about to be replaced |
@@ -108,7 +107,7 @@ Bindings, in [bindings/](bindings/):
 | [clap](bindings/clap/) | 🟢 | ✅ | - | CLAP plugin API, as Jai types |
 | [ebur128](bindings/ebur128/) | 🟢 | ✅ | - | libebur128 loudness, loudness range and true peak (EBU R 128) |
 | [faust](bindings/faust/) | 🟢 | ⚠️ | - | Faust: compiling and running Faust audio programs |
-| [ffmpeg](bindings/ffmpeg/) | ⭐ | ⚠️ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
+| [ffmpeg](bindings/ffmpeg/) | 🟢 | ⚠️ | Doesn't encode H.264, HEVC, VP8, VP9 or AV1. The package has wrong callback types in its raw C API. | FFmpeg decoding, encoding, muxing, scaling and resampling |
 | [ggml](bindings/ggml/) | 🟢 | ✅ | - | ggml tensor library, shared by whisper and llama |
 | [git2](bindings/git2/) | 🟡 | ⚠️ | **The package can lose files,** and the code in this repository in fewer cases: [details](bindings/git2/README.md#what-can-lose-files). | libgit2: Git repositories, history, diffs, clone, fetch and push |
 | [kbtextshape](bindings/kbtextshape/) | 🔴 | ⚠️ | **Don't use it yet:** the published package can write outside its memory with some texts, seen on Windows. The next one, 2.33-2, fixes that. Some punctuation and joined emoji come out wrong, [as upstream](bindings/kbtextshape/README.md#upstreams-limits). The package has wrong callback types in its raw C API. | kb_text_shape text shaping for every script |
