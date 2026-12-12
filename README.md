@@ -17,7 +17,7 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 
 **Look at a library's [status](#libraries) first:** taglib isn't ready for use, and git2's package can lose files.
 
-- **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler).
+- **You need** [Jacket](https://github.com/matteopolak/jacket), an independent Jai compiler, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Many libraries also work with [the official compiler](#official-compiler), which needs [other steps](#with-only-the-official-compiler).
 - **For Jai:** strings, slices, `defer` and readable errors. The raw C API is there too.
 - **All in one program:** the libraries link statically, and all of them together.
 - **Five platforms:** Linux x64 and ARM64, macOS ARM64 and x64, Windows x64.
@@ -57,6 +57,32 @@ Libraries for the [Jai](https://en.wikipedia.org/wiki/Jai_(programming_language)
 For the libraries in `libs/`, add `-import_dir jai-libs/libs`. Leave out `ports/` unless you want the GPL port. Your program holds only what it imports.
 
 Each library's page has an example, its API, and its limits. You can also use a [package](#packages) without cloning, or a [submodule](#the-repository-in-your-project).
+
+### With only the official compiler
+
+`build.jai` needs Jacket, so download the compiled part yourself, check it, and unpack it into the place where `build.jai` would put it. On Linux x64:
+
+```sh
+git clone https://github.com/PowerUser64/jai-libs.git
+```
+
+```sh
+library=zstd
+version=$(grep '^version' jai-libs/bindings/$library/jai-libs.toml | cut -d'"' -f2)
+file=$library-linux-x64.tar.gz
+curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/$library-$version/$file
+grep $file jai-libs/bindings/$library/tools/prebuilts.sha256 | sha256sum -c && tar -xzf $file -C jai-libs/bindings $library/lib
+```
+
+Save the same `main.jai` beside `jai-libs/`, and compile it with `jai`:
+
+```sh
+jai main.jai -import_dir jai-libs/bindings -exe main && ./main
+```
+
+- **These steps are tested with Jacket in the official compiler's place,** and not with that compiler itself. What works there [differs by library](#official-compiler).
+- **Libraries written in Jai alone** need only the repository: everything in `libs/` but audio-plugin, which needs miniaudio, and staffpad-timestretch, clap, lv2, vst3 and audio-unit.
+- **If a library needs others,** `needs` in its `jai-libs.toml` names them. Do the same for each that has a compiled part.
 
 ## Libraries
 
@@ -236,7 +262,17 @@ Unpack it into a folder, with the packages that it needs, and give that folder t
 git submodule add https://github.com/PowerUser64/jai-libs.git jai-libs
 ```
 
-The submodule's commit fixes each library's version. After a fresh checkout, run `git submodule update --init`.
+The submodule's commit fixes each library's version. `git submodule add` takes the newest, and after a fresh checkout of your project, `git submodule update --init` gets the one that you committed.
+
+| To | Run |
+|---|---|
+| Choose another commit | `git -C jai-libs checkout <commit>` |
+| Update to the newest | `git submodule update --remote jai-libs` |
+| Keep what you chose | `git add jai-libs`, and commit |
+
+If the compiler doesn't find a module such as `blake3`, the folder `jai-libs/` may be empty: run `git submodule update --init`.
+
+**After each change of commit, get the compiled parts again,** with `libs` below, or as [with only the official compiler](#with-only-the-official-compiler). Nothing tells you when they're too old. **`libs` doesn't replace a part that you downloaded by hand or built yourself.** Delete the library's `lib/` folder first, such as `jai-libs/bindings/zstd/lib`. Read the `CHANGELOG.md` of the libraries that you use, if they have one.
 
 ```sh
 jaic jai-libs/build.jai -interp -- <command> [library...] [option...]
