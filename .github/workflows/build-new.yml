@@ -44,6 +44,7 @@ jobs:
       - name: Downloads, locks, old builds, and every way a test can end
         if: ${{ !cancelled() }}
         run: ${{ matrix.python }} tests/build/check.py "$(${{ matrix.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check" --net
+      # Not midi: its example folder audio_plugin_events builds and runs a program with audio-plugin, whose CI the user holds.
       - name: Libraries of different kinds, compared with the old build
         if: ${{ !cancelled() }}
-        run: ${{ matrix.python }} tests/build/compare.py midi clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite
+        run: ${{ matrix.python }} tests/build/compare.py rnnoise clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite
