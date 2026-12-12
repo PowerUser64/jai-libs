@@ -235,6 +235,9 @@ list_probes :: (here: string) {
     add("math_exp_float64");
     add("math_float32_constants");
     add("math_literals");
+    add("math_literals_ifx");
+    add("math_literals_fraction");
+    add("math_literals_values");
     add("math_log_float32");
     add("math_log_float64");
     add("math_pow_float32");

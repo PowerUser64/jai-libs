@@ -27,6 +27,9 @@ math_exp_float32
 math_exp_float64
 math_float32_constants
 math_literals
+math_literals_fraction
+math_literals_ifx
+math_literals_values
 math_log_float32
 math_log_float64
 math_pow_float32

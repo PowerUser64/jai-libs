@@ -637,7 +637,10 @@ Each `math_<procedure>_<type>` prints the bits of some results, and how many uni
 | `math_exp_float32` | how far is `exp` from the right answer, for float32? | INFO: 20 of 20 are the nearest, the farthest is 0 units off |  |
 | `math_exp_float64` | how far is `exp` from the right answer, for float64? | INFO: 12 of 20 are the nearest, the farthest is 2 units off |  |
 | `math_float32_constants` | does a float32 constant converted to float64 keep its literal's own value? | INFO: the float32's, every way |  |
-| `math_literals` | which type do float literals have, and are fractions of literals worked out in float32? | INFO: float64, and no |  |
+| `math_literals` | which type do float literals have? | INFO: float64 |  |
+| `math_literals_ifx` | which type has an `ifx` of two literals? | INFO: float32, and s64 for whole ones |  |
+| `math_literals_fraction` | which type has a fraction of two literals? | INFO: float64 |  |
+| `math_literals_values` | are fractions of literals worked out in float32, where a float64 is wanted? | INFO: no |  |
 | `math_log_float32` | how far is `log` from the right answer, for float32? | INFO: 15 of 15 are the nearest, the farthest is 0 units off |  |
 | `math_log_float64` | how far is `log` from the right answer, for float64? | INFO: 14 of 17 are the nearest, the farthest is 1 units off |  |
 | `math_pow_float32` | how far is `pow` from the right answer, for float32? | INFO: 37 of 37 are the nearest, the farthest is 0 units off |  |
