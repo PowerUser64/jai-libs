@@ -23,6 +23,9 @@ main :: () {
     theirs, theirs_problem := library_files(copy);
     if ours_problem.count   print("PROBLEM %\n", ours_problem);
     if theirs_problem.count print("PROBLEM its generator made a link: %\n", theirs_problem);
+    script := read_entire_file(tprint("%/tools/generate.jai", library));
+    listed := files_it_writes(script);
+    for listed if !has(ours, it) && !has(theirs, it) print("PROBLEM tools/generate.jai says that it writes %, and doesn't\n", it);
     for ours {
         old, read := read_entire_file(tprint("%/%", library, it));
         if !read { print("PROBLEM %/% can't be read\n", library, it); continue; }
@@ -32,7 +35,7 @@ main :: () {
             new, read = read_entire_file(tprint("%/%", copy, it));
             if !read { print("PROBLEM %/% can't be read\n", copy, it); continue; }
         }
-        replace, problem := judge_file(it, *old, ifx there then *new else null);
+        replace, problem := judge_file(it, *old, ifx there then *new else null, listed);
         if problem.count print("PROBLEM %\n", problem);
         if there && is_generated(it, old) check_generated_text(it, new);
         if replace { show_difference(it, old, new); print("REPLACE %\n", it); }
@@ -40,7 +43,7 @@ main :: () {
     for theirs if !has(ours, it) {
         new, read := read_entire_file(tprint("%/%", copy, it));
         if !read { print("PROBLEM %/% can't be read\n", copy, it); continue; }
-        replace, problem := judge_file(it, null, *new);
+        replace, problem := judge_file(it, null, *new, listed);
         if problem.count print("PROBLEM %\n", problem);
         if replace { check_generated_text(it, new); print("% is new, with % declarations\nREPLACE %\n", it, declarations(new).count, it); }
     }

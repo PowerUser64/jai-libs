@@ -27,7 +27,7 @@ generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
     // The generator looks up in the archive which of the headers' procedures exist.
     if !provide_archive(l, options) { fail(what, "its generator needs its archive"); return; }
 
-    problem := copy_for_generator(l);
+    problem := copy_for_generator(l, files_it_writes(script));
     if problem.count { fail(what, problem); return; }
     problem = run_generator(l.folder, COPY);
     if problem.count { fail(what, problem); return; }
@@ -57,7 +57,7 @@ generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
 
 #scope_file
 
-copy_for_generator :: (l: *Library) -> problem: string {
+copy_for_generator :: (l: *Library, listed: [] string) -> problem: string {
     files, problem := library_files(from_anywhere(l.folder));
     if problem.count return problem;
     for files {
@@ -65,7 +65,7 @@ copy_for_generator :: (l: *Library) -> problem: string {
         if ends(it, ".jai") {
             text, ok := read_entire_file(source);
             if !ok return tprint("can't read %", source);
-            if is_generated(it, text) continue;
+            if is_for_generator(it, text, listed) continue;
         }
         problem = copy_into_run(this_run, tprint("%/%/%", COPY, l.folder, it), source);
         if problem.count return problem;

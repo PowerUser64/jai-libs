@@ -2,6 +2,7 @@
 //   jaic tools/generate.jai -interp
 // Needs a C compiler and llvm-nm on PATH, and a built lib/<host>/ (see tools/build_libs.jai), which also puts the pinned
 // header in vendor/include/.
+// Also writes: enums.jai
 #import "Basic";
 #import "File";
 #import "String";

@@ -14,9 +14,27 @@ may_be_generated :: (name: string) -> bool {
 // Whether a generator's file, going by its name and what's in it. A file other than the raw module has to say so itself, wherever it is: one that's where no generator may write is a problem, and not a file by hand.
 is_generated :: (name: string, text: string) -> bool { return name == RAW_MODULE || (ends(name, ".jai") && begins(text, GENERATED_MARK)); }
 
+ALSO_WRITES :: "// Also writes: ";
+
+// The files that a generator writes besides the raw module, as a line of its script names them, separated by spaces. Without it, a file that lost its mark and that the generator had stopped writing would be
+// one by hand, as nothing else says that it ever was the generator's.
+files_it_writes :: (script: string) -> [..] string {
+    names: [..] string;
+    for lines_of(script) if begins(it, ALSO_WRITES) for part: parts_of(from(it, ALSO_WRITES.count), #char " ") if trimmed(part).count add_once(*names, copy_string(trimmed(part)));
+    return names;
+}
+
+// Whether a file of the library is left out of the copy, for the generator to write.
+is_for_generator :: (name: string, text: string, listed: [] string) -> bool { return is_generated(name, text) || has(listed, name); }
+
 // What comes of one file, when `old` is what the library has and `new` what's in the copy after its generator ran. Null is for a file that isn't there. All that a generator writes is missing from the copy before.
-// `replace` is for one that should take the old one's place.
-judge_file :: (name: string, old: *string, new: *string) -> replace: bool, problem: string {
+// `listed` is files_it_writes of its script. `replace` is for one that should take the old one's place.
+judge_file :: (name: string, old: *string, new: *string, listed: [] string) -> replace: bool, problem: string {
+    if has(listed, name) {
+        if !may_be_generated(name)            return false, tprint("tools/generate.jai says that it writes %, and no generator may write there", name);
+        if old && !is_generated(name, old.*)  return false, tprint("% doesn't begin with \"%\", and tools/generate.jai says that it writes it", name, GENERATED_MARK);
+    } else if name != RAW_MODULE && old && is_generated(name, old.*) && may_be_generated(name)
+        return false, tprint("% is generated, and tools/generate.jai doesn't list it. It needs this line: %", name, tprint("%1%2", ALSO_WRITES, name));
     was_generated := old != null && is_generated(name, old.*);
     if was_generated && !may_be_generated(name) return false, tprint("% begins with \"%\", and no generator may write there", name, GENERATED_MARK);
     if !new return false, tprint(ifx was_generated then "its generator doesn't write %" else "its generator deletes %", name);
