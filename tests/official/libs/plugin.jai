@@ -104,6 +104,7 @@ build_one_format :: (f: Plugin_Trial_Format, trial: string) -> bool {
     if missing.count { fail("%: built, but it doesn't export %", label, plain_names(missing)); return false; }
     pass("%: built, and it exports %", label, plain_names(f.entry_points));
     info("%: as the compiler links it, it also exports % names of its run-time support and % others", label, runtime, others);
+    check_it_needs_no_main(label, "Gain.so", path);
     return true;
 }
 
@@ -135,6 +136,7 @@ build_with_build_plugin :: (trial: string) -> bool {
         else if others + runtime > 0    fail("%: % exports the entry points, and % names that it shouldn't", label, it, others + runtime);
         else                            pass("%: % exports the six entry points and nothing else", label, it);
     }
+    check_it_needs_no_main(label, "Gain.clap", tprint("%/Gain.clap", folder));
     for string.["Gain.vst3/Contents/Resources/moduleinfo.json", "Gain.lv2/manifest.ttl", "Gain.lv2/Gain.ttl", "Gain-licenses/NotoSans-OFL.txt"]
         if !file_exists(tprint("%/%", folder, it)) fail("%: it wrote no %", label, it);
     copy_file_to(tprint("%/Gain.clap", folder), tprint("%/plugins/Gain.clap", trial));
@@ -196,8 +198,17 @@ compare_exports :: (path: string, wanted: [] string) -> missing: [] string, othe
     return missing, others, runtime, true;
 }
 
-// The symbols that an ELF library for x86-64 defines for others: the global and weak ones of .dynsym.
-exported_names :: (path: string) -> [..] string, ok: bool {
+// A library linked with crt1.o, a program's start, asks whoever loads it for a `main`. The tests' programs have one that it can see, so
+// they'd load such a library, and most hosts wouldn't.
+check_it_needs_no_main :: (label: string, file: string, path: string) {
+    needed, ok := exported_names(path, undefined = true);
+    if !ok || !needed.count  fail("%: this kit can't read what % needs", label, file);
+    else if has(needed, "main") fail("%: % needs a `main` from the program that loads it, so most hosts can't load it. The tests below can", label, file);
+    else                        pass("%: % needs no `main` from its host", label, file);
+}
+
+// The symbols that an ELF library for x86-64 defines for others: the global and weak ones of .dynsym. Or those it needs.
+exported_names :: (path: string, undefined := false) -> [..] string, ok: bool {
     names: [..] string;
     bytes, read := read_entire_file(path);
     if !read || bytes.count < 64 || !begins(bytes, "\x7fELF\x02\x01") return names, false;
@@ -214,7 +225,7 @@ exported_names :: (path: string) -> [..] string, ok: bool {
             symbol := symbols + i * 24;
             binding := number_at(bytes, symbol + 4, 1) >> 4;
             visibility := number_at(bytes, symbol + 5, 1) & 3;
-            if (binding != 1 && binding != 2) || number_at(bytes, symbol + 6, 2) == 0 || (visibility != 0 && visibility != 3) continue;
+            if (binding != 1 && binding != 2) || (number_at(bytes, symbol + 6, 2) == 0) != undefined || (visibility != 0 && visibility != 3) continue;
             start := strings + number_at(bytes, symbol, 4);
             end := start;
             while end < bytes.count && bytes[end] != 0 end += 1;

@@ -105,7 +105,8 @@ If `build_plugin` fails, the last step uses bundles put together from the librar
 
 **What's known about linking a shared library there.** Rounds 6 and 7 built four, of a few lines each, loaded them with `dlopen`, and called what they export. The reports don't show the linker's command, which they left out, so these aren't known:
 
-- which start files it gets. Programs get `crt1.o`, `crti.o` and `crtn.o` (round 2). Here the plugins link and pass with `crti.o` and `crtn.o`, with all three, and with none.
+- which start files it gets. Programs get `crt1.o`, `crti.o` and `crtn.o` (round 2). Here the plugins pass, and pluginval takes the VST3, with `crti.o` and `crtn.o`, and with none. With `crt1.o` too, a library
+  asks for a `main`, and loads only in a program that lets others see its own. The kit's programs do, as that compiler links with `-export-dynamic`, and pluginval doesn't. So the lines `needs no main` look for it.
 - which names besides the exported ones other libraries can see. The official Runtime_Support marks `__jai_runtime_init` and `__jai_runtime_fini` for export. If all of a library's procedures could be seen, a host written in Jai could lend its own to the plugin.
 - whether the list of what to export, `--version-script`, reaches lld as it's written. Other linker arguments do, in public code.
 
@@ -202,7 +203,7 @@ that `assemble.sh` now leaves out.)
 | blake3 | 30 | 0 | 0 |
 | generator | 25 | 0 | 0 |
 
-The plugin stage came after that run. With it, the kit without models gives 234 PASS, 0 FAIL, 20 SKIP on both toolchains and linked with lld as above: 8 questions and 43 lines of the stage are
+The plugin stage came after that run. With it, the kit without models gives 238 PASS, 0 FAIL, 20 SKIP on both toolchains and linked with lld as above: 8 questions and 47 lines of the stage are
 new, and what needs a model skips. Broken on purpose, a gain 0.1% too high fails 6 of its tests, an entry point under another name 7 lines, and with `build_plugin` broken the rest still runs.
 
 Tests run, against `jacket test` for the same library:
