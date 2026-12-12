@@ -18,6 +18,11 @@ write_table :: (w: *Json_Writer, table: *$T, $enums: Json_Enums) {
             if key == keys[i - 1] continue;    // `table_add` can put one in twice, and an object has room for one.
             append_text(w, ",");
         }
+        if !is_utf8(key) {
+            // Two of them would be one key, since what isn't UTF-8 can only be written as U+FFFD.
+            write_failed(w, tprint("a key of the table isn't UTF-8: %", quoted_bytes(key)));
+            return;
+        }
         write_string(w, key);
         append_text(w, ":");
         write_value(w, table_find_pointer(table, key), enums);
@@ -55,6 +60,31 @@ table_types :: (t: *Type_Info) -> key: *Type_Info, value: *Type_Info {
         return (cast(**Type_Info) *info.constant_storage[info.specified_parameters[i].offset_into_constant_storage]).*;
     }
     return type_at(info, 0), type_at(info, 1);
+}
+
+is_utf8 :: (text: string) -> bool {
+    i := 0;
+    while i < text.count {
+        if text[i] < 0x80 { i += 1; continue; }
+        length := utf8_length(text.data + i, text.count - i);
+        if !length return false;
+        i += length;
+    }
+    return true;
+}
+
+// The start of it, with what isn't plain ASCII as `\xff`.
+quoted_bytes :: (text: string) -> string {
+    b: String_Builder;
+    b.allocator = temp;
+    append(*b, "\"");
+    for 0..min(text.count, 40) - 1 {
+        c := text[it];
+        if c >= 0x20 && c < 0x7f append(*b, c);
+        else print_to_builder(*b, "\\x%", formatInt(c, base = 16, minimum_digits = 2));
+    }
+    append(*b, ifx text.count > 40 then "...\"" else "\"");
+    return builder_to_string(*b,, temp);
 }
 
 // A merge sort, as keys may come from anywhere, and no order of them should take long.

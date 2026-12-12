@@ -595,6 +595,7 @@ Prepared, not yet run on the official compiler: round 9 went without them. No ro
 | `table_api` | does Hash_Table have what the ORM uses for a `Table(string, T)` in JSON, also through a pointer to a table? | PASS |  |
 | `table_type_info` | can a program tell from type info that a type is a `Table(string, T)`, and what T is? | PASS |  |
 | `polymorph_alias` | can a polymorphic procedure of a named import be given a name of one's own, and be called by it? | PASS |  |
+| `constant_too_large` | can a macro tell that what it was given is a constant of 2^63 or more? | PASS |  |
 
 ## Reading the results
 
