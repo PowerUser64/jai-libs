@@ -1,6 +1,6 @@
 // Tests the released packages themselves, on the platform it runs on, with no checkout of this repository involved:
-//   jaic check.jai -interp -- <folder from .github/index/fetch_platform.py> <platform> <empty scratch folder>
-// Give absolute paths: -interp starts in this file's folder.
+//   jaic tests/packages/check.jai -exe .build/packages_check && .build/packages_check <folder from .github/index/fetch_platform.py> <platform> <empty scratch folder>
+// Give absolute paths.
 // For each library in the index: its file and those of the libraries it needs are unpacked into an empty folder, and a small
 // program is compiled against them and run. That's the program in this folder named for the library if there is one, else the
 // first example its manifest runs, the copy shipped in the package. Then every library but those kept apart goes in one
@@ -76,7 +76,7 @@ main :: () {
     args := get_command_line_arguments();
     arguments: [..] string;
     for args if it_index > 0 && it != "--" array_add(*arguments, it);
-    if arguments.count != 3 { print("usage: check.jai -interp -- <assets> <platform> <scratch>\n"); exit(2); }
+    if arguments.count != 3 { print("usage: packages_check <assets> <platform> <scratch>\n"); exit(2); }
     assets := arguments[0];
     platform := arguments[1];
     scratch := arguments[2];
