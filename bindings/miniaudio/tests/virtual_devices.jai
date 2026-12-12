@@ -90,7 +90,8 @@ measure :: (samples: [] float, channels: int, channel: int, first: int, count: i
     }
     level := 2 * sqrt(re * re + im * im) / count;
     rest := power / count - level * level / 2;
-    return level, sqrt(2 * max(rest, 0));
+    if rest < 0 rest = 0; // rounding; and a NaN stays one
+    return level, sqrt(2 * rest);
 }
 
 // The stretch of 0.1 s with the least beside the tone. A busy machine can make a server leave gaps, and one such stretch without any shows
@@ -244,7 +245,7 @@ check_round_trip :: (t: *Test, p: *Pulse, sink: string, source: string, play_rat
         // A hundredth of the level, and noise 46 dB under it: far more than 16 bits or a resampler add, and far less than a wrong
         // channel, pitch, level or a gap.
         expect_near(level, tone.levels[channel], 0.01 * tone.levels[channel]);
-        expect(rest < 0.005 * tone.levels[channel], tprint("channel %: % beside the tone", channel, rest));
+        assert_that(rest, less_than(0.005 * tone.levels[channel]));
     }
 }
 
