@@ -63,7 +63,8 @@ a_patch_gives_each_hunk_and_line :: (t: *Test) {
         expect_equal(h.line_count, 6);
         seen += 1;
         for l: lines(patch, it_index) {
-            print_to_builder(*text, "%|%|%|%", cast(string) .[cast(u8) l.origin], l.old_line, l.new_line, l.content);
+            origin := cast(u8) l.origin;
+            print_to_builder(*text, "%|%|%|%", to_string(*origin, 1), l.old_line, l.new_line, l.content);
         }
     }
     expect_equal(seen, 2);

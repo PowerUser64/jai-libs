@@ -1923,7 +1923,7 @@ Git_Patch :: struct {
 //     print("%\n", delta(patch).new_path);
 //     for hunk: hunks(patch) {
 //         print("%", hunk.header);
-//         for line: lines(patch, it_index) print("%1%2", cast(string) .[cast(u8) line.origin], line.content);
+//         for line: lines(patch, it_index) { origin := cast(u8) line.origin; print("%1%2", to_string(*origin, 1), line.content); }
 //     }
 // }
 // ```
@@ -4868,7 +4868,7 @@ append_patch_for_parsing :: (text: *String_Builder, patch: string, delta: *C.git
                 else if c == #char "\\" append(text, "\\\\");
                 else if c == #char "\t" append(text, "\\t");
                 else if c == #char "\n" append(text, "\\n");
-                else append(text, cast(string) .[c]);
+                else append(text, c);
             }
             append(text, "\"");
         }
