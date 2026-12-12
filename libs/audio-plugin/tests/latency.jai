@@ -50,7 +50,7 @@ the_core_reports_latency_from_the_plugin :: (t: *Test) {
 } @test
 
 delay_in_every_format :: (t: *Test) {
-    building_test = t.name;
+    begin_building(t);
     clap_reports_latency();
     vst3_reports_latency();
     #if OS == .MACOS au_reports_latency();

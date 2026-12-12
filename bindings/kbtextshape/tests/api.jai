@@ -231,10 +231,18 @@ finds_unicode_breaks :: (t: *Test) {
     // 0, after its 11 bytes, and at the end.
     expect_equal(break_positions("👩\u200d💻!", .GRAPHEME), "0 11 12");
     expect_equal(break_positions("👩\u200d💻!", .LINE_SOFT), "12");
-    // Known upstream difference (README): with two or more ZWJs, kb_text_shape 2.33 also breaks inside. By Unicode's
-    // rules these would be "0 18 19" and "19". Shaping isn't affected: the family is still one glyph.
-    expect_equal(break_positions("👨\u200d👩\u200d👧!", .GRAPHEME), "0 14 18 19");
-    expect_equal(break_positions("👨\u200d👩\u200d👧!", .LINE_SOFT), "7 19");
+    // And with two joiners, or one and U+FE0F. kb_text_shape 2.33 itself breaks inside these: see tools/build_libs.jai.
+    expect_equal(break_positions("👨\u200d👩\u200d👧!", .GRAPHEME), "0 18 19");
+    expect_equal(break_positions("👨\u200d👩\u200d👧!", .LINE_SOFT), "19");
+    expect_equal(break_positions("🙂\u200d↔\ufe0f!", .GRAPHEME), "0 13 14");
+    expect_equal(break_positions("🙂\u200d↔\ufe0f!", .LINE_SOFT), "14");
+
+    // A line may not break before a closing quotation mark at the end (LB15b), and the end is a hard break only after a newline.
+    expect_equal(break_positions("a »", .LINE_SOFT), "4");
+    expect_equal(break_positions("a", .LINE_HARD), "");
+    expect_equal(break_positions("a\n", .LINE_HARD), "2");
+    expect_equal(break_positions("a\u2029", .LINE_HARD), "4");
+    expect_equal(break_positions("a\u0085", .LINE_HARD), "3");
 
     // Direction changes, with the script.
     mixed := find_breaks("ab שלום",, temp);

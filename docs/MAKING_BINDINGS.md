@@ -75,6 +75,14 @@ main :: () {
 Run it with `jaic tools/build_libs.jai -interp`, then:
 
 - **Glibc:** check `nm -u` on the archive for new symbols such as `__isoc23_*`. CI builds on the oldest Ubuntu runner for this reason. Locally, `zig cc -target x86_64-linux-gnu.2.28` gives a low floor.
+- **Which glibc a page names** is found by linking, and not from the symbols. Link the whole archive with older and older versions, for `aarch64` too. The lowest with which it links is the number:
+
+  ```sh
+  echo 'int main(void) { return 0; }' > empty.c
+  zig cc -target x86_64-linux-gnu.2.28 empty.c -Wl,--whole-archive lib/linux-x64/libname.a -Wl,--no-whole-archive -lm -lpthread -ldl -lrt -lunwind -o linked
+  ```
+
+  `nm -u` misleads here: `stat`, `fstat`, `lstat` and `mknod` are in `libc.so.6` only since 2.33. Before that they're in `libc_nonshared.a`, which every link brings in, so an archive that names them works with older versions. Names that really raise the number are `fcntl64` (2.28) and `__libc_single_threaded` (2.32, from libstdc++).
 - **Windows:** output must be linkable by MSVC, built with `/MD`.
 - **C++ libraries:** Jacket never adds a C++ runtime to the link, and two archives that each embed one can clash. Prefer containing it, as `bindings/sherpa-onnx/tools/build_libs.jai` does: `ld -r` everything into one object with the runtime, then `objcopy --keep-global-symbols` so only the C API stays visible. On macOS, link the system libc++.
 - **Dependencies:** merge them all into the one archive (`ar -M` on Linux, `libtool -static` on macOS, `lib.exe` on Windows).

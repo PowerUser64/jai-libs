@@ -18,8 +18,8 @@ Vst3_View :: struct {
     frame: *Vst3.IPlugFrame;
     run_loop: *Vst3.Linux_IRunLoop;
     scale_factor: float64 = 1;
-    host_scaled: bool;      // the host called setContentScaleFactor: its scale wins over the system's
-    detected: bool;         // scale_factor holds the system's scale
+    host_scale: float64;    // what the host said with setContentScaleFactor, or 0
+    detected: bool;         // scale_factor is decided: see [decide_scale]
 }
 
 view_vtable: Vst3.IPlugViewVtbl;
@@ -97,9 +97,9 @@ detach :: (v: *Vst3_View) #c_call {
 // The editor's size as VST3 wants it: points on macOS, pixels elsewhere.
 view_size :: (v: *Vst3_View) -> s32, s32 {
     if !v.editor {
-        if !v.host_scaled && !v.detected {
+        if !v.detected {
             // Kept only once the system was asked: with no X server to ask, try again at the next call.
-            s, source, read := detect_system_scale();
+            s, source, read := decide_scale(v.host_scale);
             v.scale_factor = s;
             v.detected = read;
         }
@@ -134,9 +134,9 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
                 v.editor = create_editor(v.plugin.instance, .{v, editor_begin, editor_perform, editor_end, editor_value}, v.scale_factor);
                 v.editor.rendered = (data: *void) { tell_host_of_latency((cast(*Vst3_View) data).plugin); };
                 v.editor.resized = editor_resized;
-                if v.host_scaled v.editor.scale_source = .HOST;
+                v.editor.host_scale = v.host_scale;
             }
-            // The system's scale, unless the host gave one; the parent's may differ from what getSize said.
+            // The parent's own scale may differ from what getSize said.
             changed := use_system_scale(v.editor, parent);
             ok = open_window(v.editor, parent);
             if ok && changed editor_resized(v);
@@ -168,11 +168,15 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
         });
         return Vst3.kResultOk;
     };
-    // With EDITOR_LIMITS the editor takes the host's size; otherwise, it's accepted, and the editor keeps drawing at its own.
+    // With EDITOR_LIMITS the editor takes the host's size. Otherwise it scales to it, except on macOS, where it's accepted and the editor
+    // keeps drawing at its own.
     m.onSize = (this: *Vst3.IPlugView, size: *Vst3.ViewRect) -> Vst3.tresult #c_call {
         v := owner_of(this, Vst3_View, "view");
         if !size return Vst3.kInvalidArgument;
         result := Vst3.kResultOk;
+        if v.editor && editor_scales_with_window(class) with_main_context(#code {
+            if !take_window_size(v.editor, size.right - size.left, size.bottom - size.top) result = Vst3.kResultFalse;
+        });
         if v.editor && editor_can_resize(class) with_main_context(#code {
             w, h := view_to_logical(v, size.right - size.left, size.bottom - size.top);
             set_editor_size(v.editor, w, h);
@@ -186,7 +190,7 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
         owner_of(this, Vst3_View, "view").frame = frame;
         return Vst3.kResultOk;
     };
-    m.canResize = (this: *Vst3.IPlugView) -> Vst3.tresult #c_call { return ifx editor_can_resize(class) then Vst3.kResultTrue else Vst3.kResultFalse; };
+    m.canResize = (this: *Vst3.IPlugView) -> Vst3.tresult #c_call { return ifx editor_can_resize(class) || editor_scales_with_window(class) then Vst3.kResultTrue else Vst3.kResultFalse; };
     m.checkSizeConstraint = (this: *Vst3.IPlugView, rect: *Vst3.ViewRect) -> Vst3.tresult #c_call {
         v := owner_of(this, Vst3_View, "view");
         if !rect return Vst3.kInvalidArgument;
@@ -199,6 +203,14 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
                 #if OS == .MACOS scale = 1;
                 w = cast(s32) floor(lw * scale + 0.5);
                 h = cast(s32) floor(lh * scale + 0.5);
+            }
+            if editor_scales_with_window(class) {
+                // `w` and `h` are its own size, which it can always have.
+                if rect.right - rect.left != w || rect.bottom - rect.top != h {
+                    fw, fh := fit_window_size(class, rect.right - rect.left, rect.bottom - rect.top);
+                    w = cast(s32) fw;
+                    h = cast(s32) fh;
+                }
             }
             rect.right = rect.left + w;
             rect.bottom = rect.top + h;
@@ -215,8 +227,8 @@ scale_methods :: () -> Vst3_Methods(Vst3.IPlugViewContentScaleSupportVtbl, Vst3.
         v := owner_of(this, Vst3_View, "scale");
         if !is_number(factor) || factor <= 0 return Vst3.kInvalidArgument;
         with_main_context(#code {
-            v.scale_factor = factor;
-            v.host_scaled = true;
+            v.host_scale = factor;
+            v.detected = false;     // decided again at the next getSize
             if v.editor && set_host_scale(v.editor, factor) editor_resized(v);
         });
         return Vst3.kResultOk;
