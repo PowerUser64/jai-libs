@@ -231,10 +231,10 @@ def bad_packages():
     right = hashlib.sha256((releases / "tiny-1.0" / ASSET).read_bytes()).hexdigest()
     for place in (0, 1, 31, 63):
         wrong = right[:place] + ("1" if right[place] == "0" else "0") + right[place + 1:]
-        write(tiny / "tools" / "prebuilts.sha256", f"{wrong}  {ASSET}\n")
+        write(tiny / "tools" / "prebuilts.sha256", f"{wrong}  {ASSET}\n{'0' * 64}  tiny-1.0.json\n")
         refuses(f"a checksum whose digit {place + 1} alone is wrong", libs(), "isn't the package it should be")
         check(not (lib / ARCHIVE).exists(), "that installed nothing")
-    write(tiny / "tools" / "prebuilts.sha256", f"{right}  {ASSET}\n")
+    write(tiny / "tools" / "prebuilts.sha256", f"{right}  {ASSET}\n{'0' * 64}  tiny-1.0.json\n")
     passes("with that digit right", libs(), "fetched")
     clear()
     cases = [
