@@ -6,7 +6,7 @@ it. This page records which patterns we may use, which we must not because the o
 behaves differently, and which are still unknown. The plan for a build system that works on both compilers is in
 [BUILD_PLAN.md](BUILD_PLAN.md).
 
-Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 13 (see
+Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 14 (see
 "Official compiler probes" under Sources). Much of the repository has been changed to follow it.
 
 ## How to read an entry
@@ -98,6 +98,8 @@ Round 12 had both parts, with the integrity check passed and no version: 11 libr
 
 Round 13 had both parts, with the integrity check passed and no version: 22 libraries and the one that will replace shell, cited as **official compiler library trial report, round 13, 2026-12-12, linux-x64**, and 45 probe files, cited as **official compiler probe report round 13, 2026-12-12, linux-x64**. Its check of itself passed. **Inferred (round 13)** means the same.
 
+Round 14 was small, with the integrity check passed and no version: blake3, box2d, audio-plugin, sqlite's ORM and the new shell, cited as **official compiler library trial report, round 14, 2026-12-12, linux-x64**, and one probe, cited as **official compiler probe report round 14, 2026-12-12, linux-x64**. Its check of itself passed.
+
 ### What works there
 
 **Verified (official compiler library trial report, round 8, 2026-12-11, linux-x64):** sherpa-onnx, midi, ebur128 and blake3, with the examples and tests that the trial's kit runs, and the bindings generator on the headers of
@@ -186,26 +188,26 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 80 | `#run` in a procedure's arguments or results | AVOID (trial) | sqlite/orm |
 | 81 | A note with a space in it, as `@json(rename="my key")` | AVOID (trial, probe) | sqlite/orm: `@json` and `@default` |
 | 82 | A constant that is a null procedure | AVOID (trial, probe) | sqlite's raw module |
-| 83 | The smallest `s64` as a number, `-9223372036854775808` | AVOID (trial) | ffmpeg's raw module |
+| 83 | The smallest `s64` as a number, `-9223372036854775808` | AVOID (trial) | ffmpeg's raw module: changed |
 | 84 | Names that aren't ASCII | AVOID (trial) | one of sqlite's tests |
 | 85 | `for_expansion` by value, for a struct with parameters | AVOID `(e: Each($a, $b), ...)`; `(e: *$E/Each, ...)` is OK (probes). For a plain struct OK (trial) | sqlite/orm |
-| 86 | Registers that an instruction fixes, in `#asm` | They have to be named (trial). And an operand's address mustn't be taken, also not by `print` (probes) | faust |
+| 86 | Registers that an instruction fixes, in `#asm` | They have to be named (trial). And an operand's address mustn't be taken, also not by `print` (probes) | faust: changed, it has none now |
 | 87 | `formatFloat`, for a number exactly between two | Differs (trial): 1.25 is "1.3" | audio-plugin |
 | 88 | `is_constant`, and telling a constant of 2^63 or more | AVOID (probe: not told) | sqlite/orm |
-| 89 | `max(1, x)` with a float `x` | AVOID (trial) | ffmpeg |
+| 89 | `max(1, x)` with a float `x` | AVOID (trial) | ffmpeg: changed |
 | 90 | `cast(string) .[c]` | AVOID (trial) | git2 |
-| 91 | `.{b = value}` for a union | AVOID (trial) | a test of sqlite/orm |
+| 91 | `.{b = value}` for a union, and a first value inside one | AVOID (trial: refused; seems to be dropped) | a test of sqlite/orm |
 | 92 | `==` between `*Code_Using` and `*Code_Node` | AVOID (trial) | sqlite/orm |
 | 93 | `type_of(X)` in a `#assert` or `#run`, in the inserted text that declares `X` from another `#insert` | AVOID (trial, probes; why isn't known) | sqlite/orm |
 | 94 | `() -> int` as an argument with another after it | AVOID (trial) | a test of sqlite/orm |
 | 95 | `p[k]`, for a pointer to arrays or strings | AVOID: its meaning will change (trial: a warning) | sqlite/orm/json |
 | 96 | A `#foreign` procedure that the standard library declares with other types | AVOID (trial) | the new shell's tests |
 | 97 | `#load` of a module's files beside an import of what it imports | AVOID (trial; why is inferred) | the new shell's tests |
-| 98 | `enum` and `enum_flags` without a type | 8 bytes (probe), and 4 on Jacket: write the type | uniform: `ci/round13-singles` changes it |
+| 98 | `enum` and `enum_flags` without a type | 8 bytes (probe), and 4 on Jacket: write the type | uniform: changed |
 | 99 | `#exists(Enum.MEMBER)` | AVOID (trial) | sqlite/orm |
 | 100 | `.NAME` as `Code` | A unary operator with an identifier in it (probe) | sqlite/orm |
 | 101 | `member: Distinct = "literal"` | AVOID (trial) | a test of sqlite/orm |
-| 102 | The name of an enum without a name; "inf" as a number | Differ (trial; the second is inferred) | tests of sqlite/orm and audio-plugin |
+| 102 | The name of an enum without a name; "inf" as a number | Differ (trial, probe) | tests of sqlite/orm and audio-plugin |
 
 ## The command line
 
@@ -992,11 +994,11 @@ All **verified (official compiler library trial report, round 11, 2026-12-12, li
 - **86. Registers in `#asm`.** `#asm { xgetbv high, low, index; }`: "Form 'gpr, gpr, gpr' was provided, but expected 'gpr.d, gpr.a, gpr.c'." Jacket chooses them by itself.
   - **With the registers named it compiles. Verified (official compiler probe report round 12, 2026-12-12, linux-x64; probes `xgetbv_pinned_xsave`, `xgetbv_pinned`, `xgetbv_declared`).** faust's `target.jai` compiles with that (official compiler library trial report, round 12, 2026-12-12, linux-x64).
     What XGETBV gives isn't known. The three probes printed 0 and 0, which it can't give, as bit 0 of XCR0 is always 1. But the compiler says of the variable for the result: "This variable cannot be used as a register operand, because its address gets taken, which means it also has storage on the stack", for example by `print`, and the probes do print it.
-    So the 0 may be the probes' own doing (inferred, round 12). faust only computes with its two variables, and whether it sees the processor's AVX there isn't known.
+    So the 0 may be the probes' own doing (inferred, round 12). What faust had then only computed with its two variables. It has no `#asm` now: it asks LLVM, and uses AVX2 there (official compiler library trial report, round 13, 2026-12-12, linux-x64).
   - **Keep a variable that's an operand in `#asm` away from `print` and `*`** (from the same message). Or write the result through a pointer, as `root_by_asm_float64` does, which gives the right numbers.
 - **87. Rounding a tie in text.** audio-plugin's `param_to_text` of 1.25, with one digit, is "1.3 x". C's `printf` and Jacket give 1.2, the even one. **Inferred (round 11):** it's `formatFloat`.
 - **88. Telling a constant that's too large.** **Verified (official compiler probe report round 11, 2026-12-12, linux-x64; probe `constant_too_large`):** `is_constant(#insert,scope(call) text)` tells constants from variables, but a constant of 2^63 isn't seen to be one that an `s64` can't hold, by the way the ORM looks for it.
-  Nor by three other ways (official compiler probe report round 12, 2026-12-12, linux-x64; probes `constant_too_large_float`, `_half` and `_greater`: each says it fits), and `type_of` says `s64` (`constant_too_large_type`). No way to tell is known. **The other way round it goes wrong too:** sqlite's ORM refused `LAST :: -1;` as a constant of 2^63 or more (official compiler library trial report, round 13, 2026-12-12, linux-x64).
+  Nor by three other ways (official compiler probe report round 12, 2026-12-12, linux-x64; probes `constant_too_large_float`, `_half` and `_greater`: each says it fits), and `type_of` says `s64` (`constant_too_large_type`). No way to tell is known. So sqlite's ORM refuses constants below zero there as well, on purpose, and takes them in a variable.
 
 **These were asked for the ORM, and are OK (same report, probes):** `note_on_struct_options`, `constant_array_indexed`, `inserted_hex_escape`, `initializer_in_run`, `u64_arithmetic`, `type_info_union`, `type_info_enum_internal`, `poly_kind_from_run`, `poly_local_struct`, `nodes_members`, `nodes_filter`,
 `nodes_text`, `nodes_caller`, `nodes_subscript`, `code_default_constant`, `report_at_place`, `temporary_storage_of_its_own`, `table_api`, `table_type_info`, `polymorph_alias` and `custom_allocator_modes`. Not OK: `poly_recursive_insert`, as `INFO :: #run cast(*Type_Info) T;` followed by `#if INFO.type == .STRUCT`
@@ -1009,6 +1011,7 @@ All **verified (official compiler library trial report, round 12, 2026-12-12, li
 - **89. `max` of a whole number and a float.** `max(1, margin * 2)`, with a `float64`: "Procedure call did not match any of the possible overloads", for `(s64/literal, float64)` (ffmpeg's `module.jai:815`). **Instead:** the float first, `max(margin * 2, 1)`: verified (official compiler library trial report, round 13, 2026-12-12, linux-x64), ffmpeg compiles with it and passes its tests. `min` is probably the same (inferred). With two integers, `max(1, n)` is fine: chromaprint and ebur128 have it, and pass.
 - **90. A string from an array literal.** `cast(string) .[c]`: "Attempt to match a unary '.' literal, that is not a struct, to a struct type." (git2's `module.jai:4815`). **Instead:** give the literal its type, `cast(string) u8.[c]`: verified (official compiler probe report round 13, 2026-12-12, linux-x64; probe `string_from_byte_array`). Or append the byte itself.
 - **91. A struct literal for a union.** `live: union { a: int; b: string; } = .{b = "a literal"};`: "Struct literals cannot be used to provide values for untagged unions." (a test of sqlite's ORM). **Instead, verified (official compiler probe report round 13, 2026-12-12, linux-x64):** set the member in the struct, `u: union { a: int; b: string; }; u.a = 5;` (probe `union_member_set`), or take the value from `#run` (`union_value_from_run`). The line before it, `.{a = 5}` for such a union, wasn't complained of.
+  **A first value written inside the union seems to be dropped, without a message:** with `u: union { a: int = 5; b: string; };` in a struct, a test of sqlite's ORM got 0 where it expected 5 (official compiler library trial report, round 14, 2026-12-12, linux-x64). **Inferred (round 14):** it's the compiler, and not the ORM. Don't rely on it: set the member in the struct, as above.
 - **92. Comparing two kinds of code nodes.** `using_node == node`: "Type wanted: *Code_Using; type given: *Code_Node" (sqlite/orm). **Instead:** `cast(*Code_Node) using_node == node`: verified (official compiler probe report round 13, 2026-12-12, linux-x64; probe `code_using_compared`).
 - **93. `type_of` of a variable from the same inserted text.** Text with `HOLE_1 := (#insert,scope(call) "...");` and then `#assert type_of(HOLE_1) != void ...;`: "Identifier 'HOLE_1' is used before its declaration." The same with `P0` and a `#run` that asks `type_of(P0)`. `HOLE_0`, with the same two lines before it, wasn't complained of.
   **Verified (official compiler probe report round 13, 2026-12-12, linux-x64; probes `inserted_type_*`):** of three values in one text, `a * 2`, `name` and the call `next(*calls)`, only the last goes wrong, for `#assert type_of(H) ...` and `#run f(type_info(type_of(H)))` right behind the declaration, and for the type as a constant first, `T :: type_of((#insert ...))`. Why isn't known.
@@ -1024,10 +1027,10 @@ All **verified (official compiler library trial report, round 13, 2026-12-12, li
 
 - **98. An enum without a type has 8 bytes.** **Verified (official compiler probe report round 13, 2026-12-12, linux-x64; probe `enum_sizes`):** `enum` and `enum_flags` without a type are 8 bytes there, and with `u32` 4. In a struct they take and align to 8. On Jacket they're 4. **Instead:** always write the type, `enum u32`, in what C sees and in what there are many of.
   uniform kept twice the memory for a pattern there, for one such enum. With `enum_flags u32` its test passes.
-- **99. `#exists` of an enum's member.** `#exists(Status.BANNED)`: "In #exists, attempt to dereference something that exists but is not dereferenceable. The type of the non-dereferenceable expression is: Status" (sqlite/orm). Ask for the enum alone (that hasn't run there).
+- **99. `#exists` of an enum's member.** `#exists(Status.BANNED)`: "In #exists, attempt to dereference something that exists but is not dereferenceable. The type of the non-dereferenceable expression is: Status" (sqlite/orm). **Instead:** ask for the enum alone, `#exists(Status)`. Verified (official compiler library trial report, round 14, 2026-12-12, linux-x64): the ORM does, and the tests with `Status.BANNED` in a filter pass.
 - **100. `.NAME` in the syntax tree.** **Verified (same probe report; probe `nodes_dot_name`):** `.shade`, given for a `Code` parameter, is a unary operator (46, the dot) with an identifier in it, and `it.shade` a binary one. So code that collects names from a tree finds one in `.shade`: sqlite's ORM took `.LEFT` for an unknown name.
 - **101. A distinct string in a struct, with a literal.** With `Email :: #type,distinct string;`, `mail: Email = "a b";` gives "Non-imperative declarations can only be initialized to constant values." (a test of sqlite's ORM). What to write instead isn't known.
-- **102. Small differences in the standard library.** An enum without a name is printed as "(anonymous enum)" (a test of sqlite's ORM). And audio-plugin's `text_to_param` doesn't take "inf" for a number: **inferred (round 13)**, `string_to_float64` doesn't read it.
+- **102. Small differences in the standard library.** An enum without a name is printed as "(anonymous enum)" (a test of sqlite's ORM). And audio-plugin's `text_to_param` doesn't take "inf" for a number: `string_to_float64` reads neither "inf", "-inf", "infinity" nor "nan" there, and "1e999" is infinity. **Verified (official compiler probe report round 14, 2026-12-12, linux-x64; probe `string_to_float64_words`).** Jacket's reads "inf" and "nan". audio-plugin reads the words itself on `ci/plugin-refusals`, and that passes.
 
 **For `tools/translate`, later.** Which of these it could find, and from what. "The tree" is what Jacket's compiler hands a metaprogram, and was looked at for a file with each form. "The text" is the tokens that the translator walks, with the kind of each brace.
 
@@ -1042,7 +1045,7 @@ All **verified (official compiler library trial report, round 13, 2026-12-12, li
 | `cast,force` between a float and an integer (78) | the tree: the cast's flag and both types. The text can't know the types |
 | A number below -2^63 + 1 (83) | the text |
 | A `float32` constant made a `float64` (67) | the tree should show it, by the constant's type. That wasn't tried |
-| An `enum` without a type (98) | the text. `official-forms` is to find it (P14, on `ci/bindings-official`) |
+| An `enum` without a type (98) | the text. `official-forms` finds it (P14) |
 | `x == y` alone as a condition, for floats (49) | the tree: the types of both sides, and the condition of an `if` |
 
 ## A list of claimed differences, checked
@@ -1101,7 +1104,7 @@ variable (42), an empty folder's deletion (our own `#foreign` `rmdir` works in `
 | Whether comparisons are taken into a cast (70) | Not asked yet. |
 | Where between 100 and 200 `exp` gives up (68) | Not asked yet. |
 | The address -1 as a constant procedure (82) | Not asked yet. |
-| What XGETBV gives (86) | The probes again, with the result written through a pointer or only computed with, in round 14. |
+| What XGETBV gives (86) | The probes again, with the result written through a pointer or only computed with. They're written, and haven't run there. |
 | Why `type_of` fails in inserted text (93), and `#elsewhere` data once did (59) | Not known. |
 | Whether `atomic_store` and `atomic_load` are release and acquire | Round 6 probes `atomics_*` can show that they aren't, not that they are. |
 | A way to delete a folder that isn't empty (26) | Only the name `delete_directory_tree` was probed, which isn't there. An empty one: our own `rmdir`. |

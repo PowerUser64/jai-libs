@@ -15,7 +15,7 @@ FF_LAMBDA_MAX :: 256*128-1;
 FF_QUALITY_SCALE :: FF_LAMBDA_SCALE; // FIXME maybe remove
 // Internal time base represented as integer
 // Undefined timestamp value.
-AV_NOPTS_VALUE :: cast(s64) (-9223372036854775808);
+AV_NOPTS_VALUE :: cast(s64) (-9223372036854775807 - 1);
 AV_TIME_BASE :: 1000000;
 AV_HAVE_BIGENDIAN :: 0x0;
 AV_HAVE_FAST_UNALIGNED :: 1;
@@ -8557,16 +8557,7 @@ AVStreamGroupTileGrid :: struct {
 //
 // Must be > 0.
  coded_height: s32;
- offsets: *struct {
-// Index of the stream in the group this tile references.
-//
-// Must be < @ref AVStreamGroup.nb_streams "nb_streams".
-  idx: u32 #align 4;
-// Offset in pixels from the left edge of the canvas where the tile should be placed.
-  horizontal: s32;
-// Offset in pixels from the top edge of the canvas where the tile should be placed.
-  vertical: s32;
- };
+ offsets: *AVStreamGroupTileGrid_Offset;
 // The pixel value per channel in RGBA format used if no pixel of any tile is located at a
 // particular pixel location.
 //
@@ -8609,6 +8600,16 @@ AVStreamGroupTileGrid :: struct {
 //
 // deprecated, use @ref AVStreamGroup.nb_coded_side_data.
  nb_coded_side_data: s32;
+}
+AVStreamGroupTileGrid_Offset :: struct {
+// Index of the stream in the group this tile references.
+//
+// Must be < @ref AVStreamGroup.nb_streams "nb_streams".
+  idx: u32 #align 4;
+// Offset in pixels from the left edge of the canvas where the tile should be placed.
+  horizontal: s32;
+// Offset in pixels from the top edge of the canvas where the tile should be placed.
+  vertical: s32;
 }
 // AVStreamGroupLayeredVideo is meant to define the relation between a base layer video stream and a
 // separate enhancement layer stream that together form a single layered video presentation (for

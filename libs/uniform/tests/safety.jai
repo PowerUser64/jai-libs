@@ -188,7 +188,7 @@ classes_of_many_ranges :: (t: *Test) {
 
 // A compiled pattern keeps its program and little else: it kept 30 MB for a large one, and 64 KB for the smallest.
 kept_memory :: (t: *Test) {
-    // Made before the allocator below is in place: a page of temporary storage for it is this test's, not the pattern's.
+    // Made before the allocator below is in place, so that only what the library takes is counted.
     long := repeated("abcdefghij", 9000);
     memory: Limited;
     memory.under = context.allocator;
@@ -201,7 +201,9 @@ kept_memory :: (t: *Test) {
     large, error := compile_regex(long);
     expect_equal(error.kind, Uniform_Error_Kind.NONE);
     expect(large.instructions > 90_000 && large.instructions < 90_010, tprint("% instructions", large.instructions));
-    expect(memory.live < 1_000_000, tprint("% bytes", memory.live));
+    program := large.compiled.prog.inst;
+    expect_equal(size_of(type_of(program[0])), 8, "the size of an instruction");
+    expect(memory.live < 1_000_000, tprint("% bytes, for % instructions and room for %", memory.live, program.count, program.allocated));
     close(*large);
     expect_equal(memory.live, 0);
 } @test
