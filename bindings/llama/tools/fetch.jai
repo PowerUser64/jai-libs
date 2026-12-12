@@ -5,7 +5,7 @@
 #load "../../../tools/build_common.jai";
 
 // The release the archives are published under: the llama release, plus "-N" for a later packaging of it.
-VERSION :: "b12359";
+VERSION :: "b12359-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

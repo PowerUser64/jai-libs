@@ -4,9 +4,9 @@ name: library-checks
 on:
   push:
     branches: [trunk, "ci/next", "ci/nan-tests"]
-    paths: ["tests/exports/**", "tests/nan/**", "tests/integration/**", "tests/demo/**", "tests/*.jai", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**"]
+    paths: ["tests/exports/**", "tests/nan/**", "tests/integration/**", "tests/demo/**", "tests/*.jai", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["tests/exports/**", "tests/nan/**", "tests/integration/**", "tests/demo/**", "tests/*.jai", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**"]
+    paths: ["tests/exports/**", "tests/nan/**", "tests/integration/**", "tests/demo/**", "tests/*.jai", "bindings/**/*.jai", "libs/**/*.jai", "ports/**/*.jai", "*/*/jai-libs.toml", ".github/workflows/library-checks.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

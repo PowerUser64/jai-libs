@@ -5,9 +5,9 @@ name: lv2
 on:
   push:
     branches: [trunk, "ci/lv2"]
-    paths: ["bindings/lv2/**", ".github/workflows/lv2.yml", ".github/actions/**"]
+    paths: ["bindings/lv2/**", ".github/workflows/lv2.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["bindings/lv2/**", ".github/workflows/lv2.yml", ".github/actions/**"]
+    paths: ["bindings/lv2/**", ".github/workflows/lv2.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

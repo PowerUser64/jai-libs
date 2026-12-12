@@ -353,8 +353,6 @@ SUBTYPE :: 0x000100000;
 INNOCUOUS :: 0x000200000;
 RESULT_SUBTYPE :: 0x001000000;
 SELFORDER1 :: 0x002000000;
-STATIC :: cast(destructor_type) null;
-TRANSIENT :: cast(destructor_type) cast(*void) -1;
 WIN32_DATA_DIRECTORY_TYPE :: 1;
 WIN32_TEMP_DIRECTORY_TYPE :: 2;
 TXN_NONE :: 0x0;
@@ -1056,6 +1054,10 @@ fts5_api :: struct {
 version: [1] u8 #elsewhere sqlite3_lib "sqlite3_version";    // Really `const char[]`: use `version.data`.
 temp_directory: *u8 #elsewhere sqlite3_lib "sqlite3_temp_directory";
 data_directory: *u8 #elsewhere sqlite3_lib "sqlite3_data_directory";
+
+// What C has as constants. A cast to a procedure type is no constant for the official compiler.
+STATIC    :: () -> destructor_type { return null; }                                // The memory stays as it is: SQLite doesn't copy it.
+TRANSIENT :: () -> destructor_type { return cast(destructor_type) cast(*void) -1; }    // SQLite copies it before the call returns.
 
 // vec1, the vector-search extension built into the same archive (tools/build_libs.jai). Its entry point, for
 // `auto_extension`; `sqlite/vector` wraps it. A program that never calls it links none of vec1.

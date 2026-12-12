@@ -67,6 +67,16 @@ Assignment :: struct {
     name: *Code_Node;
 }
 
+transactions_unchecked_said := false;
+
+// The check goes by what each name in the body was declared as, and the official compiler leaves that out of the syntax tree (probe nodes_body,
+// official compiler probe report, round 11, 2026-12-12, linux-x64). So there it would find nothing, or the wrong things.
+say_transactions_are_unchecked :: () {
+    if transactions_unchecked_said return;
+    transactions_unchecked_said = true;
+    compiler_report("sqlite/orm: with this compiler, nothing checks that the body of a `for transaction` looks at the error of each write. If one fails unseen, the rest still commits.", mode = .WARNING);
+}
+
 check_transaction_body :: (body: Code) {
     _, nodes := compiler_get_nodes(body);
     check_nodes = nodes;
@@ -76,8 +86,8 @@ check_transaction_body :: (body: Code) {
     for nodes if it.kind == .IF {
         branch := cast(*Code_If) it;
         if branch.if_flags & .IS_IFX {
-            array_add(*value_blocks, branch.then_block);
-            array_add(*value_blocks, branch.else_block);
+            array_add(*value_blocks, cast(*Code_Node) branch.then_block);
+            array_add(*value_blocks, cast(*Code_Node) branch.else_block);
         }
     }
 
@@ -172,7 +182,7 @@ check_transaction_body :: (body: Code) {
 }
 
 check_error_is_read :: (nodes: [] *Code_Node, assignments: [] Assignment, not_reads: [] *Code_Node, call: *Code_Node, write: Write_Call, statement: *Code_Node, variable: *Code_Declaration) {
-    declared_inside := array_find(nodes, variable);
+    declared_inside := array_find(nodes, cast(*Code_Node) variable);
 
     // The error has to be looked at before something replaces it. A later assignment replaces it for certain only from
     // the same block or one around it, not from another arm of an `if`.
@@ -458,7 +468,7 @@ member_of :: (info: *Type_Info_Struct, name: string, depth: int) -> has: bool, t
 
 is_parameter_using :: (node: *Code_Node) -> bool {
     for check_nodes if it.kind == .PROCEDURE_HEADER {
-        for using_node: (cast(*Code_Procedure_Header) it).parameter_usings if using_node == node return true;
+        for using_node: (cast(*Code_Procedure_Header) it).parameter_usings if (cast(*Code_Node) using_node) == node return true;
     }
     return false;
 }

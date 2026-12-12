@@ -52,7 +52,7 @@ main :: () {
         create trigger notes_added after insert on notes begin
             insert into search(rowid, title, body) values (new.id, new.title, new.body);
         end;
-    END);
+END);
     if err.kind { print("schema: %\n", err.message); exit(1); }
 
     notes := Note.[

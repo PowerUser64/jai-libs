@@ -544,7 +544,7 @@ Prefs :: struct {
     theme: string;
     windows: [] Window;
     main: Window;
-    odd: int; @json(rename="my key")
+    odd: int; @json(rename="my\u0020key")
 }
 
 problems_name_their_place :: (t: *Test) {
@@ -716,7 +716,7 @@ rename_all_has_eight_rules :: (t: *Test) {
 Noted :: struct {
     id: int = 3;        @json(alias=number,alias=nr)
     secret: string = "s"; @json(skip)
-    size: int = 12;     @json(default,rename="text size")
+    size: int = 12;     @json(default,rename="text\u0020size")
     tags: [] string;    @json(skip_serializing_if=empty)
     zoom: float64;      @json(skip_serializing_if=zero)
     out: int = 1;       @json(skip_deserializing)
@@ -1105,8 +1105,25 @@ tables_are_copied_and_freed_with_what_they_hold :: (t: *Test) {
 
 // A table of other keys is only for a member that's left out of the JSON. It's copied as the struct it is, and a union not at all.
 // Two such keys would be written as one, since JSON has only U+FFFD for both.
+// The end of a path is the end, whatever comes after it in memory.
+a_path_ends_where_it_ends :: (t: *Test) {
+    value, _ := Ours.parse_json("{\"a\":1}",, temp);
+    whole := "\"a\"";
+    expect(Ours.json_find(*value, whole) != null);
+    expect(Ours.json_find(*value, slice(whole, 0, 2)) == null);
+    expect(Ours.json_find(*value, slice("\"a\\\"", 0, 3)) == null);
+} @test
+
+// Their names are never stored, so a rule may give two the same one.
+flags_may_share_a_name_by_a_rule :: (t: *Test) {
+    Shared :: struct { a: enum_flags u8 { Dark; DARK; }; @json(rename_all=lowercase)
+    }
+    PROBLEM :: #run Ours.json_problem(type_info(Shared), "S");
+    expect_equal(PROBLEM, "");
+} @test
+
 keys_that_are_not_utf8_are_refused :: (t: *Test) {
-    for string.["\xff", "a\xc3", "\xed\xa0\x80", "\xc0\xaf"] {
+    for string.["\xff", "a\xc3", "\xed\xa0\x80", "\xc0\xaf", "\xc3\xa9 and \xff"] {
         table: Table(string, int);
         table.allocator = temp;
         table_set(*table, "fine é \xf0\x9f\x98\x80", 1);
@@ -1225,7 +1242,8 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
     check(t, Table(string, *int), "User.prefs[\"\"]: @json can't store a pointer (*s64)");
     check(t, *int, "User.prefs: @json can't store a pointer (*s64)");
     check(t, [] *int, "User.prefs[]: @json can't store a pointer (*s64)");
-    check(t, () -> int, "User.prefs: @json can't store a procedure (procedure () -> s64)");
+    A_Procedure :: #type () -> int;
+    check(t, A_Procedure, "User.prefs: @json can't store a procedure (procedure () -> s64)");
     check(t, Any, "User.prefs: @json can't store an Any");
     check(t, Type, "User.prefs: @json can't store a Type");
     check(t, Union, "User.prefs: @json can't store a union, since nothing says which member is live");

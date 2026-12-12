@@ -5,9 +5,9 @@ name: faust-jit-target
 on:
   push:
     branches: [trunk, "ci/faust-jit-target"]
-    paths: ["bindings/faust/**", "libs/audio-plugin/examples/faust_jit/FaustJit.dsp", ".github/workflows/faust-jit-target.yml", ".github/actions/**"]
+    paths: ["bindings/faust/**", "libs/audio-plugin/examples/faust_jit/FaustJit.dsp", ".github/workflows/faust-jit-target.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["bindings/faust/**", "libs/audio-plugin/examples/faust_jit/FaustJit.dsp", ".github/workflows/faust-jit-target.yml", ".github/actions/**"]
+    paths: ["bindings/faust/**", "libs/audio-plugin/examples/faust_jit/FaustJit.dsp", ".github/workflows/faust-jit-target.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
