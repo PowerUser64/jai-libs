@@ -83,7 +83,7 @@ Things worth knowing:
 - **Clusters** are the byte offset of the first character each glyph came from, as HarfBuzz gives with its cluster level 2. Unlike HarfBuzz's default, marks and reordered glyphs keep their own character's offset rather than their base's: an Indic pre-base matra has a larger cluster than the glyph after it. A ligature takes its first character's offset.
 - **Fonts** are tried in the order added; the first one that has a character is used, for whole graphemes. kb_text_shape itself prefers the last font pushed; this module sets the flag that reverses it.
 - **Features** apply in order, so for one tag a later `Feature` wins (kb_text_shape on its own keeps the earlier one, contrary to its documentation; this module only passes the winner). Ranges are bytes and must fall between characters.
-- **Explicit settings.** `options.script` other than `.DONT_KNOW` shapes the whole text as one run in that script, flowing in `options.direction`, or in the script's own direction. Runs still split between fonts.
+- **Explicit settings.** `options.script` other than `.DONT_KNOW` shapes the whole text as one run in that script, flowing in `options.direction`, or in the script's own direction. Use it with one font: see below.
 - **Errors** are an `error: string` returned last, empty on success, in temporary storage. A failed `shape` leaves the shaper usable.
 - **Memory.** kb_text_shape allocates its context and each font's parsed tables with `malloc`, freed by `close`. `shape` and `find_breaks` return memory from `context.allocator`, so `,, temp` works; `Shaped_Text` remembers its allocator.
 - **Zero values.** A zero `Shaper` works once given a font, and fails clearly before; a zero `Kbts_Font` answers 0, false or "". `close` and `free_shaped_text` are safe twice.
@@ -121,7 +121,11 @@ From kb_text_shape's own documentation: no hinting; no explicit bidi controls (U
 | `emoji_skin_tone_and_flag`: 👍🏽 🇯🇵 🇫🇷 | An extra run break before the flags | One run. Glyphs agree |
 | `explicit_hebrew_ltr`: Hebrew forced left to right | Kerns differently | Right to left, as Hebrew is written, both agree |
 
-Not a shaping difference, but found here too: **[find_breaks] splits emoji ZWJ sequences with two or more joiners**, reporting a grapheme boundary and a line-break opportunity inside 👨‍👩‍👧, which Unicode's rules (UAX #29 GB11, UAX #14 LB8a) forbid. One joiner, as in 👩‍💻, is right. Shaping isn't affected. `tests/api.jai` pins this too.
+Not shaping differences, but found here too:
+
+- **Directions in mixed text are often wrong.** The first row above is one case of many. In Unicode 17's `BidiCharacterTest.txt`, 35,673 of the 91,605 cases without explicit controls get a wrong direction for at least one character. Those cases are made to be hard, but ordinary text is affected too: a closing bracket, punctuation at the end of a text, spaces between the two directions. kb_text_shape decides in one pass, and Unicode's rules need to look ahead. Text in one direction isn't affected.
+- **[find_breaks] breaks inside many emoji.** 1,555 of the 5,225 entries in Unicode 17's `emoji-test.txt` get a grapheme boundary, a word boundary or a line-break opportunity inside, which Unicode's rules (UAX #29 GB11, UAX #14 LB8a) forbid. They are sequences with two or more joiners, such as 👨‍👩‍👧, and some with one joiner and U+FE0F. Others with one joiner, such as 👩‍💻, are right. `tests/api.jai` pins this.
+- **An explicit `options.script` doesn't choose between fonts.** With two fonts and `script = .HEBREW`, "שלום" was shaped with the first font, which has no Hebrew, and gave four missing glyphs. With one font, or without `script`, this doesn't happen.
 
 None of these are listed in upstream's documented limitations.
 
