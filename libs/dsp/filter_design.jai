@@ -96,6 +96,7 @@ design_rbj :: (kind: Dsp_Filter_Kind, frequency: float64, rate: float64, q: floa
     if !(rate == rate && rate > 0) return .{}, "dsp.design_rbj: rate must be positive";
     if !(frequency == frequency && frequency > 0 && frequency < rate / 2) return .{}, "dsp.design_rbj: frequency must lie between 0 and rate / 2";
     if !(q == q && q > 0) return .{}, "dsp.design_rbj: q must be positive";
+    if q > FLOAT64_MAX return .{}, "dsp.design_rbj: q must be finite"; // its filter would ring for ever
 
     w0 := TAU64 * frequency / rate;
     cw := cos(w0);
@@ -174,10 +175,13 @@ rbj_q_from_bandwidth :: (octaves: float64, frequency: float64, rate: float64) ->
 } @UseResult
 
 // The Q of a `.LOW_SHELF` or `.HIGH_SHELF` with shelf slope `slope` (1 is the steepest without overshoot) and gain
-// `gain_db`, by the cookbook's formula.
+// `gain_db`, by the cookbook's formula. The more gain, the less steep a shelf can be: NaN for a slope that isn't possible, which
+// [design_rbj] refuses.
 rbj_q_from_slope :: (slope: float64, gain_db: float64) -> float64 {
     A := pow_f64(10, gain_db / 40);
-    return 1 / sqrt((A + 1 / A) * (1 / slope - 1) + 2);
+    under_root := (A + 1 / A) * (1 / slope - 1) + 2;
+    if under_root <= 0 return FLOAT64_NAN; // the official compiler's sqrt gives 0 for a negative number, and so an infinite Q
+    return 1 / sqrt(under_root);
 } @UseResult
 
 // Maps an analog biquad H(s) = (b[0] s^2 + b[1] s + b[2]) / (a[0] s^2 + a[1] s + a[2]), with s in rad/s, to a digital
