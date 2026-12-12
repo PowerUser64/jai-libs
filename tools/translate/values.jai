@@ -548,7 +548,7 @@ rule_comparison :: (t: *Translator, at: int, comparison: Comparison) {
             if same return;   // rule_nan
             problem(t, .SOME_VALUES, .NAN_COMPARISON, sign, "a != b as a value is false there where one is a NaN: !(a == b) is right");
         case .ORDERED_VALUE;
-            if is_guarded(s, at) return;
+            if is_guarded(s, at, sign) return;
             problem(t, .SOME_VALUES, .NAN_COMPARISON, sign, tprint("a % b is true there where one is a NaN, unless it's the whole condition of an if: x == x && x % b is right", text, text));
     }
 }
@@ -563,12 +563,21 @@ has_equal_sides :: (s: *Syntax, sign: int) -> bool {
     return true;
 }
 
-// Does an `x == x &&` stand before it, in the same row of `&&`?
-is_guarded :: (s: *Syntax, at: int) -> bool {
+// Does an `x == x &&` stand before it, in the same row of `&&`, for an x that is in the comparison?
+is_guarded :: (s: *Syntax, at: int, sign: int) -> bool {
+    end := operand_end(s, sign);
     i := at - 1;
     while i > 0 {
         if opens_here(s, i) || is(s, i, ";") || is(s, i, ",") || is(s, i, "||") || is_keyword(s, i) return false;
-        if is(s, i, "==") && has_equal_sides(s, i) return true;
+        if is(s, i, "==") && has_equal_sides(s, i) {
+            from := operand_start(s, i);
+            count := i - from;
+            for k: at..end-count {
+                same := true;
+                for 0..count-1 if s.tokens[k + it].text != s.tokens[from + it].text same = false;
+                if same return true;
+            }
+        }
         i = ifx closes_here(s, i) then s.match[i] - 1 else i - 1;
     }
     return false;

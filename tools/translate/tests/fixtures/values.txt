@@ -99,7 +99,8 @@ compared :: (a: float32, b: float32, d: float64, n: int, m: int) -> bool {
     if n == m || n < m return true;
     if !(a == a) return true;
     same := a == b;
-    if a == a && a > 0 && b < 1 return same;
+    if a == a && a > 0 && a - b < 1 return same;
+    if a == a && b < 1 return same;   // problem: SOME_VALUES NAN_COMPARISON
     if !(a == a && a > 0) return true;
     differs := a != b;   // problem: SOME_VALUES NAN_COMPARISON
     less := a < b;   // problem: SOME_VALUES NAN_COMPARISON
@@ -276,7 +277,8 @@ compared :: (a: float32, b: float32, d: float64, n: int, m: int) -> bool {
     if n == m || n < m return true;
     if !(a == a) return true;
     same := a == b;
-    if a == a && a > 0 && b < 1 return same;
+    if a == a && a > 0 && a - b < 1 return same;
+    if a == a && b < 1 return same;   // problem: SOME_VALUES NAN_COMPARISON
     if !(a == a && a > 0) return true;
     differs := a != b;   // problem: SOME_VALUES NAN_COMPARISON
     less := a < b;   // problem: SOME_VALUES NAN_COMPARISON

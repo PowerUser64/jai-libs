@@ -116,6 +116,7 @@ inverse_of_one :: (frames: Frames(Complex_Number(float32))) -> int { return fram
 CodeModel :: enum u8 { SMALL; }
 CodeModel_Type :: CodeModel;
 Options_Of :: struct { CodeModel: CodeModel_Type; }
+Options_Named :: struct { CodeModel: CodeModel; }   // problem: REJECTED NAMED_LIKE_TYPE
 
 // git2/module.jai:4815 and sqlite/orm/json/tests/json.jai:1228: what round 12 showed
 Int_Getter :: #type () -> int;
@@ -265,6 +266,7 @@ inverse_of_one :: (frames: Frames(Complex_Number(float32))) -> int { return fram
 CodeModel :: enum u8 { SMALL; }
 CodeModel_Type :: CodeModel;
 Options_Of :: struct { CodeModel: CodeModel_Type; }
+Options_Named :: struct { CodeModel: CodeModel; }   // problem: REJECTED NAMED_LIKE_TYPE
 
 // git2/module.jai:4815 and sqlite/orm/json/tests/json.jai:1228: what round 12 showed
 Int_Getter :: #type () -> int;
