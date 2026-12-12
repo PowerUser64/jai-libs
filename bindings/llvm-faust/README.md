@@ -5,7 +5,7 @@ Jai bindings for the C API of [LLVM](https://llvm.org) 23.1.3: make code from Ja
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | Apache-2.0 with the LLVM exception, with other parts: [details](#license) |
-| **At run time** | On Linux the C library (glibc 2.32 or later), on macOS the system's libc++, on Windows the Visual C++ runtime |
+| **At run time** | On Linux the C library (glibc 2.33 or later), on macOS the system's libc++, on Windows the Visual C++ runtime |
 | **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 The compiled library takes 145 MB of disk on macOS, 250 MB on Linux and 525 MB on Windows. [Programs](#size) take 9 to 80 MB.
