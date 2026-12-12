@@ -9,12 +9,13 @@ Turns Jai that Jacket accepts into Jai that the official compiler accepts too, s
 From the root of a clone of [jai-libs](https://github.com/PowerUser64/jai-libs):
 
 ```sh
+jaic build.jai -interp -- libs zstd                            # once: code is compiled to look at it, and needs its compiled part
 jaic tools/translate/translate.jai - bindings/zstd             # show what would change, and what can't be changed
 jaic tools/translate/translate.jai - -write bindings/zstd      # change the files
 jaic tools/translate/translate.jai - -output ../out .          # write a translated copy, with a report for each library
 ```
 
-**Run your tests afterwards.** The command doesn't compile its results.
+**Commit your work before `-write`,** as it changes the files in place, and run your tests afterwards: the command doesn't compile its results. For modules that aren't in this repository, give `-import_dir` before the `-`.
 
 > **Compiling a file runs its `#run`.** To ask the compiler about your code, the command compiles it, and that runs its compile-time code, with whatever that does. So **files can be written even without `-write`.** Use `-text_only` for code that you don't trust, and look at `git status` afterwards.
 
@@ -61,7 +62,7 @@ Some code compiles on both, and gives another result for a NaN, an infinity or a
 
 ## What the official compiler does with a NaN
 
-In compiled code on Linux x64, with `x` a NaN. In `#run`, all of these are right.
+In compiled code on Linux x64, with `x` a NaN. In `#run`, all of these are right. Entry 49 of [the list of differences](../../docs/OFFICIAL_JAI_COMPATIBILITY.md) has every form that was tried.
 
 | Code | There |
 |---|---|
@@ -71,8 +72,9 @@ In compiled code on Linux x64, with `x` a NaN. In `#run`, all of these are right
 | `x != y`, as a value | **False** |
 | `x != x`, as a value | **False,** though `if x != x` is taken |
 | `x == x`, alone as a condition | **True** |
-| `x == x` as a value, after `!`, and in `x == x && x > 0` | Right, which is false. So **`!(x == x)` is a safe test for a NaN,** as a whole condition and as a value |
-| `x == y` and `x != y` beside `&&` or `\|\|` otherwise | Not known |
+| `x == x` as a value, after `!`, and in `x == x && x > 0` | Right, which is false. So **`!(x == x)` is a safe test for a NaN,** as a whole condition, as a value, and beside `&&` and `\|\|`, as far as it was asked. It only helps the number that it names |
+| `x == y` beside `&&` or `\|\|` | Right, which is false |
+| `x != y` beside `&&` or `\|\|` | **False,** though `if x != y` alone is taken |
 
 The command writes `!(x == x)` for `x != x` where the compiler says that `x` is a float, and reports it elsewhere. It doesn't change the others. **A check that refuses a NaN, such as `if !(ratio > 0) return error;`, you have to find and rewrite by hand.** `x == x && x > 0` is right.
 
