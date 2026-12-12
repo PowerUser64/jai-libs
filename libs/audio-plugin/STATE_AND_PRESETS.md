@@ -6,7 +6,7 @@ What a project saves of a plugin, and its factory presets. For the rest, see [GU
 
 A state is the parameters' values, by id, in the layout described at the top of [state.jai](state.jai): `"JAPS"`, a format number, the plugin's `state_version`, a count, then an id and a float64 per parameter, all little-endian. A later version of a plugin can add, remove or reorder parameters and still load an earlier state; a state from a higher `state_version` is refused. Fields without `@Param` aren't saved. Hosts save and restore these same bytes for their own presets.
 
-**Parameter ids** default to the FNV-1a hash of the field's name, so renaming a field changes its id, which breaks saved automation and states. Give `id=` to rename safely.
+**Parameter ids** default to the FNV-1a hash of the field's name, so renaming a field changes its id, which breaks saved automation and states. Give `id=` to rename safely, except [in LV2](FORMATS.md#lv2).
 
 ## More than parameters
 

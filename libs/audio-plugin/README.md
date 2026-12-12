@@ -68,7 +68,7 @@ The [standalone program](STANDALONE.md) also needs miniaudio's compiled part, an
 |---|---|
 | `INFO :: Plugin_Info.{...}` | The plugin's id, name, vendor, kind and channels. **Don't change `id` after a release:** hosts take it for another plugin then |
 | `process` | The sound, between events, so a parameter's change is on its own sample |
-| Fields with [`@Param`](GUIDE.md#parameters) | Parameters, with range, unit and [scale](GUIDE.md#parameter-scales), such as `scale=log`. **Renaming a field breaks saved projects,** unless it has an `id=` |
+| Fields with [`@Param`](GUIDE.md#parameters) | Parameters, with range, unit and [scale](GUIDE.md#parameter-scales), such as `scale=log`. **Renaming a field breaks saved projects.** An `id=` prevents that, but not in LV2, where hosts go by the field's name |
 | `@Param_Group` | [Groups and arrays](GUIDE.md#groups-and-arrays), such as the bands of an equalizer |
 | `event` | Notes, MIDI, and changes of parameters |
 | `activate`, `deactivate`, `setup`, `teardown`, `reset` | When to allocate, free and clear |
@@ -115,6 +115,7 @@ In every format, the editor has its own selector for presets, and its knobs foll
 | Parameter modulation, voice info, note names, VST3's note expression | Not supported |
 | Editors | No keyboard, text entry or tooltips. On Linux they use X11, also on a Wayland desktop |
 | Building for another system | Not possible: build on each |
+| Signing on macOS | A build signs only ad hoc. To give a plugin to others, sign and notarize it yourself, or macOS can refuse to load a downloaded one |
 | Live MIDI input in the standalone program | Not supported. It plays MIDI files |
 | Real DAWs | Only Bitwig Studio on Linux was tried, and only in part |
 
@@ -144,9 +145,12 @@ audio-plugin is under the [MIT License](https://github.com/PowerUser64/jai-libs/
 
 | Part | License | What goes along |
 |---|---|---|
+| audio-plugin, dsp and font | MIT | Its notice |
 | The editor's font, Noto Sans | SIL Open Font License 1.1 | Its text, which the build puts into `<name>-licenses/` beside the plugin |
 | CLAP's API | MIT: see [clap](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/clap) | Its notice |
 | Steinberg's VST3 C API | BSD-3-Clause: see [vst3](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/vst3) | Its notice |
 | The LV2 headers | ISC: see [lv2](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/lv2) | Its notice |
 
-No code of Apple's is in this repository. The validators and the LV2 tools run beside the plugins, and nothing of them is linked. VST is a trademark of Steinberg Media Technologies GmbH. This project isn't affiliated with Steinberg or endorsed by it. The Faust examples have [terms of their own](EXAMPLES.md).
+No code of Apple's is in this repository. The validators and the LV2 tools run beside the plugins, and nothing of them is linked. VST is a trademark of Steinberg Media Technologies GmbH. This project isn't affiliated with Steinberg or endorsed by it.
+
+**A plugin with Faust in it has more terms.** Some functions of Faust's library are under the GPL or AGPL: [how to check](https://github.com/PowerUser64/jai-libs/blob/trunk/bindings/faust/README.md#license). faust_jit contains libfaust, under the LGPL: see [its page](examples/faust_jit/README.md). What goes along with the lowpass and the reverb is in their `NOTICE` files.

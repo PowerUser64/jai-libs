@@ -36,7 +36,7 @@ Report the host, its version, macOS version, Mac (Intel or Apple silicon) and wh
 
 ## Sidechain, MIDI controllers, latency and resizing in a DAW
 
-Not done by us. Build `tests/features/build.jai` and `tests/features/resizing/build.jai` as above and install `Features` and `Resizing`.
+Not done by us. In a clone of jai-libs, as packages don't have `tests/`, build `tests/features/build.jai` and `tests/features/resizing/build.jai` as above and install `Features` and `Resizing`.
 
 1. **Sidechain** (REAPER, Bitwig, Cubase for VST3; REAPER, Bitwig for CLAP): route a track to the plugin's "Sidechain" input. Output 2 (right) shows that signal instead of a steady -1 (keep the monitors off, it's full scale: watch a meter).
 2. **Pitch bend and mod wheel in VST3:** the plugin sends MIDI back unchanged: put it before an instrument or a MIDI monitor, move the wheels, and see them come out. Check the host's parameter list doesn't show "MIDI 0" and so on.
@@ -48,7 +48,7 @@ Report the host, version and platform, and what happened.
 
 ## Factory presets in a DAW
 
-The test host and validators prove the calls. Only a host can show what it does with them. Build `tests/features/presets` (`jaic tests/features/presets/build.jai -import_dir ..`), which has four: Init, Half, Bright Band and Quiet; Half is Gain -6.02 dB and Mode Hard.
+The test host and validators prove the calls. Only a host can show what it does with them. In a clone of jai-libs, build `tests/features/presets` (`jaic tests/features/presets/build.jai -import_dir ..`), which has four: Init, Half, Bright Band and Quiet; Half is Gain -6.02 dB and Mode Hard.
 
 1. **The selector, anywhere.** Open the plugin's editor. Press `>`: the name goes to Half and the Gain and Mode knobs move; with a tone playing, it's 6 dB quieter at once with no click from a half-applied preset. Move Gain: the name says Custom. Press the name and pick Quiet from the list.
 2. **Undo and automation.** In a host with automation write on, press `>`. It's expected to record each changed parameter as a touch, as a knob's would be. Say if the host's undo list is flooded.
@@ -114,7 +114,7 @@ Not done by us: we haven't opened these editors in any DAW. For each format, wit
 
 Not done by us in any DAW. The gain example's editor is 120 x 152 at 100%: expect 150 x 190 at 125%, 180 x 228 at 150%, 240 x 304 at 200%, as the host shows it. For each, check the size, that the knob follows a drag under the pointer, and that changing the scale with the editor open resizes it (or closing and reopening does).
 
-**Linux** (X11 session, or Wayland with the X11 apps' scaling described above). Set the scale one of these ways, then start the host from that environment:
+**Linux** (X11 session, or Wayland with the X11 apps' scaling described under [Display scale](EDITORS.md#display-scale)). Set the scale one of these ways, then start the host from that environment:
 - the desktop's display scaling (GNOME: Settings, Displays, Scale; KDE: Display Configuration, Scale), which sets Xft.dpi or XSETTINGS; check with `xrdb -query | grep dpi`;
 - or by hand: `echo 'Xft.dpi: 120' | xrdb -merge` for 125% (144 for 150%, 192 for 200%), which also works with the editor open;
 - or, per host process, `GDK_SCALE=2` (200%) or `QT_SCALE_FACTOR=1.5`, with `GDK_SCALE` unset for the latter (some desktops export `GDK_SCALE=1`, which takes precedence).

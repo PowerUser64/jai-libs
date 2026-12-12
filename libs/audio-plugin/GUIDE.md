@@ -102,4 +102,4 @@ A plugin whose output lags its input, such as a lookahead limiter or an FFT effe
 
 ## Limits
 
-There is one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; no note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see Jacket limits below).
+There is one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; no note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see [Jacket's limits](MAINTAINING.md#jackets-limits-and-how-theyre-handled)).
