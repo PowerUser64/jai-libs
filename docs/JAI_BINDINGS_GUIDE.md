@@ -705,7 +705,8 @@ The research version of this layout, tested end to end in `.scratch/research/t11
 
 ```
 bindings/$LIBRARY/                # THE MODULE. -import_dir bindings makes it importable by name
-├── module.jai                    # ergonomic API. `C :: #import,file "c/module.jai";` under #scope_module
+├── module.jai                    # ergonomic API
+├── raw.jai                       # imports c/ as the private C: see "The raw module" in MAKING_BINDINGS.md
 ├── c/module.jai                  # generated raw bindings. Never edited
 ├── c/link.jai                    # #if chain of #library lines; footer-loaded by c/module.jai
 ├── lib/

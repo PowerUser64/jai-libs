@@ -28,9 +28,7 @@
 
 #import "Basic";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // Every declaration of the LV2 headers: the core's [Lv2.Descriptor] and [Lv2.Feature], atoms, URID, MIDI, state,
 // options, buf-size, UI, worker, log, time, patch, units and the rest, with every URI as a string constant.

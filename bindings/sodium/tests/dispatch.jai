@@ -20,10 +20,13 @@ Chacha20_Implementation :: struct {
 }
 
 #if CPU == .X64 {
-    sodium_lib :: C.sodium_lib;
-    chacha20_ref: Chacha20_Implementation #elsewhere sodium_lib "crypto_stream_chacha20_ref_implementation";
-    chacha20_avx2: Chacha20_Implementation #elsewhere sodium_lib "crypto_stream_chacha20_dolbeau_avx2_implementation";
-    chacha20_ssse3: Chacha20_Implementation #elsewhere sodium_lib "crypto_stream_chacha20_dolbeau_ssse3_implementation";
+    // Named here, and not as C.sodium_lib: the official compiler stops with an internal error on data from a library under another name.
+    #if OS == .LINUX        sodium_archive :: #library,no_dll "../lib/linux-x64/libsodium";
+    else #if OS == .MACOS   sodium_archive :: #library,no_dll "../lib/macos-x64/libsodium";
+    else                    sodium_archive :: #library,no_dll "../lib/windows-x64/sodium";
+    chacha20_ref: Chacha20_Implementation #elsewhere sodium_archive "crypto_stream_chacha20_ref_implementation";
+    chacha20_avx2: Chacha20_Implementation #elsewhere sodium_archive "crypto_stream_chacha20_dolbeau_avx2_implementation";
+    chacha20_ssse3: Chacha20_Implementation #elsewhere sodium_archive "crypto_stream_chacha20_dolbeau_ssse3_implementation";
 }
 
 Chacha20_Stream :: #type (c: *u8, clen: u64, n: *u8, k: *u8) -> s32 #c_call;
@@ -60,7 +63,8 @@ dispatch_uses_the_cpus_simd :: (t: *Test) {
         portable := NewArray(size, u8);
         simd := NewArray(size, u8);
 
-        fast := ifx features.avx2 then chacha20_avx2 else chacha20_ssse3;
+        fast := chacha20_ssse3;
+        if features.avx2 fast = chacha20_avx2;
         name := ifx features.avx2 then "AVX2" else "SSSE3";
         times := fastest_of_each(.[C.crypto_stream_chacha20, chacha20_ref.stream, fast.stream], .[dispatched, portable, simd]);
         t_dispatched, t_portable, t_simd := times[0], times[1], times[2];

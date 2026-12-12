@@ -25,7 +25,7 @@ naive_dft :: (x: [] Complex64, inverse := false) -> [] Complex64 {
 }
 
 // Deterministic test data: a small linear congruential generator, so no Random module state is shared.
-fill_test_signal :: (x: [] Complex($T), seed: u64) {
+fill_test_signal :: (x: [] Dsp_Complex($T), seed: u64) {
     state := seed;
     next :: (state: *u64) -> float64 {
         state.* = state.* * 6364136223846793005 + 1442695040888963407;
@@ -34,7 +34,7 @@ fill_test_signal :: (x: [] Complex($T), seed: u64) {
     for *x it.* = .{ cast(T) next(*state), cast(T) next(*state) };
 }
 
-max_error :: (a: [] Complex($T), b: [] Complex64) -> float64 {
+max_error :: (a: [] Dsp_Complex($T), b: [] Complex64) -> float64 {
     worst: float64 = 0;
     for a worst = max(worst, abs(Complex64.{ cast(float64) it.re, cast(float64) it.im } - b[it_index]));
     return worst;

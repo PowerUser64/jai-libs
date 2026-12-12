@@ -29,3 +29,4 @@ nodes_subscript
 table_api
 table_type_info
 polymorph_alias
+constant_too_large

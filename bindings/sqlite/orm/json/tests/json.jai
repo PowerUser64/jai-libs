@@ -862,9 +862,13 @@ any_json_is_looked_into_by_paths :: (t: *Test) {
     expect_equal(at(*value, "\"\\u00e9.[\""), "3");
     expect_equal(at(*value, "a"), "1");    // The first, as SQLite's ->> has it.
     expect(Ours.json_find(*value, "") == *value);
+    quotes := value_of(t, Orm_Json, "{\"a\\\"b\":{\"\\\\\":[1,2]},\"a\":5}");
+    expect_equal(at(*quotes, "\"a\\\"b\".\"\\\\\"[1]"), "2");
+    expect_equal(at(*quotes, "\"a\\\"b"), "nothing");
+    expect_equal(at(*quotes, "\"a\"b"), "nothing");
     for string.["b", "user.name.x", "user[0]", "user.\"my key\"[2]", "user.\"my key\"[-1]", "user.\"my key\"[", "user.\"my key\"[0", "user.\"my key\"[0]x", "user.", ".user", "user..name",
                 "user.\"my key", "[0]", "[99999999999999999999]", "user.\"my key\"[99999999999999999999]", "user.\"my key\"[18446744073709551616]", "user.\"my key\"[]",
-                "user.\"my key\".\"\"", "user.\"my key", "user.\"a\\"] {
+                "user[0]yz", "user.\"my key\"[0]yz", "user.\"my key\"[0]\"x\"", "user.\"my key\"yz", "user\"name\"", "user.\"my key\".\"\"", "user.\"my key", "user.\"a\\"] {
         expect_equal(at(*value, it), "nothing", it);
     }
 } @test
@@ -1100,6 +1104,71 @@ tables_are_copied_and_freed_with_what_they_hold :: (t: *Test) {
 } @test
 
 // A table of other keys is only for a member that's left out of the JSON. It's copied as the struct it is, and a union not at all.
+// Two such keys would be written as one, since JSON has only U+FFFD for both.
+keys_that_are_not_utf8_are_refused :: (t: *Test) {
+    for string.["\xff", "a\xc3", "\xed\xa0\x80", "\xc0\xaf"] {
+        table: Table(string, int);
+        table.allocator = temp;
+        table_set(*table, "fine é \xf0\x9f\x98\x80", 1);
+        _, problem := Ours.json_text(*table);
+        expect_equal(problem, "");
+        table_set(*table, it, 2);
+        text:, problem = Ours.json_text(*table);
+        expect(contains(problem, "a key of the table isn't UTF-8") && !text, problem);
+        made, problem2 := Ours.make_json(table);
+        expect(problem2.count > 0 && made.kind == .NULL, problem2);
+    }
+    table: Table(string, int);
+    table.allocator = temp;
+    table_set(*table, "a\x01\xff", 1);
+    _, problem := Ours.json_text(*table, "it");
+    expect_equal(problem, "it: a key of the table isn't UTF-8: \"a\\x01\\xff\"");
+} @test
+
+// Two names of one value are the same value, whatever they are written as.
+two_names_of_one_value_may_be_renamed_alike :: (t: *Test) {
+    Alias :: enum { Dark; DARK :: 0; LIGHT; }
+    Row :: struct { a: Alias; @json(rename_all=lowercase)
+                    b: Alias; @json(rename_all=lowercase,as_number)
+                    c: Alias; }
+    expect_equal(text_of(Row.{.DARK, .LIGHT, .LIGHT}), "{\"a\":\"dark\",\"b\":1,\"c\":\"LIGHT\"}");
+} @test
+
+ignored_and_anonymous_members_beside_a_table :: (t: *Test) {
+    Row :: struct {
+        table: Table(string, string);
+        mine: string;                   @ignore
+        my_table: Table(string, int);   @ignore
+        struct { inner: string; tables: [] Table(string, int); }
+        union { number: int; text: string; }
+    }
+    row: Row;
+    row.mine = "a literal";
+    row.inner = "borrowed";
+    row.number = 5;
+    row.my_table.allocator = temp;
+    row.table.allocator = temp;
+    table_set(*row.my_table, "a", 1);
+    table_set(*row.table, "a", "b");
+    tables: [1] Table(string, int);
+    tables[0].allocator = temp;
+    table_set(*tables[0], "x", 2);
+    row.tables = tables;
+    copy := copy_row(row);
+    expect(copy.mine.data == row.mine.data && copy.my_table.entries.data == row.my_table.entries.data, "an @ignore member was copied");
+    expect(copy.inner == "borrowed" && copy.inner.data != row.inner.data, "a member without a name wasn't copied");
+    expect_equal(table_find_pointer(*copy.tables[0], "x").*, 2);
+    expect_equal(copy.number, 5);
+    free_row(*copy);
+    expect_equal(copy.mine, "a literal");
+    expect_equal(copy.my_table.count, 1);
+    expect_equal(copy.inner, "");
+    // What holds a table only in an @ignore member.
+    Other :: struct { text: string; mine: Table(string, string); @ignore }
+    other := copy_row(Other.{text = "x"});
+    free_row(*other);
+} @test
+
 odd_neighbours_of_a_table_are_copied :: (t: *Test) {
     Row :: struct {
         table: Table(string, string);
@@ -1185,6 +1254,10 @@ types_and_options_it_lacks_are_named :: (t: *Test) {
             .{"{ a: int; @json(default,renam=b)\n }", "S.a: the option `renam` of @json isn't supported. %MEMBER"},
             .{"{ a: int; @json(skip_serializing_if=null)\n }", "S.a: @json(skip_serializing_if=null) is for an Orm_Json, and this is a s64"},
             .{"{ a: int; @json(skip_serializing_if=never)\n }", "S.a: @json(skip_serializing_if=never) isn't supported. The choices are empty, zero and null"},
+            .{"{ a: Orm_Json; @json(flatten)\n }", "S.a: @json(flatten) is for a struct with members of its own, and the keys of a struct (Orm_Json) are only known when it runs"},
+            .{"{ a: Table(string, int); @json(flatten)\n }", "S.a: @json(flatten) is for a struct with members of its own, and the keys of a struct (Table(Key_Type=string, Value_Type=s64)) are only known when it runs"},
+            .{"{ a: enum { Dark; DARK; }; @json(rename_all=lowercase)\n }", "S.a: @json(rename_all=lowercase) gives .Dark and .DARK the same name, \"dark\", so one would be read as the other"},
+            .{"{ a: [] Table(string, enum { LIGHT; DARK_RED; Dark_Red; }); @json(rename_all=kebab-case)\n }", "S.a: @json(rename_all=kebab-case) gives .DARK_RED and .Dark_Red the same name, \"dark-red\", so one would be read as the other"},
             .{"{ a: Orm_Json = .{kind = .BOOL}; @json(skip_serializing_if=null)\n }", "S.a: @json(skip_serializing_if=null) needs an initializer that is null too, or a value left out would read as something else"},
             .{"{ a: int; @json(skip_serializing_if)\n }", "S.a: @json(skip_serializing_if=) isn't supported. The choices are empty, zero and null"},
             .{"{ a: int; @json(skip_serializing_if=empty)\n }", "S.a: @json(skip_serializing_if=empty) is for a string, an array or a table, and this is a s64"},

@@ -39,9 +39,7 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // An audio system miniaudio can talk to. Those compiled in here: `.WASAPI`, `.DSOUND` and `.WINMM` on Windows;
 // `.COREAUDIO` on macOS; `.PULSEAUDIO`, `.ALSA` and `.JACK` on Linux (loaded with dlopen when a context opens, so none

@@ -423,3 +423,72 @@ a_rebuild_adds_no_autoincrement :: (t: *Test) {
     expect(contains(plan2.steps[0].note, "it loses AUTOINCREMENT"), plan2.steps[0].note);
     expect(!contains(plan2.steps[0].sql, "AUTOINCREMENT"), plan2.steps[0].sql);
 } @test
+
+// ---- The README's way to make an old table again ----
+
+#import "File";
+
+// The first ```jai block after some text of the README, or "" where there's no README.
+readme_code :: (after: string) -> string {
+    text, ok := read_entire_file(tprint("%../../README.md", #filepath), log_errors = false);
+    if !ok return "";
+    start := find_index_from_left(text, after);
+    assert(start >= 0, "the README has no `%`", after);
+    start = find_index_from_left(text, "```jai", start);
+    start = find_index_from_left(text, "\n", start);
+    end := find_index_from_left(text, "```", start);
+    return slice(text, start, end - start);
+}
+
+Stock :: struct @table(stock) { id: s64; @primary_key amounts: [3] int; @json name: string; @index(stock_by_name) }
+Move  :: struct @table(moves) { id: s64; @primary_key stock: Orm_Id(Stock); @on_delete(cascade) }
+
+an_old_json_array_is_made_again_as_the_readme_says :: (t: *Test) {
+    CODE :: #run readme_code("**A `[N] T` column with `@json` had a check for the size of a blob,**");
+    #if !CODE {
+        skip(t, "no README here");
+    } else {
+        db := memory_db(); defer close(*db);
+        e := exec(db, #string SQL
+            create table "stock" ("id" INTEGER PRIMARY KEY, "amounts" TEXT NOT NULL CHECK (json_valid("amounts")) CHECK (length("amounts") = 24), "name" TEXT NOT NULL) STRICT;
+            create index stock_by_name on stock(name);
+            create index my_own on stock(name, id) where id > 0;
+            insert into stock values (1, '[11111111,22222222,3333]', 'a');
+            create table log(what text) strict;
+            create trigger noted after update on stock begin insert into log values (new.name); end;
+            create view names as select name from stock;
+        SQL);
+        expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message);
+        create_table(db, Move);
+        insert_id(db, Move.{stock = .{1}});
+        _, e2 := insert_id(db, Stock.{name = "b"});
+        expect_equal(e2.kind, Sqlite_Error_Kind.CONSTRAINT);
+        SCHEMA :: Type.[Stock, Move];
+        expect(contains(check_schema(db, SCHEMA).message, "amounts has a check for the size of a blob, and it's JSON"));
+        {
+            #insert CODE;
+            expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+            expect_equal(kinds_of(plan), "REBUILD");
+        }
+        expect_equal(raw_int(db, "select count(*) from moves where stock = 1"), 1);
+        expect_equal(raw_text(db, "select amounts || name from stock"), "[11111111,22222222,3333]a");
+        expect_equal(raw_text(db, "select group_concat(name) from (select name from sqlite_schema where type <> 'table' order by name)"), "my_own,names,noted,stock_by_name");
+        expect_equal(raw_int(db, "pragma foreign_keys"), 1);
+        _, e2 = insert_id(db, Stock.{name = "b"});
+        expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+        expect_equal(raw_text(db, "select group_concat(name) from names"), "a,b");
+        exec(db, "update stock set name = 'c' where id = 1");
+        expect_equal(raw_text(db, "select what from log"), "c");
+        expect_equal(check_schema(db, SCHEMA).kind, Sqlite_Error_Kind.NONE);
+    }
+} @test
+
+// A check of the user's own is none of the planner's business, nor is a blob's.
+other_checks_are_left_alone :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    Blobs :: struct @table(blobs) { id: s64; @primary_key amounts: [3] u8; text: string; @json }
+    create_table(db, Blobs);
+    expect_equal(check_schema(db, Type.[Blobs]).kind, Sqlite_Error_Kind.NONE);
+    exec(db, "drop table blobs; create table blobs(id integer primary key, amounts blob not null, \"text\" text not null check (length(\"text\") = 5)) strict");
+    expect_equal(check_schema(db, Type.[Blobs]).kind, Sqlite_Error_Kind.NONE);
+} @test

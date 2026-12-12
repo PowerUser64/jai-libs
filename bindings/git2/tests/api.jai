@@ -222,3 +222,11 @@ real_handles_close_twice :: (t: *Test) {
     close(*repo);
     expect(repo.handle == null);
 } @test
+
+// The one constant of the raw module that differs between systems, and names that are members of an enum in C.
+#assert C.GIT_PATH_LIST_SEPARATOR == ifx OS == .WINDOWS then 59 else 58;
+
+raw_object_types_need_no_cast :: (t: *Test) {
+    expect_equal(to_string(C.git_object_type2string(C.GIT_OBJ_COMMIT)), "commit");
+    expect_equal(to_string(C.git_object_type2string(C.GIT_OBJ_TREE)), "tree");
+} @test

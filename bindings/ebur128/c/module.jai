@@ -96,18 +96,25 @@ error :: enum u32 {
 // enum mode Use these values in ebur128_init (or'ed). Try to use the lowest possible modes that
 // suit your needs, as performance will be better.
 mode :: enum u32 {
+// can call ebur128_loudness_momentary
  M :: cast(u32) (1);
  EBUR128_MODE_M :: M;
+// can call ebur128_loudness_shortterm
  S :: cast(u32) (3);
  EBUR128_MODE_S :: S;
+// can call ebur128_loudness_global_* and ebur128_relative_threshold
  I :: cast(u32) (5);
  EBUR128_MODE_I :: I;
+// can call ebur128_loudness_range
  LRA :: cast(u32) (11);
  EBUR128_MODE_LRA :: LRA;
+// can call ebur128_sample_peak
  SAMPLE_PEAK :: cast(u32) (17);
  EBUR128_MODE_SAMPLE_PEAK :: SAMPLE_PEAK;
+// can call ebur128_true_peak
  TRUE_PEAK :: cast(u32) (49);
  EBUR128_MODE_TRUE_PEAK :: TRUE_PEAK;
+// uses histogram algorithm to calculate loudness
  HISTOGRAM :: cast(u32) (64);
  EBUR128_MODE_HISTOGRAM :: HISTOGRAM;
 }

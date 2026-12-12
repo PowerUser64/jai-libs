@@ -25,7 +25,7 @@ main :: () {
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/rnnoise.h");
     array_add(*o.source_files, "vendor/include/rnnoise_jai.h");
-    o.footer = "// C's FILE, from <stdio.h>: pointers only.\nFILE :: struct {}\n\n#scope_file\n#load \"link.jai\";\n";
+    o.footer = "#scope_export\n// C's FILE, from <stdio.h>: pointers only.\nFILE :: struct {}\n\n#scope_file\n#load \"link.jai\";\n";
     output := "c/module.jai";
     if !generate_bindings(o, output) exit(1);
 

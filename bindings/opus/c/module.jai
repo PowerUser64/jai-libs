@@ -229,43 +229,43 @@ ogg_iovec_t :: struct {
  iov_len: u64;
 }
 oggpack_buffer :: struct {
- endbyte: s64 #align 8;
+ endbyte: C_Long #align 8;
  endbit: s32;
  buffer: *u8;
  ptr: *u8;
- storage: s64;
+ storage: C_Long;
 }
 ogg_page :: struct {
  header: *u8 #align 8;
- header_len: s64;
+ header_len: C_Long;
  body: *u8;
- body_len: s64;
+ body_len: C_Long;
 }
 ogg_stream_state :: struct {
  body_data: *u8 #align 8;
- body_storage: s64;
- body_fill: s64;
- body_returned: s64;
+ body_storage: C_Long;
+ body_fill: C_Long;
+ body_returned: C_Long;
  lacing_vals: *s32;
  granule_vals: *ogg_int64_t;
- lacing_storage: s64;
- lacing_fill: s64;
- lacing_packet: s64;
- lacing_returned: s64;
+ lacing_storage: C_Long;
+ lacing_fill: C_Long;
+ lacing_packet: C_Long;
+ lacing_returned: C_Long;
  header: [282] u8;
  header_fill: s32;
  e_o_s: s32;
  b_o_s: s32;
- serialno: s64;
- pageno: s64;
+ serialno: C_Long;
+ pageno: C_Long;
  packetno: ogg_int64_t;
  granulepos: ogg_int64_t;
 }
 ogg_packet :: struct {
  packet: *u8 #align 8;
- bytes: s64;
- b_o_s: s64;
- e_o_s: s64;
+ bytes: C_Long;
+ b_o_s: C_Long;
+ e_o_s: C_Long;
  granulepos: ogg_int64_t;
  packetno: ogg_int64_t;
 }
@@ -400,5 +400,9 @@ opus_shim_ms_decoder_reset :: (st: *OpusMSDecoder) -> s32 #c_call #foreign opus_
 opus_shim_ms_decoder_state :: (st: *OpusMSDecoder, stream: opus_int32, value: **OpusDecoder) -> s32 #c_call #foreign opus_lib;
 
 #scope_file
+#scope_export
+// C's `long`: 32 bits on Windows, 64 elsewhere.
+#if OS == .WINDOWS C_Long :: s32; else C_Long :: s64;
+
 #scope_file
 #load "link.jai";

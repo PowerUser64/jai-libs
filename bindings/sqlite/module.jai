@@ -30,9 +30,7 @@
 //
 // The raw C API is in [Sqlite_C], without SQLite's prefix: `Sqlite_C.libversion()`, `Sqlite_C.db_status(db.handle, ...)`.
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The raw C API. The handles of this module pass straight to it.
 // It's the module used here, imported again under a name for users. Importing it from outside, by another path, gives other
@@ -1474,7 +1472,11 @@ free_any :: (p: *$T) {
 each_member_code :: (info: *Type_Info_Struct, procedure: string) -> string {
     if has_own_codec(info) return "";
     b: String_Builder;
-    for * info.members if !is_ignored(it) print_to_builder(*b, "%(*p.%);\n", procedure, it.name);
+    for * info.members {
+        if is_ignored(it) continue;
+        if it.name print_to_builder(*b, "%(*p.%);\n", procedure, it.name);
+        else       print_to_builder(*b, "{ Anonymous :: #run member_type(type_info(T), %); %(cast(*Anonymous) (cast(*u8) p + %)); }\n", it_index, procedure, it.offset_in_bytes);
+    }
     return builder_to_string(*b);
 }
 
@@ -1514,6 +1516,11 @@ is_fixed_array :: (type: *Type_Info) -> bool {
 
 is_resizable_array :: (type: *Type_Info) -> bool {
     return type.type == .ARRAY && (cast(*Type_Info_Array) type).array_type == .RESIZABLE;
+}
+
+member_type :: (info: *Type_Info_Struct, index: int) -> Type {
+    inside := info.members[index].type;
+    return (cast(*Type) *inside).*;
 }
 
 // What a distinct type is of, or an array's items are.

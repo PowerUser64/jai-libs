@@ -27,9 +27,7 @@
 
 #load "enums.jai";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The version of kb_text_shape in the archive.
 kbtextshape_version :: () -> string {

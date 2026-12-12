@@ -840,6 +840,7 @@ language :: u32;
 language_enum :: enum u32 {
  DONT_KNOW :: cast(u32) (0);
  KBTS_LANGUAGE_DONT_KNOW :: DONT_KNOW;
+
  A_HMAO :: cast(u32) (541347144);
  KBTS_LANGUAGE_A_HMAO :: A_HMAO;
  AARI :: cast(u32) (541676097);
@@ -2209,22 +2210,37 @@ language_enum :: enum u32 {
 }
 break_flags :: u32;
 break_flags_enum :: enum u32 {
+// Direction changes from left-to-right to right-to-left, or vice versa.
  DIRECTION :: cast(u32) (1);
  KBTS_BREAK_FLAG_DIRECTION :: DIRECTION;
+// Script changes. Note that some characters, such as digits, are used in multiple scripts and, as
+// such, will not produce script breaks.
  SCRIPT :: cast(u32) (2);
  KBTS_BREAK_FLAG_SCRIPT :: SCRIPT;
+// Graphemes are "visual units". They may be composed of more than one codepoint. They are used as
+// interaction boundaries in graphical interfaces, e.g. moving the caret.
  GRAPHEME :: cast(u32) (4);
  KBTS_BREAK_FLAG_GRAPHEME :: GRAPHEME;
+// In most scripts, words are broken up by whitespace, but Unicode word breaking has better script
+// coverage and also handles some special cases that a simple stateless loop cannot handle.
  WORD :: cast(u32) (8);
  KBTS_BREAK_FLAG_WORD :: WORD;
+// By default, you are not allowed to break a line. Soft line breaks allow for line breaking, but
+// do not require it. This is useful for when you are doing line wrapping.
  LINE_SOFT :: cast(u32) (16);
  KBTS_BREAK_FLAG_LINE_SOFT :: LINE_SOFT;
+// Hard line breaks are required. They signal the end of a paragraph. (In Unicode, there is no
+// meaningful distinction between a line and a paragraph. a paragraph is pretty much just a line of
+// text that can wrap.)
  LINE_HARD :: cast(u32) (32);
  KBTS_BREAK_FLAG_LINE_HARD :: LINE_HARD;
+// Used for manual segmentation in the context.
  MANUAL :: cast(u32) (64);
  KBTS_BREAK_FLAG_MANUAL :: MANUAL;
+
  PARAGRAPH_DIRECTION :: cast(u32) (128);
  KBTS_BREAK_FLAG_PARAGRAPH_DIRECTION :: PARAGRAPH_DIRECTION;
+
  LINE :: cast(u32) (48);
  KBTS_BREAK_FLAG_LINE :: LINE;
  ANY :: cast(u32) (63);
@@ -2239,12 +2255,19 @@ break_flags_enum :: enum u32 {
 //   As such, normal and loose styles currently behave the same.
 japanese_line_break_style :: u8;
 japanese_line_break_style_enum :: enum u32 {
+// The Unicode standard does not define what strict style is used for. Supposedly, it is used for
+// anything that does not fall into the other two categories of text.
  STRICT :: cast(u32) (0);
  KBTS_JAPANESE_LINE_BREAK_STYLE_STRICT :: STRICT;
+
+// Normal style is used for books and documents.
  NORMAL :: cast(u32) (1);
  KBTS_JAPANESE_LINE_BREAK_STYLE_NORMAL :: NORMAL;
+
+// Loose style is used for newspapers, and (I assume) any other narrow column format.
  LOOSE :: cast(u32) (2);
  KBTS_JAPANESE_LINE_BREAK_STYLE_LOOSE :: LOOSE;
+
  COUNT :: cast(u32) (3);
  KBTS_JAPANESE_LINE_BREAK_STYLE_COUNT :: COUNT;
 }
@@ -2254,6 +2277,8 @@ break_state_flags_enum :: enum u32 {
  KBTS_BREAK_STATE_FLAG_STARTED :: STARTED;
  END :: cast(u32) (2);
  KBTS_BREAK_STATE_FLAG_END :: END;
+
+// Bidirectional flags
  SAW_R_AFTER_L :: cast(u32) (8);
  KBTS_BREAK_STATE_FLAG_SAW_R_AFTER_L :: SAW_R_AFTER_L;
  SAW_AL_AFTER_LR :: cast(u32) (16);
@@ -2265,6 +2290,7 @@ shape_context_flags :: u32;
 shape_context_flags_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_SHAPE_CONTEXT_FLAG_NONE :: NONE;
+
  FONT_PRIORITY_BOTTOM_TO_TOP :: cast(u32) (1); // Prioritize fonts that are pushed earlier, instead of the default which prioritizes fonts that are pushed later.
  KBTS_SHAPE_CONTEXT_FLAG_FONT_PRIORITY_BOTTOM_TO_TOP :: FONT_PRIORITY_BOTTOM_TO_TOP;
 }
@@ -2272,10 +2298,12 @@ text_format :: u32;
 text_format_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_TEXT_FORMAT_NONE :: NONE;
+
  UTF32 :: cast(u32) (1);
  KBTS_TEXT_FORMAT_UTF32 :: UTF32;
  UTF8 :: cast(u32) (2);
  KBTS_TEXT_FORMAT_UTF8 :: UTF8;
+
  COUNT :: cast(u32) (3);
  KBTS_TEXT_FORMAT_COUNT :: COUNT;
 }
@@ -2287,6 +2315,7 @@ direction_enum :: enum u32 {
  KBTS_DIRECTION_LTR :: LTR;
  RTL :: cast(u32) (2);
  KBTS_DIRECTION_RTL :: RTL;
+
  COUNT :: cast(u32) (3);
  KBTS_DIRECTION_COUNT :: COUNT;
 }
@@ -2296,6 +2325,7 @@ orientation_enum :: enum u32 {
  KBTS_ORIENTATION_HORIZONTAL :: HORIZONTAL;
  VERTICAL :: cast(u32) (1);
  KBTS_ORIENTATION_VERTICAL :: VERTICAL;
+
  COUNT :: cast(u32) (2);
  KBTS_ORIENTATION_COUNT :: COUNT;
 }
@@ -2320,6 +2350,7 @@ shape_error_enum :: enum u32 {
  KBTS_SHAPE_ERROR_OUT_OF_MEMORY :: OUT_OF_MEMORY;
  GENERATED_TOO_MANY_GLYPHS :: cast(u32) (4);
  KBTS_SHAPE_ERROR_GENERATED_TOO_MANY_GLYPHS :: GENERATED_TOO_MANY_GLYPHS;
+
  COUNT :: cast(u32) (5);
  KBTS_SHAPE_ERROR_COUNT :: COUNT;
 }
@@ -2331,6 +2362,7 @@ allocator_op_kind_enum :: enum u32 {
  KBTS_ALLOCATOR_OP_KIND_ALLOCATE :: ALLOCATE;
  FREE :: cast(u32) (2);
  KBTS_ALLOCATOR_OP_KIND_FREE :: FREE;
+
  COUNT :: cast(u32) (3);
  KBTS_ALLOCATOR_OP_KIND_COUNT :: COUNT;
 }
@@ -2372,6 +2404,7 @@ blob_table_id_enum :: enum u32 {
  KBTS_BLOB_TABLE_ID_HVAR :: HVAR;
  VVAR :: cast(u32) (17);
  KBTS_BLOB_TABLE_ID_VVAR :: VVAR;
+
  COUNT :: cast(u32) (18);
  KBTS_BLOB_TABLE_ID_COUNT :: COUNT;
 }
@@ -2389,6 +2422,7 @@ load_font_error_enum :: enum u32 {
  KBTS_LOAD_FONT_ERROR_COULD_NOT_OPEN_FILE :: COULD_NOT_OPEN_FILE;
  READ_ERROR :: cast(u32) (5);
  KBTS_LOAD_FONT_ERROR_READ_ERROR :: READ_ERROR;
+
  COUNT :: cast(u32) (6);
  KBTS_LOAD_FONT_ERROR_COUNT :: COUNT;
 }
@@ -2400,6 +2434,7 @@ version_enum :: enum u32 {
  KBTS_VERSION_2_0 :: _2_0;
  _2_28 :: cast(u32) (2); // Variable fonts
  KBTS_VERSION_2_28 :: _2_28;
+
  CURRENT :: cast(u32) (2);
  KBTS_VERSION_CURRENT :: CURRENT;
 }
@@ -2411,6 +2446,7 @@ blob_version_enum :: enum u32 {
  KBTS_BLOB_VERSION_INITIAL :: INITIAL;
  REMOVED_SUBTABLE_INFOS_ALIGNED_TABLES :: cast(u32) (2);
  KBTS_BLOB_VERSION_REMOVED_SUBTABLE_INFOS_ALIGNED_TABLES :: REMOVED_SUBTABLE_INFOS_ALIGNED_TABLES;
+
  CURRENT :: cast(u32) (2);
  KBTS_BLOB_VERSION_CURRENT :: CURRENT;
 }
@@ -2418,6 +2454,7 @@ font_style_flags :: u32;
 font_style_flags_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_FONT_STYLE_FLAG_NONE :: NONE;
+
  REGULAR :: cast(u32) (1);
  KBTS_FONT_STYLE_FLAG_REGULAR :: REGULAR;
  ITALIC :: cast(u32) (2);
@@ -2429,6 +2466,7 @@ font_weight :: u32;
 font_weight_enum :: enum u32 {
  UNKNOWN :: cast(u32) (0);
  KBTS_FONT_WEIGHT_UNKNOWN :: UNKNOWN;
+
  THIN :: cast(u32) (1);
  KBTS_FONT_WEIGHT_THIN :: THIN;
  EXTRA_LIGHT :: cast(u32) (2);
@@ -2447,6 +2485,7 @@ font_weight_enum :: enum u32 {
  KBTS_FONT_WEIGHT_EXTRA_BOLD :: EXTRA_BOLD;
  BLACK :: cast(u32) (9);
  KBTS_FONT_WEIGHT_BLACK :: BLACK;
+
  COUNT :: cast(u32) (10);
  KBTS_FONT_WEIGHT_COUNT :: COUNT;
 }
@@ -2454,6 +2493,7 @@ font_width :: u32;
 font_width_enum :: enum u32 {
  UNKNOWN :: cast(u32) (0);
  KBTS_FONT_WIDTH_UNKNOWN :: UNKNOWN;
+
  ULTRA_CONDENSED :: cast(u32) (1);
  KBTS_FONT_WIDTH_ULTRA_CONDENSED :: ULTRA_CONDENSED;
  EXTRA_CONDENSED :: cast(u32) (2);
@@ -2472,11 +2512,13 @@ font_width_enum :: enum u32 {
  KBTS_FONT_WIDTH_EXTRA_EXPANDED :: EXTRA_EXPANDED;
  ULTRA_EXPANDED :: cast(u32) (9);
  KBTS_FONT_WIDTH_ULTRA_EXPANDED :: ULTRA_EXPANDED;
+
  COUNT :: cast(u32) (10);
  KBTS_FONT_WIDTH_COUNT :: COUNT;
 }
 glyph_flags :: u32;
 glyph_flags_enum :: enum u32 {
+// These feature flags must coincide with kbts_joining_feature _and_ KBTS_FEATURE_FLAG!
  ISOL :: cast(u32) (1);
  KBTS_GLYPH_FLAG_ISOL :: ISOL;
  FINA :: cast(u32) (2);
@@ -2491,6 +2533,8 @@ glyph_flags_enum :: enum u32 {
  KBTS_GLYPH_FLAG_MED2 :: MED2;
  INIT :: cast(u32) (64);
  KBTS_GLYPH_FLAG_INIT :: INIT;
+
+// These feature flags must coincide with FEATURE_FLAG!
  LJMO :: cast(u32) (128);
  KBTS_GLYPH_FLAG_LJMO :: LJMO;
  VJMO :: cast(u32) (256);
@@ -2517,6 +2561,8 @@ glyph_flags_enum :: enum u32 {
  KBTS_GLYPH_FLAG_DNOM :: DNOM;
  CFAR :: cast(u32) (524288);
  KBTS_GLYPH_FLAG_CFAR :: CFAR;
+
+// These can be anything.
  DO_NOT_DECOMPOSE :: cast(u32) (1048576);
  KBTS_GLYPH_FLAG_DO_NOT_DECOMPOSE :: DO_NOT_DECOMPOSE;
  FIRST_IN_MULTIPLE_SUBSTITUTION :: cast(u32) (2097152);
@@ -2529,10 +2575,12 @@ glyph_flags_enum :: enum u32 {
  KBTS_GLYPH_FLAG_GENERATED_BY_GSUB :: GENERATED_BY_GSUB;
  USED_IN_GPOS :: cast(u32) (33554432);
  KBTS_GLYPH_FLAG_USED_IN_GPOS :: USED_IN_GPOS;
+
  STCH_ENDPOINT :: cast(u32) (67108864);
  KBTS_GLYPH_FLAG_STCH_ENDPOINT :: STCH_ENDPOINT;
  STCH_EXTENSION :: cast(u32) (134217728);
  KBTS_GLYPH_FLAG_STCH_EXTENSION :: STCH_EXTENSION;
+
  LIGATURE :: cast(u32) (268435456);
  KBTS_GLYPH_FLAG_LIGATURE :: LIGATURE;
  MULTIPLE_SUBSTITUTION :: cast(u32) (536870912);
@@ -2542,6 +2590,8 @@ joining_feature :: u8;
 joining_feature_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_JOINING_FEATURE_NONE :: NONE;
+
+// These must correspond with glyph_flags and FEATURE_IDs.
  ISOL :: cast(u32) (1);
  KBTS_JOINING_FEATURE_ISOL :: ISOL;
  FINA :: cast(u32) (2);
@@ -2556,6 +2606,7 @@ joining_feature_enum :: enum u32 {
  KBTS_JOINING_FEATURE_MED2 :: MED2;
  INIT :: cast(u32) (7);
  KBTS_JOINING_FEATURE_INIT :: INIT;
+
  COUNT :: cast(u32) (8);
  KBTS_JOINING_FEATURE_COUNT :: COUNT;
 }
@@ -2565,6 +2616,7 @@ user_id_generation_mode_enum :: enum u32 {
  KBTS_USER_ID_GENERATION_MODE_CODEPOINT_INDEX :: CODEPOINT_INDEX;
  SOURCE_INDEX :: cast(u32) (1);
  KBTS_USER_ID_GENERATION_MODE_SOURCE_INDEX :: SOURCE_INDEX;
+
  COUNT :: cast(u32) (2);
  KBTS_USER_ID_GENERATION_MODE_COUNT :: COUNT;
 }
@@ -2572,6 +2624,7 @@ break_config_flags :: u32;
 break_config_flags_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_BREAK_CONFIG_FLAG_NONE :: NONE;
+
  END_OF_TEXT_GENERATES_HARD_LINE_BREAK :: cast(u32) (1);
  KBTS_BREAK_CONFIG_FLAG_END_OF_TEXT_GENERATES_HARD_LINE_BREAK :: END_OF_TEXT_GENERATES_HARD_LINE_BREAK;
 }
@@ -2579,6 +2632,7 @@ decode_utf16_flags :: u32;
 decode_utf16_flags_enum :: enum u32 {
  NONE :: cast(u32) (0);
  KBTS_DECODE_UTF16_FLAG_NONE :: NONE;
+
  BIG_ENDIAN :: cast(u32) (1);
  KBTS_DECODE_UTF16_FLAG_BIG_ENDIAN :: BIG_ENDIAN;
 }
@@ -2610,8 +2664,11 @@ font_info_string_id_enum :: enum u32 {
  KBTS_FONT_INFO_STRING_ID_TYPOGRAPHIC_FAMILY :: TYPOGRAPHIC_FAMILY;
  TYPOGRAPHIC_SUBFAMILY :: cast(u32) (12);
  KBTS_FONT_INFO_STRING_ID_TYPOGRAPHIC_SUBFAMILY :: TYPOGRAPHIC_SUBFAMILY;
+
+// This is kept for legacy purposes so that the layout of kbts_font_info does not change.
  COUNT0 :: cast(u32) (13);
  KBTS_FONT_INFO_STRING_ID_COUNT0 :: COUNT0;
+
  DESCRIPTION :: cast(u32) (13);
  KBTS_FONT_INFO_STRING_ID_DESCRIPTION :: DESCRIPTION;
  VENDOR_URL :: cast(u32) (14);
@@ -2640,6 +2697,7 @@ font_info_string_id_enum :: enum u32 {
  KBTS_FONT_INFO_STRING_ID_VARIATIONS_POSTSCRIPT_NAME_PREFIX :: VARIATIONS_POSTSCRIPT_NAME_PREFIX;
  RESERVED :: cast(u32) (26);
  KBTS_FONT_INFO_STRING_ID_RESERVED :: RESERVED;
+
  COUNT1 :: cast(u32) (27);
  KBTS_FONT_INFO_STRING_ID_COUNT1 :: COUNT1;
 }
@@ -2692,6 +2750,7 @@ unicode_flag_enum :: enum u32 {
  KBTS_UNICODE_FLAG_NON_SPACING_MARK :: NON_SPACING_MARK;
  RECOMPOSITION_RHS :: cast(u32) (128);
  KBTS_UNICODE_FLAG_RECOMPOSITION_RHS :: RECOMPOSITION_RHS;
+
  MIRRORED :: cast(u32) (12);
  KBTS_UNICODE_FLAG_MIRRORED :: MIRRORED;
 }
@@ -2848,14 +2907,20 @@ line_break_class_enum :: enum u32 {
  KBTS_LINE_BREAK_CLASS_VI :: VI;
  RI :: cast(u32) (61); // 61
  KBTS_LINE_BREAK_CLASS_RI :: RI;
+
  COUNT :: cast(u32) (62); // 62
  KBTS_LINE_BREAK_CLASS_COUNT :: COUNT;
+
  CM :: cast(u32) (63); // 63
  KBTS_LINE_BREAK_CLASS_CM :: CM;
  ZWJ :: cast(u32) (64); // 64
  KBTS_LINE_BREAK_CLASS_ZWJ :: ZWJ;
+
+// CJ resolves to either NS or ID depending on the (Japanese) line break style. NS is strict line
+// breaking, used for long lines. ID is normal line breaking, used for normal body text. 65
  CJ :: cast(u32) (65);
  KBTS_LINE_BREAK_CLASS_CJ :: CJ;
+
  SOT :: cast(u32) (66); // 66
  KBTS_LINE_BREAK_CLASS_SOT :: SOT;
  EOT :: cast(u32) (67); // 67
@@ -2906,6 +2971,7 @@ word_break_class_enum :: enum u32 {
  KBTS_WORD_BREAK_CLASS_ENL :: ENL;
  WSS :: cast(u32) (20);
  KBTS_WORD_BREAK_CLASS_WSS :: WSS;
+
  SOT :: cast(u32) (21);
  KBTS_WORD_BREAK_CLASS_SOT :: SOT;
 }
@@ -2946,6 +3012,7 @@ shaper_enum :: enum u32 {
  KBTS_SHAPER_TIBETAN :: TIBETAN;
  USE :: cast(u32) (8);
  KBTS_SHAPER_USE :: USE;
+
  COUNT :: cast(u32) (9);
  KBTS_SHAPER_COUNT :: COUNT;
 }
@@ -3699,8 +3766,8 @@ feature_tag_enum :: enum u32 {
  KBTS_FEATURE_TAG_blws :: blws;
  calt :: cast(u32) (1953259875); // Contextual Alternates
  KBTS_FEATURE_TAG_calt :: calt;
- case :: cast(u32) (1702060387); // Case-sensitive Forms
- KBTS_FEATURE_TAG_case :: case;
+ _case :: cast(u32) (1702060387); // Case-sensitive Forms
+ KBTS_FEATURE_TAG_case :: _case;
  ccmp :: cast(u32) (1886217059); // Glyph Composition / Decomposition
  KBTS_FEATURE_TAG_ccmp :: ccmp;
  chws :: cast(u32) (1937205347); // Contextual Half-width Spacing
@@ -4245,7 +4312,7 @@ blob_header :: struct {
  Tables: [18] blob_table;
 }
 font :: struct {
- Allocator: *allocator_function #align 8;
+ Allocator: allocator_function #align 8;
  AllocatorData: *void;
  Blob: *blob_header;
  Cmap: *u16;
@@ -4427,7 +4494,7 @@ arena_block_header :: struct {
  Next: *arena_block_header;
 }
 arena :: struct {
- Allocator: *allocator_function #align 8;
+ Allocator: allocator_function #align 8;
  AllocatorData: *void;
  BlockSentinel: arena_block_header;
  FreeBlockSentinel: arena_block_header;
@@ -4482,12 +4549,12 @@ variation_instance_info :: struct {
 }
 // Context API The context can do everything for you. It is pretty convenient!
 SizeOfShapeContext :: () -> s32 #c_call #foreign kbtextshape_lib "kbts_SizeOfShapeContext";
-PlaceShapeContext2 :: (Allocator: *allocator_function, AllocatorData: *void, Memory: *void, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContext2";
-PlaceShapeContext :: (Allocator: *allocator_function, AllocatorData: *void, Memory: *void) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContext";
+PlaceShapeContext2 :: (Allocator: allocator_function, AllocatorData: *void, Memory: *void, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContext2";
+PlaceShapeContext :: (Allocator: allocator_function, AllocatorData: *void, Memory: *void) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContext";
 PlaceShapeContextFixedMemory2 :: (Memory: *void, Size: s32, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContextFixedMemory2";
 PlaceShapeContextFixedMemory :: (Memory: *void, Size: s32) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_PlaceShapeContextFixedMemory";
-CreateShapeContext2 :: (Allocator: *allocator_function, AllocatorData: *void, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_CreateShapeContext2";
-CreateShapeContext :: (Allocator: *allocator_function, AllocatorData: *void) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_CreateShapeContext";
+CreateShapeContext2 :: (Allocator: allocator_function, AllocatorData: *void, Flags: shape_context_flags) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_CreateShapeContext2";
+CreateShapeContext :: (Allocator: allocator_function, AllocatorData: *void) -> *shape_context #c_call #foreign kbtextshape_lib "kbts_CreateShapeContext";
 DestroyShapeContext :: (Context: *shape_context) -> void #c_call #foreign kbtextshape_lib "kbts_DestroyShapeContext";
 ShapePushFontFromFile2 :: (Context: *shape_context, FileName: *u8, FontIndex: s32, Variations: *variation, VariationCount: s32, ContextFontHandle: *u32) -> *font #c_call #foreign kbtextshape_lib "kbts_ShapePushFontFromFile2";
 ShapePushFontFromFile :: (Context: *shape_context, FileName: *u8, FontIndex: s32) -> *font #c_call #foreign kbtextshape_lib "kbts_ShapePushFontFromFile";
@@ -4525,9 +4592,9 @@ ShapePopGlobalVariation :: (Context: *shape_context, Tag: u32) -> s32 #c_call #f
 // Direct API
 ShapeDirect2 :: (Scratchpad: *shape_scratchpad, Storage: *glyph_storage, RunDirection: direction, VariationVectorNormalized: *s16, Output: *glyph_iterator) -> shape_error #c_call #foreign kbtextshape_lib "kbts_ShapeDirect2";
 ShapeDirect :: (Scratchpad: *shape_scratchpad, Storage: *glyph_storage, RunDirection: direction, Output: *glyph_iterator) -> shape_error #c_call #foreign kbtextshape_lib "kbts_ShapeDirect";
-FontFromFile :: (FileName: *u8, FontIndex: s32, Allocator: *allocator_function, AllocatorData: *void, FileData: **void, FileSize: *s32) -> font #c_call #foreign kbtextshape_lib "kbts_FontFromFile";
+FontFromFile :: (FileName: *u8, FontIndex: s32, Allocator: allocator_function, AllocatorData: *void, FileData: **void, FileSize: *s32) -> font #c_call #foreign kbtextshape_lib "kbts_FontFromFile";
 FontCount :: (FileData: *void, FileSize: s32) -> s32 #c_call #foreign kbtextshape_lib "kbts_FontCount";
-FontFromMemory :: (FileData: *void, FileSize: s32, FontIndex: s32, Allocator: *allocator_function, AllocatorData: *void) -> font #c_call #foreign kbtextshape_lib "kbts_FontFromMemory";
+FontFromMemory :: (FileData: *void, FileSize: s32, FontIndex: s32, Allocator: allocator_function, AllocatorData: *void) -> font #c_call #foreign kbtextshape_lib "kbts_FontFromMemory";
 FreeFont :: (Font: *font) -> void #c_call #foreign kbtextshape_lib "kbts_FreeFont";
 FontIsValid :: (Font: *font) -> s32 #c_call #foreign kbtextshape_lib "kbts_FontIsValid";
 LoadFont :: (Font: *font, State: *load_font_state, FontData: *void, FontDataSize: s32, FontIndex: s32, ScratchSize_: *s32, OutputSize_: *s32) -> load_font_error #c_call #foreign kbtextshape_lib "kbts_LoadFont";
@@ -4544,12 +4611,12 @@ SizeOfShapeConfig2 :: (Font: *font, Script: script, Language: language, Variatio
 SizeOfShapeConfig :: (Font: *font, Script: script, Language: language) -> s32 #c_call #foreign kbtextshape_lib "kbts_SizeOfShapeConfig";
 PlaceShapeConfig2 :: (Font: *font, Script: script, Language: language, VariationVector: *float32, Memory: *void, Uid: *uid) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_PlaceShapeConfig2";
 PlaceShapeConfig :: (Font: *font, Script: script, Language: language, Memory: *void) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_PlaceShapeConfig";
-CreateShapeConfig2 :: (Font: *font, Script: script, Language: language, VariationVector: *float32, Allocator: *allocator_function, AllocatorData: *void, Uid: *uid) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_CreateShapeConfig2";
-CreateShapeConfig :: (Font: *font, Script: script, Language: language, Allocator: *allocator_function, AllocatorData: *void) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_CreateShapeConfig";
+CreateShapeConfig2 :: (Font: *font, Script: script, Language: language, VariationVector: *float32, Allocator: allocator_function, AllocatorData: *void, Uid: *uid) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_CreateShapeConfig2";
+CreateShapeConfig :: (Font: *font, Script: script, Language: language, Allocator: allocator_function, AllocatorData: *void) -> *shape_config #c_call #foreign kbtextshape_lib "kbts_CreateShapeConfig";
 ShapeConfigUid :: (Config: *shape_config, Uid: *uid) -> void #c_call #foreign kbtextshape_lib "kbts_ShapeConfigUid";
 DestroyShapeConfig :: (Config: *shape_config) -> void #c_call #foreign kbtextshape_lib "kbts_DestroyShapeConfig";
 // A glyph_storage holds and recycles glyph data.
-InitializeGlyphStorage :: (Storage: *glyph_storage, Allocator: *allocator_function, AllocatorData: *void) -> s32 #c_call #foreign kbtextshape_lib "kbts_InitializeGlyphStorage";
+InitializeGlyphStorage :: (Storage: *glyph_storage, Allocator: allocator_function, AllocatorData: *void) -> s32 #c_call #foreign kbtextshape_lib "kbts_InitializeGlyphStorage";
 InitializeGlyphStorageFixedMemory :: (Storage: *glyph_storage, Memory: *void, MemorySize: s32) -> s32 #c_call #foreign kbtextshape_lib "kbts_InitializeGlyphStorageFixedMemory";
 PushGlyph :: (Storage: *glyph_storage, Font: *font, Codepoint: s32, Config: *glyph_config, UserId: s32) -> *glyph #c_call #foreign kbtextshape_lib "kbts_PushGlyph";
 ClearActiveGlyphs :: (Storage: *glyph_storage) -> void #c_call #foreign kbtextshape_lib "kbts_ClearActiveGlyphs";
@@ -4561,15 +4628,15 @@ ActiveGlyphIterator :: (Storage: *glyph_storage) -> glyph_iterator #c_call #fore
 // by multiple glyphs.
 SizeOfGlyphConfig :: (ShapeConfig: *shape_config, Overrides: *feature_override, OverrideCount: s32) -> s32 #c_call #foreign kbtextshape_lib "kbts_SizeOfGlyphConfig";
 PlaceGlyphConfig :: (ShapeConfig: *shape_config, Overrides: *feature_override, OverrideCount: s32, Memory: *void) -> *glyph_config #c_call #foreign kbtextshape_lib "kbts_PlaceGlyphConfig";
-CreateGlyphConfig :: (ShapeConfig: *shape_config, Overrides: *feature_override, OverrideCount: s32, Allocator: *allocator_function, AllocatorData: *void) -> *glyph_config #c_call #foreign kbtextshape_lib "kbts_CreateGlyphConfig";
+CreateGlyphConfig :: (ShapeConfig: *shape_config, Overrides: *feature_override, OverrideCount: s32, Allocator: allocator_function, AllocatorData: *void) -> *glyph_config #c_call #foreign kbtextshape_lib "kbts_CreateGlyphConfig";
 DestroyGlyphConfig :: (Config: *glyph_config) -> void #c_call #foreign kbtextshape_lib "kbts_DestroyGlyphConfig";
 // A shape_scratchpad holds all transient runtime shaping data. While the shape_config is immutable
 // and can be trivially shared among threads, a shape_scratchpad is mutable and needs to be
 // per-thread.
 SizeOfShapeScratchpad :: (Config: *shape_config) -> u64 #c_call #foreign kbtextshape_lib "kbts_SizeOfShapeScratchpad";
-PlaceShapeScratchpad :: (Config: *shape_config, Memory: *void, Allocator: *allocator_function, AllocatorData: *void) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_PlaceShapeScratchpad";
+PlaceShapeScratchpad :: (Config: *shape_config, Memory: *void, Allocator: allocator_function, AllocatorData: *void) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_PlaceShapeScratchpad";
 PlaceShapeScratchpadFixedMemory :: (Config: *shape_config, Memory: *void, Size: s32) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_PlaceShapeScratchpadFixedMemory";
-CreateShapeScratchpad :: (Config: *shape_config, Allocator: *allocator_function, AllocatorData: *void) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_CreateShapeScratchpad";
+CreateShapeScratchpad :: (Config: *shape_config, Allocator: allocator_function, AllocatorData: *void) -> *shape_scratchpad #c_call #foreign kbtextshape_lib "kbts_CreateShapeScratchpad";
 DestroyShapeScratchpad :: (Scratchpad: *shape_scratchpad) -> void #c_call #foreign kbtextshape_lib "kbts_DestroyShapeScratchpad";
 // Glyph iterator
 GlyphIteratorNext :: (It: *glyph_iterator, Glyph: **glyph) -> s32 #c_call #foreign kbtextshape_lib "kbts_GlyphIteratorNext";

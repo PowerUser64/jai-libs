@@ -2,8 +2,7 @@
 # libs/shell: kept by the lead's decision (2026-12-11).
 libs/shell/module.jai	P10	Regex :: #import "Extensions/Regex";
 libs/shell/module.jai	P10	Io :: #import "Extensions/Io";
-# Going needs a regular expression engine or a test framework of our own.
-bindings/tree-sitter/module.jai	P10	Regex :: #import "Extensions/Regex";
+# Going needs a test framework of our own.
 libs/testkit/module.jai	P10	#import "Extensions/Testing";
 # Exports a data symbol. Whether the official compiler has another way to is not known.
 libs/audio-plugin/au/export_au.jai	P9	__AUDIO_PLUGIN_AU_VIEW_FACTORY :: #run __Audio_Plugin_AU.view_factory_asm(__AUDIO_PLUGIN_TYPE.INFO, "jai_au_view_factory_version", "jai_au_view_factory_view"); @Module_Asm
@@ -24,3 +23,4 @@ tests/official/library_system_link_always.jai	P8	probe_lib :: #library,system,li
 tests/official/link_lib_system_m.jai	P8	probe_lib :: #library,system "m";
 tests/official/link_sys_lib_m.jai	P8	probe_lib :: #system_library "m";
 tests/official/system_library_link_always.jai	P8	probe_lib :: #system_library,link_always "m";
+tests/official/libs/questions/return_backtick.jai	P12	stop_if_negative :: (n: int) #expand { if n < 0 `return "negative"; }

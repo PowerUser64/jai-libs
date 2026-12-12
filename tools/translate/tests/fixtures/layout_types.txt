@@ -1,0 +1,81 @@
+// translator-verify/repro/04_layout_breaks_compile: none of these is a struct's own member or a struct in this file
+#import "Basic";
+Math :: #import "Math";
+Vec2 :: Math.Vector2;
+E :: enum u16 { A; }
+In :: struct { p: u8; q: u32; }
+S :: struct { a: u8; using in: In; union { u: u64; v: u8; } b: [2] u32; }
+P :: struct { a, b: u8; #if OS == .LINUX { c: u32; } else { c: u32; } @note
+    inner: struct { x: u16; y: u16; }  d: u8; @a_note e: u16; using f: In; }
+Layout_Basic :: 7;
+check_layout_2 :: 8;
+#assert(align_of(E) == 2);                  // problem: MISSING JACKET_ONLY
+#assert(align_of(u64) == 8);                // problem: MISSING JACKET_ONLY
+#assert(align_of(*u8) == 8);                // problem: MISSING JACKET_ONLY
+#assert(align_of(type_of(S.b)) == 4);       // problem: MISSING JACKET_ONLY
+#assert(align_of(String_Builder) == 8);     // problem: MISSING JACKET_ONLY
+#assert(offset_of(S, "q") == 8);            // problem: MISSING JACKET_ONLY
+#assert(offset_of(S, "v") == 16);           // problem: MISSING JACKET_ONLY
+#assert(align_of(Vec2) == 4);
+#assert(offset_of(Vec2, "y") == 4);
+#assert(offset_of(S, "in") == 4);
+#assert(offset_of(P, "a") == 0);
+#assert(offset_of(P, "b") == 1);
+#assert(offset_of(P, "c") == 4);
+#assert(offset_of(P, "inner") == 8);
+#assert(offset_of(P.inner, "y") == 2);
+#assert(offset_of(P, "d") == 12);
+#assert(offset_of(P, "e") == 14);
+#assert(offset_of(P, "f") == 16);
+in_a_procedure :: () { for 1..2 { #assert(align_of(S) == 8); } }
+main :: () { assert(Layout_Basic + check_layout_2 == 15); }
+---- after ----
+// translator-verify/repro/04_layout_breaks_compile: none of these is a struct's own member or a struct in this file
+#import "Basic";
+Math :: #import "Math";
+Vec2 :: Math.Vector2;
+E :: enum u16 { A; }
+In :: struct { p: u8; q: u32; }
+S :: struct { a: u8; using in: In; union { u: u64; v: u8; } b: [2] u32; }
+P :: struct { a, b: u8; #if OS == .LINUX { c: u32; } else { c: u32; } @note
+    inner: struct { x: u16; y: u16; }  d: u8; @a_note e: u16; using f: In; }
+Layout_Basic :: 7;
+check_layout_2 :: 8;
+#assert(align_of(E) == 2);                  // problem: MISSING JACKET_ONLY
+#assert(align_of(u64) == 8);                // problem: MISSING JACKET_ONLY
+#assert(align_of(*u8) == 8);                // problem: MISSING JACKET_ONLY
+#assert(align_of(type_of(S.b)) == 4);       // problem: MISSING JACKET_ONLY
+#assert(align_of(String_Builder) == 8);     // problem: MISSING JACKET_ONLY
+#assert(offset_of(S, "q") == 8);            // problem: MISSING JACKET_ONLY
+#assert(offset_of(S, "v") == 16);           // problem: MISSING JACKET_ONLY
+#run check_layout_3(type_info(Layout_Of_3(Vec2)), -1, 4, string.["y"], int.[4]);
+#run check_layout_3(type_info(Layout_Of_3(S)), -1, -1, string.["in"], int.[4]);
+#run check_layout_3(type_info(Layout_Of_3(P)), -1, -1, string.["a", "b", "c", "inner"], int.[0, 1, 4, 8]);
+#run check_layout_3(type_info(Layout_Of_3(P.inner)), -1, -1, string.["y"], int.[2]);
+#run check_layout_3(type_info(Layout_Of_3(P)), -1, -1, string.["d", "e", "f"], int.[12, 14, 16]);
+in_a_procedure :: () { for 1..2 { #run check_layout_3(type_info(Layout_Of_3(S)), -1, 8, string.[], int.[]); } }
+main :: () { assert(Layout_Basic + check_layout_2 == 15); }
+#scope_file
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout_3 :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic_3.assert(value.type.type == .STRUCT, "check_layout_3 is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic_3.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic_3.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic_3.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic_3.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic_3.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of_3 :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic_3 :: #import "Basic";

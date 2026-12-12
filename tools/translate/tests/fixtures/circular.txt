@@ -1,0 +1,29 @@
+// libs sherpa-onnx/module.jai:933 of round 7. Reported only.
+run :: (on_chunk: (x: int) -> bool, user: int) -> bool {
+    Passed :: struct {
+        on_chunk: type_of(on_chunk);   // problem: REJECTED CIRCULAR_TYPE_OF
+        users: *type_of(user);
+        other: type_of(user);
+    }
+    Holder :: struct (T: Type) { value: T; }
+    p: Passed;
+    p.on_chunk = on_chunk;
+    return p.on_chunk(1);
+}
+main :: () { count := 1; count2: type_of(count) = count; }
+#assert #run run((x: int) -> bool { return x == 1; }, 2);
+---- after ----
+// libs sherpa-onnx/module.jai:933 of round 7. Reported only.
+run :: (on_chunk: (x: int) -> bool, user: int) -> bool {
+    Passed :: struct {
+        on_chunk: type_of(on_chunk);   // problem: REJECTED CIRCULAR_TYPE_OF
+        users: *type_of(user);
+        other: type_of(user);
+    }
+    Holder :: struct (T: Type) { value: T; }
+    p: Passed;
+    p.on_chunk = on_chunk;
+    return p.on_chunk(1);
+}
+main :: () { count := 1; count2: type_of(count) = count; }
+#assert #run run((x: int) -> bool { return x == 1; }, 2);

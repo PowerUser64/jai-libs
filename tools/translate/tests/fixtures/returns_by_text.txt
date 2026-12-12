@@ -26,20 +26,20 @@ modify :: (x: $T) -> int, int #modify { return f(T); } { return 1, 2; }
 callback :: (cb: (x: int) -> int, int, user: *void) -> int { return cb(1); }
 ---- after ----
 // The same without the compiler: what a procedure that returns several values, none with a default, can only mean.
-plain :: () -> int, string { result, result_2 := pair(); return result, result_2; }
+plain :: () -> int, string { forwarded_result, forwarded_result_2 := pair(); return forwarded_result, forwarded_result_2; }
 text :: () -> int, text: string {
-    if x { result, text := a.b[1].c(1, "x;")(2); return result, text; }
-    result, text := (f(x));
-    return result, text;
+    if x { forwarded_result, forwarded_text := a.b[1].c(1, "x;")(2); return forwarded_result, forwarded_text; }
+    forwarded_result, forwarded_text := (f(x));
+    return forwarded_result, forwarded_text;
 }
-must :: () -> a: int #must, b: int #expand { a, b := f(); return a, b; }
-operator + :: (a: X, b: X) -> X, bool { result, ok := add(a, b); return result, ok; }
-with_array :: () -> [2] int, *void { result, result_2 := f(); return result, result_2; }
-with_procedure :: () -> (int) -> int, bool { result, ok := f(); return result, ok; }
+must :: () -> a: int #must, b: int #expand { forwarded_a, forwarded_b := f(); return forwarded_a, forwarded_b; }
+operator + :: (a: X, b: X) -> X, bool { forwarded_result, forwarded_ok := add(a, b); return forwarded_result, forwarded_ok; }
+with_array :: () -> [2] int, *void { forwarded_result, forwarded_result_2 := f(); return forwarded_result, forwarded_result_2; }
+with_procedure :: () -> (int) -> int, bool { forwarded_result, forwarded_ok := f(); return forwarded_result, forwarded_ok; }
 
 // A default allows either one value or several.
 defaults :: () -> a: int, b := 1 { return f(); }   // problem: UNDECIDED RETURN_FORWARD
-from_caller :: () #expand { `return f(); }         // problem: UNDECIDED RETURN_FORWARD
+from_caller :: () #expand { return,invoker f(); }         // problem: UNDECIDED RETURN_FORWARD
 
 // Not a plain call, so what it gives isn't clear enough to copy.
 choice :: () -> int, int { return ifx x then f() else g(); }   // problem: REJECTED RETURN_FORWARD

@@ -14,7 +14,7 @@
 // assert(wave.sample_rate == 16000 && wave.samples.count == 4);
 // ```
 //
-// With a model from `tools/fetch_model.jai`:
+// With a model (the README says where to get one):
 //
 // ```jai,no_run
 // config, config_error := offline_config_from_folder("models/sherpa-onnx-zipformer-small-en-2023-06-26");
@@ -51,14 +51,11 @@
 // audio tagging, diarization, denoising, source separation, language identification, forced alignment and diacritization
 // are reachable there.
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // The raw C API. `x.handle` passes straight to it.
-// The same module again, under a name for users. Importing it from outside, by another path, gives other types on the
-// official compiler.
-Sherpa_C :: #import,file "c/module.jai";
+// The same module as `#import "sherpa-onnx/c"`, where that can be found: see raw.jai.
+Sherpa_C :: C;
 
 #load "config.jai";
 

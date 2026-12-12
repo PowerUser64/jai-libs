@@ -20,7 +20,7 @@
     else #if OS == .WINDOWS && CPU == .X64 path := "lib/windows-x64/onnxruntime.lib";
     else return;
     if file_exists(tprint("%../%", #filepath, path)) return;
-    compiler_report(tprint("onnxruntime: the archive % isn't here. Get it with:\n    cd \"%..\" && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
+    compiler_report(tprint("onnxruntime: the archive % isn't here. A package holds one platform's archive, and the others are at https://github.com/PowerUser64/jai-libs/releases. In a clone or submodule of jai-libs, get it with:\n    cd \"%..\" && jaic tools/fetch.jai -exe .build/fetch && .build/fetch", path, #filepath));
 }
 #scope_export
 
@@ -30,6 +30,9 @@ else #if OS == .MACOS && CPU == .ARM64 onnxruntime_lib :: #library,no_dll "../li
 else #if OS == .MACOS && CPU == .X64 onnxruntime_lib :: #library,no_dll "../lib/macos-x64/libonnxruntime";
 else #if OS == .WINDOWS && CPU == .X64 onnxruntime_lib :: #library,no_dll "../lib/windows-x64/onnxruntime";
 else #assert false "onnxruntime: no prebuilt library for this OS and CPU";
+
+// The archive calls the C math library. Jacket links it anyway, and the official compiler links only what is named.
+#if OS == .LINUX onnxruntime_m :: #system_library,link_always "libm";
 
 // ONNX Runtime's `OrtGetApiBase`, which the archive exports under this name only (see tools/entry.c). Everything else
 // in the C API is reached through the function table it returns.

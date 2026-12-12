@@ -12,5 +12,5 @@ Holder :: struct { id: s64; @primary_key prefs: Prefs; @json
 main :: () {
     db: Sqlite_Db;
     h: u64 = 5;
-    n, err := delete_where(db, Holder, #code it.prefs.big + 1 >= h);
+    n, err := delete_where(db, Holder, #code it.prefs.small + 1 >= h);
 }

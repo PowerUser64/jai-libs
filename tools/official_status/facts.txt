@@ -1,0 +1,21 @@
+# What tools/translate can't see, and who removes each problem. Fields are separated by tabs. Read by status.jai.
+#
+# fact <library> <known|unknown> <file in the library> <text that must be in it> <what stands in the way> <who or what removes it>
+#     When the text is gone, the check fails: then the problem is probably solved, and the line goes.
+# who <library> <text in the translator's message> <who or what removes it>
+#     For a problem that tools/translate reports. One that has no line here is shown as "nobody yet". The check fails for a line that matches nothing.
+who	git2	ifx between	a look at the place: by reading, module.jai wants an s64 there, so it's harmless
+who	shell	Extensions/Regex	ci/uniform
+who	shell	Extensions/Io	ci/shell-cmd
+who	shell	delete_directory_tree	ci/shell-cmd
+who	audio-plugin	@Module_Asm	ci/plugin-official
+who	audio-plugin	delete_directory_tree	ci/plugin-official
+who	testkit	Extensions/Testing	ci/build-port-2
+fact	onnxruntime	unknown	module.jai	T == float16	`float16` doesn't exist there. The code now uses it only where it does, and hasn't run there since	the next round
+fact	zstd	unknown	c/module.jai	 _continue :: cast(u32)	the name that stopped it in round 9 is another now, and nobody has seen what comes after it	the next round
+fact	kbtextshape	unknown	c/module.jai	 _case :: cast(u32)	the name that stopped it in round 9 is another now, and nobody has seen what comes after it	the next round
+fact	miniaudio	unknown	c/module.jai	context_close :: (audio_context: *_context)	the parameters that stopped it in round 9 have other names now, and nobody has seen what comes after them	the next round
+fact	dsp	unknown	complex.jai	Complex :: struct(T: Type) #modify {	`Complex` is also in that compiler's Math module, and its `#modify` refused a type it got. The type has another name and the operators are written differently now, and that hasn't run there	the next round
+fact	realtime	unknown	pool.jai	    allocator: Allocator;	`Allocator`, `Allocator_Mode` and `Type` weren't found there, we think because of an `#import` inside an `#if`. It has moved, and that hasn't run there	the next round
+fact	blake3	known	jai-libs.toml	version = "1.8.9-2"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now
+fact	box2d	known	jai-libs.toml	version = "3.2.0-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link	a new package: building the archive adds the procedure now

@@ -155,6 +155,7 @@ Schema_Model :: struct {
     rebuild_sql: string;    // The same, as "orm_new_table".
     index_sql: string;
     renames: [] Column_Rename;
+    json_arrays: [] string;      // @json columns that are fixed arrays: see [has_blob_check].
     vector_tables: [] string;    // The vec1 tables of its @vector members,
     vectors_sql: string;         // and the DDL making any that are missing, with their triggers.
     vector_columns: string;      // The columns each should have: "vector,year".
@@ -179,10 +180,13 @@ schema_models :: (schema: [] Type, call: Code) -> [] Schema_Model {
         m.vector_tables = vector_tables;
         m.vector_columns = vector_table_columns(cast(*Type_Info_Struct) it);
         renames: [..] Column_Rename;
+        json_arrays: [..] string;
         for c: columns_for_checks(cast(*Type_Info_Struct) it) {
             if c.renamed_from array_add(*renames, .{c.renamed_from, c.name});
+            if c.as_json && fixed_blob_size(c.value_type) array_add(*json_arrays, c.name);
         }
         m.renames = renames;
+        m.json_arrays = json_arrays;
         array_add(*out, m);
     }
     return out;
@@ -347,6 +351,12 @@ has_key_on :: (keys: [] Live_Key, column: string) -> bool {
     return false;
 }
 
+// A @json column that is a fixed array used to be created with a check that its text is as long as the array's bytes. So
+// hardly anything could be stored in it. Other checks aren't compared, as they may be the user's, but this one is the ORM's own.
+has_blob_check :: (table_sql: string, column: string) -> bool {
+    return contains(table_sql, tprint("CHECK (length(%) = ", sql_name(column))) || contains(table_sql, tprint("OR length(%) = ", sql_name(column)));
+}
+
 plan_models :: (db: Sqlite_Db, models: [] Schema_Model) -> Schema_Plan, Sqlite_Error {
     plan: Schema_Plan;
     steps: [..] Plan_Step;
@@ -491,6 +501,17 @@ plan_table :: (steps: *[..] Plan_Step, db: Sqlite_Db, shadow: Sqlite_Db, model: 
             array_add(*rebuild_reasons, tprint("% is dropped, and it is a key or is indexed", column.name));
         } else {
             array_add(*droppable, column.name);
+        }
+    }
+
+    if model.json_arrays.count {
+        table_sql: string;
+        table_sql, err = query_value(db, string, "SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?", table,, temp);
+        if err.kind return err;
+        for model.json_arrays {
+            from := it;
+            for rename: renames if rename.to == it from = rename.from;
+            if has_blob_check(table_sql, from) array_add(*rebuild_reasons, tprint("% has a check for the size of a blob, and it's JSON", it));
         }
     }
 

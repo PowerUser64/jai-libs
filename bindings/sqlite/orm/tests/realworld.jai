@@ -416,7 +416,7 @@ fetch_values_reads_one_raw_column :: (t: *Test) {
 
 // ---- A search form: paperless filters.py, calibre-web cps/db.py fill_indexpage (filter, then count, then page) ----
 
-Form_State :: enum u8 { OPEN; DONE = 5; }
+Form_State :: enum u8 { OPEN; DONE :: 5; }
 
 Form_Doc :: struct @table(form_docs) {
     id:      s64;    @primary_key

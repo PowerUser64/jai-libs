@@ -248,6 +248,7 @@ list_probes :: (here: string) {
     add("table_api");
     add("table_type_info");
     add("polymorph_alias");
+    add("constant_too_large");
     // Patterns the repository uses a lot.
     add("os_cpu");
     add("load_relative");

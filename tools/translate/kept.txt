@@ -1,0 +1,17 @@
+# Files whose forms the official compiler rejects on purpose: probes that ask about just that. They're never translated. One a line: the path from the
+# repository's root, a tab, and the rules that would change it, with commas between. Only files in tests/official/ may be here, and each must still hold
+# what its line says: tests/identity.jai and the command fail otherwise.
+# A rule that needs the compiler counts as held when it can't decide, as without one.
+tests/official/diff_align_proc_field_jacket_form.jai	PROCEDURE_ALIGN
+tests/official/diff_assert_parens_jacket_form.jai	ASSERT_MESSAGE
+tests/official/diff_new_array_jacket_form.jai	NEW_INITIALIZED
+tests/official/diff_return_forward_jacket_form.jai	RETURN_FORWARD
+tests/official/diff_scope_file_expand_jacket_form.jai	SCOPE_IN_MACRO
+tests/official/diff_scope_file_for_expansion_jacket_form.jai	SCOPE_IN_MACRO
+tests/official/kw_New_initialized.jai	NEW_INITIALIZED
+tests/official/library_system_link_always.jai	LIBRARY_NAME
+tests/official/libs/questions/ifx_literals.jai	IFX_LITERALS
+tests/official/libs/questions/return_backtick.jai	BACKTICKED_RETURN
+tests/official/link_lib_system_m.jai	LIBRARY_NAME
+tests/official/link_sys_lib_m.jai	LIBRARY_NAME
+tests/official/system_library_link_always.jai	LIBRARY_NAME

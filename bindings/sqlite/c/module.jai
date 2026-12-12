@@ -353,6 +353,8 @@ SUBTYPE :: 0x000100000;
 INNOCUOUS :: 0x000200000;
 RESULT_SUBTYPE :: 0x001000000;
 SELFORDER1 :: 0x002000000;
+STATIC :: cast(destructor_type) null;
+TRANSIENT :: cast(destructor_type) cast(*void) -1;
 WIN32_DATA_DIRECTORY_TYPE :: 1;
 WIN32_TEMP_DIRECTORY_TYPE :: 2;
 TXN_NONE :: 0x0;
@@ -528,31 +530,9 @@ close_v2 :: (unknown0: *sqlite3) -> s32 #c_call #foreign sqlite3_lib "sqlite3_cl
 callback :: #type (unknown0: *void, unknown1: s32, unknown2: **u8, unknown3: **u8) -> s32 #c_call;
 exec :: (unknown0: *sqlite3, sql: *u8, callback: (unknown0: *void, unknown1: s32, unknown2: **u8, unknown3: **u8) -> s32 #c_call, unknown3: *void, errmsg: **u8) -> s32 #c_call #foreign sqlite3_lib "sqlite3_exec";
 file :: struct {
- io_methods :: struct {
-  iVersion: s32 #align 8;
-  xClose: (unknown0: *file) -> s32 #c_call;
-  xRead: (unknown0: *file, unknown1: *void, iAmt: s32, iOfst: int64) -> s32 #c_call;
-  xWrite: (unknown0: *file, unknown1: *void, iAmt: s32, iOfst: int64) -> s32 #c_call;
-  xTruncate: (unknown0: *file, size: int64) -> s32 #c_call;
-  xSync: (unknown0: *file, flags: s32) -> s32 #c_call;
-  xFileSize: (unknown0: *file, pSize: *int64) -> s32 #c_call;
-  xLock: (unknown0: *file, unknown1: s32) -> s32 #c_call;
-  xUnlock: (unknown0: *file, unknown1: s32) -> s32 #c_call;
-  xCheckReservedLock: (unknown0: *file, pResOut: *s32) -> s32 #c_call;
-  xFileControl: (unknown0: *file, op: s32, pArg: *void) -> s32 #c_call;
-  xSectorSize: (unknown0: *file) -> s32 #c_call;
-  xDeviceCharacteristics: (unknown0: *file) -> s32 #c_call;
-  xShmMap: (unknown0: *file, iPg: s32, pgsz: s32, unknown3: s32, unknown4: **void) -> s32 #c_call;
-  xShmLock: (unknown0: *file, offset: s32, n: s32, flags: s32) -> s32 #c_call;
-  xShmBarrier: (unknown0: *file) -> void #c_call;
-  xShmUnmap: (unknown0: *file, deleteFlag: s32) -> s32 #c_call;
-  xFetch: (unknown0: *file, iOfst: int64, iAmt: s32, pp: **void) -> s32 #c_call;
-  xUnfetch: (unknown0: *file, iOfst: int64, p: *void) -> s32 #c_call;
- }
  pMethods: *io_methods #align 8;
 }
-io_methods :: file.io_methods;
-io_methods_1 :: struct {
+io_methods :: struct {
  iVersion: s32 #align 8;
  xClose: (unknown0: *file) -> s32 #c_call;
  xRead: (unknown0: *file, unknown1: *void, iAmt: s32, iOfst: int64) -> s32 #c_call;
@@ -786,8 +766,6 @@ create_collation16 :: (unknown0: *sqlite3, zName: *void, eTextRep: s32, pArg: *v
 collation_needed :: (unknown0: *sqlite3, unknown1: *void, unknown2: (unknown0: *void, unknown1: *sqlite3, eTextRep: s32, unknown3: *u8) -> void #c_call) -> s32 #c_call #foreign sqlite3_lib "sqlite3_collation_needed";
 collation_needed16 :: (unknown0: *sqlite3, unknown1: *void, unknown2: (unknown0: *void, unknown1: *sqlite3, eTextRep: s32, unknown3: *void) -> void #c_call) -> s32 #c_call #foreign sqlite3_lib "sqlite3_collation_needed16";
 sleep :: (unknown0: s32) -> s32 #c_call #foreign sqlite3_lib "sqlite3_sleep";
-temp_directory: *u8 #elsewhere sqlite3_lib "sqlite3_temp_directory";
-data_directory: *u8 #elsewhere sqlite3_lib "sqlite3_data_directory";
 get_autocommit :: (unknown0: *sqlite3) -> s32 #c_call #foreign sqlite3_lib "sqlite3_get_autocommit";
 db_handle :: (unknown0: *stmt) -> *sqlite3 #c_call #foreign sqlite3_lib "sqlite3_db_handle";
 db_name :: (db: *sqlite3, N: s32) -> *u8 #c_call #foreign sqlite3_lib "sqlite3_db_name";
@@ -1076,8 +1054,8 @@ fts5_api :: struct {
 #scope_export
 // Hand-written: what the generator cannot express (guide 2.5).
 version: [1] u8 #elsewhere sqlite3_lib "sqlite3_version";    // Really `const char[]`: use `version.data`.
-STATIC    :: cast(destructor_type) null;
-TRANSIENT :: cast(destructor_type) cast(*void) -1;
+temp_directory: *u8 #elsewhere sqlite3_lib "sqlite3_temp_directory";
+data_directory: *u8 #elsewhere sqlite3_lib "sqlite3_data_directory";
 
 // vec1, the vector-search extension built into the same archive (tools/build_libs.jai). Its entry point, for
 // `auto_extension`; `sqlite/vector` wraps it. A program that never calls it links none of vec1.

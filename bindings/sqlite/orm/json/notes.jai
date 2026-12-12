@@ -325,6 +325,10 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
                 out.problem = tprint("%: @json(flatten) is for a struct, and this is %", place, describe_type(m.type));
                 return;
             }
+            if is_table(m.type) || m.type == type_info(Orm_Json) {
+                out.problem = tprint("%: @json(flatten) is for a struct with members of its own, and the keys of % are only known when it runs", place, describe_type(m.type));
+                return;
+            }
             if has_rename || aliases.count || member.skip_if != .NEVER || as_number || enum_rule || !member.writes || !member.reads {
                 out.problem = tprint("%: with @json(flatten) there is no value of its own, so only default goes with it", place);
                 return;
@@ -353,6 +357,13 @@ add_members :: (out: *Json_Members, info: *Type_Info_Struct, prefix: string, off
         // With both, the number is what is stored.
         if as_number member.enums = .NUMBERS;
         else for RULE_OF_STYLE if enum_rule && it == enum_rule member.enums = cast(Json_Enums) it_index;
+        if member.enums != .NUMBERS && holds_enum(m.type) {
+            clash := same_enum_names(m.type, member.enums);
+            if clash {
+                out.problem = tprint("%: %", place, clash);
+                return;
+            }
+        }
         base := without_variants(m.type);
         if member.skip_if == .EMPTY && base.type != .STRING && base.type != .ARRAY && !is_table(base) {
             out.problem = tprint("%: @json(skip_serializing_if=empty) is for a string, an array or a table, and this is %", place, describe_type(m.type));
@@ -517,14 +528,34 @@ owns_memory :: (type: *Type_Info) -> bool {
     return false;
 }
 
+// Two values of an enum that a rule gives the same name, so that reading one gives the other.
+same_enum_names :: (type: *Type_Info, enums: Json_Enums) -> string {
+    if enums == .NAMES return "";
+    info := cast(*Type_Info_Enum) inside_lists(type);
+    if info.enum_type_flags & .FLAGS return "";
+    for name, i: info.names {
+        stored := json_enum_name(name, enums);
+        for j: 0..i - 1 {
+            if info.values[i] == info.values[j] || json_enum_name(info.names[j], enums) != stored continue;
+            return tprint("@json(rename_all=%1) gives %2.%3 and %2.%4 the same name, \"%5\", so one would be read as the other", RULE_OF_STYLE[cast(int) enums], type_name(info), info.names[j], name, stored);
+        }
+    }
+    return "";
+}
+
 holds_enum :: (type: *Type_Info) -> bool {
+    return inside_lists(type).type == .ENUM;
+}
+
+// The type of the items of an array or a table, of any depth, or the type itself.
+inside_lists :: (type: *Type_Info) -> *Type_Info {
     t := without_variants(type);
     while t.type == .ARRAY || is_table(t) {
         inner: *Type_Info;
         if t.type == .ARRAY inner = (cast(*Type_Info_Array) t).element_type; else _, inner = table_types(t);
         t = without_variants(inner);
     }
-    return t.type == .ENUM;
+    return t;
 }
 
 without_variants :: (type: *Type_Info) -> *Type_Info {

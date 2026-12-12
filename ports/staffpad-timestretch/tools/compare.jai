@@ -26,7 +26,7 @@ difference :: (a: [] float32, b: [] float32) -> Diff {
     for i: 0..n - 1 {
         x := (cast(float64) a[i]) - (cast(float64) b[i]);
         if a[i] != b[i] d.different += 1;
-        if x != x {
+        if !(x == x) {
             d.max = FLOAT64_INFINITY;
             continue;
         }

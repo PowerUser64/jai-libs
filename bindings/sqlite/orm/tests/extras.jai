@@ -531,6 +531,7 @@ any_json_compares_with_what_it_is_given :: (t: *Test) {
     text := "5";
     yes := true;
     half: float64 = 2.5;
+    { n, e := count(db, Paints, #code it.data.on == 1);                          expect_equal(n, 1, e.message); }    // `true` is 1, as SQLite has it.
     { n, e := count(db, Paints, #code it.data == five);                          expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code it.data == "text");                        expect_equal(n, 1, e.message); }
     { n, e := count(db, Paints, #code it.data.n == five);                        expect_equal(n, 1, e.message); }
@@ -691,6 +692,43 @@ a_whole_json_column_is_compared_by_its_value :: (t: *Test) {
     expect_equal(n, 2, e.message);
 } @test
 
+// What coalesce, min and max give is stored as the enum they are given is, by its name or by its number.
+Dyes :: struct @table(dyes) {
+    id: s64; @primary_key
+    v: struct { name: Paint; kebab: Paint; @json(rename_all=kebab-case) number: Paint; @json(as_number)
+                ok: bool; }; @json
+    text: Orm_Nullable(Paint); @as_text
+    other: Paint; @as_text
+    plain: Paint;
+}
+
+enums_in_coalesce_min_and_max :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Dyes);
+    insert_many(db, Dyes.[.{v = .{.PALE_BLUE, .PALE_BLUE, .PALE_BLUE, true}, text = some(Paint.PALE_BLUE), other = .PALE_BLUE, plain = .PALE_BLUE}, .{}]);
+    red := Paint.DARK_RED;
+    blue := Paint.PALE_BLUE;
+    { n, e := count(db, Dyes, #code coalesce(it.v.name, red) == blue);          expect_equal(n, 1, e.message); }
+    { n, e := count(db, Dyes, #code coalesce(it.v.kebab, red) == blue);         expect_equal(n, 1, e.message); }
+    { n, e := count(db, Dyes, #code coalesce(it.v.number, red) == blue);        expect_equal(n, 1, e.message); }
+    { n, e := count(db, Dyes, #code coalesce(it.text, blue) == blue);           expect_equal(n, 2, e.message); }
+    { n, e := count(db, Dyes, #code coalesce(it.text, red) != blue);            expect_equal(n, 1, e.message); }
+    { n, e := count(db, Dyes, #code coalesce(it.text, .DARK_RED) == .PALE_BLUE); expect_equal(n, 1, e.message); }
+    { n, e := count(db, Dyes, #code coalesce(it.text, it.other) == blue);       expect_equal(n, 1, e.message); }
+    { n, e := count(db, Dyes, #code coalesce(it.plain, red) == blue);           expect_equal(n, 1, e.message); }
+    { n, e := count(db, Dyes, #code coalesce(it.text, it.text) == null);        expect_equal(n, 1, e.message); }
+    { n, e := update_all(db, Dyes, #code it.other = coalesce(it.text, blue)); expect_equal(n, 2, e.message); }
+    expect_equal(raw_text(db, "select group_concat(other) from dyes"), "PALE_BLUE,PALE_BLUE");
+} @test
+
+// A bool in JSON is a condition by itself, as any bool is.
+a_json_bool_is_a_condition :: (t: *Test) {
+    db := wholes_db(); defer close(*db);
+    { n, e := count(db, Wholes, #code it.flag);           expect_equal(n, 1, e.message); }
+    { n, e := count(db, Wholes, #code !it.flag);          expect_equal(n, 2, e.message); }
+    { n, e := delete_where(db, Wholes, #code it.flag);    expect_equal(n, 1, e.message); }
+} @test
+
 dynamic_filters_refuse_a_json_column :: (t: *Test) {
     db := wholes_db(); defer close(*db);
     Columns: Orm_Columns(Wholes);
@@ -732,6 +770,11 @@ filters_know_how_json_stores_enums_and_ids :: (t: *Test) {
     { n, e := count(db, Nightly, #code it.nights.owner == 7);         expect_equal(n, 1, e.message); }
     // A u64 is fine with what SQLite has integers for, whatever is stored.
     { n, e := count(db, Nightly, #code it.nights.big > five);         expect_equal(n, 1, e.message); }
+    SMALL :: 1 << 2;
+    MOST :: 0x7fff_ffff_ffff_ffff;
+    { n, e := count(db, Nightly, #code it.nights.big > SMALL);        expect_equal(n, 2, e.message); }
+    { n, e := count(db, Nightly, #code it.nights.big > MOST);         expect_equal(n, 1, e.message); }
+    { n, e := count(db, Nightly, #code it.nights.big > -SMALL);       expect_equal(n, 3, e.message); }
     { n, e := count(db, Nightly, #code it.nights.big <= 5);           expect_equal(n, 2, e.message); }
     { n, e := count(db, Nightly, #code it.nights.big > -5);           expect_equal(n, 3, e.message); }
     { n, e := count(db, Nightly, #code between(it.nights.big, -1, 4)); expect_equal(n, 1, e.message); }

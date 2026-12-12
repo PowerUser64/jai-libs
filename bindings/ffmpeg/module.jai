@@ -40,9 +40,7 @@
 #import "Basic";
 #import "Math";
 
-#scope_module
-C :: #import,file "c/module.jai";
-#scope_export
+#load "raw.jai";
 
 // FFmpeg's pixel formats, under its own short names: `.YUV420P`, `.RGB24`, `.NONE`.
 Ffmpeg_Pixel_Format :: C.AVPixelFormat;
@@ -773,7 +771,7 @@ frame_at :: (media: *Media_File, stream_index: int, seconds: float64) -> Media_F
     stream := media.streams[stream_index];
     if !has_frames(stream) return .{}, invalid(tprint("ffmpeg.frame_at: stream % is %, which has no frames", stream_index, stream.kind));
     // The comparison is false for not-a-number.
-    if !(seconds < 1.0e15) return .{}, invalid(tprint("ffmpeg.frame_at: % isn't a time", seconds));
+    if !(seconds == seconds && seconds < 1.0e15) return .{}, invalid(tprint("ffmpeg.frame_at: % isn't a time", seconds));
     target := seconds;
     needs_keyframe := stream.kind == .VIDEO;
 
@@ -1321,7 +1319,7 @@ close :: (resampler: *Ffmpeg_Resampler) {
 // assert(count == 1 && graph.last_error.kind == .NONE);
 // ```
 Ffmpeg_Filter_Graph :: struct {
-    graph: *C.AVFilterGraph_1;
+    graph: *C.AVFilterGraph;
     source: *C.AVFilterContext;
     extra_sources: [MAX_FILTER_INPUTS - 1] *C.AVFilterContext;
     extra_source_count: int;
@@ -2122,7 +2120,7 @@ append_plain_text :: (out: *[..] u8, text: string) {
         if c == #char "\\" && i + 1 < text.count {
             next := text[i + 1];
             if next == #char "N" || next == #char "n" || next == #char "h" {
-                array_add(out, ifx next == #char "h" then #char " " else #char "\n");
+                array_add(out, cast(u8) (ifx next == #char "h" then #char " " else #char "\n"));
                 i += 2;
                 continue;
             }
@@ -2665,7 +2663,7 @@ filter_source :: (graph: *Ffmpeg_Filter_Graph, input: int) -> *C.AVFilterContext
 
 // One source filter, set up like a frame, with every property the source knows of, so that real frames don't count as a
 // mid-stream format change.
-make_filter_source :: (graph: *C.AVFilterGraph_1, like: Media_Frame, name: string, frame_rate: Ffmpeg_Rational) -> *C.AVFilterContext, s32 {
+make_filter_source :: (graph: *C.AVFilterGraph, like: Media_Frame, name: string, frame_rate: Ffmpeg_Rational) -> *C.AVFilterContext, s32 {
     is_video := like.width > 0;
     source := C.avfilter_graph_alloc_filter(graph, C.avfilter_get_by_name(ifx is_video then "buffer".data else "abuffer".data), temp_c_string(name));
     if !source return null, AVERROR_ENOMEM;
