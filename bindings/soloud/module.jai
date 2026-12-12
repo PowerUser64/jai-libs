@@ -492,7 +492,14 @@ Soloud_Queue :: struct {
     #as using source: Audio_Source;
 }
 
-// How a 3D source gets quieter with distance.
+// How a 3D source gets quieter with distance `d`, which is first kept between the minimum and the maximum:
+//
+//     INVERSE      min / (min + rolloff (d - min))
+//     LINEAR       1 - rolloff (d - min) / (max - min)
+//     EXPONENTIAL  (d / min) ^ -rolloff
+//
+// The minimum must be above zero, and for LINEAR the maximum must be above the minimum. Otherwise the gain can be 0 / 0,
+// and what comes out is as loud as it can be.
 Attenuation_Model :: enum u32 {
     NONE :: 0;
     INVERSE :: 1;
@@ -562,7 +569,7 @@ set_3d_attenuation :: (source: Audio_Source, model: Attenuation_Model, rolloff: 
     if source_open(source, "set_3d_attenuation") C.Wav_set3dAttenuation(source.ptr, cast(u32) model, rolloff);
 }
 
-// Scales the Doppler effect on new 3D voices.
+// Scales the Doppler effect on new 3D voices: 0 is none, and below zero it's the wrong way around.
 set_3d_doppler_factor :: (source: Audio_Source, factor: float32) {
     if source_open(source, "set_3d_doppler_factor") C.Wav_set3dDopplerFactor(source.ptr, factor);
 }
@@ -1397,9 +1404,8 @@ is_empty :: (group: Voice_Group) -> bool {
 
 // ---- 3D -----------------------------------------------------------------------------------------------------------
 
-// Upstream quirks at this commit, kept as they are: the distance gain applies twice, so the inverse model at ten times
-// the minimum distance gives 0.01, not 0.1; and Doppler has its sign flipped, so a receding source rises in pitch.
-// Negate velocities if you need physically correct Doppler.
+// The archive fixes two mistakes of SoLoud's here: the distance gain was applied twice, and Doppler was the wrong way
+// around. The README says how, and how to get the old sound.
 
 // Applies everything set by the procedures below. Call it once per update, not after each.
 update_3d_audio :: (engine: Soloud) {
@@ -1472,7 +1478,7 @@ set_3d_attenuation :: (voice: Voice, model: Attenuation_Model, rolloff: float32)
     if voice.engine C.Soloud_set3dSourceAttenuation(voice.engine, voice.handle, cast(u32) model, rolloff);
 }
 
-// Scales the Doppler effect on a voice.
+// Scales the Doppler effect on a voice: 0 is none, and below zero it's the wrong way around.
 set_3d_doppler_factor :: (voice: Voice, factor: float32) {
     if voice.engine C.Soloud_set3dSourceDopplerFactor(voice.engine, voice.handle, factor);
 }

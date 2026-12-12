@@ -139,9 +139,30 @@ With `lib/linux-x64/libsoloud.so` in place, compile-time code can call everythin
 
 `tools/make_shared.jai` makes this file for the host, and it's under 1 MB. Only Linux x64 has been run, and only there is the file kept. Rebuild it whenever you rebuild the archive. Nothing in this module calls back from C, so the known problem with callbacks into `#run` doesn't arise.
 
+### What's changed from upstream
+
+SoLoud at this commit has two mistakes in its 3D audio, and the archive is built with both fixed. Its documentation describes what it does now.
+
+| | Upstream, and this library's releases up to `e82fd32-1` | Now |
+|---|---|---|
+| **Gain by distance** | Applied twice. The inverse model at ten times the minimum distance gave 0.01 | Applied once: 0.1. `overall_volume` always said 0.1 |
+| **Doppler** | The wrong way around. A source coming nearer at a tenth of the speed of sound went from 1000 Hz to 909 | 1111 Hz coming nearer, 909 going away |
+| **Doppler at the speed of sound and above** | A listener and a source both that fast, one behind the other, crashed the mixer or left it in an endless loop | Silent when the source comes nearer that fast, or the listener goes away that fast, as such a sound can't arrive as it was made |
+
+**Your program will sound different** if it uses `play_3d` with a distance model or with velocities. Distant sounds are louder. If you turned a sound up, set a smaller rolloff or negated velocities to make up for the mistakes, take that out. Sources that come nearer faster than `set_3d_sound_speed`, 343 units a second, are now silent, where before it was those that went away: set the speed to suit your units.
+
+To get the old sound back:
+
+- **Doppler:** `set_3d_doppler_factor(source, -1)`, or the negative of the factor you use.
+- **Gain, `EXPONENTIAL`:** twice the rolloff, which gives the same gain.
+- **Gain, `INVERSE` and `LINEAR`:** no setting does it. Multiply the volume you give by the model's gain once more, after each move: `set_volume(voice, volume * gain)`, with the formulas at `Attenuation_Model`.
+
 ### Upstream's behavior, kept as it is
 
-At this commit, the 3D distance gain is applied twice, so the inverse model at ten times the minimum distance gives 0.01 rather than 0.1. Doppler has its sign flipped, so a receding source rises in pitch: negate velocities to get physically correct results. The tests pin both, so an upgrade that fixes them will show up.
+- `play_3d_clocked` with `set_3d_distance_delay` measures the delay from the origin, not from the listener. `play_3d` measures it from the listener.
+- A listener's velocity shifts the pitch of listener-relative sources too, though they move with it. Set their Doppler factor to 0.
+- A minimum distance of 0, or `LINEAR` with equal limits, can give a gain of 0 / 0, which comes out at full level. A maximum below the minimum, or a rolloff below zero, can make a source louder than it is.
+- Panning is gentle: a source straight to the right is still heard a little on the left, one behind you is quieter than one in front, and one at your own place is as loud as half of one on each side.
 
 ### What's left out
 
@@ -149,7 +170,7 @@ Openmpt needs an external library, so it isn't in the archive. SoLoud's own cust
 
 ## Platforms
 
-Archives for all five platforms are published in this repository's release `soloud-e82fd32-1`. The tests and examples ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574.
+Archives for all five platforms are published in this repository's release `soloud-e82fd32-1`, which doesn't have the 3D fixes yet: until the next release, `libs soloud` builds from source, which needs a C++ compiler. The tests and examples ran on linux-x64, linux-arm64, macos-arm64, macos-x64 and windows-x64, on Jacket 0.45.0, in integration run 48505388574.
 
 ## Maintainers
 

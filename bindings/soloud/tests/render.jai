@@ -1067,7 +1067,54 @@ queue_plays_in_order_without_a_gap :: (t: *Test) {
     expect(near(frequency_of(view(out, middle + 2048, 8000), 2, 0), 1500, 15));
 } @test
 
-distance_follows_upstreams_inverse_model :: (t: *Test) {
+// How loud the left side is with a source straight ahead.
+level_at :: (model: Attenuation_Model, distance: float64, min_distance: float64, max_distance: float64, rolloff: float64) -> level: float64, overall: float64 {
+    engine := exact_engine();
+    defer close(*engine);
+    samples := sine(1000, 0.5, 0.3);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer close(*wav);
+    set_3d_listener(engine, .{ 0, 0, 0 }, .{ 0, 0, -1 }, .{ 0, 1, 0 });
+    set_3d_min_max_distance(wav, cast(float32) min_distance, cast(float32) max_distance);
+    set_3d_attenuation(wav, model, cast(float32) rolloff);
+    voice := play_3d(engine, wav, .{ 0, 0, cast(float32) -distance });
+    out := render(engine, 0.2);
+    defer array_free(out);
+    return rms(out, 2, 0), cast(float64) overall_volume(voice);
+}
+
+each_distance_model_has_the_gain_of_its_formula :: (t: *Test) {
+    Case :: struct { model: Attenuation_Model; distance, min_distance, max_distance, rolloff, gain: float64; }
+    // SoLoud's documentation gives these formulas, with the distance d first kept between the two limits:
+    //     INVERSE      min / (min + rolloff (d - min))
+    //     LINEAR       1 - rolloff (d - min) / (max - min)
+    //     EXPONENTIAL  (d / min) ^ -rolloff
+    cases := Case.[
+        .{ .NONE,        50,  1, 100, 1,   1 },
+        .{ .INVERSE,     0.5, 1, 100, 1,   1 },        // nearer than the minimum: as at the minimum
+        .{ .INVERSE,     2,   1, 100, 1,   0.5 },
+        .{ .INVERSE,     10,  1, 100, 1,   0.1 },
+        .{ .INVERSE,     10,  2, 100, 0.5, 1.0 / 3 },  // 2 / (2 + 0.5 * 8)
+        .{ .INVERSE,     500, 1, 20,  1,   0.05 },     // farther than the maximum: as at the maximum
+        .{ .LINEAR,      1,   1, 11,  1,   1 },
+        .{ .LINEAR,      6,   1, 11,  1,   0.5 },
+        .{ .LINEAR,      6,   1, 11,  0.5, 0.75 },
+        .{ .LINEAR,      20,  1, 11,  0.8, 0.2 },
+        .{ .EXPONENTIAL, 4,   1, 100, 1,   0.25 },
+        .{ .EXPONENTIAL, 8,   2, 100, 1.5, 0.125 },    // 4 ^ -1.5
+        .{ .EXPONENTIAL, 500, 1, 20,  1,   0.05 },
+    ];
+    for cases {
+        full := level_at(.NONE, it.distance, 1, 100, 1);
+        expect(full > 0.05);
+        level, overall := level_at(it.model, it.distance, it.min_distance, it.max_distance, it.rolloff);
+        expect(near(level / full, it.gain, 0.001));
+        expect(near(overall, it.gain, 0.001));  // and what overall_volume says is what's heard
+    }
+} @test
+
+a_source_that_is_moved_gets_the_gain_of_its_new_distance :: (t: *Test) {
     engine := exact_engine();
     defer close(*engine);
     samples := sine(1000, 0.5, 1);
@@ -1077,9 +1124,7 @@ distance_follows_upstreams_inverse_model :: (t: *Test) {
     set_looping(wav);
     set_3d_listener(engine, .{ 0, 0, 0 }, .{ 0, 0, -1 }, .{ 0, 1, 0 });
 
-    // Straight ahead at the minimum distance, then ten times as far. The inverse model's gain is
-    // min / (min + rolloff (d - min)) = 0.1, and at this commit SoLoud applies it twice: to the channel volumes and to
-    // the overall volume (update3dVoices_internal, updateVoiceVolume_internal). So: 0.01.
+    // Straight ahead at the minimum distance, then ten times as far: 1 / (1 + 1 * 9) = 0.1.
     voice := play_3d(engine, wav, .{ 0, 0, -1 });
     set_3d_min_max_distance(voice, 1, 1000);
     set_3d_attenuation(voice, .INVERSE, 1);
@@ -1094,7 +1139,13 @@ distance_follows_upstreams_inverse_model :: (t: *Test) {
     far_out := render(engine, 0.2);
     defer array_free(far_out);
     far_level := rms(far_out, 2, 0, BLOCK);
-    expect(near(far_level / close_level, 0.01, 0.0005));
+    expect(near(far_level / close_level, 0.1, 0.001));
+} @test
+
+// What the README says to do for the volumes before the gain was fixed: the model's gain, squared.
+twice_the_exponential_rolloff_is_the_gain_squared :: (t: *Test) {
+    full := level_at(.NONE, 4, 1, 100, 1);
+    expect(near(level_at(.EXPONENTIAL, 4, 1, 100, 2) / full, 0.25 * 0.25, 0.0005));
 } @test
 
 a_source_to_the_left_is_louder_on_the_left :: (t: *Test) {
@@ -1122,26 +1173,83 @@ a_source_to_the_left_is_louder_on_the_left :: (t: *Test) {
     expect(rms(out2, 2, 1, BLOCK) > rms(out2, 2, 0, BLOCK) * 3);
 } @test
 
-doppler_follows_upstreams_formula :: (t: *Test) {
+// The pitch of a 1000 Hz tone 5 ahead of the listener, and how fast its position moves. Speeds are along the line from the
+// listener to the source: above zero, the source goes away, and the listener comes nearer.
+doppler_of :: (source_speed: float32, listener_speed: float32, factor: float32 = 1) -> hertz: float64, speed: float64 {
     engine := exact_engine();
     defer close(*engine);
     samples := sine(1000, 0.5, 1);
     defer array_free(samples);
     wav := wav_from_samples(samples);
     defer close(*wav);
-    set_3d_listener(engine, .{ 0, 0, 0 }, .{ 0, 0, -1 }, .{ 0, 1, 0 });
     expect(set_3d_sound_speed(engine, 343).kind == .NONE);
     expect(near(get_3d_sound_speed(engine), 343, 0.001));
-
-    // Moving away at 34.3 m/s, a tenth of the speed of sound. Physics says f' = f c / (c + v), but upstream's doppler()
-    // computes c / (c - v) with the velocity's component away from the listener: its sign is flipped, so 1000 / 0.9.
-    voice := play_3d(engine, wav, .{ 0, 0, -5 }, velocity = .{ 0, 0, -34.3 });
-    set_3d_min_max_distance(voice, 1, 1000);
-    set_3d_attenuation(voice, .NONE, 1);
+    set_3d_listener(engine, .{ 0, 0, 0 }, .{ 0, 0, -1 }, .{ 0, 1, 0 }, velocity = .{ 0, 0, -listener_speed });
+    voice := play_3d(engine, wav, .{ 0, 0, -5 }, velocity = .{ 0, 0, -source_speed });
+    set_3d_doppler_factor(voice, factor);
     update_3d_audio(engine);
     out := render(engine, 0.3);
     defer array_free(out);
-    expect(near(frequency_of(out, 2, 0), 1000.0 / 0.9, 5));
+    return frequency_of(out, 2, 0), stream_position(voice) / stream_time(voice);
+}
+
+doppler_raises_what_comes_nearer_and_lowers_what_goes_away :: (t: *Test) {
+    Case :: struct { source, listener, factor: float32; ratio: float64; }
+    // f' = f (c + listener) / (c + source), with c = 343 and the signs of doppler_of: 34.3 is a tenth of the speed of sound.
+    cases := Case.[
+        .{ 0,     0,     1,   1 },
+        .{ -34.3, 0,     1,   1 / 0.9 },     // the source comes nearer
+        .{ 34.3,  0,     1,   1 / 1.1 },     // the source goes away
+        .{ 0,     34.3,  1,   1.1 },         // the listener comes nearer
+        .{ 0,     -34.3, 1,   0.9 },         // the listener goes away
+        .{ -34.3, 34.3,  1,   1.1 / 0.9 },   // each towards the other
+        .{ 34.3,  34.3,  1,   1 },           // one behind the other, as fast
+        .{ -34.3, 0,     0.5, 1 / 0.95 },    // half the effect
+        .{ -34.3, 0,     0,   1 },           // none
+        .{ 400,   0,     1,   343.0 / 743 }, // going away faster than sound is still heard
+    ];
+    for cases {
+        hertz, speed := doppler_of(it.source, it.listener, it.factor);
+        expect(near(hertz, 1000 * it.ratio, 5));
+        expect(near(speed, it.ratio, 0.0001));
+    }
+} @test
+
+// Such a sound never arrives, or all of it at once.
+doppler_is_silent_at_the_speed_of_sound_and_above :: (t: *Test) {
+    Case :: struct { source, listener: float32; }
+    one_of_them := Case.[ .{ -343, 0 }, .{ -400, 0 }, .{ 0, -343 }, .{ 0, -400 } ];
+    silent := true;
+    for one_of_them {
+        hertz, speed := doppler_of(it.source, it.listener);
+        if hertz != 0 || speed != 0 silent = false;
+    }
+    expect(silent);
+    if !silent return;  // upstream's code: it crashes below, where it divides 0 by 0
+
+    both := Case.[ .{ -343, -343 }, .{ -400, -400 } ];
+    for both {
+        hertz, speed := doppler_of(it.source, it.listener);
+        expect(hertz == 0 && speed == 0);
+    }
+    // The other way, one behind the other: no change.
+    hertz, speed := doppler_of(400, 400);
+    expect(near(hertz, 1000, 5));
+    expect(near(speed, 1, 0.0001));
+} @test
+
+// What the README says to do for the direction before it was fixed.
+a_doppler_factor_of_minus_one_turns_it_around :: (t: *Test) {
+    _, fast := doppler_of(-400, 0);
+    expect(fast == 0);
+    if fast != 0 return;  // upstream's code: with a factor below zero, its mixer never returns
+
+    hertz, speed := doppler_of(-34.3, 0, -1);
+    expect(near(hertz, 1000 / 1.1, 5));
+    expect(near(speed, 1 / 1.1, 0.0001));
+    hertz, speed = doppler_of(0, 34.3, -1);
+    expect(near(hertz, 900, 5));
+    expect(near(speed, 0.9, 0.0001));
 } @test
 
 // ---- Lifetimes --------------------------------------------------------------------------------------------------------

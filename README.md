@@ -59,7 +59,7 @@ Bindings, in [bindings/](bindings/):
 | [rnnoise](bindings/rnnoise/) | 🟢 | ✅ | RNNoise noise suppression for voice |
 | [sherpa-onnx](bindings/sherpa-onnx/) | 🟡 | ✅ | sherpa-onnx speech recognition, text to speech, VAD and keyword spotting |
 | [sodium](bindings/sodium/) | 🟢 | ⚠️ | libsodium encryption, signatures, key exchange and password hashing |
-| [soloud](bindings/soloud/) | 🟡 | ⚠️ | SoLoud sound playback, mixing and synthesis |
+| [soloud](bindings/soloud/) | 🟢 | ⚠️ | SoLoud sound playback, mixing and synthesis |
 | [soxr](bindings/soxr/) | 🟢 | ⚠️ | libsoxr sample-rate conversion |
 | [sqlite](bindings/sqlite/) | 🟡 | ❔ | SQLite, with an ORM, full-text search and user functions |
 | [taglib](bindings/taglib/) | 🟡 | ✅ | TagLib audio metadata reading and writing |
@@ -96,7 +96,6 @@ Ports to Jai, in [ports/](ports/):
 - **miniaudio:** its tests use a null device, so playing and recording on real hardware is untested.
 - **sherpa-onnx:** the tests that need speech models don't run in CI. Streaming, text to speech and keyword spotting have been tried only on Linux.
 - **shell:** it's being replaced by a smaller library for running commands and handling text. Programs written for this one will have to change.
-- **soloud:** two bugs of SoLoud's own remain: 3D distance gain is applied twice, and the Doppler effect is reversed.
 - **sqlite:** SQLite itself is solid. The ORM has known bugs, such as dropping `AUTOINCREMENT` when it rebuilds a table, and `u64` values of 2^63 or more that match the wrong rows. Fixes are being written, along with JSON code of its own.
 - **taglib:** only MP3, WAV and FLAC files are tested, and it writes to your files.
 - **testkit:** it will change when the new build system takes over the tests.

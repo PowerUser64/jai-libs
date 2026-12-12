@@ -13,6 +13,16 @@
 // bundled dr_wav, stb_vorbis and miniaudio, and the small C++ runtime in tools/soloud_shim.cpp, are then invisible to
 // the rest of the program. COFF has no such step, so on Windows the archive is plain objects over the /MD CRT.
 //
+// Two changes to upstream's 3D audio, in a copy of src/core/soloud_core_3d.cpp that is compiled instead (`fix_3d_audio`).
+// Upstream's documentation says what it should do: docsrc/concepts3d.mmd gives OpenAL's formulas for both.
+//   Distance gain. `update3dVoices_internal` put it into each channel's volume and into the voice's, and the mixer multiplies
+//     the two, so a source at a tenth of the volume played at a hundredth. The channels now hold only the panning.
+//   Doppler. `doppler` is given the vector from the listener to the source, but its formula is for the one from the source to
+//     the listener, so a source that came nearer sounded lower. Both speeds are negated. What it did at the
+//     speed of sound and above is written anew too: with the source and the listener both that fast, in the same direction,
+//     it gave 0 / 0, and the mixer crashed. Negating alone would only have moved that to the opposite direction. Such a
+//     voice is now silent, as it was before with only one of them that fast.
+//
 // To cross-build for Linux, put a `cc` and `ar` for the target first on PATH, name the target and its other tools:
 //   jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=llvm-objcopy nm=llvm-nm
 #load "../../../tools/build_common.jai";
@@ -22,7 +32,7 @@ URL    :: "https://github.com/jarikomppa/soloud/archive/e82fd32c1f62183922f08c14
 SHA256 :: "863c5a2501ac935fb88bb357b1375e50d75876dd1f37806f4045143f46dbf3f1";
 
 CPP_SOURCES :: string.[
-    "core/soloud.cpp", "core/soloud_audiosource.cpp", "core/soloud_bus.cpp", "core/soloud_core_3d.cpp",
+    "core/soloud.cpp", "core/soloud_audiosource.cpp", "core/soloud_bus.cpp", // and soloud_core_3d.cpp, from fix_3d_audio
     "core/soloud_core_basicops.cpp", "core/soloud_core_faderops.cpp", "core/soloud_core_filterops.cpp",
     "core/soloud_core_getters.cpp", "core/soloud_core_setters.cpp", "core/soloud_core_voicegroup.cpp",
     "core/soloud_core_voiceops.cpp", "core/soloud_fader.cpp", "core/soloud_fft.cpp", "core/soloud_fft_lut.cpp",
@@ -77,6 +87,7 @@ main :: () {
 
     cpp: [..] string;
     for CPP_SOURCES array_add(*cpp, tprint("%/src/%", source, it));
+    array_add(*cpp, fix_3d_audio(source));
     array_add(*cpp, c_api_without_openmpt(source));
     array_add(*cpp, "tools/soloud_shim.cpp");
 
@@ -174,6 +185,44 @@ c_api_without_openmpt :: (source: string) -> string {
     path := tprint("%/src/c_api/soloud_c_no_openmpt.cpp", source);
     if !write_entire_file(path, result) die("cannot write %", path);
     return path;
+}
+
+// Writes src/core/soloud_core_3d.cpp with the changes described at the top of this file to a copy next to it.
+fix_3d_audio :: (source: string) -> string {
+    text, ok := read_entire_file(tprint("%/src/core/soloud_core_3d.cpp", source));
+    if !ok die("cannot read soloud_core_3d.cpp");
+
+    DOPPLER :: #string END
+		float vls = aDeltaPos.dot(aDstVel) / deltamag;
+		float vss = aDeltaPos.dot(aSrcVel) / deltamag;
+		float maxspeed = aSoundSpeed / aFactor;
+		vss = MIN(vss, maxspeed);
+		vls = MIN(vls, maxspeed);
+END;
+    DOPPLER_FIXED :: #string END
+		// jai-libs: aDeltaPos goes from the listener to the source, and the formula is for the other way, so both are negated.
+		float vls = -aDeltaPos.dot(aDstVel) / deltamag;
+		float vss = -aDeltaPos.dot(aSrcVel) / deltamag;
+		// jai-libs: in place of limiting them to the speed of sound, which gave x / 0 and 0 / 0. Nothing is heard at 0.
+		if (!(aFactor * vls < aSoundSpeed) || !(aFactor * vss < aSoundSpeed))
+			return 0.0f;
+END;
+    GAIN :: "				v->mChannelVolume[j] = vol * speakervol;\n";
+    GAIN_FIXED :: "				v->mChannelVolume[j] = speakervol; // jai-libs: not times vol, which is in m3dVolume, and the mixer multiplies both\n";
+
+    text = replace_once(text, DOPPLER, DOPPLER_FIXED);
+    text = replace_once(text, GAIN, GAIN_FIXED);
+    path := tprint("%/src/core/soloud_core_3d_fixed.cpp", source);
+    MARK :: "// Changed by jai-libs: see fix_3d_audio in its bindings/soloud/tools/build_libs.jai. This isn't the original file.\n";
+    if !write_entire_file(path, join(MARK, text)) die("cannot write %", path);
+    return path;
+}
+
+// Stops the build if `before` isn't there exactly once, so that an upgrade can't silently leave a change out.
+replace_once :: (text: string, before: string, after: string) -> string {
+    found, left, right := split_from_left(text, before);
+    if !found || contains(right, before) die("soloud_core_3d.cpp changed upstream: expected this once:\n%", before);
+    return join(left, after, right);
 }
 
 // Every function soloud_c.h declares, except Openmpt's, plus the shim's.
