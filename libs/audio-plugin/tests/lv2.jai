@@ -124,15 +124,15 @@ lv2_gain_halves_and_splits_long_runs :: () {
     right := NewArray(300, float,, temp);
     process(plugin, .[input, input], .[left, right]);
     worst: float64 = 0;
-    for input worst = max(worst, abs(left[it_index] - it * 0.49999999501), abs(right[it_index] - it * 0.49999999501));
-    expect(worst < 1.0e-6, tprint("-6.0206 dB is off by % over a split run", worst));
-    expect(left[299] != 0, "the end of a long run wasn't processed");
+    for input worst = worse(worst, worse(abs(left[it_index] - it * 0.49999999501), abs(right[it_index] - it * 0.49999999501)));
+    expect(below(worst, 1.0e-6), tprint("-6.0206 dB is off by % over a split run", worst));
+    expect(above(abs(left[299]), 0), "the end of a long run wasn't processed");
     // In place, as hosts may: the input buffer is the output.
     a := ramp(100);
     b := ramp(100, 2);
     want_a, want_b := a[99] * 0.49999999501, b[99] * 0.49999999501;
     process(plugin, .[a, b], .[a, b]);
-    expect(abs(a[99] - want_a) < 1.0e-6 && abs(b[99] - want_b) < 1.0e-6, tprint("in place: % and % for % and %", a[99], b[99], want_a, want_b));
+    expect(below(abs(a[99] - want_a), 1.0e-6) && below(abs(b[99] - want_b), 1.0e-6), tprint("in place: % and % for % and %", a[99], b[99], want_a, want_b));
 }
 
 lv2_control_changes_apply_from_the_next_run :: () {
@@ -147,7 +147,7 @@ lv2_control_changes_apply_from_the_next_run :: () {
     set_control(plugin, "gain_db", -60);
     process(plugin, .[input, input], .[out, out]);
     // LV2 control ports have no sample offsets: the whole run is at the new value, from its first sample.
-    expect(abs(out[0] - input[0] * 0.001) < 1.0e-9 && abs(out[63] - input[63] * 0.001) < 1.0e-9, tprint("at -60 dB: % and %", out[0], out[63]));
+    expect(below(abs(out[0] - input[0] * 0.001), 1.0e-9) && below(abs(out[63] - input[63] * 0.001), 1.0e-9), tprint("at -60 dB: % and %", out[0], out[63]));
 }
 
 lv2_state_is_the_core_bytes :: () {
@@ -164,7 +164,8 @@ lv2_state_is_the_core_bytes :: () {
     expect_equal(key, tprint("%#state", GAIN_URI));
     expect_equal(type, Lv2.ATOM__Chunk);
     // "JAPS", format 1, state_version 1, one value: id 0x046C1BF5 and the port's float as a double.
-    v: float64 = cast(float32) -6.0206;
+    // Written out, as a float32 constant converted to float64 may keep its literal's own value on the official compiler.
+    v: float64 = -6.020599842071533203125;
     want: [28] u8 = .[#char "J", #char "A", #char "P", #char "S", 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0xF5, 0x1B, 0x6C, 0x04, 0, 0, 0, 0, 0, 0, 0, 0];
     memcpy(want.data + 20, *v, 8);
     expect_equal(bytes.count, 28);
@@ -175,10 +176,10 @@ lv2_state_is_the_core_bytes :: () {
     defer close(*other);
     expect_equal(restore_lv2_state(other, bytes, key, type), Lv2.State_Status.SUCCESS);
     process(other, .[input, input], .[out, out]);
-    expect(abs(out[63] - input[63] * 0.49999999501) < 1.0e-6, tprint("restored: % for %", out[63], input[63]));
+    expect(below(abs(out[63] - input[63] * 0.49999999501), 1.0e-6), tprint("restored: % for %", out[63], input[63]));
     set_control(other, "gain_db", 6);
     process(other, .[input, input], .[out, out]);
-    expect(abs(out[63] - input[63] * pow(10.0, 6.0 / 20)) < 1.0e-5, "the port didn't win after it moved");
+    expect(below(abs(out[63] - input[63] * pow(10.0, 6.0 / 20)), 1.0e-5), "the port didn't win after it moved");
 
     // Refused: another type, another key, and bytes that aren't a state. Nothing changes.
     expect_equal(restore_lv2_state(other, bytes, key, Lv2.ATOM__String), Lv2.State_Status.ERR_BAD_TYPE);
@@ -187,7 +188,7 @@ lv2_state_is_the_core_bytes :: () {
     bad[0] = #char "X";
     expect(restore_lv2_state(other, bad, key, type) != .SUCCESS, "a bad state was taken");
     process(other, .[input, input], .[out, out]);
-    expect(abs(out[63] - input[63] * pow(10.0, 6.0 / 20)) < 1.0e-5, "a refused state changed the value");
+    expect(below(abs(out[63] - input[63] * pow(10.0, 6.0 / 20)), 1.0e-5), "a refused state changed the value");
 }
 
 lv2_gain_works_without_features :: () {
@@ -202,7 +203,7 @@ lv2_gain_works_without_features :: () {
     input := ramp(5000);
     out := NewArray(5000, float,, temp);
     process(plugin, .[input, input], .[out, out]);    // longer than the default block of 4096: split
-    expect(abs(out[4999] - input[4999] * 0.49999999501) < 1.0e-6);
+    expect(below(abs(out[4999] - input[4999] * 0.49999999501), 1.0e-6));
     _, _, _, status := save_lv2_state(plugin);
     expect_equal(status, Lv2.State_Status.ERR_NO_FEATURE);
 }
@@ -260,7 +261,7 @@ lv2_delay_reports_latency :: () {
         process(plugin, .[input, input], .[out, out]);
         expect_equal(cast(int) control(plugin, "latency"), want);
         peak := -1;
-        for out if it == 1 peak = it_index;
+        for out if equals(it, 1) peak = it_index;
         expect_equal(peak, 10 + want);
     }
 }
@@ -289,10 +290,10 @@ lv2_runtime_params_are_ports :: () {
     input := ramp(32);
     out := NewArray(32, float,, temp);
     process(plugin, .[input], .[out]);
-    expect(abs(out[31] - input[31] * 0.5) < 1.0e-7, tprint("at the default level 0.5: % for %", out[31], input[31]));
+    expect(below(abs(out[31] - input[31] * 0.5), 1.0e-7), tprint("at the default level 0.5: % for %", out[31], input[31]));
     set_control(plugin, "param_10", 2);
     process(plugin, .[input], .[out]);
-    expect(abs(out[31] - input[31] * 2) < 1.0e-7, tprint("at level 2: % for %", out[31], input[31]));
+    expect(below(abs(out[31] - input[31] * 2), 1.0e-7), tprint("at level 2: % for %", out[31], input[31]));
 }
 
 // The editor, as this platform's UI (X11 on Linux under Xvfb, Win32, Cocoa), in a window of the test host's. A drag
@@ -360,13 +361,17 @@ lv2_editor_writes_the_port :: () {
     poll(); poll();
     expect(host.writes.count >= 1, "the UI wrote nothing");
     if host.writes.count {
-        expect(abs(host.writes[host.writes.count - 1] - 21) < 1.0e-5, tprint("the last write was %, want 21", host.writes[host.writes.count - 1]));
+        expect(below(abs(host.writes[host.writes.count - 1] - 21), 1.0e-5), tprint("the last write was %, want 21", host.writes[host.writes.count - 1]));
         for host.ports expect_equal(it, 4);
     }
     expect(host.touches.count == 2 && host.touches[0] == "4 grab" && host.touches[1] == "4 release", tprint("touches: %", host.touches));
     // The host tells the UI of a new value; a drag then starts from there: up 50 pixels from -60 is -39 dB.
     v: float32 = -60;
     u.port_event(ui, 4, 4, 0, *v);
+    // A NaN after it is no change. Taken for the default, 0 dB, the drag would end at 21.
+    zero: float32 = 0;
+    nan := zero / zero;
+    u.port_event(ui, 4, 4, 0, *nan);
     poll();
     host.writes.count = 0;
     // Windows' editor tells a double click (back to the default) by GetMessageTime, not the times given here: the time
@@ -379,7 +384,7 @@ lv2_editor_writes_the_port :: () {
     ui_mouse(*window, .MOVE, 60, 34, 5050);
     ui_mouse(*window, .RELEASE, 60, 34, 5100);
     poll(); poll();
-    if host.writes.count expect(abs(host.writes[host.writes.count - 1] + 39) < 1.0e-5, tprint("after port_event, the drag ended at %, want -39", host.writes[host.writes.count - 1]));
+    if host.writes.count expect(below(abs(host.writes[host.writes.count - 1] + 39), 1.0e-5), tprint("after port_event, the drag ended at %, want -39", host.writes[host.writes.count - 1]));
     else expect(false, "the second drag wrote nothing");
     u.cleanup(ui);
 }

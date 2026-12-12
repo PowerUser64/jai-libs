@@ -106,7 +106,7 @@ Libraries written in Jai, in [libs/](libs/):
 
 | Library | Status | Notes | What it is |
 |---|:---:|---|---|
-| [audio-plugin](libs/audio-plugin/) | 🟡 | Plugins pass the formats' validators, and are untested in real DAWs. Audio Units lack transport, sidechain and resizing. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
+| [audio-plugin](libs/audio-plugin/) | 🟡 | Plugins pass the formats' validators and load in one real DAW (Bitwig on Linux). Other DAWs are untested. Editors don't follow the screen's scale everywhere yet. Audio Units lack transport, sidechain and resizing. | Audio plugins from one Jai struct: CLAP, VST3, LV2 and Audio Unit v2, with editors and standalone apps |
 | [dsp](libs/dsp/) | 🟢 | - | Signal processing: FFT, filters, convolution, STFT and mel features, oscillators, delay lines |
 | [font](libs/font/) | 🟢 | - | TrueType parsing, rasterizing and layout; bundles Noto Sans |
 | [midi](libs/midi/) | 🟢 | - | MIDI 1.0 messages, Standard MIDI Files, MIDI 2.0 UMP and MPE |
@@ -136,13 +136,13 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 
 | Library | Result | Notes |
 |---|:---:|---|
-| [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with unmerged changes. Other plugins, editor windows and real DAWs are untested. |
+| [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2. Other plugins, editor windows and real DAWs are untested. |
 | [audio-unit](bindings/audio-unit/) | ⚠️ | Its declarations compile. Untested on macOS, where Audio Units run. |
 | [blake3](bindings/blake3/) | ✅ | Hashes match the published test vectors. Packages up to 1.8.9-2 don't link. |
 | [box2d](bindings/box2d/) | ✅ | Positions and speeds are those that the laws of motion give. Packages up to 3.2.0-1 don't link. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The package is too old. |
-| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results, with another way of setting the CPU's mode for tiny numbers. The way in this repository is untested. |
+| [dsp](libs/dsp/) | ✅ | All examples and tests give the right results. |
 | [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases pass. The package is too old. |
 | [faust](bindings/faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
 | [ffmpeg](bindings/ffmpeg/) | ⚠️ | Works with an unpublished package. |
