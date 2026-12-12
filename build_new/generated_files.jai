@@ -74,7 +74,7 @@ for_this_generator :: (names: [] string, library: string, needed: [] string) -> 
 // What files were compared with, for the results, when they turned out to be the same. A check fails when git doesn't have a file that the generator gets, as it would be missing everywhere else.
 what_was_compared :: (why_not: string, untracked: [] string, changed: [] string, only_check: bool) -> text: string, problem: string {
     if why_not.count return tprint("the same as what's in this folder. Whether git has that isn't known: %", why_not), "";
-    if untracked.count && only_check return "", tprint("git doesn't have %, so it can't come out the same from what's in git. Add it, or delete it", joined(untracked, ", "));
+    if untracked.count && only_check return "", tprint("git doesn't have %, so it can't come out the same from what's in git. Add it to git if it belongs there", joined(untracked, ", "));
     if untracked.count || changed.count {
         all: [..] string;
         array_add(*all, ..changed);
