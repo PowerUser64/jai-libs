@@ -8,23 +8,33 @@
 # The example-deps job builds example folders from clean fetches: see tests/example_deps/check.jai.
 # Those two alone follow _platforms.yml, so a branch can prove them without the long job, by dispatching with
 # `-f platforms=no-macos`, or `-f submodule_only=true` for all five.
+#
+# A trunk push runs everything on Linux and Windows. Once a day the long job runs on the two Macs, if something in `paths` below has changed on trunk since
+# they ran last: see _platforms.yml. A release starts this with `-f platforms=no-macos -f long=true`, as its own push of the checksums starts nothing.
 name: consumer
 on:
   push:
     branches: [trunk]
     paths: ["tests/submodule/**", "tests/example_deps/**", "*/*/examples/*/jai-libs.toml", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/actions/**", "!**.md"]
+  schedule:
+    - cron: "47 11 * * *"   # UTC
   workflow_dispatch:
     inputs:
       platforms: {description: "all, no-macos or linux. Anything but all runs only the submodule and example-deps jobs", default: all}
       submodule_only: {description: "Skip the long consumer job", type: boolean, default: false}
+      long: {description: "Run the long consumer job too, on the platforms chosen, when they aren't all", type: boolean, default: false}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # The daily run isn't cancelled by a push: its Mac jobs take hours.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 jobs:
   plan:
+    permissions: {contents: read, actions: read}   # to look at the daily runs before
     uses: ./.github/workflows/_platforms.yml
+    with: {daily: consumer.yml}
   submodule:
     needs: plan
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +55,7 @@ jobs:
         run: jaic tests/submodule/check.jai -exe .build/submodule_check.exe && ./.build/submodule_check.exe "${{ runner.temp }}/submodule"
   example-deps:
     needs: plan
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -60,17 +71,14 @@ jobs:
       - name: Example folders get their libraries from their own files, from nothing
         run: jaic tests/example_deps/check.jai -exe .build/example_deps_check.exe && ./.build/example_deps_check.exe "${{ runner.temp }}/example-deps"
   consumer:
-    if: (github.event_name == 'push' && github.ref_name == 'trunk') || (github.event_name == 'workflow_dispatch' && inputs.platforms == 'all' && !inputs.submodule_only)
+    needs: plan
+    if: needs.plan.outputs.any == 'true' && (github.event_name != 'workflow_dispatch' || (!inputs.submodule_only && (inputs.platforms == 'all' || inputs.long)))
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04,     plat: linux-x64,   shell: bash}
-          - {os: ubuntu-24.04-arm, plat: linux-arm64, shell: bash}
-          - {os: macos-15,         plat: macos-arm64, shell: bash}
-          - {os: macos-15-intel,   plat: macos-x64,   shell: bash}
-          - {os: windows-2025,     plat: windows-x64, shell: pwsh}
-    runs-on: ${{ matrix.os }}
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # On newer Linux runners than the others: see the top.
+    runs-on: ${{ matrix.plat == 'linux-x64' && 'ubuntu-24.04' || matrix.plat == 'linux-arm64' && 'ubuntu-24.04-arm' || matrix.os }}
     timeout-minutes: 90
     defaults:
       run:

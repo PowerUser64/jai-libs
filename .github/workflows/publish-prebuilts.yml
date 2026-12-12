@@ -349,5 +349,5 @@ jobs:
             sleep 15
           done
           # Pushes made with this workflow's token start nothing by themselves.
-          if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}"; fi
+          if [ "$HAS_ARCHIVE" = true ]; then gh workflow run consumer.yml --ref "${{ github.ref_name }}" -f platforms=no-macos -f long=true; fi
           gh workflow run index.yml --ref "${{ github.ref_name }}" -f check=none -f publish="${{ github.ref_name == 'trunk' }}"
