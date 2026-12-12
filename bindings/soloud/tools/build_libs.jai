@@ -23,14 +23,19 @@
 //     the listener, so a source that came nearer sounded lower. Both speeds are negated. What it did at the speed of sound
 //     and above is written anew too: with the source and the listener both that fast, in the same direction, it gave 0 / 0,
 //     and the mixer crashed. Negating alone would only have moved that to the opposite direction. Such a voice is now silent.
-//   Voices at no speed, or too fast. `mixBus_internal` plays nothing of a voice whose step through its samples is 0, or too
-//     large for an int. But it mixed what the buffer still held, so the voice before it was heard twice, and uninitialized
-//     memory if there was none. It's cleared now. The limit on the step was twice what an int holds, and let NaN through,
-//     and either could leave the mixer in an endless loop.
 //   Distance delay. `play3dClocked` measured it from the origin. It's from the listener now, as in `play3d`.
+//   Voices at no speed, or too fast. `mixBus_internal` plays nothing of a voice whose step through its samples is 0, but it
+//     mixed what the buffer still held, so the voice before it was heard twice, and uninitialized memory if there was none.
+//     It's cleared now. A step of more than a block, 512 samples, never got on, so the mixer went on forever. Upstream's
+//     limit is 4096, and lets NaN through. Such a voice is silent now.
+//   Looping. The loop for inaudible voices that keep their place went on forever if there was nothing to play after the loop
+//     point. It stops now, as the one for audible voices does.
+//   Many voices. With more voices that must tick than can be active, and buses are such voices, `calcActiveVoices_internal`
+//     gave them no buffers, and the mixer crashed. `mapResampleBuffers_internal` had room for 256 active voices, where
+//     setMaxActiveVoiceCount takes up to 1023.
 //   NaN and infinity. Whatever they come from, they played at full level. In `panAndExpand`, a voice whose volume is one is
-//     silent, and the others go on. In `mix_internal`, just before the clipper, a sample that is one becomes 0, which covers
-//     sources and filters, and so do the global volume and the post-clip scaler.
+//     silent, and the others go on. A sample that is one becomes 0 before each filter, as a filter that keeps it would be
+//     silent for good, after each filter, and before the clipper. So do the global volume and the post-clip scaler.
 //
 // To cross-build for Linux, put a `cc` and `ar` for the target first on PATH, name the target and its other tools:
 //   jaic tools/build_libs.jai -interp -- force target=linux-arm64 ld=ld.lld objcopy=llvm-objcopy nm=llvm-nm
@@ -279,6 +284,12 @@ fixed_core :: (source: string) -> string {
 		return (aValue >= -FLT_MAX && aValue <= FLT_MAX) ? aValue : 0.0f;
 	}
 
+	static void make_finite(float *aBuffer, unsigned int aCount)
+	{
+		for (unsigned int i = 0; i < aCount; i++)
+			aBuffer[i] = finite_or_zero(aBuffer[i]);
+	}
+
 	void panAndExpand(AudioSourceInstance *aVoice,
 END;
     VOICE :: #string END
@@ -296,12 +307,12 @@ END;
 					step = 0;
 END;
     STEP_FIXED :: #string END
-				if (!(step >= 0 && step < (1 << (31 - FIXPOINT_FRAC_BITS)))) // jai-libs: 31, as it becomes an int, and NaN is caught too
+				if (!(step >= 0 && step <= SAMPLE_GRANULARITY)) // jai-libs: with more than a block to a step, this never ends. Catches NaN too
 					step = 0;
 END;
     TICK_STEP :: "				int step_fixed = (int)floor(step * FIXPOINT_FRAC_MUL);\n";
     TICK_STEP_FIXED :: #string END
-				if (!(step >= 0 && step < (1 << (31 - FIXPOINT_FRAC_BITS)))) // jai-libs: as above
+				if (!(step >= 0 && step <= SAMPLE_GRANULARITY)) // jai-libs: as above
 					step = 0;
 				int step_fixed = (int)floor(step * FIXPOINT_FRAC_MUL);
 END;
@@ -317,11 +328,55 @@ END;
 
 				// Handle panning and channel expansion (and/or shrinking)
 END;
+    TICK_LOOP :: "										readcount += voice->getAudio(voice->mResampleData[0] + readcount, SAMPLE_GRANULARITY - readcount, SAMPLE_GRANULARITY);\n";
+    TICK_LOOP_FIXED :: #string END
+										int inc = voice->getAudio(voice->mResampleData[0] + readcount, SAMPLE_GRANULARITY - readcount, SAMPLE_GRANULARITY);
+										readcount += inc;
+										if (inc == 0) break; // jai-libs: as for audible voices
+END;
+    MUST_TICK :: #string END
+			// error from here. And asserting could be bad, too.
+			return;
+END;
+    MUST_TICK_FIXED :: #string END
+			// error from here. And asserting could be bad, too.
+			mapResampleBuffers_internal(); // jai-libs: without buffers, the mixer crashes
+			return;
+END;
+    LIVE :: "		char live[256];\n";
+    LIVE_FIXED :: "		char live[VOICE_COUNT]; // jai-libs: was 256, and setMaxActiveVoiceCount takes more\n";
+
+    // A filter that keeps NaN in its state would be silent for good, so none gets into one.
+    INTO_FILTERS :: "						// Run the per-stream filters to get our source data\n";
+    INTO_FILTERS_FIXED :: #string END
+						make_finite(voice->mResampleData[0], SAMPLE_GRANULARITY * voice->mChannels); // jai-libs
+
+						// Run the per-stream filters to get our source data
+END;
+    FROM_FILTER :: #string END
+									voice->mChannels,
+									voice->mSamplerate,
+									mStreamTime);
+END;
+    FROM_FILTER_FIXED :: #string END
+									voice->mChannels,
+									voice->mSamplerate,
+									mStreamTime);
+								make_finite(voice->mResampleData[0], SAMPLE_GRANULARITY * voice->mChannels); // jai-libs
+END;
+    INTO_GLOBAL_FILTERS :: "		mixBus_internal(mOutputScratch.mData, aSamples, aStride, mScratch.mData, 0, (float)mSamplerate, mChannels, mResampler);\n";
+    INTO_GLOBAL_FILTERS_FIXED :: #string END
+		mixBus_internal(mOutputScratch.mData, aSamples, aStride, mScratch.mData, 0, (float)mSamplerate, mChannels, mResampler);
+		make_finite(mOutputScratch.mData, aStride * mChannels); // jai-libs
+END;
+    FROM_GLOBAL_FILTER :: "				mFilterInstance[i]->filter(mOutputScratch.mData, aSamples, aStride, mChannels, (float)mSamplerate, mStreamTime);\n";
+    FROM_GLOBAL_FILTER_FIXED :: #string END
+				mFilterInstance[i]->filter(mOutputScratch.mData, aSamples, aStride, mChannels, (float)mSamplerate, mStreamTime);
+				make_finite(mOutputScratch.mData, aStride * mChannels); // jai-libs
+END;
     OUTPUT :: "		clip_internal(mOutputScratch, mScratch, aStride, globalVolume[0], globalVolume[1]);\n";
     OUTPUT_FIXED :: #string END
-		// jai-libs: the clipper makes full level of NaN and infinity, so none may get there.
-		for (i = 0; i < (signed)(mChannels * aStride); i++)
-			mOutputScratch.mData[i] = finite_or_zero(mOutputScratch.mData[i]);
+		// jai-libs: the clipper makes full level of NaN and infinity, so none may get there. The samples are finite already.
 		mPostClipScaler = finite_or_zero(mPostClipScaler);
 		clip_internal(mOutputScratch, mScratch, aStride, finite_or_zero(globalVolume[0]), finite_or_zero(globalVolume[1]));
 END;
@@ -331,6 +386,13 @@ END;
         .{ STEP, STEP_FIXED },
         .{ TICK_STEP, TICK_STEP_FIXED },
         .{ REST, REST_FIXED },
+        .{ TICK_LOOP, TICK_LOOP_FIXED },
+        .{ MUST_TICK, MUST_TICK_FIXED },
+        .{ LIVE, LIVE_FIXED },
+        .{ INTO_FILTERS, INTO_FILTERS_FIXED },
+        .{ FROM_FILTER, FROM_FILTER_FIXED },
+        .{ INTO_GLOBAL_FILTERS, INTO_GLOBAL_FILTERS_FIXED },
+        .{ FROM_GLOBAL_FILTER, FROM_GLOBAL_FILTER_FIXED },
         .{ OUTPUT, OUTPUT_FIXED },
     ];
     return changed_copy(source, "soloud", changes);

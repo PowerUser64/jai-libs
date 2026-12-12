@@ -150,8 +150,11 @@ SoLoud at this commit has mistakes in its 3D audio, and plays NaN at full level.
 | **Doppler at the speed of sound and above** | A listener and a source both that fast, one behind the other, crashed the mixer or left it in an endless loop | Silent when the source comes nearer that fast, or the listener goes away that fast, as such a sound can't arrive as it was made |
 | **`LINEAR` with equal limits, or a minimum of 0 and a source at the listener's own place** | The gain was 0 / 0, which came out at full level | 1 |
 | **`set_3d_distance_delay` with `play_3d_clocked`** | The delay was measured from the origin | From the listener, as with `play_3d` |
-| **A voice too fast to play**, by its play speed or Doppler, or at no speed | The voice before it was heard once more in its place, or uninitialized memory. From 2048 times the output's sample rate, or with a speed of NaN, the mixer could go on forever | Silent |
-| **NaN and infinity**, from a volume, a position, a source's samples or a filter | Came out at full level | A voice with such a volume is silent, and the others go on. Any other such sample is 0 |
+| **A voice too fast to play**, at more than 512 times the output's sample rate by its play speed or Doppler, or at no speed | The mixer could go on forever. Otherwise the voice before it was heard once more in its place, or uninitialized memory | Silent |
+| **An inaudible, looping voice that keeps its place**, with nothing to play after its loop point | The mixer went on forever | It stays silent |
+| **More voices that must tick than can be active**, such as 17 buses | Crashed | As many as can be active are mixed |
+| **More than 256 active voices** | Wrote outside an array | Works, up to 1023 |
+| **NaN and infinity**, from a volume, a position, a source's samples or a filter | Came out at full level, and could silence a filter for good | A voice with such a volume is silent, and the others go on. Any other such sample is 0, also before it gets into a filter |
 
 **Changed after e82fd32-1:** your program will sound different if it uses `play_3d` with a distance model or with velocities. Distant sounds are louder: by 6 dB where the model's gain is a half, and by 20 dB where it's a tenth. What comes nearer now rises in pitch, and what goes away falls. If you turned a sound up, set a smaller rolloff or negated velocities to make up for the mistakes, take that out. Sources that come nearer faster than `set_3d_sound_speed`, 343 units a second, are now silent, where before it was those that went away: set the speed to suit your units.
 
@@ -165,6 +168,9 @@ To get the old sound back:
 
 - A listener's velocity shifts the pitch of listener-relative sources too, though they move with it. Set their Doppler factor to 0.
 - With a minimum distance of 0, `INVERSE` and `EXPONENTIAL` are silent everywhere but at the listener's own place, as their formulas say. A maximum below the minimum, or a rolloff below zero, can make a source louder than it is.
+- A loop point above 0 doesn't loop cleanly. Seeking to it overwrites part of what was just mixed, and at a play speed other than 1 it goes to the wrong place. For a clean loop of a part, make a source of that part and loop all of it.
+- An engine mixes 16 voices at once, and a playing bus is one of them. With 16 buses, nothing on them is heard: give `set_max_active_voice_count` enough for the buses and what plays on them.
+- A filter that makes NaN by itself, as with a parameter of NaN, is silent until you set it anew.
 - Panning is gentle: a source straight to the right is still heard a little on the left, one behind you is quieter than one in front, and one at your own place is as loud as half of one on each side.
 
 ### What's left out

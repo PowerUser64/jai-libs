@@ -1069,8 +1069,8 @@ queue_plays_in_order_without_a_gap :: (t: *Test) {
     expect(near(frequency_of(view(out, middle + 2048, 8000), 2, 0), 1500, 15));
 } @test
 
-// How loud the left side is with a source straight ahead.
-level_at :: (model: Attenuation_Model, distance: float64, min_distance: float64, max_distance: float64, rolloff: float64) -> level: float64, overall: float64 {
+// How loud each side is with a source straight ahead.
+level_at :: (model: Attenuation_Model, distance: float64, min_distance: float64, max_distance: float64, rolloff: float64) -> left: float64, right: float64, overall: float64 {
     engine := exact_engine();
     defer close(*engine);
     samples := sine(1000, 0.5, 0.3);
@@ -1083,7 +1083,7 @@ level_at :: (model: Attenuation_Model, distance: float64, min_distance: float64,
     voice := play_3d(engine, wav, .{ 0, 0, cast(float32) -distance });
     out := render(engine, 0.2);
     defer array_free(out);
-    return rms(out, 2, 0), cast(float64) overall_volume(voice);
+    return rms(out, 2, 0), rms(out, 2, 1), cast(float64) overall_volume(voice);
 }
 
 each_distance_model_has_the_gain_of_its_formula :: (t: *Test) {
@@ -1116,8 +1116,9 @@ each_distance_model_has_the_gain_of_its_formula :: (t: *Test) {
     for cases {
         full := level_at(.NONE, it.distance, 1, 100, 1);
         expect(full > 0.05);
-        level, overall := level_at(it.model, it.distance, it.min_distance, it.max_distance, it.rolloff);
-        expect(near(level / full, it.gain, 0.001));
+        left, right, overall := level_at(it.model, it.distance, it.min_distance, it.max_distance, it.rolloff);
+        expect(near(left / full, it.gain, 0.001));
+        expect(near(right / full, it.gain, 0.001));
         expect(near(overall, it.gain, 0.001));  // and what overall_volume says is what's heard
     }
 } @test
@@ -1235,6 +1236,14 @@ doppler_is_silent_at_the_speed_of_sound_and_above :: (t: *Test) {
     expect(silent);
     if !silent return;  // upstream's code: it crashes below, where it divides 0 by 0
 
+    // The factor counts: at half of it, 400 is 200, and at twice, 200 is 400. f' = f (c + listener) / (c + source).
+    Scaled :: struct { source, listener, factor: float32; ratio: float64; }
+    scaled := Scaled.[ .{ -400, 0, 0.5, 343.0 / 143 }, .{ 0, -400, 0.5, 143.0 / 343 }, .{ -200, 0, 2, 0 }, .{ 0, -200, 2, 0 } ];
+    for scaled {
+        _, speed := doppler_of(it.source, it.listener, it.factor);
+        expect(near(speed, it.ratio, 0.0001));
+    }
+
     both := Case.[ .{ -343, -343 }, .{ -400, -400 } ];
     for both {
         hertz, speed := doppler_of(it.source, it.listener);
@@ -1253,20 +1262,31 @@ a_voice_silenced_by_doppler_adds_nothing_to_the_others :: (t: *Test) {
         defer close(*engine);
         samples := sine(1000, 0.5, 0.5);
         defer array_free(samples);
-        wav := wav_from_samples(samples);
-        defer close(*wav);
-        play(engine, wav);
+        // Both have two channels, so that each channel that isn't cleared is heard again.
+        both := NewArray(samples.count * 2, float32);
+        defer array_free(both);
+        for samples { both[it_index] = it; both[samples.count + it_index] = it; }
+        stereo, stereo_error := wav_from_samples(both, RATE, 2);
+        defer close(*stereo);
+        expect(stereo_error.kind == .NONE);
+        play(engine, stereo);
+        alone := render(engine, 0.1);
+        defer array_free(alone);
         set_3d_listener(engine, .{ 0, 0, 0 }, .{ 0, 0, -1 }, .{ 0, 1, 0 });
-        play_3d(engine, wav, .{ 0, 0, -5 }, velocity = .{ 0, 0, 400 });
-        out := render(engine, 0.2);
+        play_3d(engine, stereo, .{ 0, 0, -5 }, velocity = .{ 0, 0, 400 });
+        out := render(engine, 0.1);
         defer array_free(out);
-        expect(near(rms(out, channels, 0), 0.5 / sqrt(2.0) * CENTER, 0.002));
+        for 0..channels - 1 {
+            expect(rms(alone, channels, it) > 0.2);
+            expect(near(rms(out, channels, it), rms(alone, channels, it), 0.002));
+        }
     }
 } @test
 
-// 2048 is where the step through the samples no longer fits. NaN isn't refused, as it's neither zero nor below.
+// SoLoud reads a voice in blocks of 512 samples, and can't take a step longer than that. NaN isn't refused, as it's neither
+// zero nor below.
 a_play_speed_too_high_or_not_a_number_is_silent :: (t: *Test) {
-    for speed: float32.[2048, 3000, 4096, 5000, not_a_number(), infinity()] for tick: bool.[false, true] {
+    for speed: float32.[512.01, 513, 600, 1024, 2047, 2048, 3000, 4096, 5000, not_a_number(), infinity()] for tick: bool.[false, true] {
         engine := exact_engine();
         defer close(*engine);
         samples := sine(1000, 0.5, 0.5);
@@ -1284,6 +1304,122 @@ a_play_speed_too_high_or_not_a_number_is_silent :: (t: *Test) {
         expect(near(rms(out, 2, 0), 0.5 / sqrt(2.0) * CENTER, 0.002));
     }
 } @test @timeout(20) // upstream's mixer never returns
+
+the_fastest_play_speed_still_plays :: (t: *Test) {
+    for speed: float32.[500, 511.9, 512] {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := NewArray(RATE, float32);
+        defer array_free(samples);
+        for *samples it.* = 0.5;  // the same at any speed
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        set_looping(wav);
+        fast := play(engine, wav);
+        expect(set_relative_play_speed(fast, speed).kind == .NONE);
+        out := render(engine, 0.2);
+        defer array_free(out);
+        expect(near(rms(out, 2, 0, BLOCK), 0.5 * CENTER, 0.002));
+    }
+} @test @timeout(20) // it's at the edge of what never returns
+
+// Just below the speed of sound: c / (c - 342.8) is 1715.
+doppler_just_below_the_speed_of_sound_is_silent :: (t: *Test) {
+    hertz, speed := doppler_of(-342.8, 0);
+    expect(hertz == 0);
+} @test @timeout(20) // upstream's mixer never returns
+
+an_inaudible_loop_with_nothing_after_its_loop_point_ends :: (t: *Test) {
+    Case :: struct { point: float64; speed: float32; }
+    // The sound is 0.1 s long. At speed 2.5, SoLoud seeks 2.5 times as far as the loop point says, so 0.06 is past the end too.
+    for Case.[ .{ 0.1, 1 }, .{ 0.2, 1 }, .{ 0.06, 2.5 } ] {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := sine(1000, 0.5, 0.1);
+        defer array_free(samples);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        beside := sine(1000, 0.5, 0.5);
+        defer array_free(beside);
+        other := wav_from_samples(beside);
+        defer close(*other);
+        play(engine, other);
+        looping := play_3d(engine, wav, .{ 0, 0, -5 }, volume = 0);
+        set_looping(looping);
+        set_loop_point(looping, it.point);
+        set_inaudible_behavior(looping, must_tick = true, kill = false);
+        expect(set_relative_play_speed(looping, it.speed).kind == .NONE);
+        out := render(engine, 0.4);
+        defer array_free(out);
+        expect(near(rms(out, 2, 0), 0.5 / sqrt(2.0) * CENTER, 0.002));
+    }
+} @test @timeout(20) // upstream's mixer never returns
+
+// ---- Many voices ------------------------------------------------------------------------------------------------------
+
+more_voices_that_must_tick_than_can_be_active :: (t: *Test) {
+    engine := exact_engine();
+    defer close(*engine);
+    samples := sine(1000, 0.5, 1);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer close(*wav);
+    expect(max_active_voice_count(engine) == 16);
+    for 1..20 set_inaudible_behavior(play(engine, wav, volume = 0.05), must_tick = true, kill = false);
+    out := render(engine, 0.2);
+    defer array_free(out);
+    one := 0.05 * 0.5 / sqrt(2.0) * CENTER;
+    expect(near(rms(out, 2, 0), 16 * one, 0.002));  // as many as can be active, and they're in step
+
+    expect(set_max_active_voice_count(engine, 20).kind == .NONE);
+    all := render(engine, 0.2);
+    defer array_free(all);
+    expect(active_voice_count(engine) == 20);
+} @test
+
+more_than_16_buses :: (t: *Test) {
+    // What `count` buses play, each with one voice on it.
+    level_of :: (count: int, max_active: int) -> float64 {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := sine(1000, 0.5, 0.5);
+        defer array_free(samples);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        if max_active expect(set_max_active_voice_count(engine, max_active).kind == .NONE);
+        buses: [..] Soloud_Bus;
+        defer { for * buses close(it); array_free(buses); }
+        for 1..count {
+            bus := make_soloud_bus();
+            array_add(*buses, bus);
+            play(engine, bus);
+            play(bus, wav, volume = 0.05);
+        }
+        out := render(engine, 0.2);
+        defer array_free(out);
+        expect(all_finite_and_at_most(out, 1));
+        return rms(out, 2, 0, BLOCK);
+    }
+    one := level_of(1, 0);
+    expect(one > 0.005);
+    level_of(17, 0);  // the buses take all 16 places, so nothing on them is mixed, but it mustn't crash
+    expect(near(level_of(17, 34) / one, 17, 0.1));
+} @test
+
+more_than_256_active_voices :: (t: *Test) {
+    engine := exact_engine();
+    defer close(*engine);
+    samples := sine(1000, 0.5, 0.5);
+    defer array_free(samples);
+    wav := wav_from_samples(samples);
+    defer close(*wav);
+    expect(set_max_active_voice_count(engine, 1000).kind == .NONE);
+    for 1..1000 play(engine, wav, volume = 0.001);
+    out := render(engine, 0.2);
+    defer array_free(out);
+    expect(active_voice_count(engine) == 1000);
+    expect(near(rms(out, 2, 0), 0.5 / sqrt(2.0) * CENTER, 0.002));
+} @test
 
 // What the README says to do for the direction before it was fixed.
 a_doppler_factor_of_minus_one_turns_it_around :: (t: *Test) {
@@ -1311,8 +1447,9 @@ distance_delay_is_the_way_from_the_listener :: (t: *Test) {
         set_3d_distance_delay(wav);
         set_3d_listener_relative(wav, relative);
         expect(set_3d_sound_speed(engine, 343).kind == .NONE);
-        set_3d_listener(engine, .{ 1000, 0, 0 }, .{ 0, 0, -1 }, .{ 0, 1, 0 });
-        place := Vector3.{ ifx relative then 34.3 else 1034.3, 0, 0 };
+        set_3d_listener(engine, .{ 100, 200, 300 }, .{ 0, 0, -1 }, .{ 0, 1, 0 });
+        place := Vector3.{ 9.8, 14.7, 29.4 };  // 4.9 times (2, 3, 6), which is 7 long
+        if !relative place = .{ 109.8, 214.7, 329.4 };
         if clocked play_3d_clocked(engine, 1, wav, place);
         else play_3d(engine, wav, place);
         out := render(engine, 0.3);
@@ -1377,6 +1514,109 @@ no_sample_that_is_not_finite_reaches_the_output :: (t: *Test) {
         expect(all_finite_and_at_most(out, 0.5));
         for 3002..3099 expect(out[it * 2] == 0 && out[it * 2 + 1] == 0);
         expect(rms(out, 2, 0, 0, 2900) > 0.2 && rms(out, 2, 0, 3200, 8000) > 0.2);  // before and after it, the tone plays
+    }
+} @test
+
+// Loud, but finite: the sum of two isn't.
+voices_whose_sum_is_not_finite_are_silence :: (t: *Test) {
+    engine := exact_engine();
+    defer close(*engine);
+    samples := NewArray(RATE, float32);
+    defer array_free(samples);
+    for *samples it.* = 1;
+    wav := wav_from_samples(samples);
+    defer close(*wav);
+    for 1..2 play(engine, wav, volume = 3.0e38);  // 0.707 of it on each side is 2.1e38, and the largest number is 3.4e38
+    out := render(engine, 0.2);
+    defer array_free(out);
+    view: [] float32;
+    view.data = out.data + BLOCK * 2;  // the first block has the resampler's late start
+    view.count = out.count - BLOCK * 2;
+    expect(all_finite_and_at_most(view, 0));
+} @test
+
+// A filter that keeps what it's given, such as an echo, would be silent for good once it has kept a NaN.
+a_sample_that_is_not_finite_leaves_no_trace_in_a_filter :: (t: *Test) {
+    Where :: enum { VOICE; BUS; ENGINE; }
+    // A tone with `bad` at one place, and another tone beside it, through a filter.
+    filtered :: (filter: Soloud_Filter, place: Where, bad: float32) -> [] float32 {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := sine(1000, 0.2, 1);
+        defer array_free(samples);
+        good := wav_from_samples(samples);
+        defer close(*good);
+        samples[3000] = bad;
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        bus := make_soloud_bus();
+        defer close(*bus);
+        if place == {
+            case .VOICE;  set_filter(wav, 0, filter);
+            case .BUS;    set_filter(bus, 0, filter);
+            case .ENGINE; set_global_filter(engine, 0, filter);
+        }
+        play(engine, good);
+        if place == .BUS { play(engine, bus); play(bus, wav); }
+        else play(engine, wav);
+        return render(engine, 0.5);
+    }
+    echo := make_echo_filter(0.05, 0.5);
+    biquad := make_biquad_filter(.LOWPASS, 2000, 1);
+    freeverb := make_freeverb_filter();
+    dc := make_dc_removal_filter();
+    flanger := make_flanger_filter();
+    bass := make_bassboost_filter();
+    defer { close(*echo); close(*biquad); close(*freeverb); close(*dc); close(*flanger); close(*bass); }
+    for filter: Soloud_Filter.[echo, biquad, freeverb, dc, flanger, bass] for place: Where.[.VOICE, .BUS, .ENGINE] {
+        // A NaN must do just what a 0 does in its place.
+        zero := filtered(filter, place, 0);
+        defer array_free(zero);
+        expect(rms(zero, 2, 0, RATE / 4) > 0.05);
+        for bad: float32.[not_a_number(), infinity(), -infinity()] {
+            out := filtered(filter, place, bad);
+            defer array_free(out);
+            same := out.count == zero.count;
+            for out if it != zero[it_index] same = false;
+            expect(same);
+        }
+    }
+} @test
+
+// A filter that makes NaN by itself is silent, and only what goes through it.
+a_filter_that_makes_nan_silences_only_its_own :: (t: *Test) {
+    for global: bool.[false, true] {
+        engine := exact_engine();
+        defer close(*engine);
+        samples := sine(1000, 0.5, 0.5);
+        defer array_free(samples);
+        wav := wav_from_samples(samples);
+        defer close(*wav);
+        filter := make_biquad_filter(.LOWPASS, 2000, 1);
+        defer close(*filter);
+        bus := make_soloud_bus();
+        defer close(*bus);
+        play(engine, bus);
+        play(bus, wav);
+        clean := render(engine, 0.1);
+        defer array_free(clean);
+        if global {
+            set_global_filter(engine, 0, filter);
+            set_filter_parameter(engine, 0, Biquad_Param.FREQUENCY, not_a_number());
+        } else {
+            broken := wav_from_samples(samples);
+            defer close(*broken);
+            set_filter(broken, 0, filter);
+            voice := play(bus, broken);
+            set_filter_parameter(voice, 0, Biquad_Param.FREQUENCY, not_a_number());
+            out := render(engine, 0.1);
+            defer array_free(out);
+            expect(near(rms(out, 2, 0), rms(clean, 2, 0), 0.002));
+            continue;
+        }
+        out := render(engine, 0.1);
+        defer array_free(out);
+        expect(all_finite_and_at_most(out, 0));
     }
 } @test
 
