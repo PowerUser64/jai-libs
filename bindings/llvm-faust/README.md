@@ -1,19 +1,16 @@
-# LLVM for Jai
+# llvm-faust
 
-Bindings for the C API of [LLVM](https://llvm.org) 23.1.3, as prebuilt by the Faust project ([`llvm-23.1.3-1`](https://github.com/grame-cncm/faust/releases/tag/llvm-23.1.3-1)). Build IR from Jai, verify and optimize it, write object files for any compiled-in target, or JIT-compile a function and call it. LLVM is linked statically. Targets: X86, AArch64, ARM and WebAssembly.
+Jai bindings for the C API of [LLVM](https://llvm.org) 23.1.3: make code from Jai, optimize it, write object files, or compile a function while your program runs and call it. It's the LLVM that [faust](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/faust) uses, [built by the Faust project](https://github.com/grame-cncm/faust/releases/tag/llvm-23.1.3-1), for X86, AArch64, ARM and WebAssembly. You can use it without Faust.
+
+| Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
+|---|---|
+| **License** | Apache-2.0 with the LLVM exception, with other parts: [details](#license) |
+| **At run time** | On Linux the C library (glibc 2.32 or later), on macOS the system's libc++, on Windows the Visual C++ runtime |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
+
+The compiled library takes 145 MB of disk on macOS, 250 MB on Linux and 525 MB on Windows. [Programs](#size) take 9 to 70 MB.
 
 ## Quick start
-
-The archive is too big to commit (about 145 MB on macOS, 230 MB on Linux, 525 MB on Windows), so there is one extra step, once:
-
-```sh
-cd path/to/jai-libs/bindings/llvm-faust
-jaic tools/fetch.jai -exe tools/fetch.bin && tools/fetch.bin
-```
-
-To build the archive from upstream's release instead, run `jaic tools/build_libs.jai -interp` (see [Maintainers](#maintainers) for what that needs). If you forget, the compiler tells you what to run.
-
-Then:
 
 ```jai
 #import "Basic";
@@ -41,145 +38,135 @@ main :: () {
 
     jit_add_module(*jit, *m);
     native_add := jit_lookup(*jit, "add", Add);
-    print("%\n", native_add(40, 2));    // 42
+    print("%\n", native_add(40, 2));   // 42
 }
 ```
 
-## Getting it into a project
-
-1. Copy this folder, `bindings/llvm-faust/`, with its fetched archive, into `modules/` beside your program. It needs nothing else, and plain `jaic main.jai` finds it.
-2. Or: `jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main`. `-import_dir` names the folder that contains the `llvm-faust/` module: `bindings/` in a clone of this repo.
-3. Or: `jacket dep add <repo> --name llvm-faust --module bindings/llvm-faust`, then `jacket run`. Fetch the archive in the clone, as it isn't committed.
-
-Run the examples and tests from this folder:
+[Install it](#install), save this as `main.jai`, and run:
 
 ```sh
-jaic examples/hello.jai -import_dir .. -exe examples/hello.bin && ./examples/hello.bin
-jaic examples/loop.jai -import_dir .. -exe examples/loop.bin && ./examples/loop.bin
-jaic examples/emit_object.jai -import_dir .. -exe examples/emit_object.bin && ./examples/emit_object.bin
-jacket test
+jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
-## What you need
+## Install
 
-Jacket and a platform linker, the same things a Jai hello world needs: `cc` on Linux, Xcode Command Line Tools on macOS, Visual Studio build tools on Windows. You don't need a C++ compiler, CMake, or a system LLVM.
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
-The programs you build depend at run time only on what the system provides: on Linux, libc and libm, with **glibc 2.32 or newer** because of the embedded libstdc++. With packages up to 23.1.3-4 they need `libgcc_s` too, so they don't link with the official Jai compiler. macOS adds the system `libc++`, and Windows the Visual C++ runtime DLLs (`/MD`).
+| From | Steps |
+|---|---|
+| A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs llvm-faust` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=llvm-faust&expanded=true) | Unpack the one for your platform. Compile with `-import_dir` and the folder that holds `llvm-faust/`, or put `llvm-faust/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name llvm-faust --module bindings/llvm-faust --min-release-age 0`, then `jaic modules/llvm-faust/build.jai -interp -- libs llvm-faust`. Then `jacket run`, or compile with `-import_dir modules/llvm-faust/bindings` |
 
-Archives are for `linux-x64`, `linux-arm64`, `macos-arm64`, `macos-x64` and `windows-x64`. Any other target stops with a compile error. The tests and examples ran on all five, on native runners, on Jacket 0.45.0, in integration run 48505388574. 
-
-**LLVM doesn't run at compile time.** A shared build aborts as it loads (`CommandLine Error: Option 'o' registered more than once!`), so this binding has none and never loads one, even if a `.so` sits beside the archive. Calling it in `#run` stops the build with an error that says so, and the raw `C` API gets the compiler's own error about `,no_dll`. So does `-interp`. Use LLVM from a compiled program.
-
-### Size and link time
-
-Only the parts of LLVM you reach are linked. Measured on linux-x64, including jaic's compile:
-
-| Program | Link and compile | Executable | With `-link_arg -Wl,--gc-sections` |
-|---|---|---|---|
-| `llvm_version()` only | 0.3 s | 9 MB | |
-| IR building, verifying, printing | 0.6 s | 20 MB | |
-| Native object emission | 1.0 s | 50 MB | |
-| JIT (`examples/hello.jai`) | 1.1 s | 54 MB | 41 MB, or 35 MB with `-link_arg -s` as well |
-| `init_all_targets`, cross-compiling | 1.3 s | 69 MB | 55 MB |
-
-`--gc-sections` works and is safe here; a module cannot pass it for you, so it is your choice on the command line.
+`--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
 ## API
 
-Handles are the C API's pointers, under the names `Llvm_Context`, `Llvm_Module`, `Llvm_Type`, `Llvm_Value`, `Llvm_Block`, `Llvm_Builder` and `Llvm_Target_Machine`. Procedures that can fail return an error string last, empty on success.
+[module.jai](module.jai) documents each of these. Handles are LLVM's pointers, named `Llvm_Context`, `Llvm_Module`, `Llvm_Type`, `Llvm_Value` and so on.
 
 | Area | Calls |
 |---|---|
-| Contexts, modules | `llvm_context_create`, `module_create`, `print_ir` (module, value or type), `parse_ir` (text or bitcode), `write_bitcode`, `link_modules -> error`, `module_function`, `close(*x)` |
-| Verifying | `verify_module -> error`, `verify_function -> bool` |
-| Types | `void_type`, `int_type(ctx, bits)`, `bool_type`, `float_type`, `double_type`, `ptr_type`, `function_type(ret, params, variadic)`, `struct_type`, `array_type`, `vector_type` |
+| Contexts and modules | `llvm_context_create`, `module_create`, `print_ir`, `parse_ir`, `write_bitcode`, `link_modules`, `module_function`, `close(*x)` |
+| Checking | `verify_module`, `verify_function` |
+| Types | `void_type`, `int_type(ctx, bits)`, `bool_type`, `float_type`, `double_type`, `ptr_type`, `function_type`, `struct_type`, `array_type`, `vector_type` |
 | Constants | `const_int`, `const_uint`, `const_real`, `const_null`, `const_string` |
 | Functions | `add_function`, `function_param`, `function_param_count`, `set_linkage`, `set_name`, `get_name`, `append_block` |
-| IR builder | `builder_create`, `position_at_end`, `insert_block`; `build_add`, `build_sub`, `build_mul`, `build_sdiv` and friends; `build_fadd` and friends; `build_icmp`, `build_fcmp`, `build_select`, `build_phi` + `add_incoming`, `build_alloca`, `build_load`, `build_store`, `build_gep`, `build_call`, `build_ret`, `build_br`, `build_cond_br`, casts such as `build_zext` and `build_si_to_fp` |
-| Targets | `llvm_init_native_target`, `llvm_init_all_targets`, `llvm_host_triple`, `llvm_host_cpu`, `llvm_host_cpu_features`, `llvm_target_machine_create(triple, cpu, features, opt, reloc, code_model)`, `configure_module` |
+| Instructions | `builder_create`, `position_at_end`, `insert_block`, and `build_...`: `build_add`, `build_fadd`, `build_icmp`, `build_phi` with `add_incoming`, `build_load`, `build_gep`, `build_call`, `build_cond_br`, `build_zext` and the rest |
 | Optimizing | `optimize(module, "default<O2>", target_machine)` |
+| Targets | `llvm_init_native_target`, `llvm_init_all_targets`, `llvm_host_triple`, `llvm_host_cpu`, `llvm_host_cpu_features`, `llvm_target_machine_create`, `configure_module` |
 | Object files | `emit_object_file(tm, module, path)`, `emit_to_memory(tm, module, assembly = false)`, `object_symbols(bytes)` |
-| JIT (ORC LLJIT) | `llvm_jit_create`, `jit.llvm_context`, `jit_add_module(*jit, *module)`, `jit_lookup(*jit, name, Proc_Type)`, `jit_lookup_address`, `jit_define_symbol(*jit, name, proc)`, `close(*jit)` |
-| Enums | `Llvm_Int_Predicate` (`.SLE`), `Llvm_Real_Predicate` (`.OLT`), `Llvm_Linkage` (`.INTERNAL`), `Llvm_Code_Gen_Opt` (`.AGGRESSIVE`), `Llvm_Reloc_Mode` (`.PIC`), `Llvm_Code_Model` (`.SMALL`) |
-| Raw errors | `llvm_take_error(Llvm_Error) -> string`, `llvm_take_message(*u8) -> string`; each frees what it is given |
+| Compiling and calling | `llvm_jit_create`, `jit_add_module`, `jit_lookup(*jit, name, Proc_Type)`, `jit_lookup_address`, `jit_define_symbol(*jit, name, proc)` |
+| Choices for these | `Llvm_Int_Predicate` (`.SLE`), `Llvm_Real_Predicate` (`.OLT`), `Llvm_Linkage` (`.INTERNAL`), `Llvm_Code_Gen_Opt` (`.AGGRESSIVE`), `Llvm_Reloc_Mode` (`.PIC`), `Llvm_Code_Model` (`.SMALL`) |
+| Errors of the raw C API | `llvm_take_error`, `llvm_take_message` |
 
-### Who owns what
+Compiled code finds the C library's functions by itself. For your own `#c_call` procedures, use `jit_define_symbol`. It also finds what LLVM calls where a processor has no instruction, such as dividing 128-bit integers. On Linux, `llvm_jit_create` gives it the archive's own copies of those. A procedure of the same name in your module comes first.
 
-`close(*x)` frees a context, module, builder, target machine or JIT and nulls your variable. It's safe twice, on a null handle, and on what a failed call returned, so `defer close(*x)` right after making something is always correct:
+## Who owns what
 
-- **It takes a pointer because it nulls the variable you pass.** It can't null other copies, so close through one variable. Passing handles by value to helpers is fine, as long as the helper doesn't close them.
-- **Close modules and builders before their context**, as `defer` does in creation order. A context frees the modules in it, so a module closed after its context crashes.
-- **`jit_add_module(*jit, *m)` and `link_modules(dest, *source)` take the module and null your variable,** so a `defer close(*m)` from earlier then does nothing. This holds when they fail after starting, as on a clashing definition. After a failed link, `dest` may be half changed, so close it rather than use it.
-- **Refused calls leave the module yours:** a null module, a closed JIT, a module from another context, or linking a module into itself. These return an error and don't touch your variable, so `defer close(*m)` still frees it.
-- **`jit.llvm_context` belongs to the JIT.** Build modules in it, and don't close it: that's refused with an assert. `close(*jit)` frees it along with all compiled code, so procedures from `jit_lookup` stop being callable, and any modules still in it are freed too.
+`close(*x)` frees a context, module, builder, target machine or JIT, and sets your variable to null. It's safe twice, and on what a failed call returned.
 
-A null handle fails clearly: procedures returning an error string say what's null, and the rest assert with the procedure's name. Bad parameter indexes, values that aren't functions, and `jit_lookup` with a type that isn't a `#c_call` procedure are caught too, the last at compile time. If you compile asserts out, those calls do nothing and return null.
+- **Close modules and builders before their context,** as `defer` does if you make them in that order. A context frees its modules, so **a module that's closed after its context crashes.**
+- **Other copies of a handle aren't set to null.** So close through one variable.
+- **`jit_add_module(*jit, *m)` and `link_modules(dest, *source)` take the module** and set your variable to null, also when they fail after they began. After a failed link, `dest` can be half changed: close it.
+- **If they refuse at once,** the module stays yours: for a null module, a closed JIT, a module of another context, or one linked into itself.
+- **`jit.llvm_context` belongs to the JIT.** Build modules in it, and don't close it: that's refused with an assertion. `close(*jit)` frees it with all compiled code, so **procedures from `jit_lookup` can't be called any more.**
 
-### Memory
+| What you get | Comes from |
+|---|---|
+| `write_bitcode`, `emit_to_memory`, `object_symbols` | `context.allocator`. Free them with `array_free` |
+| `print_ir`, `get_name`, `llvm_host_...`, errors | Temporary storage |
+| Contexts, modules and compiled code | LLVM's own memory |
 
-LLVM allocates its contexts, modules and compiled code with its own C++ allocator, not `context.allocator`.
+## Good to know
 
-| What | Comes from | Release |
-|---|---|---|
-| `write_bitcode`, `emit_to_memory`, `object_symbols` | `context.allocator`, so `,, temp` works | `array_free`. `object_symbols` is one block, strings included |
-| `print_ir`, `get_name`, `llvm_host_*`, error strings | Temporary storage; `copy_string` what you keep | Nothing |
+- **Errors** are text that comes last, empty if all is well. A null handle gives an error that says what's null, or fails an assertion. If you compile assertions out, such calls do nothing and return null.
+- **Messages:** LLVM's warnings while linking go to stderr.
+- **On Linux, don't throw through compiled code.** Jai can't throw. But if compiled code calls C++ of your own through `jit_define_symbol`, **an exception that has to pass through the compiled code ends the program.** Catch it before it returns there. From such a procedure, `backtrace` shows nothing above the compiled code, and `pthread_exit` ends the thread without visiting the frames above it.
 
-LLVM's warnings while linking go to stderr, and its other diagnostics stay inside it. `link_modules` returns its errors.
+## Limits
 
-JIT-compiled code finds libc by itself; for your own `#c_call` procedures use `jit_define_symbol`. It also finds what LLVM calls where a processor has no instruction, such as dividing 128-bit integers: on Linux `llvm_jit_create` gives it the archive's own copies of those ([c/runtime_helpers.jai](c/runtime_helpers.jai), [jit_helpers.jai](jit_helpers.jai)). A procedure of the same name in your module comes first.
+| Not available | State |
+|---|---|
+| `#run` and `-interp` | Compile-time code can't call it, even with a shared library |
+| Another LLVM in the same program | It clashes, as `LLVM*` and `llvm::` names are global. faust's is the same one, and works beside this |
+| `lto.h` | Upstream has it only as a shared library |
 
-**On Linux, don't throw through compiled code.** The system can't look through it: only the archive's own copy of GCC's runtime can (see "C++ runtime"). If a procedure given to `jit_define_symbol` is C++ of yours, catch what it throws before it returns, or the program ends. From such a procedure `backtrace` shows nothing above the compiled code, and `pthread_exit` ends the thread without visiting the frames above it.
+## Size
 
-### The raw API
+Only the parts of LLVM that you use are linked. Measured on Linux x64:
 
-The C API isn't visible from a plain import. Write `C :: #import "llvm-faust/c";`, which is the module this one uses, so handles pass straight to it. LLVM's prefix is dropped: `LLVMBuildFreeze` is `C.BuildFreeze`. `C` covers Core, Analysis, BitReader, BitWriter, Comdat, DebugInfo, Disassembler, Error, ErrorHandling, ExecutionEngine (MCJIT), IRReader, LLJIT, LLJITUtils, Linker, Object, Orc, OrcEE, Support, Target, TargetMachine and PassBuilder. `lto.h` isn't bound, since upstream ships libLTO only as a shared library.
+| Program | Compiled and linked in | Size | With `-link_arg -Wl,--gc-sections` |
+|---|---:|---:|---:|
+| `llvm_version()` alone | 0.3 s | 9 MB | |
+| Making, checking and printing code | 0.6 s | 21 MB | |
+| Writing object files for this machine | 1.5 s | 52 MB | 39 MB |
+| Compiling and calling ([hello](examples/hello.jai)) | 1.3 s | 56 MB | 44 MB, and 38 MB with `-link_arg -s` too |
+| `llvm_init_all_targets`, for other machines | 1.8 s | 73 MB | 58 MB |
 
-**Changed after 23.1.3-3,** in the raw module:
+`--gc-sections` is safe here.
 
-- Parameters that had the name of their own type have another: `ContextRef` is `Context`, and `Linkage`, `UnnamedAddr`, `ChecksumKind` and `CodeModel` have `The` in front. Only calls that name them have to change: `C.SetLinkage(g, Linkage = l)` is `C.SetLinkage(g, TheLinkage = l)`.
-- Some enum values print a shorter name: `C.AtomicOrdering.AtomicOrderingAcquire` prints `Acquire`. Both names work in code, and `enum_names` lists both, so it isn't a count of the values.
+## Examples
 
-Importing plainly is safe alongside other libraries: types are prefixed `Llvm_`, anything callable with no arguments is prefixed `llvm_`, and the rest overloads on its first parameter.
+Run them from this folder, such as `jaic examples/hello.jai -import_dir .. -exe .build/hello && .build/hello`.
+
+| Example | What it shows |
+|---|---|
+| [hello](examples/hello.jai) | A function that's made, compiled and called |
+| [loop](examples/loop.jai) | A function with a loop |
+| [emit_object](examples/emit_object.jai) | An object file |
+
+## The raw C API
+
+It's in `llvm-faust/c`, without LLVM's prefix: `LLVMBuildFreeze` is `C.BuildFreeze`. Handles pass straight to it.
+
+```jai,ignore
+C :: #import "llvm-faust/c";
+frozen := C.BuildFreeze(b, value, "frozen".data);
+```
+
+It covers Core, Analysis, BitReader, BitWriter, Comdat, DebugInfo, Disassembler, Error, ErrorHandling, ExecutionEngine, IRReader, LLJIT, LLJITUtils, Linker, Object, Orc, OrcEE, Support, Target, TargetMachine and PassBuilder.
 
 ## C++ runtime
 
-LLVM is C++, and upstream built it with a different runtime on each OS:
+On Linux, the archive has its own libstdc++ and GCC runtime, whose names begin with `lfcxx_`, so it can't clash with another library's. On macOS it uses the system's libc++, and on Windows Microsoft's runtime (`/MD`). [MAINTAINING.md](MAINTAINING.md#c-runtime) says how to put C++ code of your own beside it.
 
-| Platform | Upstream's compiler | Runtime | How it is provided |
-|---|---|---|---|
-| Linux | GCC 14, manylinux_2_28 | libstdc++ (`__cxx11` ABI) | `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` are merged into the archive and renamed (below) |
-| macOS | AppleClang 17, deployment target 10.15 | libc++ | The system's, by `#system_library "c++"` in `c/link.jai` |
-| Windows | MSVC 19.44 | MSVCRT and msvcprt, `/MD` | `/DEFAULTLIB` directives in the objects |
+## Testing
 
-On Linux, a program can't normally hold both libstdc++ and a static libc++, because both define `std::exception` and friends. So every symbol that `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` define is prefixed `lfcxx_` in every object of the archive, along with LLVM's few bare C globals such as `Cleanup` and `EmbedDebug`. This archive then can't clash with any other library's C++ runtime; `LLVM*` and `llvm::` names stay as they are.
-
-**Exceptions stay inside the archive.** After 23.1.3-4 it has GCC's unwinder too, which walks the stack when C++ throws, and the JIT tells that copy about the code it compiles. The system's copy, in `libgcc_s`, doesn't know that code. Jai can't throw, so this matters only for C++ of your own, called by compiled code through `jit_define_symbol`: an exception of the system's C++ runtime that has to pass through compiled code isn't caught above it, and ends the program.
-
-The rename table is at `lib/<platform>/cxx_runtime.map` on Linux. To put C++ that uses LLVM's C++ API next to this archive, compile it with libstdc++ (and the `__cxx11` ABI) and apply the table to your objects: `objcopy --redefine-syms=cxx_runtime.map in.o out.o`.
-
-## Maintainers
-
-Only needed when upgrading LLVM. Our scripts are in Jai; upstream's prebuilt archives are simply downloaded and merged, and nothing is compiled. `build_libs` uses tools from your system to do this:
-
-| Platform | Needs |
-|---|---|
-| Linux | `tar`, `xz`, `ar`, `nm`, `objcopy`, and `cc` to locate `libstdc++.a`, `libgcc_eh.a` and `libgcc.a` |
-| macOS | `tar`, `xz`, `libtool` |
-| Windows | `lib.exe` from a Visual Studio developer prompt |
-
-```sh
-jaic tools/build_libs.jai -interp     # fetch upstream's pinned release, write lib/<host>/
-jaic tools/generate.jai -interp       # regenerate c/module.jai from vendor/include; also needs llvm-nm and a C compiler
-```
-
-`-- libstdcxx=<file>`, `libgcc_eh=<file>` and `libgcc=<file>` pick the parts of GCC's runtime to embed, which set the glibc floor: publish from ubuntu-22.04 (GCC 11). `-- platform=linux-arm64` merges the other Linux platform from a Linux host. `vendor/include` is copied from upstream's release, and the `llvm-c` headers there are identical on all five platforms. To publish, run the `publish-prebuilts` workflow with `lib=llvm-faust`, `version=23.1.3-1` and `mode=release`.
+The tests make, optimize, compile and call functions, write object files, and try what's said above about closing. They and the examples pass in CI on all five platforms. [MAINTAINING.md](MAINTAINING.md) says how the library is made. [CHANGELOG.md](CHANGELOG.md) lists the changes that can break a program.
 
 ## License
 
-| Part | License | Text, in [vendor/licenses/](vendor/licenses/) |
-|---|---|---|
-| LLVM | Apache-2.0 with LLVM Exceptions | `LLVM-LICENSE.TXT` |
-| Code from other projects in LLVM: regular expressions and their string copying, xxHash, Unicode conversions and character names, MD5, and on Windows a header for finding Visual Studio | BSD-3-Clause and Henry Spencer's terms, ISC, BSD-2-Clause, Unicode, public domain, MIT | `LLVM-third-party.txt` |
-| libstdc++ and, after 23.1.3-4, libgcc, in the Linux archives | GPL-3.0 with the GCC Runtime Library Exception, whose section 1 says: "You have permission to propagate a work of Target Code formed by combining the Runtime Library with Independent Modules, even if such propagation would otherwise violate the terms of GPLv3, provided that all Target Code was generated by Eligible Compilation Processes. You may then convey such a combination under terms of your choice, consistent with the licensing of the Independent Modules". Parts have notices of Hewlett-Packard and Silicon Graphics too, and its name demangler has terms of its own: the GPL 2 or later, with a permission to link it. So has libgcc's arithmetic for 128-bit and 16-bit floating point: the LGPL 2.1 or later, with such a permission. Packages up to 23.1.3-4 don't have the demangler's notice | `libstdc++-COPYING3`, `libstdc++-COPYING.RUNTIME`, `libstdc++-more-notices.txt`, `libgcc-soft-fp.txt`, `LGPL-2.1.txt` |
+A program that you distribute should come with these, from [vendor/licenses/](vendor/licenses/):
 
-A program you distribute should carry LLVM's license and the notices in `LLVM-third-party.txt`, and on Linux those of libstdc++ and libgcc. Packages up to 23.1.3-3 have only `LLVM-LICENSE.TXT`.
+| Part | License | File |
+|---|---|---|
+| LLVM | Apache-2.0 with the LLVM exception | `LLVM-LICENSE.TXT` |
+| Code from other projects in LLVM: regular expressions, copying of strings, xxHash, Unicode, MD5, and on Windows a header for finding Visual Studio | BSD-3-Clause, Henry Spencer's terms, ISC, BSD-2-Clause, Unicode, public domain, MIT | `LLVM-third-party.txt` |
+| On Linux: libstdc++, and after 23.1.3-4 libgcc | GPL-3.0 with the GCC Runtime Library Exception | `libstdc++-COPYING3`, `libstdc++-COPYING.RUNTIME` |
+| On Linux: older parts of libstdc++, by Hewlett-Packard and Silicon Graphics | Their own notices | `libstdc++-more-notices.txt` |
+| On Linux: libstdc++'s name demangler | GPL-2.0-or-later, with a permission to link it | `libstdc++-more-notices.txt` |
+| On Linux, after 23.1.3-4: libgcc's arithmetic for 128-bit and 16-bit floats | LGPL-2.1-or-later, with a permission to link it into other programs | `libgcc-soft-fp.txt`, `LGPL-2.1.txt` |
+
+The exception for GCC's runtime says in its section 1: "You have permission to propagate a work of Target Code formed by combining the Runtime Library with Independent Modules, even if such propagation would otherwise violate the terms of GPLv3, provided that all Target Code was generated by Eligible Compilation Processes. You may then convey such a combination under terms of your choice, consistent with the licensing of the Independent Modules".
+
+**Packages up to 23.1.3-3 have only `LLVM-LICENSE.TXT`, and those up to 23.1.3-4 don't have the demangler's notice.** The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).
