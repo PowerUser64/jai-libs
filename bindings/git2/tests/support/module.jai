@@ -259,6 +259,48 @@ environment_value :: (name: string) -> string {
     }
 }
 
+// When the file was last written, as the file system has it.
+file_time :: (t: *Test, path: string) -> Apollo_Time {
+    time, ok := file_modtime(path);
+    if !ok fail(t, tprint("couldn't read the time of %", path));
+    return time;
+}
+
+// Makes it the time the file was last written. With it, two changes to a file can have one time on any file system, as they
+// have by chance where its clock is coarse.
+set_file_time :: (t: *Test, path: string, time: Apollo_Time) {
+    // Only ever in the test's own folder, whatever went wrong before.
+    top := temp_dir(t);
+    if top.count < 4 || !begins_with(path, top) {
+        fail(t, tprint("'%' isn't in the test's folder", path));
+        return;
+    }
+    since_1970 := to_nanoseconds(time - APOLLO_TIME_FOR_JAN_1_1970);
+    ok := false;
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        CreateFileA :: (path: *u8, access: u32, share: u32, security: *void, disposition: u32, flags: u32, template: *void) -> *void #foreign kernel32;
+        SetFileTime :: (file: *void, created: *u64, accessed: *u64, written: *u64) -> s32 #foreign kernel32;
+        CloseHandle :: (file: *void) -> s32 #foreign kernel32;
+        // FILE_WRITE_ATTRIBUTES, every kind of sharing, OPEN_EXISTING.
+        file := CreateFileA(temp_c_string(path), 0x100, 7, null, 3, 0, null);
+        if cast(s64) file != -1 {
+            written := cast(u64) (since_1970 / 100 + 116444736000000000); // Since 1601.
+            ok = SetFileTime(file, null, null, *written) != 0;
+            CloseHandle(file);
+        }
+    } else {
+        libc :: #system_library "libc";
+        Time :: struct { seconds: s64; nanoseconds: s64; }
+        utimensat :: (folder: s32, path: *u8, times: *Time, flags: s32) -> s32 #foreign libc;
+        HERE :: #ifx OS == .MACOS then cast(s32) -2 else cast(s32) -100; // AT_FDCWD
+        time_value := Time.{ since_1970 / 1_000_000_000, since_1970 % 1_000_000_000 };
+        times := Time.[time_value, time_value];
+        ok = utimensat(HERE, temp_c_string(path), times.data, 0) == 0;
+    }
+    if !ok fail(t, tprint("couldn't set the time of %", path));
+}
+
 // Makes a symbolic link at `path` to `target`. False where this system won't, as a Windows without the privilege.
 make_symlink :: (target: string, path: string, to_folder := false) -> bool {
     #if OS == .WINDOWS {
