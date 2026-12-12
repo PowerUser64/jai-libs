@@ -4,6 +4,7 @@
 //
 // The header uses `unsigned long` for sample rates and durations, which is 64 bits on Linux and macOS but 32 on
 // Windows. Those are rewritten as `C_Ulong`, which the footer defines per platform, so one file fits every target.
+// Not on Windows: the rewrite looks for u64, which is what Bindings_Generator writes for `unsigned long` on Linux and macOS.
 #import "Basic";
 #import "File";
 #import "String";
@@ -38,7 +39,7 @@ main :: () {
     else #if OS == .LINUX archive := "lib/linux-arm64/libebur128";
     else #if CPU == .ARM64 archive := "lib/macos-arm64/libebur128";
     else archive := "lib/macos-x64/libebur128";
-    #if OS == .WINDOWS #assert false "generate on a 64-bit Unix host: the unsigned long rewrite below expects u64";
+    #if OS == .WINDOWS #assert false "this runs on Linux and macOS only: see the top";
     // The name carries a path on purpose: a bare name would also match a system libebur128.
     array_add(*o.libraries, .{ filename = archive, identifier = "ebur128_lib" });
     array_add(*o.include_paths, "vendor/include");

@@ -166,6 +166,14 @@ archive_path :: (l: Library) -> string { return tprint("%/%", lib_folder(l), arc
 
 archive_missing :: (l: Library) -> bool { return l.archive.count > 0 && !file_exists(from_anywhere(archive_path(l))); }
 
+// Whose archives c/link.jai looks for: the library's own, and those of what it needs. On Windows that can be more.
+linked_with :: (l: Library, on_windows: bool) -> [..] string {
+    names: [..] string;
+    array_add(*names, l.name);
+    if on_windows array_add(*names, ..l.windows_needs);
+    return with_needs(names);
+}
+
 // The named libraries, what they need, what those need, and so on.
 with_needs :: (names: [] string) -> [..] string {
     all: [..] string;

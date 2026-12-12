@@ -9,6 +9,14 @@ may_be_generated :: (name: string) -> bool { return name == RAW_MODULE || (find_
 // Whether a generator's file, going by its name and what's in it. A file other than the raw module has to say so itself.
 is_generated :: (name: string, text: string) -> bool { return name == RAW_MODULE || (may_be_generated(name) && begins(text, GENERATED_MARK)); }
 
+NOT_ON_WINDOWS :: "// Not on Windows: ";
+
+// Why a generator isn't run on this platform, as a line of its own says it, or "". Most run everywhere.
+why_not_run :: (script: string, on_windows: bool) -> string {
+    if on_windows for lines_of(script) if begins(it, NOT_ON_WINDOWS) return trimmed(from(it, NOT_ON_WINDOWS.count));
+    return "";
+}
+
 // What a generator neither reads nor writes, in a library's folder.
 NOT_FOR_GENERATORS :: string.["lib", ".build", "target", "tests", "examples", "benches"];
 

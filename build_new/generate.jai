@@ -12,13 +12,18 @@
 //
 // The wrapper and the tests aren't tried, as a new header often needs changes there: that's what `test` is for, afterwards.
 //
+// A generator that can't run on Windows says so in a line that starts with NOT_ON_WINDOWS, and is skipped there.
+//
 // What depends on the compiler's own generator is in generator.jai.
 
 COPY :: "copy";      // in this run's folder: <library> and tools, as in the repository
 
 generate_library :: (l: *Library, options: Provide_Options, only_check: bool) {
     what := copy_string(tprint("generated files of %", l.name));
-    if !file_exists(from_anywhere(tprint("%/tools/generate.jai", l.folder))) { fail(what, "it has no tools/generate.jai, so it has none"); return; }
+    script, read := read_entire_file(from_anywhere(tprint("%/tools/generate.jai", l.folder)), log_errors = false);
+    if !read { fail(what, "it has no tools/generate.jai, or it can't be read, so it has none"); return; }
+    reason := why_not_run(script, on_windows = OS == .WINDOWS);
+    if reason.count { skip(what, tprint("its generator doesn't run on Windows: %", reason)); return; }
     // The generator looks up in the archive which of the headers' procedures exist.
     if !provide_archive(l, options) { fail(what, "its generator needs its archive"); return; }
 
@@ -75,9 +80,7 @@ copy_for_generator :: (l: *Library) -> problem: string {
     }
     // All of lib/<platform>, as a generator looks in a shared library before an archive, and that can hide names which the archive has (sodium's does). Copies, and not links: a generator
     // that wrote to one would change the real one. For what the library needs too, with its headers: llama's and whisper's include ggml's, and c/link.jai looks for some of those archives.
-    names: [..] string;
-    array_add(*names, l.name);
-    for with_needs(names) {
+    for linked_with(l, on_windows = OS == .WINDOWS) {
         needed := find_library(it);
         if !needed continue;
         problem = copy_folder_for_generator(lib_folder(needed));
