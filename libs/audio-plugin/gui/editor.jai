@@ -94,6 +94,25 @@ set_editor_size :: (e: *Editor, w: int, h: int) {
     resize_window(e);
 }
 
+// For a format whose host sets the size of the editor's own view (AU), in logical pixels: the editor takes the nearest size it can have,
+// which is the size the view gets. What the host gave is remembered for [view_size_after]. A size that isn't a number changes nothing.
+take_view_size :: (e: *Editor, w: float64, h: float64) -> width: float64, height: float64 {
+    if is_number(w) && is_number(h) {
+        e.given_width = clamp(w, 0, 100000);
+        e.given_height = clamp(h, 0, 100000);
+        set_editor_size(e, cast(int) floor(e.given_width + 0.5), cast(int) floor(e.given_height + 0.5));
+    }
+    return cast(float64) e.width, cast(float64) e.height;
+}
+
+// The size to give an editor's view that fills the view it's in, when that one goes from one size to another: the last size it was given,
+// and the difference. With the size it took instead, a window that went past the editor's limits and back would leave it too small.
+view_size_after :: (e: *Editor, old_w: float64, old_h: float64, new_w: float64, new_h: float64) -> width: float64, height: float64 {
+    w := ifx e.given_width >= 0 then e.given_width else cast(float64) e.width;
+    h := ifx e.given_height >= 0 then e.given_height else cast(float64) e.height;
+    return w + new_w - old_w, h + new_h - old_h;
+}
+
 // Draws the generic editor into `ui`'s canvas, handling this pass's input.
 generic_editor :: (ui: *Ui, class: *Plugin_Class) {
     w, h := editor_logical_size(class);
@@ -147,6 +166,8 @@ Editor :: struct {
     rendered: (data: *void);        // optional: called after each pass, on the main thread (ui.host.data)
     width: int;             // logical
     height: int;
+    given_width: float64 = -1; // what [take_view_size] was last given, before the limits; -1 if it hasn't been
+    given_height: float64 = -1;
     shown: [] float64;      // the values last drawn, to tell when the audio thread or host changed one
     preset_loads: int;      // the instance's count when last drawn, to tell when a host loaded a preset
     window: Native_Window;
@@ -209,6 +230,7 @@ render :: (e: *Editor, event: *Ui_Event = null) {
     w, h := instance_editor_size(e.instance);
     if w != e.width || h != e.height {
         e.width, e.height = w, h;
+        e.given_width, e.given_height = -1, -1;
         make_editor_canvas(e);
         resize_window(e);
         if e.resized e.resized(e.ui.host.data);

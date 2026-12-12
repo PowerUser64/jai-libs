@@ -1,5 +1,7 @@
 # bindings/audio-unit: types, constants and Apple framework procedures, with no archive, so like staffpad-timestretch it tests directly rather than
 # through _binding.yml. A push to a working branch runs Linux only unless its commit message holds [all platforms].
+# On macOS it also builds the two plugins of libs/audio-plugin that use most of it, as Audio Units, and has the test host, auval and pluginval try
+# them: what the types and numbers are for. Each of those steps goes on after another has failed, as macOS runners are few.
 name: audio-unit
 on:
   push:
@@ -22,7 +24,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         shell: ${{ matrix.shell }}
@@ -36,11 +38,87 @@ jobs:
           ./examples/hello.exe
       - name: Run the tests
         run: jacket test
-      # c/module.jai is written by hand; this measures it against the SDK's real headers and fails on any difference.
-      - name: Check the declarations against the macOS SDK
-        if: runner.os == 'macOS'
+      # c/module.jai is written by hand; this has clang say what the SDK's real headers have, for every declaration, and fails on any difference.
+      - name: Which macOS, SDK and clang
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: |
-          jaic tools/layout.jai -interp
-          git status --porcelain -- tests/layout_values.jai
-          if [ -n "$(git status --porcelain -- tests/layout_values.jai)" ]; then git diff -- tests/layout_values.jai; cat tests/layout_values.jai; exit 1; fi
-          jacket test
+          sw_vers
+          xcrun --show-sdk-path
+          xcrun --show-sdk-version
+          clang++ --version
+      - name: Ask the macOS SDK about every declaration
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: |
+          failed=0
+          jaic tools/layout.jai -interp || failed=1
+          echo "=== what the SDK says"
+          cat tests/layout_values.jai
+          echo "=== and where that differs from the committed file"
+          git diff --exit-code -- tests/layout_values.jai || failed=1
+          exit $failed
+      - name: Compare the binding with what the SDK said
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: jacket test --exact layout_matches_the_sdk
+      - name: Build Features and Resizing as Audio Units, and install them
+        id: units
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        working-directory: .
+        run: |
+          jaic build.jai -interp -- libs audio-plugin
+          cd libs/audio-plugin
+          jaic tests/features/build.jai -import_dir ..
+          jaic tests/features/resizing/build.jai -import_dir ..
+          jaic examples/gain/build.jai -import_dir ..
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R tests/features/Features.component tests/features/resizing/Resizing.component examples/gain/Gain.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar || true
+          auval -a | grep -i jail || true
+      # One at a time: with several names, jacket is content if one of them matches. Uncaptured, so that the values show.
+      - name: The sidechain, the transport and connections, through the test host
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        working-directory: libs/audio-plugin
+        run: jacket test --no-capture --exact features_through_the_formats
+      - name: A host resizing the editor, through the test host
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        working-directory: libs/audio-plugin
+        run: jacket test --no-capture --exact resizing_in_the_formats
+      - name: Gain, whose editor has one size, as before
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        working-directory: libs/audio-plugin
+        run: jacket test --no-capture --exact gain_in_every_format
+      # The subtypes are FNV-1a of the plugins' ids in base 36 (au_codes), computed in Python.
+      - name: auval on Features, with its sidechain
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        run: |
+          auval -v aumf nitf Jail | tee auval-features.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-features.txt
+      - name: auval on Resizing
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        run: |
+          auval -v aufx 3e4p Jail | tee auval-resizing.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-resizing.txt
+      - name: auval on Gain
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        run: |
+          auval -v aufx zamn Jail | tee auval-gain.txt
+          grep -q "AU VALIDATION SUCCEEDED" auval-gain.txt
+      - name: Get pluginval
+        id: pluginval
+        if: ${{ !cancelled() && steps.units.outcome == 'success' }}
+        working-directory: libs/audio-plugin
+        run: jaic tools/fetch_pluginval.jai -interp
+      # Without its GUI tests on macos-x64, as everywhere: see tools/run_pluginval.jai.
+      - name: pluginval on Features
+        if: ${{ !cancelled() && steps.pluginval.outcome == 'success' }}
+        working-directory: libs/audio-plugin
+        run: |
+          "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/Features.component"
+      - name: pluginval on Resizing
+        if: ${{ !cancelled() && steps.pluginval.outcome == 'success' }}
+        working-directory: libs/audio-plugin
+        run: |
+          "$(cat .build/pluginval/path.txt)" --strictness-level 10 ${{ matrix.plat == 'macos-x64' && '--skip-gui-tests' || '' }} --timeout-ms 120000 --verbose --validate-in-process --validate "$PWD/tests/features/resizing/Resizing.component"
+      - name: How the tests found their units
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        working-directory: libs/audio-plugin
+        run: cat .build/au-registration.txt || true

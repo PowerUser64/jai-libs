@@ -11,6 +11,7 @@ Native_Window :: struct {
     view: *void;
     timer: *void;
     owned_by_view: bool;    // a detached view (AU): the view, when the host frees it, frees the editor
+    resizing: bool;         // the detached view is being given the size that the editor took
 }
 
 open_window :: (e: *Editor, parent: *void) -> bool {
@@ -62,6 +63,9 @@ make_detached_view :: (e: *Editor) -> *void {
     object_setIvar(view, editor_ivar, e);
     e.window.view = view;
     e.window.owned_by_view = true;
+    // AU has no calls about an editor's size: a host sets the view's, or the view follows the one it's in, and it hears of a size that
+    // the editor chose from the view's NSViewFrameDidChangeNotification.
+    if editor_can_resize(e.class) send(view, "setAutoresizingMask:", cast(*void) VIEW_SIZABLE);
     render(e);
     return view;
 }
@@ -98,6 +102,8 @@ make_view_class :: () -> bool {
     class_addMethod(c, sel("mouseDragged:"), cast(*void) view_mouse_dragged, "v@:@");
     class_addMethod(c, sel("mouseUp:"), cast(*void) view_mouse_up, "v@:@");
     class_addMethod(c, sel("scrollWheel:"), cast(*void) view_scroll_wheel, "v@:@");
+    class_addMethod(c, sel("setFrameSize:"), cast(*void) view_set_frame_size, "v@:{CGSize=dd}");
+    class_addMethod(c, sel("resizeWithOldSuperviewSize:"), cast(*void) view_resize_with_superview, "v@:{CGSize=dd}");
     class_addMethod(c, sel("jaiTick:"), cast(*void) view_tick, "v@:@");
     class_addMethod(c, sel("viewDidMoveToWindow"), cast(*void) view_did_move_to_window, "v@:");
     class_addMethod(c, sel("viewDidChangeBackingProperties"), cast(*void) view_did_change_backing, "v@:");
@@ -126,6 +132,49 @@ view_is_flipped :: (self: *void, _cmd: *void) -> s8 #c_call { return 0; }
 
 Objc_Super :: struct { receiver: *void; super_class: *void; }
 objc_msgSendSuper :: () #foreign objc_lib;
+
+// Calls NSView's own version of a method that takes a size.
+super_with_size :: (self: *void, selector: string, size: NS_Size) {
+    s := Objc_Super.{self, cls("NSView")};
+    f := cast(#type (s: *Objc_Super, op: *void, size: NS_Size) #c_call) cast(*void) objc_msgSendSuper;
+    f(*s, sel(selector), size);
+}
+
+// Whether the host sets the size of this editor through its view.
+sized_by_view :: (e: *Editor) -> bool {
+    return e && e.window.owned_by_view && editor_can_resize(e.class);
+}
+
+// The host, or the view this one is in, gives it a size: the editor takes the nearest it can have, and so does the view.
+view_set_frame_size :: (self: *void, _cmd: *void, size: NS_Size) #c_call {
+    e := editor_of(self);
+    with_main_context(#code {
+        taken := size;
+        if sized_by_view(e) && !e.window.resizing {
+            e.window.resizing = true;       // set_editor_size comes back here through resize_window
+            taken.width, taken.height = take_view_size(e, size.width, size.height);
+            e.window.resizing = false;
+            send_bool(self, "setNeedsDisplay:", true);
+        }
+        super_with_size(self, "setFrameSize:", taken);
+    });
+}
+
+// The view this one is in changed its size, and NSView would add the difference to this one's. Past its limits this one stops, so the
+// difference goes to the size it would have without them, or it would be too small when the other comes back.
+view_resize_with_superview :: (self: *void, _cmd: *void, old: NS_Size) #c_call {
+    e := editor_of(self);
+    with_main_context(#code {
+        parent := send(self, "superview");
+        if sized_by_view(e) && parent && cast(u64) send(self, "autoresizingMask") == VIEW_SIZABLE {
+            now := send_for_rect(parent, "bounds").size;
+            w, h := view_size_after(e, old.width, old.height, now.width, now.height);
+            send_size(self, "setFrameSize:", .{w, h});
+        } else {
+            super_with_size(self, "resizeWithOldSuperviewSize:", old);
+        }
+    });
+}
 
 // A detached view (AU) frees its editor when the host lets go of it; then NSView's own dealloc.
 view_dealloc :: (self: *void, _cmd: *void) #c_call {

@@ -32,6 +32,11 @@ Au_Instance_State :: struct {
     sample_time: float64;
     registered_here: bool;      // registered by this process, rather than found installed
     inputs: [] [] float;        // what the render callback gives, during process
+    sidechain: [] [] float;     // the same for the second input element, if [connect_sidechain] gave it a callback
+    sidechain_channels: int;    // 0 if the unit has no second input element
+    sidechain_error: s32;       // what the second element's callback returns, if not 0: a host with nothing to give
+    transport: Host_Transport;  // what the host callbacks answer, from [set_transport]
+    transport_calls: int;       // how many times the unit has called them
     allocator: Allocator;
 }
 
@@ -93,26 +98,29 @@ open_au :: (path: string, sample_rate: float64 = 48000, max_frames := 512) -> Au
     if status != 0 || !unit { close(*result); return .{}, tprint("AudioComponentInstanceNew failed: %", status); }
     result.unit = unit;
 
-    channels :: (unit: AU.AudioUnit, scope: u32) -> int {
+    channels :: (unit: AU.AudioUnit, scope: u32, element: u32 = 0) -> int {
         count: u32;
         size: u32 = size_of(u32);
-        if AU.AudioUnitGetProperty(unit, AU.kAudioUnitProperty_ElementCount, scope, 0, *count, *size) != 0 || count == 0 return 0;
+        if AU.AudioUnitGetProperty(unit, AU.kAudioUnitProperty_ElementCount, scope, 0, *count, *size) != 0 || count <= element return 0;
         f: AU.AudioStreamBasicDescription;
         size = size_of(AU.AudioStreamBasicDescription);
-        if AU.AudioUnitGetProperty(unit, AU.kAudioUnitProperty_StreamFormat, scope, 0, *f, *size) != 0 return 0;
+        if AU.AudioUnitGetProperty(unit, AU.kAudioUnitProperty_StreamFormat, scope, element, *f, *size) != 0 return 0;
         return f.mChannelsPerFrame;
     }
     result.input_channels = channels(unit, AU.kAudioUnitScope_Input);
     result.output_channels = channels(unit, AU.kAudioUnitScope_Output);
+    result.sidechain_channels = channels(unit, AU.kAudioUnitScope_Input, 1);
 
-    set :: (unit: AU.AudioUnit, property: u32, scope: u32, data: *$T) -> s32 {
-        return AU.AudioUnitSetProperty(unit, property, scope, 0, data, size_of(T));
+    set :: (unit: AU.AudioUnit, property: u32, scope: u32, data: *$T, element: u32 = 0) -> s32 {
+        return AU.AudioUnitSetProperty(unit, property, scope, element, data, size_of(T));
     }
-    for scope: u32.[AU.kAudioUnitScope_Input, AU.kAudioUnitScope_Output] {
-        n := ifx scope == AU.kAudioUnitScope_Input then result.input_channels else result.output_channels;
+    for 0..2 {
+        scope: u32 = ifx it == 1 then cast(u32) AU.kAudioUnitScope_Output else cast(u32) AU.kAudioUnitScope_Input;
+        element: u32 = ifx it == 2 then cast(u32) 1 else 0;
+        n := ifx it == 0 then result.input_channels else ifx it == 1 then result.output_channels else result.sidechain_channels;
         if n == 0 continue;
-        f := AU.AudioStreamBasicDescription.{sample_rate, AU.kAudioFormatLinearPCM, AU.kAudioFormatFlagsNativeFloatPacked | AU.kAudioFormatFlagIsNonInterleaved, 4, 1, 4, cast(u32) n, 32, 0};
-        status = set(unit, AU.kAudioUnitProperty_StreamFormat, scope, *f);
+        f := au_stream_format(sample_rate, n);
+        status = set(unit, AU.kAudioUnitProperty_StreamFormat, scope, *f, element);
         if status != 0 { close(*result); return .{}, tprint("setting the stream format failed: %", status); }
     }
     frames := cast(u32) max_frames;
@@ -144,6 +152,11 @@ open_au :: (path: string, sample_rate: float64 = 48000, max_frames := 512) -> Au
     }
     return result, "";
 } @Opens
+
+// 32-bit floats, a buffer for each channel.
+au_stream_format :: (sample_rate: float64, channels: int) -> AU.AudioStreamBasicDescription {
+    return .{sample_rate, AU.kAudioFormatLinearPCM, AU.kAudioFormatFlagsNativeFloatPacked | AU.kAudioFormatFlagIsNonInterleaved, 4, 1, 4, cast(u32) channels, 32, 0};
+}
 
 // Uninitializes and disposes of the instance. The library stays loaded, since the system keeps its factory. Safe
 // twice, and on a zero value.
@@ -214,12 +227,53 @@ send_midi :: (instance: Au_Instance, bytes: [3] u8, time := 0) -> s32 {
     return AU.MusicDeviceMIDIEvent(instance.unit, bytes[0], bytes[1], bytes[2], cast(u32) time);
 }
 
-// Renders `frames` samples into `outputs`, pulling `inputs` through the render callback. Returns the unit's status.
-process :: (instance: Au_Instance, inputs: [] [] float, outputs: [] [] float, frames := -1) -> s32 {
+// Gives the unit's second input element a callback, as a host does when its user routes something to the sidechain, or with
+// `connect` false takes it away. Returns the unit's status.
+connect_sidechain :: (instance: Au_Instance, connect := true) -> s32 {
+    callback := AU.AURenderCallbackStruct.{give_input, instance.au};
+    if !connect callback = .{};
+    return AU.AudioUnitSetProperty(instance.unit, AU.kAudioUnitProperty_SetRenderCallback, AU.kAudioUnitScope_Input, 1, *callback, size_of(AU.AURenderCallbackStruct));
+}
+
+// Makes another unit's output the source of input element `element`, as kAudioUnitProperty_MakeConnection does, or with no source
+// disconnects it. Returns the unit's status.
+connect_unit :: (instance: Au_Instance, source: AU.AudioUnit, element: u32) -> s32 {
+    c := AU.AudioUnitConnection.{source, 0, element};
+    return AU.AudioUnitSetProperty(instance.unit, AU.kAudioUnitProperty_MakeConnection, AU.kAudioUnitScope_Input, element, *c, size_of(AU.AudioUnitConnection));
+}
+
+// The name of an element, in temporary storage, and the unit's status.
+element_name :: (instance: Au_Instance, scope: u32, element: u32) -> string, s32 {
+    name: AU.CFStringRef;
+    size: u32 = size_of(AU.CFStringRef);
+    status := AU.AudioUnitGetProperty(instance.unit, AU.kAudioUnitProperty_ElementName, scope, element, *name, *size);
+    if status != 0 || !name return "", status;
+    defer AU.CFRelease(name);
+    return from_cf_string(name), 0;
+}
+
+// Gives the unit host callbacks that answer with this transport in the next [process] calls. With `size`, only that many bytes of the
+// structure, as a host built for an older macOS does: without its last procedure it's 32. Returns the unit's status.
+set_transport :: (instance: Au_Instance, t: Host_Transport, size: u32 = size_of(AU.HostCallbackInfo)) -> s32 {
+    instance.au.transport = t;
+    callbacks := AU.HostCallbackInfo.{instance.au, host_beat_and_tempo, host_musical_time, host_transport_state, host_transport_state_2};
+    return AU.AudioUnitSetProperty(instance.unit, AU.kAudioUnitProperty_HostCallbacks, AU.kAudioUnitScope_Global, 0, *callbacks, size);
+}
+
+// Takes the host callbacks away. Returns the unit's status.
+clear_transport :: (instance: Au_Instance) -> s32 {
+    callbacks: AU.HostCallbackInfo;
+    return AU.AudioUnitSetProperty(instance.unit, AU.kAudioUnitProperty_HostCallbacks, AU.kAudioUnitScope_Global, 0, *callbacks, size_of(AU.HostCallbackInfo));
+}
+
+// Renders `frames` samples into `outputs`, pulling `inputs` through the render callback, and `sidechain` for the second input element once
+// [connect_sidechain] has connected it. Returns the unit's status.
+process :: (instance: Au_Instance, inputs: [] [] float, outputs: [] [] float, frames := -1, sidechain: [] [] float = .[]) -> s32 {
     n := frames;
     if n < 0 n = ifx outputs.count then outputs[0].count else 0;
     state := instance.au;
     state.inputs = inputs;
+    state.sidechain = sidechain;
     storage: [8 + 32 * size_of(AU.AudioBuffer)] u8 #align 8;
     list := cast(*AU.AudioBufferList) storage.data;
     list.mNumberBuffers = cast(u32) outputs.count;
@@ -234,6 +288,7 @@ process :: (instance: Au_Instance, inputs: [] [] float, outputs: [] [] float, fr
     for outputs if buffers[it_index].mData != it.data && status == 0 memcpy(it.data, buffers[it_index].mData, n * 4);
     state.sample_time += n;
     state.inputs = .[];
+    state.sidechain = .[];
     return status;
 }
 
@@ -338,13 +393,48 @@ value_strings :: (instance: Au_Instance, id: u32) -> [] string {
 
 give_input :: (ref: *void, flags: *AU.AudioUnitRenderActionFlags, stamp: *AU.AudioTimeStamp, bus: u32, frames: u32, data: *AU.AudioBufferList) -> AU.OSStatus #c_call {
     state := cast(*Au_Instance_State) ref;
+    if bus == 1 && state.sidechain_error return state.sidechain_error;
+    from := ifx bus == 1 then state.sidechain else state.inputs;
     buffers := data.mBuffers.data;
     for c: 0..cast(int) data.mNumberBuffers - 1 {
         out := cast(*float) buffers[c].mData;
         if !out continue;
-        for i: 0..cast(int) frames - 1 out[i] = ifx c < state.inputs.count && i < state.inputs[c].count then state.inputs[c][i] else 0;
+        for i: 0..cast(int) frames - 1 out[i] = ifx c < from.count && i < from[c].count then from[c][i] else 0;
     }
     return 0;
+}
+
+host_beat_and_tempo :: (data: *void, beat: *float64, tempo: *float64) -> AU.OSStatus #c_call {
+    s := cast(*Au_Instance_State) data;
+    s.transport_calls += 1;
+    beat.*, tempo.* = s.transport.beats, s.transport.tempo;
+    return 0;
+}
+
+host_musical_time :: (data: *void, to_next_beat: *u32, numerator: *float32, denominator: *u32, bar: *float64) -> AU.OSStatus #c_call {
+    s := cast(*Au_Instance_State) data;
+    s.transport_calls += 1;
+    to_next_beat.* = 0;
+    numerator.* = cast(float32) s.transport.numerator;
+    denominator.* = cast(u32) s.transport.denominator;
+    bar.* = s.transport.bar_start;
+    return 0;
+}
+
+host_transport_state :: (data: *void, playing: *u8, changed: *u8, sample: *float64, looping: *u8, loop_start: *float64, loop_end: *float64) -> AU.OSStatus #c_call {
+    s := cast(*Au_Instance_State) data;
+    s.transport_calls += 1;
+    playing.* = xx s.transport.playing;
+    changed.* = 0;
+    sample.* = s.transport.seconds * s.sample_rate;
+    looping.* = xx s.transport.looping;
+    loop_start.*, loop_end.* = s.transport.loop_start, s.transport.loop_end;
+    return 0;
+}
+
+host_transport_state_2 :: (data: *void, playing: *u8, recording: *u8, changed: *u8, sample: *float64, looping: *u8, loop_start: *float64, loop_end: *float64) -> AU.OSStatus #c_call {
+    recording.* = xx (cast(*Au_Instance_State) data).transport.recording;
+    return host_transport_state(data, playing, changed, sample, looping, loop_start, loop_end);
 }
 
 #scope_export
@@ -354,6 +444,7 @@ give_input :: (ref: *void, flags: *AU.AudioUnitRenderActionFlags, stamp: *AU.Aud
 // in a new window, so it can take mouse events. The error is temporary text.
 Au_Editor :: struct {
     window: *void;
+    container: *void;           // the host's own view, which the editor's is in
     view: *void;
     class_from_bundle: bool;    // NSBundle's classNamed: found the class, as hosts look it up
 }
@@ -384,8 +475,12 @@ open_au_editor :: (instance: Au_Instance) -> Au_Editor, error: string {
     init := cast(#type (r: *void, s: *void, rect: NS_Rect, style: u64, backing: u64, defer_: s8) -> *void #c_call) cast(*void) objc_msgSend;
     window := init(send(cls("NSWindow"), "alloc"), sel("initWithContentRect:styleMask:backing:defer:"), .{.{100, 100}, .{400, height}}, 1, 2, 0);
     send(window, "setReleasedWhenClosed:", null);
-    send(send(window, "contentView"), "addSubview:", view);
+    container := send_rect(send(cls("NSView"), "alloc"), "initWithFrame:", .{.{0, 0}, .{400, height}});
+    send(send(window, "contentView"), "addSubview:", container);
+    send(container, "release");         // the window's now
+    send(container, "addSubview:", view);
     send(window, "orderFront:", null);
+    result.container = container;
     result.window = window;
     result.view = view;
     return result, "";
@@ -400,6 +495,60 @@ send_mouse :: (editor: Au_Editor, what: Mouse, x: int, y: int, time_ms: u64 = 0)
     selector := ifx what == .PRESS then "mouseDown:" else ifx what == .RELEASE then "mouseUp:" else "mouseDragged:";
     send(editor.view, selector, e);
 }
+
+// The size of the editor's view, in points.
+view_size :: (editor: Au_Editor) -> float64, float64 {
+    size := send_for_rect(editor.view, "frame").size;
+    return size.width, size.height;
+}
+
+// Sets the size of the editor's view, as a host does.
+set_view_size :: (editor: Au_Editor, width: float64, height: float64) {
+    send_size(editor.view, "setFrameSize:", .{width, height});
+}
+
+// Sets the size of the view that the editor's is in, as when a user drags the window's edge: the editor's follows if its autoresizing
+// mask says so. Not through the window, whose size the screen limits.
+set_container_size :: (editor: Au_Editor, width: float64, height: float64) {
+    send_size(editor.container, "setFrameSize:", .{width, height});
+}
+
+// The view's autoresizing mask: 18 is NSViewWidthSizable and NSViewHeightSizable.
+autoresizing_mask :: (editor: Au_Editor) -> u64 {
+    return cast(u64) send(editor.view, "autoresizingMask");
+}
+
+// Runs the view's timer once, as the run loop does about 30 times a second.
+tick_view :: (editor: Au_Editor) {
+    send(editor.view, "jaiTick:", null);
+}
+
+// Counts the view's NSViewFrameDidChangeNotifications, from which a host hears that the editor chose another size, until
+// [stop_counting_sizes]. One at a time.
+count_size_changes :: (editor: Au_Editor) -> bool {
+    frame_changes = 0;
+    if !frame_observer {
+        c := objc_allocateClassPair(cls("NSObject"), "JaiHostFrameObserver", 0);
+        if !c return false;
+        class_addMethod(c, sel("frameChanged:"), cast(*void) frame_changed, "v@:@");
+        objc_registerClassPair(c);
+        frame_observer = send(send(c, "alloc"), "init");
+    }
+    name := cf_string("NSViewFrameDidChangeNotification");
+    defer AU.CFRelease(name);
+    add := cast(#type (r: *void, s: *void, observer: *void, selector: *void, name: *void, object: *void) #c_call) cast(*void) objc_msgSend;
+    add(send(cls("NSNotificationCenter"), "defaultCenter"), sel("addObserver:selector:name:object:"), frame_observer, sel("frameChanged:"), name, editor.view);
+    return frame_observer != null;
+}
+
+stop_counting_sizes :: () -> int {
+    if frame_observer send(send(cls("NSNotificationCenter"), "defaultCenter"), "removeObserver:", frame_observer);
+    return frame_changes;
+}
+
+frame_observer: *void;
+frame_changes: int;
+frame_changed :: (self: *void, _cmd: *void, notification: *void) #c_call { frame_changes += 1; }
 
 // Closes the editor's window; the view, which the window held, is freed, and frees its editor.
 close :: (editor: *Au_Editor) {
