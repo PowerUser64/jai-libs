@@ -113,7 +113,7 @@ This says what happened on the official compiler the last time each was tried, w
 
 - **audio-plugin:** with changes that weren't merged then, the gain example worked as CLAP, VST3 and LV2. One text was rounded another way. No window was opened, and no real DAW tried it.
 - **audio-unit:** Audio Units are for macOS, and it was tried on Linux, so only its declarations were checked.
-- **dsp:** with changes that weren't merged then, one test of 146 failed, by the last bit of a number.
+- **dsp:** one test of 146 failed, by the last bit of a number.
 - **llama:** no model was loaded. Running one is its main job, so this isn't only a limit, as for the libraries with ✅ below.
 - **llvm-faust:** it compiled code and ran it, with an archive that wasn't published then. Two tests failed, it seems because of how they read a number.
 - **opus:** the library's own tests passed. The test that uses it together with ffmpeg didn't compile.

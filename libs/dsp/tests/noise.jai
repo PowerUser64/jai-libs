@@ -99,19 +99,14 @@ noise_pink_falls_3_db_an_octave :: (t: *Test) {
 // Kellett's filter is linear, so pink noise is its white noise convolved with the filter's impulse response, which his
 // refined coefficients (music-dsp list, 1999) give in closed form: each first-order section b = p * b + g * w adds
 // g * p^k at lag k, the direct path adds 0.5362 at lag 0, and b6, a one-sample delay, adds 0.115926 at lag 1; then the
-// gain of 0.11 this library applies. Checked here sample by sample against the same seed's white noise, from the
-// response alone rather than the recursion.
+// gain of 0.11 this library applies. GOLDEN_PINK_RESPONSE (tests/golden/pow.jai) is that, worked out exactly and rounded
+// once. Checked here sample by sample against the same seed's white noise, from the response alone rather than the recursion.
 noise_pink_is_kelletts_impulse_response :: (t: *Test) {
-    POLES :: float64.[0.99886, 0.99332, 0.96900, 0.86650, 0.55000, -0.7616];
-    GAINS :: float64.[0.0555179, 0.0750759, 0.1538520, 0.3104856, 0.5329522, -0.0168980];
-    GAIN :: 0.11;
     N :: 400;
     h: [N] float64;
-    for k: 0..N - 1 {
-        for p: POLES h[k] += GAINS[it_index] * pow(p, cast(float64) k);
-        if k == 0 h[k] += 0.5362;
-        if k == 1 h[k] += 0.115926;
-        h[k] *= GAIN;
+    for GOLDEN_PINK_RESPONSE {
+        bits := it;
+        h[it_index] = (cast(*float64) *bits).*;
     }
     // A known value: the response at lag 0 is the sum of all the direct gains, 1.6471856, times 0.11.
     expect_near(h[0], 0.181190416, 1.0e-12);

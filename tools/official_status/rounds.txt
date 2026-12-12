@@ -98,11 +98,9 @@ round	ffmpeg	11	2026-12-12	linux-x64	9181a5b	0	0	0	614dae2ffb80e45a	not	one buil
 round	git2	11	2026-12-12	linux-x64	9181a5b	0	0	0	971a55d69ff54198	not	one built for the trial, which needs nothing from the C compiler's runtime library. The published one takes procedures from it, so it probably doesn't link there. Nobody has tried	The raw module type-checks, and `hello`, `sync`, `workflows` and `clone_https` were compiled and linked, but not run. `history` and every test file didn't compile
 round	sqlite	11	2026-12-12	linux-x64	9181a5b	0	0	0	48575a06e9949539	not	the published one	The raw module can't be imported. The ORM has lines of its own that are refused
 since	faust	b87459178e41574d	code	What was tried names libm for the linker, which isn't here yet
-since	ffmpeg	49a445dfb0f6699d	code	What was tried names libm for the linker, which isn't here yet
+since	ffmpeg	2df654162856a0c6	code	What was tried hadn't the latest change to how a subtitle's times are worked out, as `float64` all the way
 since	llvm-faust	59fa626165f01051	code	What ran names libm for the linker, which isn't here yet
-since	sqlite	5a409b263a0d61fc	code	What was tried names libm for the linker, which isn't here yet
-since	zstd	803a32d07e64dd94	code	What ran has a change to its constants from ci/round10-fixes, which isn't here yet. Without it nothing of zstd compiles there
+since	sqlite	43b6ffd1c89a0956	code	What was tried had `Sqlite_C` as a second import of the raw module, and it's another name for it now
 since	audio-plugin	2d6add1d4d7bc855	code	What ran has changes for that compiler that aren't here yet
-since	dsp	5bf76d50f7962ffc	code	What ran has its own `pow` and `atan2`, from ci/dsp-pow, and another `istft`, from ci/round10-fixes. They aren't here yet
+since	dsp	dd8940075bc41f3e	code	What ran hadn't two changes since: an impossible shelf slope is refused where `sqrt` of a negative number is 0, and a number's sign is read from its bits
 since	testkit	d7a5304c73975a38	code	What ran looks for a NaN by its bits, from ci/nan-tests, which isn't here yet
-since	staffpad-timestretch	61a954115febb741	code	What ran has ci/round10-fixes's constants, which aren't here yet. Without them the output differs slightly there

@@ -111,7 +111,8 @@ read_wav :: (path: string) -> Wav, error: string {
                 raw := (cast(s32) p[0]) | ((cast(s32) p[1]) << 8) | ((cast(s32) (cast(*s8) p)[2]) << 16);
                 value = (cast(float32) raw) / 8388608.0;
             } else {
-                value = (cast(float32) (cast(*s32) p).*) / 2147483648.0;
+                // Divided by 2^31 in two steps, each exact: the official compiler makes `/ 2147483648.0` a float64.
+                value = (cast(float32) (cast(*s32) p).*) / 65536 / 32768;
             }
             if channel == 0 wav.left[frame] = value;
             else wav.right[frame] = value;

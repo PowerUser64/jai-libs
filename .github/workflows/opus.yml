@@ -45,4 +45,8 @@ jobs:
         run: jaic tools/fetch_testvectors.jai -interp
       - name: Decode the test vectors and compare
         working-directory: bindings/opus
-        run: jacket test --no-capture rfc8251_test_vectors opus_compare
+        run: jacket test --no-capture --exact rfc8251_test_vectors
+      # A step of its own: with both names in one command, jacket is content if it finds either.
+      - name: Check the comparison itself on known differences
+        working-directory: bindings/opus
+        run: jacket test --no-capture --exact opus_compare_scores_known_differences
