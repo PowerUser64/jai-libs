@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs ebur128` runs this. VERSION is the release tag's version: release ebur128-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "1.2.6-1";
+VERSION :: "1.2.6-2";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
