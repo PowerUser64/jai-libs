@@ -2,7 +2,9 @@
 // one. Building from source isn't here yet, and it says so; until it is, the old build.jai does that.
 //
 // What can't be had again isn't deleted:
-//   - an archive with no stamp was built here. It stays, whatever is published;
+//   - an archive that its user has said to keep stays, whatever is published (`libs <library> keep`);
+//   - one with no record may have been unpacked by hand, of any version, or built here. It's compared with the published one. If it's that, it gets the record. If not, or if it can't be compared, `libs` fails
+//     and it stays, until its user has deleted it or said to keep it;
 //   - a fetched archive that's damaged, or from an older release, stays until the new one is here, checked and unpacked. If putting the new one in its place then fails,
 //     the old one goes back (archive_tool.jai). If the build is killed in the middle of that, the next run puts it back;
 //   - offline, nothing that a network would be needed to get back goes.
@@ -16,6 +18,7 @@
 Provide_Options :: struct {
     prebuilt_only: bool;   // fail on an archive that wasn't fetched
     offline: bool;
+    keep: bool;            // write down that what's here is the user's own
     base: string;          // where to download from instead of the releases. What comes is checked all the same
 }
 
@@ -24,8 +27,10 @@ provide_archive :: (l: Library, options: Provide_Options) -> bool {
     for provided if it.name == l.name return it.ok;
     what := tprint("archive of %", l.name);
     ok := true;
-    for l.needs if ok ok = provide_needed(l, it, options);
-    #if OS == .WINDOWS for l.windows_needs if ok ok = provide_needed(l, it, options);
+    for_needed := options;
+    for_needed.keep = false;      // only the one that was named
+    for l.needs if ok ok = provide_needed(l, it, for_needed);
+    #if OS == .WINDOWS for l.windows_needs if ok ok = provide_needed(l, it, for_needed);
     if ok {
         good, problem := provide_this(l, options);
         if problem.count { fail(what, problem); ok = false; }
@@ -78,12 +83,29 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     want, has_list := published_checksum(l, p);
     stamp, stamped := stamped_package(folder);
     here := file_exists(marker);
-    if here && !stamped {
+    if options.keep && !here return "", "it isn't here, so there's nothing to keep";
+    if options.keep && stamped return "here, and it was fetched, so it isn't kept as one of your own", "";
+    if options.keep {
+        if !held return "", tprint("% can't be written: %", from_anywhere(tprint("%/lib", l.folder)), lock_problem);
+        kept, output := run_archive_tool(l, "keep", l.name, tprint("%", this_process()));
+        if !kept return "", last_line(output);
+        return "here, and kept from now on as one of your own", "";
+    }
+    if here && !stamped && has_built_record(folder) {
         if options.prebuilt_only return "", not_fetched(marker);
-        return "here, and built here, so there's no checksum to check it against", "";
+        as_kept, details := run_archive_tool(l, "verify-built", folder);
+        if !as_kept return "", tprint("%. It's kept as one of your own, and has changed since. If that's right, say so: libs % keep. To have the published one, delete %", one_line(details), l.name, marker);
+        return "here, and kept as one of your own", "";
+    }
+    unknown := here && !stamped;
+    if unknown && !want.count && !options.prebuilt_only return tprint("here, with no record of where it's from, and nothing is published for % to compare it with", HOST), "";
+    if unknown && (!want.count || options.offline || !held) {
+        why := ifx !want.count then tprint("nothing is published for % to compare it with", HOST) else ifx options.offline then "offline it can't be compared with the published one" else tprint("it can't be compared with the published one, as % can't be written", from_anywhere(tprint("%/lib", l.folder)));
+        return "", unknown_archive(l, marker, why);
     }
     why := "it isn't here";
-    if here {
+    if unknown why = "it has no record of where it's from";
+    else if here {
         is_old := has_list && stamp != want;
         if is_old why = "the one here is from an older release";
         else {
@@ -95,7 +117,7 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     if options.offline return "", tprint("%, and offline nothing can be downloaded. What's here has been left as it was. With a network, %", why, how_to_get_archive(l));
     if !want.count return "", tprint("%, and tools/prebuilts.sha256 has none for %. %", why, HOST, NO_SOURCE_BUILDS);
     if !held return "", tprint("%, and % can't be written: %", why, from_anywhere(tprint("%/lib", l.folder)), lock_problem);
-    if here print("note  %: %: getting it again\n", l.name, why);
+    if here print("note  %: %: %\n", l.name, why, ifx unknown then "comparing it with the published one" else "getting it again");
 
     base := "";
     if options.base.count base = tprint("base=%", options.base);
@@ -103,12 +125,12 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     ok, output := run_archive_tool(l, "fetch", l.name, process, base);
     if !ok {
         print("%", output);
-        return "", tprint("%. %", last_line(output), NO_SOURCE_BUILDS);
+        return "", ifx unknown then last_line(output) else tprint("%. %", last_line(output), NO_SOURCE_BUILDS);
     }
     // Looked at again as the next run will, rather than taken on trust.
     matches, details := fetched_files_match(l, folder);
     if !matches || !file_exists(marker) return "", tprint("it was fetched, but then: %", one_line(details));
-    return "fetched, and matches its checksums", "";
+    return ifx unknown then "here, and the same as the published one, so it has its record now" else "fetched, and matches its checksums", "";
 }
 
 // ---- What a killed run left ----

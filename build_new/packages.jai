@@ -2,7 +2,9 @@
 // repository's releases, named <library>-<platform>.tar.gz (.zip on Windows), and <library>/tools/prebuilts.sha256 has its checksum.
 //
 // A fetch leaves the file .prebuilt.sha256 (the "stamp") beside what it installed: the package's checksum on the first line, then one line
-// for each file, with its own. An archive with no stamp was built here, so nothing can check it, and nothing can replace it either.
+// for each file, with its own. An archive with no stamp was unpacked by hand, or built here. Nothing says which version it is, so it's compared with the published one. One that somebody
+// keeps on purpose has the file .built-here instead, with a line of words and then the same lines for its files. It's another file than the stamp, as the old build would take it for that of an older
+// release, and replace the archive.
 
 Package :: struct {
     asset: string;       // the package's file name
@@ -14,6 +16,7 @@ Package :: struct {
 }
 
 STAMP :: ".prebuilt.sha256";
+BUILT_RECORD :: ".built-here";
 PREBUILT_BASE :: "https://github.com/PowerUser64/jai-libs/releases/download";
 
 package_of :: (l: Library) -> Package, exists: bool {
@@ -80,9 +83,27 @@ version_of_release :: (l: Library) -> version: string, problem: string {
     return version, ifx problem.count then tprint("%: %", path, problem) else "";
 }
 
-// What's said about an archive that has no stamp, `marker` being the path of that one file. It names no folder: what audio-plugin fetches is among its examples, which are somebody's source files.
+// What's said about an archive that nothing is known of, `marker` being the path of that one file. It names no folder: what audio-plugin fetches is among its examples, which are somebody's source files.
+unknown_archive :: (l: Library, marker: string, why: string) -> string {
+    return tprint("%1 has no record of where it's from, and %2. It stays as it is. To have the published one, delete that one file and run this again. If it's yours on purpose, as one that you built, say so once: libs %3 keep", marker, why, l.name);
+}
+
+// One that is the user's own, where only a published one will do.
 not_fetched :: (marker: string) -> string {
-    return tprint("% wasn't fetched, so nothing can check it, and nothing replaces it. To have it fetched, delete that one file", marker);
+    return tprint("% was built here and is kept on purpose, so it isn't a published one. To have that, delete that one file", marker);
+}
+
+has_built_record :: (folder: string) -> bool { return file_exists(tprint("%/%", folder, BUILT_RECORD)); }
+
+// Whether an archive with no record is the published one, when its files are compared with the package's: `same` says for each of those whether the one here is the same, `there` whether there is one.
+// What's missing can be added, but nothing that's somebody's may be replaced. The archive itself has to be there.
+is_the_published_one :: (names: [] string, there: [] bool, same: [] bool, marker: string) -> bool {
+    found := false;
+    for names {
+        if there[it_index] && !same[it_index] return false;
+        if it == marker found = there[it_index];
+    }
+    return found;
 }
 
 is_checksum :: (s: string) -> bool {
@@ -100,7 +121,7 @@ checksum_and_name :: (line: string) -> checksum: string, name: string, ok: bool 
 }
 
 // The first line of a stamp: which package the files came from. `there` is false when there's no stamp, or one that doesn't begin with a checksum: then nothing says that the
-// files were fetched, and they're kept as if they had been built here.
+// files were fetched.
 stamped_package :: (folder: string) -> checksum: string, there: bool {
     text, ok := stamp_text(folder);
     if !ok return "", false;
@@ -109,8 +130,8 @@ stamped_package :: (folder: string) -> checksum: string, there: bool {
     return copy_string(trimmed(lines[0])), true;
 }
 
-stamp_text :: (folder: string) -> string, ok: bool {
-    path := tprint("%/%", folder, STAMP);
+stamp_text :: (folder: string, record := STAMP) -> string, ok: bool {
+    path := tprint("%/%", folder, record);
     if !file_exists(path) return "", false;
     text, ok := read_entire_file(path);
     return text, ok;
