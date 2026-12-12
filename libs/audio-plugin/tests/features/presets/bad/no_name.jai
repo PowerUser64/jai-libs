@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: a preset with no name. tests/presets.jai checks the message.
+// test: compile_fail("preset 1 of Bad has no name")
+// A preset with no name.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs"};

@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: a list of another struct's presets. tests/presets.jai checks the message.
+// test: compile_fail("PRESETS must be a list of Plugin_Preset(T)")
+// A list of another struct's presets.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs"};

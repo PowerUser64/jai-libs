@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: a parameter's name misspelled. tests/presets.jai checks the message.
+// test: compile_fail("has no member `gain_dbb`")
+// A parameter's name misspelled.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs"};
