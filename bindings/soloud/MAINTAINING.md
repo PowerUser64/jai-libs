@@ -8,7 +8,7 @@ Run them from this folder.
 
 | Command | What it does |
 |---|---|
-| `jacket test` | Runs the tests. They need no device and no media files |
+| `jacket test` | Runs the tests. They need no device. `tests/data/` has three small files of generated noise, for FLAC, MP3 and Ogg |
 | `jaic tools/build_libs.jai -interp -- force` | Builds the archive from the pinned source, and writes `vendor/include` |
 | `jaic tools/generate.jai -interp` | Writes `c/module.jai` from the header. It needs libclang, `llvm-nm`, a C compiler, and the archive in `lib/` |
 | `jaic tools/make_shared.jai -interp` | Makes the shared library for `#run`, under 1 MB, on Linux. It needs Zig, or `cc` with `-- local`, for this machine only. Make it again after each build of the archive |

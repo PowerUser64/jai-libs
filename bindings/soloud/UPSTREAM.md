@@ -8,4 +8,6 @@ What this library changes in SoLoud at commit `e82fd32`. With these changes, SoL
 | **Doppler** | The wrong way around. A source that comes nearer at a tenth of the speed of sound goes from 1000 Hz to 909 | 1111 Hz coming nearer, 909 going away |
 | **`set_3d_distance_delay` with `play_3d_clocked`** | The delay is measured from the origin | From the listener, as with `play_3d` |
 | **`LINEAR` with equal limits, or a minimum of 0 and a source at the listener's own place** | Comes out at full level | A gain of 1 |
+| **A loop point above 0** | The loop is garbled, and starts in the wrong place at a play speed other than 1. With the loop point in the middle of a 0.1 s sound, 37% of what comes out is wrong at speed 1 | Plays just what's from the loop point on, at any speed, sample rate and resampler |
+| **Streams that loop or are sought** | WAV, FLAC and MP3 streams don't loop, and Ogg streams are up to a packet off | All go to the frame |
 | **Stability** | Some settings can crash or hang the mixer, or make it write outside its memory | They don't |
