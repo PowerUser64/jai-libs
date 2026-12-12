@@ -10,6 +10,8 @@ each library is under.
   under bindings/*/vendor/, named in each binding's README.
 - Within bindings/ffmpeg's archive, zlib (zlib License) and dav1d (BSD-2-Clause, with an ISC file on x64, and the Alliance
   for Open Media Patent License 1.0, which has to be reproduced with what you distribute): see bindings/ffmpeg/vendor/licenses/.
+- Within the Linux archives of C++ libraries, GCC's libstdc++, and in some its libgcc: GPL-3.0 with the GCC Runtime Library
+  Exception. Those packages have both texts, named libstdc++-COPYING3 and libstdc++-COPYING.RUNTIME.
 - Generated bindings, bindings/*/c/: these files are generated from upstream's headers, and keep upstream's license
   where they're more than plain declarations. Many hold upstream's comments.
 - Fonts: libs/font/data/ (Noto Sans, SIL Open Font License 1.1, with its text there) and
