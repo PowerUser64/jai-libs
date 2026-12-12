@@ -80,7 +80,7 @@ The comments in [module.jai](module.jai) and the files beside it have the detail
 
 ## Limits
 
-- **On the official Jai compiler,** whose atomic operations take no memory ordering, this library uses the plain ones. We don't know what ordering they guarantee. **If it's weaker than [what's needed](MEMORY_ORDERINGS.md), the library is wrong there.** Its tests passed there on Linux x64, but x64 processors hide most mistakes of that kind. On Jacket the orderings are exact.
+- **On the official Jai compiler,** whose atomic operations take no memory ordering, this library uses the plain ones. What ordering they guarantee is unknown. **If it's weaker than [what's needed](MEMORY_ORDERINGS.md), the library is wrong there.** Its tests pass there on Linux x64, but x64 processors hide most mistakes of that kind. On Jacket the orderings are exact.
 - **It doesn't smooth parameters:** [dsp](https://github.com/PowerUser64/jai-libs/tree/trunk/libs/dsp) does.
 
 ## Examples
