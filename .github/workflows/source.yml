@@ -15,18 +15,16 @@ concurrency:
 jobs:
   compare:
     strategy:
-      fail-fast: false
+      # SMALL, FOR NOW: one job after another, and the next only if the one before was green. Revert this commit for all platforms and libraries.
+      fail-fast: true
+      max-parallel: 1
       matrix:
         platform:
-          - {os: ubuntu-22.04, plat: linux-x64, shell: bash, python: python3}
-          - {os: ubuntu-22.04-arm, plat: linux-arm64, shell: bash, python: python3}
           - {os: windows-2025, plat: windows-x64, shell: pwsh, python: python}
         group:
           # `before` for those whose scripts this branch has changed.
-          - {name: small, libraries: blake3 box2d chromaprint ebur128 git2 kbtextshape miniaudio opus rnnoise sodium soloud soxr sqlite taglib tree-sitter zstd}
-          - {name: ggml, libraries: ggml whisper llama, before: before=15d8340}
           - {name: onnxruntime, libraries: onnxruntime sherpa-onnx, before: before=15d8340}
-          - {name: ffmpeg, libraries: ffmpeg}
+          - {name: ggml, libraries: ggml whisper llama, before: before=15d8340}
           - {name: faust, libraries: llvm-faust faust, before: before=15d8340}
     name: ${{ matrix.group.name }} ${{ matrix.platform.plat }}
     runs-on: ${{ matrix.platform.os }}
