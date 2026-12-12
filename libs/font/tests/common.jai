@@ -5,6 +5,7 @@
 #import "File";
 #import "String";
 #import "Extensions/Testing";
+#import "testkit";
 #import "font";
 
 #load "data/expected.jai";

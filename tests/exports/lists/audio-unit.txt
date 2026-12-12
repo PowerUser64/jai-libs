@@ -1,0 +1,5 @@
+== audio-unit
+cf_string macos
+four_char_code
+four_char_text
+from_cf_string macos

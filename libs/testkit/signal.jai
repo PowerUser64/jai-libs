@@ -4,6 +4,9 @@
 //
 // Signals are slices of any number type, one channel; take a channel out of interleaved audio with
 // [signal_channel] first.
+//
+// A NaN in a signal makes every measurement of it a NaN, so that no check of one passes: level, frequency, amplitude, signal-to-noise ratio, and a delay's `fractional` and
+// `correlation`. Frequencies look only at the samples that they use.
 
 // `count` samples of `amplitude * sin(2 pi frequency n / rate + phase)`, from `context.allocator`.
 //
@@ -44,6 +47,7 @@ signal_rms :: (x: [] $T) -> float64 {
     if !x.count return 0;
     sum: float64;
     for x sum += cast(float64) it * cast(float64) it;
+    if is_nan(sum) return sum;      // before sqrt: it isn't known what that gives for a NaN on the official compiler
     return sqrt(sum / cast(float64) x.count);
 } @UseResult
 
@@ -52,6 +56,7 @@ signal_peak :: (x: [] $T) -> float64 {
     peak: float64;
     for x {
         v := abs(cast(float64) it);
+        if is_nan(v) return v;
         if v > peak peak = v;
     }
     return peak;
@@ -72,6 +77,7 @@ signal_dc_offset :: (x: [] $T) -> float64 {
 // assert(abs(level_db(0.5) - -6.0205999) < 1.0e-6);
 // ```
 level_db :: (ratio: float64) -> float64 {
+    if is_nan(ratio) return ratio;
     if ratio <= 0 return -FLOAT64_INFINITY;
     return 20 * log(ratio) / LOG_10;
 } @UseResult
@@ -109,6 +115,7 @@ signal_dominant_frequency :: (x: [] $T, rate: float64, low: float64 = 0, high: f
     if n < 4 return 0, 0;
 
     mean := signal_dc_offset(samples);
+    if is_nan(mean) return mean, mean;
     y := NewArray(n, float64,, temp);
     window_sum: float64;
     for i: 0..n - 1 {
@@ -171,6 +178,7 @@ signal_dominant_frequency :: (x: [] $T, rate: float64, low: float64 = 0, high: f
 signal_zero_crossing_frequency :: (x: [] $T, rate: float64) -> float64 {
     first, last: float64 = -1, -1;
     crossings := 0;
+    for x { v := cast(float64) it; if is_nan(v) return v; }
     for n: 1..x.count - 1 {
         a := cast(float64) x[n - 1];
         b := cast(float64) x[n];
@@ -209,9 +217,11 @@ signal_delay :: (reference: [] $T, delayed: [] $U, max_lag: s64) -> Testkit_Dela
     energy_a, energy_b: float64;
     for reference energy_a += cast(float64) it * cast(float64) it;
     for delayed energy_b += cast(float64) it * cast(float64) it;
-    scale := sqrt(energy_a * energy_b);
+    energy := energy_a * energy_b;
 
     best: Testkit_Delay;
+    if is_nan(energy) { best.fractional = energy; best.correlation = energy; return best; }
+    scale := sqrt(energy);
     best_sum: float64 = -FLOAT64_INFINITY;
     for lag: -max_lag..max_lag {
         sum := correlation_at(reference, delayed, lag);
@@ -249,8 +259,9 @@ signal_snr_db :: (got: [] $T, reference: [] $U) -> float64 {
         signal += r * r;
         noise += d * d;
     }
-    if noise == 0 return FLOAT64_INFINITY;
-    if signal == 0 return -FLOAT64_INFINITY;
+    if is_nan(noise) return noise;
+    if noise == 0 return FLOAT64_INFINITY; // no NaN: looked for above
+    if signal == 0 return -FLOAT64_INFINITY; // no NaN: there'd be one in `noise` too
     return 10 * log(signal / noise) / LOG_10;
 } @UseResult
 
