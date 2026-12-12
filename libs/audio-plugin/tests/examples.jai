@@ -121,7 +121,7 @@ lowpass_follows_the_analytic_response :: () {
         out := run_clap(plugin, sine(48000, f), 48000);
         got := amplitude_at(array_view(out, 24000, 24000), f);
         want := response(f, 1000);
-        expect(abs(got - want) < 2.0e-4, tprint("at % Hz the gain is %, the formula says %", f, got, want));
+        expect(below(abs(got - want), 2.0e-4), tprint("at % Hz the gain is %, the formula says %", f, got, want));
         reset_plugin(plugin);
     }
 }
@@ -141,7 +141,7 @@ lowpass_cutoff_moves_with_its_parameter :: () {
     out := run_clap(plugin, sine(48000, 4000), 48000);
     got := amplitude_at(array_view(out, 24000, 24000), 4000);
     db := 20 * log(got) / log(10.0);
-    expect(abs(db - -3.0103) < 0.003, tprint("at its 4000 Hz cutoff the gain is % dB", db));
+    expect(below(abs(db - -3.0103), 0.003), tprint("at its 4000 Hz cutoff the gain is % dB", db));
 }
 
 open_synth :: (library: *Clap_Library) -> Clap_Instance {
@@ -191,7 +191,7 @@ synth_plays_in_tune :: () {
         out := render_synth(plugin, 48000);
         want := 440 * pow(2.0, (key - 69) / 12.0);
         got := zero_crossing_frequency(out);
-        expect(abs(got - want) < 0.01, tprint("key % plays at % Hz, equal temperament says %", key, got, want));
+        expect(below(abs(got - want), 0.01), tprint("key % plays at % Hz, equal temperament says %", key, got, want));
         send_note(plugin, key, 0, on = false);
         render_synth(plugin, BLOCK);
     }
@@ -200,7 +200,7 @@ synth_plays_in_tune :: () {
     send_note(plugin, 69, 1);
     out := render_synth(plugin, 48000);
     got := zero_crossing_frequency(out);
-    expect(abs(got - 440) < 0.01, tprint("the saw plays A4 at % Hz", got));
+    expect(below(abs(got - 440), 0.01), tprint("the saw plays A4 at % Hz", got));
     send_note(plugin, 69, 0, on = false);
     render_synth(plugin, BLOCK);
 }
@@ -220,7 +220,7 @@ synth_notes_start_and_stop_on_their_samples :: () {
     for 0..99 if out[it] != 0 silent_before = false;
     expect(silent_before, "the synth sounded before the note's sample");
     // The sine starts at phase 0 on sample 100, so sample 101 is sin(2 pi 440 / 48000).
-    expect(out[100] == 0 && abs(out[101] - sin(TAU64 * 440 / SR)) < 1.0e-6, tprint("samples 100 and 101 are % and %", out[100], out[101]));
+    expect(out[100] == 0 && below(abs(out[101] - sin(TAU64 * 440 / SR)), 1.0e-6), tprint("samples 100 and 101 are % and %", out[100], out[101]));
     expect(out[299] != 0, "the note stopped early");
     silent_after := true;
     for 300..BLOCK - 1 if out[it] != 0 silent_after = false;
@@ -254,7 +254,7 @@ synth_release_lasts_its_time :: () {
     expect(quiet, "the synth sounded after its release ended");
     // Half way through the release, the 329.6 Hz sine is at about half its level.
     half := amplitude_at(array_view(out, 3400 - 600, 1200), 329.6275569128699);
-    expect(abs(half - 0.25 * 0.5) < 0.01, tprint("half way through the release the amplitude is %, want about 0.125", half));
+    expect(below(abs(half - 0.25 * 0.5), 0.01), tprint("half way through the release the amplitude is %, want about 0.125", half));
 }
 
 synth_steals_the_oldest_voice :: () {
@@ -274,8 +274,8 @@ synth_steals_the_oldest_voice :: () {
     c4 := amplitude_at(window, 261.6255653005986);
     e4 := amplitude_at(window, 329.6275569128699);
     g4 := amplitude_at(window, 391.99543598174927);
-    expect(c4 < 1.0e-3, tprint("the stolen note still sounds, at %", c4));
-    expect(abs(e4 - 0.5) < 5.0e-3 && abs(g4 - 0.5) < 5.0e-3, tprint("the two kept notes are at % and %, want 0.5", e4, g4));
+    expect(below(c4, 1.0e-3), tprint("the stolen note still sounds, at %", c4));
+    expect(below(abs(e4 - 0.5), 5.0e-3) && below(abs(g4 - 0.5), 5.0e-3), tprint("the two kept notes are at % and %, want 0.5", e4, g4));
 }
 
 // The same DSP through the other formats' hosts, at their defaults: the lowpass -3.01 dB at its cutoff, the synth's
@@ -301,7 +301,7 @@ lowpass_in_other_formats :: () {
                     expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
                 }
                 got := amplitude_at(array_view(out, 24000, 24000 - 384), 1000);
-                expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("VST3: at the cutoff the gain is %", got));
+                expect(below(abs(got - 0.7071067811865475), 2.0e-4), tprint("VST3: at the cutoff the gain is %", got));
             }
         }
     }
@@ -319,7 +319,7 @@ lowpass_in_other_formats :: () {
                     expect_equal(process(unit, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]), 0);
                 }
                 got := amplitude_at(array_view(out, 24000, 24000 - 384), 1000);
-                expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("AU: at the cutoff the gain is %", got));
+                expect(below(abs(got - 0.7071067811865475), 2.0e-4), tprint("AU: at the cutoff the gain is %", got));
             }
         }
     }
@@ -343,7 +343,7 @@ synth_in_other_formats :: () {
                 r := NewArray(BLOCK, float,, temp);
                 for at: 0..48000 / BLOCK - 1 expect(process(plugin, .[], .[array_view(out, at * BLOCK, BLOCK), r]));
                 got := zero_crossing_frequency(array_view(out, 480, 48000 - 480 - 384));
-                expect(abs(got - 440) < 0.01, tprint("VST3: A4 plays at % Hz", got));
+                expect(below(abs(got - 440), 0.01), tprint("VST3: A4 plays at % Hz", got));
             }
         }
     }
@@ -358,7 +358,7 @@ synth_in_other_formats :: () {
                 r := NewArray(BLOCK, float,, temp);
                 for at: 0..48000 / BLOCK - 1 expect_equal(process(unit, .[], .[array_view(out, at * BLOCK, BLOCK), r]), 0);
                 got := zero_crossing_frequency(array_view(out, 480, 48000 - 480 - 384));
-                expect(abs(got - 440) < 0.01, tprint("AU: A4 plays at % Hz", got));
+                expect(below(abs(got - 440), 0.01), tprint("AU: A4 plays at % Hz", got));
             }
         }
     }
@@ -405,14 +405,14 @@ lowpass_cutoff_is_logarithmic_in_every_format :: () {
             if !plugin_error && plugin.params.count == 1 {
                 p := plugin.params[0];
                 // 1000 Hz is at ln(50)/ln(1000) (Python); continuous, so no steps.
-                expect(abs(p.default_normalized - 0.5663233347786729) < 1.0e-12 && p.step_count == 0, tprint("VST3: %", p));
+                expect(below(abs(p.default_normalized - 0.5663233347786729), 1.0e-12) && p.step_count == 0, tprint("VST3: %", p));
                 half := normalized_to_plain(plugin, p.id, 0.5);
-                expect(abs(half - GEOMETRIC_MEAN) < 1.0e-9, tprint("VST3: normalized 0.5 is % Hz", half));
-                expect(abs(plain_to_normalized(plugin, p.id, GEOMETRIC_MEAN) - 0.5) < 1.0e-12);
+                expect(below(abs(half - GEOMETRIC_MEAN), 1.0e-9), tprint("VST3: normalized 0.5 is % Hz", half));
+                expect(below(abs(plain_to_normalized(plugin, p.id, GEOMETRIC_MEAN) - 0.5), 1.0e-12));
                 text, ok := value_to_text(plugin, p.id, 0.5);
                 expect(ok && text == "632.5 Hz", tprint("VST3: 0.5 reads \"%\"", text));
                 back, back_ok := text_to_value(plugin, p.id, "200 Hz");     // a third of the way: 20 x 1000^(1/3)
-                expect(back_ok && abs(back - cast(float64) 1 / 3) < 1.0e-12, tprint("VST3: 200 Hz is at %", back));
+                expect(back_ok && below(abs(back - cast(float64) 1 / 3), 1.0e-12), tprint("VST3: 200 Hz is at %", back));
                 set_param(plugin, p.id, 0.5);
                 input := sine(48000, GEOMETRIC_MEAN);
                 out := NewArray(48000, float,, temp);
@@ -422,7 +422,7 @@ lowpass_cutoff_is_logarithmic_in_every_format :: () {
                     expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
                 }
                 got := gain_at_mean(out);
-                expect(abs(got - 0.7071067811865475) < 2.0e-4, tprint("VST3: at normalized 0.5 the gain at % Hz is %", GEOMETRIC_MEAN, got));
+                expect(below(abs(got - 0.7071067811865475), 2.0e-4), tprint("VST3: at normalized 0.5 the gain at % Hz is %", GEOMETRIC_MEAN, got));
 
                 // A state as any build writes it (state.jai's layout, state_version 1), cutoff 4000 Hz: the same plain value comes back.
                 OLD :: u8.[0x4A, 0x41, 0x50, 0x53, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0x20, 0xF1, 0x62, 0x6B, 0, 0, 0, 0, 0, 0x40, 0xAF, 0x40];
@@ -496,33 +496,33 @@ every_scale_in_every_format :: () {
                     expect(at >= 0, tprint("VST3: no %", c.title));
                     if at < 0 continue;
                     p := plugin.params[at];
-                    expect(abs(p.default_normalized - c.default_normalized) < 1.0e-6, tprint("VST3 %: default is at %", c.title, p.default_normalized));
+                    expect(below(abs(p.default_normalized - c.default_normalized), 1.0e-6), tprint("VST3 %: default is at %", c.title, p.default_normalized));
                     half := normalized_to_plain(plugin, p.id, 0.5);
-                    expect(abs(half - c.half_way) < 1.0e-9, tprint("VST3 %: normalized 0.5 is %", c.title, half));
-                    expect(abs(plain_to_normalized(plugin, p.id, c.half_way) - 0.5) < 1.0e-12, tprint("VST3 %: % isn't half way", c.title, c.half_way));
+                    expect(below(abs(half - c.half_way), 1.0e-9), tprint("VST3 %: normalized 0.5 is %", c.title, half));
+                    expect(below(abs(plain_to_normalized(plugin, p.id, c.half_way) - 0.5), 1.0e-12), tprint("VST3 %: % isn't half way", c.title, c.half_way));
                     for i: 0..20 {
                         n := cast(float64) i / 20;
                         back := plain_to_normalized(plugin, p.id, normalized_to_plain(plugin, p.id, n));
-                        expect(abs(back - n) < 1.0e-12, tprint("VST3 %: normalized % comes back as %", c.title, n, back));
+                        expect(below(abs(back - n), 1.0e-12), tprint("VST3 %: normalized % comes back as %", c.title, n, back));
                         plugin.controller.lpVtbl.setParamNormalized(plugin.controller, p.id, n);
                         stored := param_normalized(plugin, p.id);
-                        expect(abs(stored - n) < 1.0e-12, tprint("VST3 %: the controller keeps normalized % as %", c.title, n, stored));
+                        expect(below(abs(stored - n), 1.0e-12), tprint("VST3 %: the controller keeps normalized % as %", c.title, n, stored));
                     }
                 }
                 amount := plugin.params[1].id;
                 shape := plugin.params[2].id;
                 expect(plugin.params[1].title == "Amount" && plugin.params[2].title == "Shape", tprint("VST3: %", plugin.params));
                 back, ok := text_to_value(plugin, amount, "0.1");
-                expect(ok && abs(back - cast(float64) 0.25) < 1.0e-12, tprint("VST3: amount 0.1 is at %", back));
+                expect(ok && below(abs(back - cast(float64) 0.25), 1.0e-12), tprint("VST3: amount 0.1 is at %", back));
                 back, ok = text_to_value(plugin, shape, "0.5");
-                expect(ok && abs(back - EXP_OF_HALF) < 1.0e-12, tprint("VST3: shape 0.5 is at %", back));
+                expect(ok && below(abs(back - EXP_OF_HALF), 1.0e-12), tprint("VST3: shape 0.5 is at %", back));
                 set_param(plugin, amount, 0.25);
                 set_param(plugin, shape, 0.5);
                 left := NewArray(ONE_FRAME, float,, temp);
                 right := NewArray(ONE_FRAME, float,, temp);
                 expect(process(plugin, .[input, input], .[left, right]));
-                expect(abs(left[ONE_FRAME - 1] - SKEW_QUARTER) < 1.0e-6, tprint("VST3: a quarter of amount's travel reaches the audio thread as %", left[ONE_FRAME - 1]));
-                expect(abs(right[ONE_FRAME - 1] - EXP_HALF) < 1.0e-6, tprint("VST3: half of shape's travel reaches the audio thread as %", right[ONE_FRAME - 1]));
+                expect(below(abs(left[ONE_FRAME - 1] - SKEW_QUARTER), 1.0e-6), tprint("VST3: a quarter of amount's travel reaches the audio thread as %", left[ONE_FRAME - 1]));
+                expect(below(abs(right[ONE_FRAME - 1] - EXP_HALF), 1.0e-6), tprint("VST3: half of shape's travel reaches the audio thread as %", right[ONE_FRAME - 1]));
             } else if !plugin_error expect_equal(plugin.params.count, CASES.count);
         }
     }
@@ -553,8 +553,8 @@ every_scale_in_every_format :: () {
                 left := NewArray(ONE_FRAME, float,, temp);
                 right := NewArray(ONE_FRAME, float,, temp);
                 process(plugin, .[input, input], .[left, right]);
-                expect(abs(left[ONE_FRAME - 1] - SKEW_QUARTER) < 1.0e-6, tprint("LV2: amount % reaches the audio thread as %", SKEW_QUARTER, left[ONE_FRAME - 1]));
-                expect(abs(right[ONE_FRAME - 1] - EXP_HALF) < 1.0e-6, tprint("LV2: shape % reaches the audio thread as %", EXP_HALF, right[ONE_FRAME - 1]));
+                expect(below(abs(left[ONE_FRAME - 1] - SKEW_QUARTER), 1.0e-6), tprint("LV2: amount % reaches the audio thread as %", SKEW_QUARTER, left[ONE_FRAME - 1]));
+                expect(below(abs(right[ONE_FRAME - 1] - EXP_HALF), 1.0e-6), tprint("LV2: shape % reaches the audio thread as %", EXP_HALF, right[ONE_FRAME - 1]));
             }
         }
     }

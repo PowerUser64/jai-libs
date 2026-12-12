@@ -78,7 +78,7 @@ clap_editor_checks :: () {
     send_mouse(plugin, .RELEASE, 62, 34, 1150);
     run_timers(plugin, 2);
     value := param_value(plugin, GAIN_PARAM);
-    expect(abs(value - 21) < 1.0e-9, tprint("after the drag Gain is %, want 21", value));
+    expect(below(abs(value - 21), 1.0e-9), tprint("after the drag Gain is %, want 21", value));
     expect(plugin.flush_requests > 0, "the editor didn't ask for a flush");
 
     flush_params(plugin);
@@ -92,7 +92,7 @@ clap_editor_checks :: () {
         values := 0;
         for 1..got.count - 2 if got[it].type == 5 && got[it].param_id == GAIN_PARAM values += 1;
         expect(values == got.count - 2, tprint("between: %", got));
-        expect(abs(got[got.count - 2].value - 21) < 1.0e-9, tprint("the last value sent was %", got[got.count - 2].value));
+        expect(below(abs(got[got.count - 2].value - 21), 1.0e-9), tprint("the last value sent was %", got[got.count - 2].value));
     }
 
     // A wheel notch is 0.02 of the range: 1.68 dB. (Not on macOS, where a test can't make a scroll event.)
@@ -100,7 +100,7 @@ clap_editor_checks :: () {
         send_mouse(plugin, .WHEEL_UP, 60, 84, 3000);
         run_timers(plugin, 2);
         value = param_value(plugin, GAIN_PARAM);
-        expect(abs(value - 22.68) < 1.0e-9, tprint("after a wheel notch Gain is %, want 22.68", value));
+        expect(below(abs(value - 22.68), 1.0e-9), tprint("after a wheel notch Gain is %, want 22.68", value));
     } else {
         flush_params(plugin);
         g.hide(plugin.plugin);
@@ -113,7 +113,7 @@ clap_editor_checks :: () {
     input := ramp(64);
     output := NewArray(64, float,, temp);
     process(plugin, .[input, input], .[output, output]);
-    expect(abs(output[63] - input[63] * pow(10.0, 22.68 / 20)) < 1.0e-4, tprint("processed % from %", output[63], input[63]));
+    expect(below(abs(output[63] - input[63] * pow(10.0, 22.68 / 20)), 1.0e-4), tprint("processed % from %", output[63], input[63]));
 
     // Closed and opened again.
     close_editor(plugin);

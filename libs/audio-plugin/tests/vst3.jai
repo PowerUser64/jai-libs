@@ -159,11 +159,11 @@ vst3_gain_parameter_is_described :: () {
     expect_equal(p.title, "Gain");
     expect_equal(p.units, "dB");
     expect_equal(p.step_count, 0);
-    expect(abs(p.default_normalized - 60.0 / 84.0) < 1.0e-15, tprint("default %", p.default_normalized));
+    expect(below(abs(p.default_normalized - 60.0 / 84.0), 1.0e-15), tprint("default %", p.default_normalized));
     expect_equal(p.flags, 1);    // kCanAutomate, and nothing else
-    expect(abs(param_normalized(plugin, VST3_GAIN_PARAM) - 60.0 / 84.0) < 1.0e-15);
-    expect(abs(normalized_to_plain(plugin, VST3_GAIN_PARAM, MINUS_6_DB_NORMALIZED) - -6.0206) < 1.0e-12);
-    expect(abs(plain_to_normalized(plugin, VST3_GAIN_PARAM, -6.0206) - MINUS_6_DB_NORMALIZED) < 1.0e-15);
+    expect(below(abs(param_normalized(plugin, VST3_GAIN_PARAM) - 60.0 / 84.0), 1.0e-15));
+    expect(below(abs(normalized_to_plain(plugin, VST3_GAIN_PARAM, MINUS_6_DB_NORMALIZED) - -6.0206), 1.0e-12));
+    expect(below(abs(plain_to_normalized(plugin, VST3_GAIN_PARAM, -6.0206) - MINUS_6_DB_NORMALIZED), 1.0e-15));
     expect_equal(plain_to_normalized(plugin, VST3_GAIN_PARAM, 1000), 1.0);
 }
 
@@ -183,12 +183,12 @@ vst3_minus_six_db_halves_the_signal :: () {
     expect(process(plugin, .[left, right], .[out_left, out_right]));
     worst := 0.0;
     for 0..255 {
-        worst = max(worst, abs(out_left[it] - 0.5 * left[it]));
-        worst = max(worst, abs(out_right[it] - 0.5 * right[it]));
+        worst = worse(worst, abs(out_left[it] - 0.5 * left[it]));
+        worst = worse(worst, abs(out_right[it] - 0.5 * right[it]));
     }
-    expect(worst < 1.0e-6, tprint("off by % from half", worst));
+    expect(below(worst, 1.0e-6), tprint("off by % from half", worst));
     value := param_normalized(plugin, VST3_GAIN_PARAM);
-    expect(abs(value - MINUS_6_DB_NORMALIZED) < 1.0e-12, tprint("the controller reads %", value));
+    expect(below(abs(value - MINUS_6_DB_NORMALIZED), 1.0e-12), tprint("the controller reads %", value));
 }
 
 vst3_an_automation_point_lands_on_its_sample :: () {
@@ -203,12 +203,12 @@ vst3_an_automation_point_lands_on_its_sample :: () {
     expected := vst3_ramp(512);
     for 0..511 {
         want := ifx it >= 100 && it < 300 then expected[it] * 0.5 else expected[it];
-        if abs(output[it] - want) > 1.0e-6 { expect(false, tprint("sample % is %, want %", it, output[it], want)); break; }
+        if !below(abs(output[it] - want), 1.0e-6) { expect(false, tprint("sample % is %, want %", it, output[it], want)); break; }
     }
-    expect(abs(output[99] - expected[99]) < 1.0e-7);
-    expect(abs(output[100] - expected[100] * 0.5) < 1.0e-6);
-    expect(abs(output[299] - expected[299] * 0.5) < 1.0e-6);
-    expect(abs(output[300] - expected[300]) < 1.0e-6);
+    expect(below(abs(output[99] - expected[99]), 1.0e-7));
+    expect(below(abs(output[100] - expected[100] * 0.5), 1.0e-6));
+    expect(below(abs(output[299] - expected[299] * 0.5), 1.0e-6));
+    expect(below(abs(output[300] - expected[300]), 1.0e-6));
 }
 
 // Through the controller, as a host's generic editor or a host thread would: request_param, not a queued point, so it
@@ -224,8 +224,8 @@ vst3_a_value_set_before_a_block_applies_to_all_of_it :: () {
     expect_equal(c.lpVtbl.setParamNormalized(c, VST3_GAIN_PARAM, 0), Vst3.kResultOk);   // -60 dB, set between blocks
     expect(process(plugin, .[input, input], .[output, output]));
     amplitude := pow(10.0, -60.0 / 20.0);
-    expect(abs(output[0] - input[0] * amplitude) < 1.0e-9, tprint("first sample %", output[0]));
-    expect(abs(output[127] - input[127] * amplitude) < 1.0e-9, tprint("last sample %", output[127]));
+    expect(below(abs(output[0] - input[0] * amplitude), 1.0e-9), tprint("first sample %", output[0]));
+    expect(below(abs(output[127] - input[127] * amplitude), 1.0e-9), tprint("last sample %", output[127]));
 }
 
 vst3_values_read_back_as_text :: () {
@@ -236,7 +236,7 @@ vst3_values_read_back_as_text :: () {
     expect(ok);
     expect_equal(text, "-6.02 dB");
     value, ok2 := text_to_value(plugin, VST3_GAIN_PARAM, "-6.02 dB");
-    expect(ok2 && abs(value - (60 - 6.02) / 84.0) < 1.0e-15, tprint("%", value));
+    expect(ok2 && below(abs(value - (60 - 6.02) / 84.0), 1.0e-15), tprint("%", value));
     value3, ok3 := text_to_value(plugin, VST3_GAIN_PARAM, "1000");   // clamped to the range
     expect(ok3 && value3 == 1);
     _, ok4 := text_to_value(plugin, VST3_GAIN_PARAM, "loud");
@@ -280,7 +280,7 @@ vst3_state_round_trips :: () {
     defer close(*b);
     expect_equal(error, "");
     expect(load_state(b, saved, chunk = 1));   // and one that gives one at a time
-    expect(abs(normalized_to_plain(b, VST3_GAIN_PARAM, param_normalized(b, VST3_GAIN_PARAM)) - -3.25) < 1.0e-12);
+    expect(below(abs(normalized_to_plain(b, VST3_GAIN_PARAM, param_normalized(b, VST3_GAIN_PARAM)) - -3.25), 1.0e-12));
     // setState told the host that values changed: restartComponent(kParamValuesChanged).
     expect_equal(b.restarts.count, 1);
     if b.restarts.count expect_equal(b.restarts[0], 4);
@@ -288,7 +288,7 @@ vst3_state_round_trips :: () {
     output := NewArray(64, float,, temp);
     process(b, .[input, input], .[output, output]);
     amplitude := pow(10.0, -3.25 / 20.0);
-    expect(abs(output[63] - input[63] * amplitude) < 1.0e-6, tprint("% after loading", output[63]));
+    expect(below(abs(output[63] - input[63] * amplitude), 1.0e-6), tprint("% after loading", output[63]));
     resaved, resaved_ok := save_state(b);
     defer array_free(resaved);
     expect(resaved_ok);
@@ -311,7 +311,7 @@ vst3_bad_states_are_refused :: () {
     newer := array_copy(good,, temp);
     newer[8] = 2;
     expect(!load_state(plugin, newer));
-    expect(abs(normalized_to_plain(plugin, VST3_GAIN_PARAM, param_normalized(plugin, VST3_GAIN_PARAM)) - 6) < 1.0e-12);
+    expect(below(abs(normalized_to_plain(plugin, VST3_GAIN_PARAM, param_normalized(plugin, VST3_GAIN_PARAM)) - 6), 1.0e-12));
     expect_equal(plugin.restarts.count, 0);
 }
 
@@ -334,7 +334,7 @@ vst3_probe_parameters_come_from_notes :: () {
     mode := plugin.params[1];
     expect(mode.id == 0x6C6EE012 && mode.title == "Mode" && mode.step_count == 2 && mode.default_normalized == 0.5 && mode.flags == 1 | 8, tprint("%", mode));
     steps := plugin.params[2];
-    expect(steps.id == 0x2C35B134 && steps.step_count == 10 && steps.units == "steps" && abs(steps.default_normalized - 0.3) < 1.0e-15 && steps.flags == 1, tprint("%", steps));
+    expect(steps.id == 0x2C35B134 && steps.step_count == 10 && steps.units == "steps" && below(abs(steps.default_normalized - 0.3), 1.0e-15) && steps.flags == 1, tprint("%", steps));
     enabled := plugin.params[3];
     expect(enabled.id == 0x02F3B39E && enabled.step_count == 1 && enabled.default_normalized == 1 && enabled.flags == 1, tprint("%", enabled));
     spare := plugin.params[4];

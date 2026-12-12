@@ -498,8 +498,8 @@ the_transport_moves_with_the_stretches :: (t: *Test) {
     run_block(instance, 64, transport = transport, events = .[event]);
     expect_equal(h.calls, 2);
     expect(h.transports[0].beats == 8);
-    expect(abs(h.transports[1].beats - (8 + 1.0 / 1500)) < 1.0e-12, tprint("% at sample 16", h.transports[1].beats));
-    expect(abs(h.transports[1].seconds - (4 + 16.0 / 48000)) < 1.0e-12);
+    expect(below(abs(h.transports[1].beats - (8 + 1.0 / 1500)), 1.0e-12), tprint("% at sample 16", h.transports[1].beats));
+    expect(below(abs(h.transports[1].seconds - (4 + 16.0 / 48000)), 1.0e-12));
     expect(h.transports[1].known && h.transports[1].tempo == 120);
 
     // The hook is told where the event is, too: a note at 16, then one at 48, 1/500 of a beat in.
@@ -510,8 +510,8 @@ the_transport_moves_with_the_stretches :: (t: *Test) {
     note48 := FC.Plugin_Event.{kind = .NOTE_ON, time = 48};
     run_block(instance, 64, transport = transport, events = .[note16, note48]);
     expect_equal(h.hook_count, 2);
-    expect(abs(h.hook_beats[0] - (8 + 1.0 / 1500)) < 1.0e-12, tprint("% at sample 16", h.hook_beats[0]));
-    expect(abs(h.hook_beats[1] - (8 + 1.0 / 500)) < 1.0e-12, tprint("% at sample 48", h.hook_beats[1]));
+    expect(below(abs(h.hook_beats[0] - (8 + 1.0 / 1500)), 1.0e-12), tprint("% at sample 16", h.hook_beats[0]));
+    expect(below(abs(h.hook_beats[1] - (8 + 1.0 / 500)), 1.0e-12), tprint("% at sample 48", h.hook_beats[1]));
 
     // Stopped, the position stays where it is.
     h.calls = 0;
@@ -530,7 +530,7 @@ the_transport_moves_with_the_stretches :: (t: *Test) {
     block.transport = transport;
     expect(FC.beat_at(*block, 24000) == 8, "stopped, every sample is at the same beat");
     block.transport.playing = true;
-    expect(abs(FC.beat_at(*block, 24000) - 9) < 1.0e-12);
+    expect(below(abs(FC.beat_at(*block, 24000) - 9), 1.0e-12));
 } @test
 
 the_sidechain_is_silent_until_connected :: (t: *Test) {
@@ -1117,7 +1117,7 @@ features_in_clap :: (path: string) {
     expect(process(plugin, .[input, input], .[left, right]));
     expect(right[0] == 12.5, tprint("beats %", right[0]));
     expect(right[1] == 90 && right[2] == 6 && right[3] == 1, tprint("% % %", right[1], right[2], right[3]));
-    expect(abs(right[4] - 12.65) < 1.0e-5, tprint("beat_at %", right[4]));
+    expect(below(abs(right[4] - 12.65), 1.0e-5), tprint("beat_at %", right[4]));
     expect(right[5] == 12 && right[6] == 16, tprint("bar start %, loop end %", right[5], right[6]));
     set_param(plugin, show_id, 0);
     expect(process(plugin, .[input, input], .[left, right]));
@@ -1140,7 +1140,7 @@ features_in_clap :: (path: string) {
     expect(right[0] == 0, tprint("before it %", right[0]));
     expect(right[30] == 100, tprint("at its sample %", right[30]));
     // 15 samples at 120 bpm and 48 kHz are 15 / 24000 of a beat.
-    expect(abs(right[45] - (100 + 15.0 / 24000)) < 1.0e-4, tprint("15 samples on %", right[45]));
+    expect(below(abs(right[45] - (100 + 15.0 / 24000)), 1.0e-4), tprint("15 samples on %", right[45]));
     set_param(plugin, show_id, 0);
     set_transport(plugin, feature_transport);
     expect(process(plugin, .[input, input], .[left, right]));
@@ -1278,11 +1278,11 @@ features_in_vst3 :: (path: string) {
         id := find_named(plugin.params, name);
         return normalized_to_plain(plugin, id, param_normalized(plugin, id));
     }
-    expect(abs(plain(plugin, "Beats") - 12.5) < 1.0e-9, tprint("beats %", plain(plugin, "Beats")));
-    expect(abs(plain(plugin, "Tempo") - 90) < 1.0e-9);
-    expect(abs(plain(plugin, "Numerator") - 6) < 1.0e-9);
+    expect(below(abs(plain(plugin, "Beats") - 12.5), 1.0e-9), tprint("beats %", plain(plugin, "Beats")));
+    expect(below(abs(plain(plugin, "Tempo") - 90), 1.0e-9));
+    expect(below(abs(plain(plugin, "Numerator") - 6), 1.0e-9));
     expect(plain(plugin, "Playing") == 1);
-    expect(abs(plain(plugin, "Peak") - 0.5) < 1.0e-9, "and what the plugin wrote to a readonly parameter shows");
+    expect(below(abs(plain(plugin, "Peak") - 0.5), 1.0e-9), "and what the plugin wrote to a readonly parameter shows");
     show := find_named(plugin.params, "Show");
     set_param(plugin, show, plain_to_normalized(plugin, show, 1));
     expect(process(plugin, .[input, input], .[left, right]));
@@ -1324,8 +1324,7 @@ features_in_vst3 :: (path: string) {
     // The context has a sample rate of its own, which only the seconds come from.
     set_transport(plugin, feature_transport);
     expect(process(plugin, .[input, input], .[left, right]));
-    seconds_off := abs(right[7] - feature_transport.seconds);
-    if !(seconds_off == seconds_off && seconds_off < 1.0e-4) expect(false, tprint("seconds %", right[7]));
+    expect(below(abs(right[7] - feature_transport.seconds), 1.0e-4), tprint("seconds %", right[7]));
     for float64.[not_a_number(0), not_a_number(1), not_a_number(2), not_a_number(3), 2.0e-320, -48000] {
         bad := feature_transport;
         bad.context_rate = it;
