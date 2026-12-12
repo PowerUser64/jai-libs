@@ -1281,7 +1281,10 @@ find_predicate :: (source: string, start: int, end: int, number: int) -> int {
         c := source[i];
         i += 1;
         if c == #char "\"" {
-            while i < end && source[i] != #char "\"" i += ifx source[i] == #char "\\" then 2 else 1;
+            while i < end && source[i] != #char "\"" {
+                if source[i] == #char "\\" i += 1;
+                i += 1;
+            }
             i += 1;
         } else if c == #char "(" {
             i = skip(source, i, end);
