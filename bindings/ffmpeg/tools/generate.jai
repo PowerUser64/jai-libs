@@ -72,12 +72,13 @@ END;
     text = expect_replace(text, "#assert(offset_of(AVIOContext,", "#if OS != .WINDOWS #assert(offset_of(AVIOContext,");
     // Channel masks are uint64_t in C. Without the type, a variable made from them is an s64, which no FFmpeg call takes.
     text = type_channel_masks(text);
-    // `((int64_t)UINT64_C(0x8000000000000000))`, which the generator leaves out.
+    // `((int64_t)UINT64_C(0x8000000000000000))`, which the generator leaves out. In two steps, since the official compiler
+    // checks 9223372036854775808 against an s64 before it looks at the minus.
     if contains(text, "\nAV_NOPTS_VALUE ::") {
         print("generate.jai: the generator writes AV_NOPTS_VALUE now, so take it out of here\n");
         exit(1);
     }
-    text = expect_replace(text, "\nAV_TIME_BASE ::", "\n// Undefined timestamp value.\nAV_NOPTS_VALUE :: cast(s64) (-9223372036854775808);\nAV_TIME_BASE ::");
+    text = expect_replace(text, "\nAV_TIME_BASE ::", "\n// Undefined timestamp value.\nAV_NOPTS_VALUE :: cast(s64) (-9223372036854775807 - 1);\nAV_TIME_BASE ::");
     // A header's comment names a section of an ASS file in brackets, which `jacket doc` would read as a doc link.
     text = expect_replace(text, "plus the [Events] line and", "plus the `[Events]` line and");
     Translate.write_generated("c/module.jai", text);

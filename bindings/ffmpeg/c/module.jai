@@ -15,7 +15,7 @@ FF_LAMBDA_MAX :: 256*128-1;
 FF_QUALITY_SCALE :: FF_LAMBDA_SCALE; // FIXME maybe remove
 // Internal time base represented as integer
 // Undefined timestamp value.
-AV_NOPTS_VALUE :: cast(s64) (-9223372036854775808);
+AV_NOPTS_VALUE :: cast(s64) (-9223372036854775807 - 1);
 AV_TIME_BASE :: 1000000;
 AV_HAVE_BIGENDIAN :: 0x0;
 AV_HAVE_FAST_UNALIGNED :: 1;
