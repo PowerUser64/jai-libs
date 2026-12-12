@@ -37,8 +37,8 @@
 #import "Hash_Table";
 #import "String";
 
-// Not looked at, and why: audio-plugin's tests are changed on ci/plugin-nan-tests: take it out of here when that's merged.
-LEFT_OUT :: string.["audio-plugin"];
+// Folders that aren't looked at: none now.
+LEFT_OUT :: string.[];
 
 // Programs that check many libraries together, without tests: what main gets to is looked at.
 PROGRAMS :: string.["integration", "tests/integration/all_bindings.jai", "demo", "tests/demo/demo.jai"];

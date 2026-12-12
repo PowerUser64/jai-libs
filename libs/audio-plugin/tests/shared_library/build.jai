@@ -8,9 +8,11 @@
     w := compiler_create_workspace("test_library");
     o := get_build_options(w);
     o.output_type = .DYNAMIC_LIBRARY;
-    #if OS == .WINDOWS      o.output_executable_name = "test_library";       // .dll is appended
-    else #if OS == .MACOS   o.output_executable_name = "test_library.dylib";
-    else                    o.output_executable_name = "test_library.so";
+    o.output_executable_name = "test_library";      // the official compiler appends .so, .dylib or .dll, and Jacket only .dll
+    #if #exists(BUILD_OS) {
+        #if OS == .MACOS o.output_executable_name = "test_library.dylib";
+        #if OS == .LINUX o.output_executable_name = "test_library.so";
+    }
     o.output_path = #filepath;
     o.intermediate_path = tprint("%.build", #filepath);
     set_optimization(*o, .OPTIMIZED);    // the LLVM backend: the default at -O0 writes no position-independent code

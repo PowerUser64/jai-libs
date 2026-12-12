@@ -71,7 +71,7 @@ What Jacket's stdlib provides, and why this library starts its own processes:
   `platform_windows.jai` (`CreateProcessW` with `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, so concurrent spawns don't
   inherit each other's pipes).
 - Used as they are: `String`, `Thread`, `Sort`, `File_Utilities` (whether a file or folder exists), and where the compiler is Jacket the
-  Ctrl-C flag of `Extensions/Io`. Regular expressions are this repository's own [uniform](../uniform/README.md).
+  Ctrl-C flag of `Extensions/Io`. Regular expressions are this repository's own [uniform](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/uniform/README.md).
 
 Children start with no blocked signals and SIGPIPE at its default. For this program's own writes to a pipe, a closed
 reader is an EPIPE rather than this program dying: pump threads block SIGPIPE on Linux, where it goes to the writing

@@ -118,7 +118,7 @@ activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) 
 // activating. 0 for a plugin with no `latency` procedure. On the main thread.
 plugin_latency :: (instance: *Plugin_Instance, sample_rate: float64) -> int {
     if instance.active return current_latency(instance);
-    if !instance.class.latency || sample_rate <= 0 return 0;
+    if !instance.class.latency || !is_sample_rate(sample_rate) return 0;
     return max(0, instance.class.latency(instance.user, sample_rate));
 } @UseResult
 
@@ -136,6 +136,7 @@ deactivate :: (instance: *Plugin_Instance) {
 // Asks for parameter `index` to become `value`. The audio thread applies it at its next block, or at once if the
 // instance isn't active. [param_value] gives the new value straight away.
 request_param :: (instance: *Plugin_Instance, index: int, value: float64) {
+    if !(value == value) return;        // a NaN is no change, as in deliver_event
     v := clamp_param(instance.class.params[index], value);
     slot := *instance.values[index];
     atomic_store(*slot.requested, to_bits(v));
@@ -305,16 +306,30 @@ finish_block :: (runner: *Block_Runner) {
 // Applies an event, within a block or, as CLAP's flush does when the host isn't processing, outside of one. `block` is
 // what the author's hook may send events through: with no block, it gets one that takes none.
 deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Process_Block = null) {
+    value := event.value;
     if event.kind == .PARAM {
         if event.param_index < 0 || event.param_index >= instance.class.params.count return;
+        if !(value == value) return;    // a NaN is no change, in every format
         param := instance.class.params[event.param_index];
-        v := clamp_param(param, event.value);
-        write_param(instance.user, param, v);
-        atomic_store(*instance.values[event.param_index].current, to_bits(v));
+        value = clamp_param(param, value);
+        write_param(instance.user, param, value);
+        atomic_store(*instance.values[event.param_index].current, to_bits(value));
     }
     if instance.class.handle_event {
         e := event.*;
         e.time = 0;
+        // What a host sends stays in the ranges events.jai gives. Without a number for its velocity a note comes with 0, since
+        // losing a note off would leave it sounding; an expression without one is dropped. A parameter's value is the clamped one
+        // that was just written.
+        e.note.velocity = ifx is_number(e.note.velocity) then clamp(e.note.velocity, 0, 1) else 0.0;
+        if e.kind == .NOTE_EXPRESSION {
+            if !is_number(value) return;
+            low, high := 0.0, 1.0;
+            if e.expression == .VOLUME high = 4;
+            if e.expression == .TUNING { low = -120; high = 120; }
+            value = clamp(value, low, high);
+        }
+        e.value = value;
         none: Process_Block;
         none.sample_rate = instance.sample_rate;
         none.instance = instance;
@@ -337,10 +352,8 @@ with_main_context :: (body: Code) #expand {
         __storage: Temporary_Storage_Paged_Alloc;
         __storage.data = __page.data;
         __storage.size = __page.count;
-        __storage.original_data = __page.data;
-        __storage.original_size = __page.count;
         __storage.overflow_allocator = context.allocator;
-        context.temporary_storage = *__storage.base;
+        context.temporary_storage = cast(*Temporary_Storage) *__storage;
         defer reset_temporary_storage();
         #insert body;
     }
@@ -360,10 +373,8 @@ with_audio_context :: (instance: *Plugin_Instance, body: Code) #expand {
         __storage: Temporary_Storage_Paged_Alloc;
         __storage.data = __page.data;
         __storage.size = __page.count;
-        __storage.original_data = __page.data;
-        __storage.original_size = __page.count;
         __storage.overflow_allocator = context.allocator;
-        context.temporary_storage = *__storage.base;
+        context.temporary_storage = cast(*Temporary_Storage) *__storage;
         defer reset_temporary_storage();
         #insert body;
     }

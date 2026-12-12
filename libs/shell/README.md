@@ -14,7 +14,7 @@ stages.
 - A failing command is an error value by default (`set -euo pipefail`), and the message names the command and its
   exit code, with the end of its stderr when you capture that.
 - It handles standard input and output and transforms text, and nothing else: no `rm`, `cp` or `find`, no changing this
-  program's folder or environment. The one thing that touches a file is a command's own redirection. For the rest, run the
+  program's working folder or environment. The one thing that touches a file is a command's own redirection. For the rest, run the
   program you want or use the standard library: see [What to use instead](CHANGELOG.md#what-to-use-instead).
 
 ```jai
@@ -31,7 +31,7 @@ main :: () {
 
     c := cmd("make", "-j4");
     c.dir = "build";
-    c.stdout = to_file("build.log");    // in this program's folder, not in build/
+    c.stdout = to_file("build.log");    // in this program's working folder, not in build/
     c.timeout_ms = 60_000;
     c.stderr = CAPTURE;
     _, error = run(c);    // "`make -j4` exited with code 2: <its last stderr lines>"
@@ -39,6 +39,12 @@ main :: () {
     // The text commands also work on lines you have.
     kept, _ := grep(split_lines("one\ntwo\nthree\n"), "t");    // "two", "three"
 }
+```
+
+[Install it](#install), save this as `main.jai`, and run:
+
+```sh
+jaic main.jai -import_dir path/to/jai-libs/libs -exe main && ./main
 ```
 
 ## Status
@@ -49,14 +55,14 @@ The examples and tests run on Linux, macOS and Windows, compiled and in the inte
 |---|---|---|
 | linux-x64, linux-arm64 | 128 | 3, for Windows |
 | macos-arm64, macos-x64 | 126 | 5: 3 for Windows and 2 for Linux |
-| windows-x64 | 88 | 30, which use Unix tools or behaviour. `tests/processes.jai` and `tests/failures.jai` cover most of the same there |
+| windows-x64 | 88 | 30, which use Unix tools or behaviour. Other tests cover most of the same there |
 
-They run real programs, and compare the text commands with the system's own. [How it's tested](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/shell/MAINTAINING.md#tests)
+They run real programs, and compare the text commands with the system's own. [How it's tested](MAINTAINING.md#tests)
 has the details. Windows differs in places: see [Differences between platforms](#differences-between-platforms).
 
 **The official Jai compiler:** tried on linux-x64 only. The module type-checks, both examples compile and link (they weren't run), and the 58 tests that were tried pass.
-About half of the tests weren't tried, mostly because they start other programs or send signals. Also untested there: `fork`, an ignored SIGCHLD, and
-several threads with one job. The module needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io`.
+About half of the tests weren't tried, mostly because they start other programs or send signals. Also untested there: ending whole process trees, named pipes,
+`fork`, an ignored SIGCHLD, and several threads with one job. The module needs nothing that only Jacket has. With Jacket it also looks at the Ctrl-C flag of `Extensions/Io`.
 
 ## Install
 
@@ -188,7 +194,7 @@ temporary storage.
 | `c.stdout` | `to_file(path)`, `append_to(path)`, `NULL_DEVICE`, `TO_STDERR` (`1>&2`) |
 | `c.stderr` | `to_file(path)`, `append_to(path)`, `NULL_DEVICE`, `TO_STDOUT` (`2>&1`), `CAPTURE`, `INHERIT` (this program's own, as without any setting) |
 
-A relative path is taken from this program's folder, also if the command has a `dir` of its own.
+A relative path is taken from this program's working folder, also if the command has a `dir` of its own.
 
 A first stage with no `stdin` reads this program's own, as in a shell, whether it's a program or a Jai stage. If that's open and nobody ever
 writes to it, as it can be when a build or another tool started this program, the stage waits for ever. Give it `NULL_DEVICE` if there's nothing to read.
@@ -381,6 +387,6 @@ A relative program path given along with `c.dir` isn't read the same way everywh
 
 ## License
 
-MIT, like the rest of this repository. All code here is new. Error and option behaviour is modelled on the tools
-above, but no code is taken from them. A program that uses it also holds uniform, most of which is translated
+MIT, like the rest of this repository. All code here is new. Error and option behaviour is modelled on
+[other tools](MAINTAINING.md#design), but no code is taken from them. A program that uses it also holds uniform, most of which is translated
 from RE2: MIT and BSD-3-Clause, with two smaller notices, which the program has to carry ([uniform's license section](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/uniform/README.md#license)).

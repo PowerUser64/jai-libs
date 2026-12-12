@@ -4,7 +4,7 @@
 
 It's a smaller library, built around `cmd()`, and most programs written for 0.1.0 have to change.
 
-- **Everything that reads or changes files, this program's folder or environment, or the clock is gone,** the guarded `rm`
+- **Everything that reads or changes files, this program's working folder or environment, or the clock is gone,** the guarded `rm`
   included. [What to use instead](#what-to-use-instead) has a replacement for each.
 - `script_start` and the launcher for scripts, `jai-script`, are gone: they existed to start `jaic`, and nothing here starts a compiler.
 - A Jai stage whose read or write failed fails the pipeline; before, that was a success. An error a stage returns is
@@ -45,7 +45,7 @@ Versions before 0.2.0 had procedures for these. In the second column, `cmd` mean
 | `mkdir` | `make_directory_if_it_does_not_exist(path, recursive = true)` (File) | `cmd("mkdir", "-p", path)` |
 | `cp` | `copy_file` (File_Utilities), one file; its permissions aren't promised | `cmd("cp", "-r", from, to)` |
 | `mv` | `file_move` (File) | `cmd("mv", from, to)` |
-| `rm` | `file_delete`, and `delete_directory` for an empty folder (File) | `cmd("rm", "-r", path)`. The guarded `rm` is gone, and a check on a path's text isn't a guard: see [above](README.md#commands-of-your-own) |
+| `rm` | `file_delete`, and `delete_directory` for an empty folder (File) | `cmd("rm", "-r", path)`. The guarded `rm` is gone, and a check on a path's text isn't a guard: see [Commands of your own](README.md#commands-of-your-own) |
 | `ln_s`, `chmod` | | `cmd("ln", "-s", ...)`, `cmd("chmod", "755", path)`; Windows: `system_shell("mklink ...")`, `cmd("attrib", ...)` |
 | `file_info`, `exists`, `is_file`, `is_dir` | `file_exists`, `is_directory`, `file_modtime_and_size` (File_Utilities) | |
 | `is_link`, `is_executable` | `which(path)` isn't empty for a program (on Windows, for any file given by its path) | `succeeds(cmd("test", "-L", path))` |

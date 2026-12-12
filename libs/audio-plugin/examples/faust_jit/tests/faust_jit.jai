@@ -19,6 +19,7 @@
 #import "Process";
 #import "Extensions/Testing";
 #import "audio-plugin/host";
+#load "../../../tests/helper/near.jai";
 
 ID :: "org.jai-libs.audio-plugin.faust-jit";
 SR :: 48000.0;
@@ -177,14 +178,14 @@ the_default_program_filters_as_its_formula_says :: () {
     for f, i: float64.[1000, 10000] {
         want := float64.[0.99927462, 0.94246356][i];
         got := gain_at(plugin, f, 0.001);
-        expect(abs(got - want) < 2.0e-4, tprint("tone at 20000 Hz: at % Hz the gain is %, the formula says %", f, got, want));
+        expect(below(abs(got - want), 2.0e-4), tprint("tone at 20000 Hz: at % Hz the gain is %, the formula says %", f, got, want));
         reset_plugin(plugin);
     }
     set_param(plugin, 2, 1000);
     for f, i: float64.[1000, 4000] {
         want := float64.[0.70761144, 0.24532604][i];
         got := gain_at(plugin, f, 0.001);
-        expect(abs(got - want) < 2.0e-4, tprint("tone at 1000 Hz: at % Hz the gain is %, the formula says %", f, got, want));
+        expect(below(abs(got - want), 2.0e-4), tprint("tone at 1000 Hz: at % Hz the gain is %, the formula says %", f, got, want));
         reset_plugin(plugin);
     }
 }
@@ -206,7 +207,7 @@ a_program_beside_the_plugin_is_compiled_when_it_loads :: () {
     for f, i: float64.[6000, 12000, 18000] {
         want := float64.[0.92387953, 0.70710678, 0.38268343][i];
         got := gain_at(plugin, f);
-        expect(abs(got - want) < 2.0e-4, tprint("comb: at % Hz the gain is %, the formula says %", f, got, want));
+        expect(below(abs(got - want), 2.0e-4), tprint("comb: at % Hz the gain is %, the formula says %", f, got, want));
         reset_plugin(plugin);
     }
 }
@@ -219,10 +220,10 @@ its_parameters_change_the_response :: () {
     set_param(plugin, GAIN_ID, -6.0206);
     set_param(plugin, DELAY_ID, 2);
     got := gain_at(plugin, 6000);
-    expect(abs(got - 0.35355339) < 2.0e-4, tprint("d = 2, g = 0.5: at 6000 Hz the gain is %, the formula says 0.35355339", got));
+    expect(below(abs(got - 0.35355339), 2.0e-4), tprint("d = 2, g = 0.5: at 6000 Hz the gain is %, the formula says 0.35355339", got));
     reset_plugin(plugin);
     got = gain_at(plugin, 12000);
-    expect(got < 2.0e-4, tprint("d = 2: 12000 Hz should cancel, and has gain %", got));
+    expect(below(got, 2.0e-4), tprint("d = 2: 12000 Hz should cancel, and has gain %", got));
 }
 
 a_parameter_change_lands_on_its_sample :: () {
@@ -238,8 +239,8 @@ a_parameter_change_lands_on_its_sample :: () {
     set_param(plugin, GAIN_ID, -6.0206, time = 100);
     expect(process(plugin, .[ones, ones], .[out_l, out_r]));
     expect_equal(out_l[0], 0.5);    // x[-1] is 0
-    for 1..99 if abs(out_l[it] - 1) > 1.0e-6 { expect(false, tprint("sample % is %, before the change at 100", it, out_l[it])); break; }
-    for 100..BLOCK - 1 if abs(out_l[it] - 0.5) > 1.0e-6 { expect(false, tprint("sample % is %, after the change at 100", it, out_l[it])); break; }
+    for 1..99 if !below(abs(out_l[it] - 1), 1.0e-6) { expect(false, tprint("sample % is %, before the change at 100", it, out_l[it])); break; }
+    for 100..BLOCK - 1 if !below(abs(out_l[it] - 0.5), 1.0e-6) { expect(false, tprint("sample % is %, after the change at 100", it, out_l[it])); break; }
     for 0..BLOCK - 1 if out_l[it] != out_r[it] { expect(false, tprint("the channels differ at sample %", it)); break; }
 }
 
@@ -271,7 +272,7 @@ state_holds_the_controls_by_id :: () {
     v, _ := param_value(other, DELAY_ID);
     expect_equal(v, 2.0);
     got := gain_at(other, 6000);
-    expect(abs(got - 0.35355339) < 2.0e-4, tprint("after loading the state, at 6000 Hz the gain is %", got));
+    expect(below(abs(got - 0.35355339), 2.0e-4), tprint("after loading the state, at 6000 Hz the gain is %", got));
 }
 
 a_changed_program_keeps_what_it_can_of_a_state :: () {
@@ -287,10 +288,10 @@ a_changed_program_keeps_what_it_can_of_a_state :: () {
     expect(load_state(plugin, COMB_STATE));
     g, _ := param_value(plugin, GAIN_ID);
     m, _ := param_value(plugin, MIX_ID);
-    expect(abs(g - -6.0206) < 1.0e-5, tprint("gain is %", g));
+    expect(below(abs(g - -6.0206), 1.0e-5), tprint("gain is %", g));
     expect_equal(m, 1.0);
     got := gain_at(plugin, 12000);
-    expect(abs(got - 0.35355339) < 2.0e-4, tprint("changed program, d = 1, g = 0.5: at 12000 Hz the gain is %", got));
+    expect(below(abs(got - 0.35355339), 2.0e-4), tprint("changed program, d = 1, g = 0.5: at 12000 Hz the gain is %", got));
 }
 
 a_mono_program_runs_on_each_channel :: () {
@@ -349,7 +350,7 @@ other_formats_compile_the_same_program :: () {
                     expect(process(plugin, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]));
                 }
                 got := amplitude_at(array_view(out, 24000, 24000 - 384), 12000);
-                expect(abs(got - 0.70710678) < 2.0e-4, tprint("VST3: at 12000 Hz the gain is %", got));
+                expect(below(abs(got - 0.70710678), 2.0e-4), tprint("VST3: at 12000 Hz the gain is %", got));
             }
         }
     }
@@ -368,7 +369,7 @@ other_formats_compile_the_same_program :: () {
                 expect_equal(process(unit, .[in, in], .[array_view(out, at * BLOCK, BLOCK), r]), 0);
             }
             got := amplitude_at(array_view(out, 24000, 24000 - 384), 10000) / 0.001;
-            expect(abs(got - 0.94246356) < 2.0e-4, tprint("AU: at 10000 Hz the gain is %", got));
+            expect(below(abs(got - 0.94246356), 2.0e-4), tprint("AU: at 10000 Hz the gain is %", got));
         }
     }
 }
@@ -398,7 +399,7 @@ tone_is_logarithmic_from_its_scale_metadata :: () {
         expect(it.step_count == 0 && it.default_normalized == 1, tprint("VST3 Tone: %", it));
     }
     half := normalized_to_plain(plugin, 2, 0.5);
-    expect(abs(half - 2000) < 1.0e-9, tprint("VST3: Tone at normalized 0.5 is % Hz", half));
+    expect(below(abs(half - 2000), 1.0e-9), tprint("VST3: Tone at normalized 0.5 is % Hz", half));
     drive := normalized_to_plain(plugin, 1, 0.5);      // Drive, 0 to 36 dB with no scale: linear
-    expect(abs(drive - 18) < 1.0e-12, tprint("VST3: Drive at normalized 0.5 is % dB", drive));
+    expect(below(abs(drive - 18), 1.0e-12), tprint("VST3: Drive at normalized 0.5 is % dB", drive));
 }
