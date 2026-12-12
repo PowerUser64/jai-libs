@@ -43,6 +43,8 @@ blind_if_in_a_loop :: (t: *Test)     { for 1..3 if abs(measured() - 1) > 0.5 { e
 blind_if_returns :: (t: *Test)       { expect(is_small_unless_more(measured())); } @test
 blind_if_counts :: (t: *Test)        { wrong := 0; if abs(measured() - 1) > 0.5 wrong += 1; expect_equal(wrong, 0); } @test
 blind_if_remembers :: (t: *Test)     { wrong := false; if 0.5 < abs(measured() - 1) wrong = true; expect(!wrong); } @test
+blind_if_breaks :: (t: *Test)        { n := 0; for 1..3 { if it != 2 || abs(measured() - 1) > 0.5 break; n += 1; } expect_equal(n, 0); } @test
+blind_if_returns_nothing :: (t: *Test) { expect(count_unless_silent(measured()) > 0); } @test
 blind_if_found_another :: (t: *Test) { x := measured(); y := x + 1; if !(y == y) || x > 2 expect(false); } @test
 blind_max :: (t: *Test)              { worst: float64; for 1..3 worst = max(worst, measured()); assert_that(worst, less_than(2)); } @test
 blind_min :: (t: *Test)              { low: float64; for 1..3 low = min(measured(), low); assert_that(low, at_least(0)); } @test
@@ -67,6 +69,8 @@ sees_excused :: (t: *Test) {
 } @test
 sees_if_found :: (t: *Test)          { x := measured(); if !(x == x) || x > 2 || x < 0 expect(false); } @test
 sees_if_greater_is_right :: (t: *Test) { if measured() > 2 expect(true); } @test
+sees_loop_left :: (t: *Test)         { n := 0; for 1..3 { if measured() > 2 break; n += 1; } expect_equal(n, 3); } @test
+sees_if_returns_something :: (t: *Test) { expect(count_if_loud(measured()) > 0); } @test
 sees_crossings :: (t: *Test)         { n := 0; for 1..3 if measured() > 2 n += 1; expect_equal(n, 0); } @test
 sees_max_of_whole_numbers :: (t: *Test) { n := 0; for 1..3 n = max(n, it); expect_equal(n, 3); } @test
 sees_another_of_that_name :: (t: *Test) { is_small := true; expect(is_small); } @test
@@ -77,5 +81,7 @@ sees_choice_of_signal :: (t: *Test)  { sum := 0.0; for 1..9 if measured() * it <
 check_level :: (x: float64) { expect(x > 0); }
 check_twice :: (x: float64) { check_level(x); check_level(x); }
 is_small :: (x: float64) -> bool { return x < 2; }
+count_unless_silent :: (x: float64) -> int { if x < 0.01 return 0; return 5; }
+count_if_loud :: (x: float64) -> int { n := 5; if x >= 0.01 return n; return 0; }
 is_small_unless_more :: (x: float64) -> bool { if x > 2 return false; return true; }
 is_small_or_fails :: (x: float64) -> bool { if x < 2 return true; return false; }

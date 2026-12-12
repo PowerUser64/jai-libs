@@ -29,8 +29,8 @@ HAS_SHARED :: #run file_exists(tprint("%../lib/linux-x64/libsoloud.so", #filepat
 
         loudest: float32;
         for samples loudest = max_or_nan(loudest, abs(it));
-        if loudest < 0.01 return 0;
-        return samples.count / 2;
+        if loudest >= 0.01 return samples.count / 2;     // a NaN isn't, and isn't less than 0.01 either
+        return 0;
     }
 
     renders_at_compile_time :: (t: *Test) {

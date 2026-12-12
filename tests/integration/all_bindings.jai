@@ -960,7 +960,7 @@ test_midi :: () {
     found: [..] int;
     found.allocator = temp;
     for merged if it.kind == .MIDI && Midi.is_note_on(it.message) {
-        if it.tick != found.count * 480 || abs(Midi.ticks_to_seconds(map, cast(float64) it.tick) - found.count * 0.5) > 1.0e-9 break;
+        if it.tick != found.count * 480 || !is_at_most(abs(Midi.ticks_to_seconds(map, cast(float64) it.tick) - found.count * 0.5), 1.0e-9) break;
         array_add(*found, it.message.key);
     }
     check(read_error.kind == .NONE && found.count == 3 && found[0] == 69 && found[1] == 72 && found[2] == 76, "midi: the notes read back at their ticks, half a second apart at 120 bpm");

@@ -13,7 +13,8 @@
 //
 // On every compiler:
 //
-//     if error > 0.01 expect(false);     a NaN isn't greater. Also with `fail`, `require`, `check` and `return false`, and, for `if abs(...) > limit` only, with `= true`, `= false` and `+=`.
+//     if error > 0.01 expect(false);     a NaN isn't greater. Also with `fail`, `require`, `check` and `return` of a constant but true, and, for `if abs(...) > limit` only, with `break`,
+//                                        `= true`, `= false` and `+=`.
 //     worst = max(worst, error);         loses a NaN, or everything before it. testkit's `max_or_nan` and `min_or_nan` keep it.
 //
 // Where no NaN can come, the line says so and why, as `// no NaN: a count`. That's accepted for the last two, and for `if a == b`.
@@ -22,7 +23,11 @@
 //
 //     - An ordered comparison in a longer condition of an `if` or `while`, except as above: tests choose their signals so.
 //     - A NaN that's lost in another way, as in `if x > highest highest = x;`, in a sum that leaves it out, or in a library's own code.
-//     - `if x > limit wrong += 1;` without `abs`, as crossings and such are counted so.
+//     - `if x > limit wrong += 1;` and `if x > limit break;` without `abs`, as crossings are counted and loops left so.
+//     - `if !(x < 2) fail(t);`, which a NaN passes on the official compiler, and `ifx !(x > 2) then true else false`, which it passes on Jacket.
+//     - What's called in another way than by its plain name: a helper in a module with a name, `Helper.check(x)`, a procedure in a struct, and a lambda in a local variable. `B.max(worst, x)` too.
+//     - What a macro or an #insert of a string makes.
+//     - Floats of a distinct type, and an overloaded `<`.
 //     - `a == b` and `a != b` of two different operands beside && or ||, on the official compiler: not known. It reports != there, and not ==.
 //     - A check made by a procedure that a macro's or a module's code outside the tests calls.
 #import "Basic";
@@ -328,13 +333,20 @@ body_fails :: (s: *Code_Node) -> fails: bool, counts: bool {
         if name == "fail" fails = true;
         if (name == "expect" || name == "require" || name == "check") && call.arguments_unsorted.count fails = is_false(call.arguments_unsorted[0].expression);
     }
-    if s.kind == .RETURN for (cast(*Code_Return) s).arguments_unsorted if is_false(it.expression) fails = true;
+    if s.kind == .RETURN for (cast(*Code_Return) s).arguments_unsorted if is_constant_but_true(it.expression) fails = true;
+    if s.kind == .LOOP_CONTROL && (cast(*Code_Loop_Control) s).control_type == .BREAK counts = true;
     if s.kind == .BINARY_OPERATOR {
         b := cast(*Code_Binary_Operator) s;
         op := operator_to_string(b.operator_type);
         counts = op == "+=" || (op == "=" && b.right && b.right.type && b.right.type.type == .BOOL);
     }
     return fails, counts;
+}
+
+// `return 0` and `return false`. `if x < limit return true` is how a right check goes.
+is_constant_but_true :: (n: *Code_Node) -> bool {
+    if !n || n.kind != .LITERAL return false;
+    return (cast(*Code_Literal) n).value_type != .BOOLEAN || is_false(n);
 }
 
 is_false :: (n: *Code_Node) -> bool {

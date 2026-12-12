@@ -44,7 +44,7 @@ disc_area_in_pixel :: (cx: float64, cy: float64, r: float64, px: int, py: int) -
     x0 := cast(float64) px;
     chord :: (x: float64, cx: float64, cy: float64, r: float64, py: int) -> float64 {
         dx := x - cx;
-        if abs(dx) >= r return 0;
+        if abs(dx) >= r return 0; // no NaN: a pixel and the circle given
         h := sqrt(r * r - dx * dx);
         return max(cast(float64) 0, min(cy + h, py + 1.0) - max(cy - h, cast(float64) py));
     }
