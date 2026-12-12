@@ -253,7 +253,7 @@ Options combine with commas. An option that isn't in the table, or that is for a
 
 ### JSON of any shape
 
-An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`.
+An `Orm_Json` holds whatever JSON is there, as a `@json` column or anywhere inside one. Its zero value is `null`. In an update, what it holds can be given to a column, as in `it.small = it.data.n`: a value that the member can't hold is an error, and for a blob or a codec the build stops. `it.data = it.data.part` stores that part.
 
 ```jai
 Event :: struct @table(events) {
@@ -662,7 +662,7 @@ Compile errors land on your line, except one kind: a mistake **inside** a parame
 
 ### Breaking changes
 
-There are no outside users yet, but code from before these should know:
+**Changed after 3.54.1-1:** everything below. Some of it makes a build stop, some changes what a program finds or stores, and some says how to find rows that were stored or deleted wrongly. [One name of the binding](#the-bindings-api) has changed too.
 
 - **A `for transaction` body with an unchecked ORM write no longer compiles.** See [Transactions](#transactions). That includes `x := insert_id(...)` and `x, _ := insert_id(...)`. Check the error, or wrap the call in `unchecked_write` if a failure really doesn't matter. In this repository it took 15 changed writes in tests and 8 in examples and doc examples, and none of those needed its logic changed.
 - **`transaction(db, *err)` now takes the write lock at the start.** It was `.DEFERRED`. A read-only transaction should say `mode = .DEFERRED`, or it holds up writers, and under `PRAGMA query_only` it fails with `.READONLY`.
@@ -706,18 +706,18 @@ There are no outside users yet, but code from before these should know:
   - To find what was written wrongly, look for negative numbers where there should be none. `select id, n from t where n < 0` has them all, but only you can tell them from others.
 - **A [codec](#codecs) that kept the string its `sql_decode` was given** had it point into freed memory as soon as the row was read, and an `update` of that row stored the garbage. It's copied now, and yours to free. A codec that made its own copy works as before. Rows that were damaged stay so: look for values your `sql_decode` wouldn't accept.
 - **A `@default` on an `Apollo_Time` or an enum has to agree with its initializer** too, or the build stops. It wasn't checked, so `last_sync: Apollo_Time; @default(0)` stored 1969-07-20 through `insert`, which is what an `Apollo_Time` of 0 is, and 1970 through SQL. The table is right either way. `select count(*) from t where c = -14182941000` counts the rows that `insert` gave no time. If they should have the default, `update t set c = 0 where c = -14182941000`.
-- **`any_of()` of no conditions matches no row,** as its comment always said. Alone it was `.MISUSE`, and joined to another condition it added nothing: `q & any_of(..tags)` gave every row of `q` when `tags` was empty. Where no tags should mean any tag, write `if tags.count q = q & any_of(..tags);`.
+- **`any_of()` of no conditions matches no row,** as its comment always said. Alone it was `.MISUSE`, and joined to another condition, as in `q & any_of(..tags)` with no tags, a syntax error in the SQL. Where no tags should mean any tag, write `if tags.count q = q & any_of(..tags);`.
 - **`check_migrations` compares unique constraints,** and what an index is on, where it only looked at the names of indexes. A model and migrations that passed may not now, and then the database is as the migrations made it: without the constraint, `insert_or_ignore` has stored duplicates, and an `upsert` on it fails. Look for them with `select a, b, count(*) from t group by a, b having count(*) > 1`, and add a migration that removes them and then rebuilds the table, which `plan_as_sql` writes. An index with a `WHERE`, or on an expression, may now be in the migrations alone.
 - **A whole `@json` column used to be its JSON text in an order, `length`, `abs`, `sum`, `avg`, `min`, `max` and `select_value`.** So 10 came before 9, a text was two characters longer for its quotes, and `delete_where(db, T, #code length(it.name) > 4)` deleted "abc" too. It's the value now, or the build stops. `select_values(db, string, T, #code it.name)` gives a text without its quotes: take the `parse_json` out, if you had one. A dynamic filter `sorted` by one is an error.
 - **`length` of a number, an enum or an array of numbers,** `sum`, `avg` and `abs` of text or of an enum that is stored by its name, and [orders that aren't the values' own](#filters) stop the build. They gave the number of digits or bytes, 0, and the alphabet's order. In a dynamic filter, `<` and `sorted` on such an enum are errors.
 - **A `float32` column could get a number that no float32 is,** from `it.ratio = 0.1`, `it.ratio = it.ratio / 3` and the like in `update_where` and `upsert`, so `it.ratio == x` didn't find the row, not even with the `x` that was read from it. What is stored is rounded now. To put older rows right: `update t set ratio = ratio * 536870913.0 - (ratio * 536870913.0 - ratio)`, which leaves a float32 as it is. And `it.ratio == 0.1` never found one.
 - **A `#type,distinct` of `u64` needs `@u64_bits`,** as a `u64` does, or the build stops. It was stored as its bits without a word. The note changes nothing in the table.
 - **Two [codecs](#codecs) of different types can't be compared,** nor one after `coalesce` with a value of another type. No rows matched, or with `!=`, all.
-- **`make_json`, `json_put`, `find` by key, `delete_by_id`, `sql_condition` and `limited` are macros,** to see a constant of 2^63 or more before it turns into a negative number. `delete_by_id(db, T, 0xffff_ffff_ffff_ffff)` deleted the row with the id -1. `some` is one too. They can't be passed as procedures.
+- **`find` by key, `delete_by_id`, `limited` and `some` are macros,** to see a constant of 2^63 or more before it turns into a negative number. `delete_by_id(db, T, 0xffff_ffff_ffff_ffff)` deleted the row with the id -1. They can't be passed as procedures.
 - **A `@u64_bits` column can't be ordered or counted with any more:** `<`, `between`, `min`, `max`, `order_by`, `sum`, `avg`, `abs`, `+`, `-`, `*`, `/`, `%` and `>>` stop the build, and in a dynamic filter `<` and `sorted` are errors. They took a number of 2^63 or more for a negative one, in a `delete_where` too. For a number that never gets there, use an `s64`: what is stored is the same, so only the member's type changes. `it.n += 1`, `-=` and `*=` in an `update_where` work as long as they don't cross 2^63, which is an error. A mask that can't have the top bit makes a number of it, as in `(it.n & 7) > 1`.
-- **An update that gives a number the member can't hold is an error.** `it.small += 10` stored 260 in a `u8`, and then every `select` with that row failed. To find such rows: `select id from t where small not between 0 and 255`. The same goes for what an `Orm_Json` holds, as in `it.small = it.data.n` and `it.size = it.data.size`, and for a blob or a codec that stops the build. `it.data = it.data.part` stores the part as JSON. It was its value, so a text lost its quotes.
+- **An update that gives a number the member can't hold is an error.** `it.small += 10` stored 260 in a `u8`, and then every `select` with that row failed. To find such rows: `select id from t where small not between 0 and 255`.
 - **A NaN given to a filter is an error.** It's NULL to SQLite, so `it.d != x` and `!(it.d < x)` found no rows with one, where Jai has them true for each.
-- **`contains_text` goes by `instr`** instead of `LIKE`, which didn't see what comes after a zero byte. `length` of a text with one is an error: it was the length up to there.
+- **`length` of a text with a zero byte is an error.** It was the length up to there.
 - **A `@u64_bits` column can't be compared with a signed or a float column,** or set from one: 2^64-1 was equal to -1. With another `u64`, a `length`, a smaller unsigned member, in JSON too, or the `Orm_Id` of a `u64` key it works.
 - **A negative number is no `u64`.** With a `u64` key or a `@u64_bits` column, `find(db, T, n)`, `delete_by_id(db, T, n)` and `it.n == n` with an `n` of -1 found, or deleted, the row with 2^64-1, which has the same bits. A variable below zero finds none now, writing one is an error, and a constant stops the build. Where you keep such a key in an `s64` for its bits, give `cast,no_check(u64) n`. An `Orm_Id` has the bits of its row's key, and works as before.
 - **A `@default` without a value used to do nothing.** It's the initializer now, so a table made before has no default there. `plan_schema` makes it again.
@@ -1027,7 +1027,7 @@ The raw C API is in `Sqlite_C`, without SQLite's prefix: `Sqlite_C.db_status(db.
 
 `#import "sqlite/c"` is the same module, if the import path has this binding. If you import the binding by its folder, use `Sqlite_C`, or `#import,dir "<folder>/c"`.
 
-**Changed after 3.54.1-1:** `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C.
+**Changed after 3.54.1-1:** `use_context_logger` is `use_sqlite_context_logger`. In the raw module, `C.io_methods_1` and `C.file.io_methods` are `C.io_methods`, as in C. For the ORM, see [Breaking changes](#breaking-changes).
 
 `for` over `rows` (and the ORM's `each` and `transaction`) needs a plain `#import`, or a local `using`, as a named import doesn't reach the iterator.
 
