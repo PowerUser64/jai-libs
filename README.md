@@ -150,10 +150,10 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [ffmpeg](bindings/ffmpeg/) | ⚠️ | Works with an unpublished package. |
 | [font](libs/font/) | ✅ | Draws the same pixels as FreeType and the stored images. |
 | [ggml](bindings/ggml/) | ✅ | Matrix products are exactly right. |
-| [git2](bindings/git2/) | ⚠️ | What's tested works, with an unpublished package. SSH, HTTPS, symbolic links and the newest code are untested. |
+| [git2](bindings/git2/) | ⚠️ | What's tested works, with an unpublished package. SSH, HTTPS, symbolic links and much of applying patches are untested. |
 | [kbtextshape](bindings/kbtextshape/) | ⚠️ | Works with an unpublished package. The published one probably doesn't link. |
 | [llama](bindings/llama/) | ✅ | Text, tokens and embeddings are upstream's, with small models. Chat runs. |
-| [llvm-faust](bindings/llvm-faust/) | ⚠️ | Works with an unpublished package and one unmerged line of code. |
+| [llvm-faust](bindings/llvm-faust/) | ⚠️ | Works with unmerged code and the package that belongs to it. |
 | [lv2](bindings/lv2/) | ✅ | Sizes, offsets and bytes are C's. The package is too old. |
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The package is too old. |
 | [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. Real audio devices are untested, and so is the newest change, to closing a PulseAudio device. The package is too old. |
@@ -161,12 +161,12 @@ How the libraries work with the official Jai compiler on Linux x64. Other platfo
 | [opus](bindings/opus/) | ✅ | Encodes and decodes. Together with ffmpeg, it works with an unpublished ffmpeg package. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers pass between threads in order. The package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech is untested. |
-| [shell](libs/shell/) | ❔ | Untested. |
+| [shell](libs/shell/) | ❔ | Untested. The library that will replace it isn't merged yet, and passed the 58 tests that ran there. |
 | [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it, with int8 models. **The 32-bit models, which are the default here, are untested,** and so are text to speech, keywords and speaker identification, which compile. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. Real audio devices are untested. |
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The package is too old. |
-| [sqlite](bindings/sqlite/) | ⚠️ | Needs unmerged changes to compile. With them, SQLite, vector search and nearly all of the ORM work. Constants below zero need a variable in some filters. |
+| [sqlite](bindings/sqlite/) | ⚠️ | Needs unmerged changes to compile. With them, SQLite, vector search and nearly all of the ORM work. Constants below zero need a variable in some filters, and one of the ORM's test files doesn't compile. |
 | [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit. The package is too old. |
 | [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
 | [testkit](libs/testkit/) | ⚠️ | Works with a stand-in for Jacket's test module, which it needs. |
