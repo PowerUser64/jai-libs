@@ -1981,7 +1981,7 @@ cast_ray :: (world: B2_World, origin: Vector2, translation: Vector2, user: *$T, 
         return result;
     }
     bound := Bound.{ callback, user, *context };
-    C.World_CastRay(to_c(world), origin, translation, to_c(filter), xx thunk, *bound);
+    C.World_CastRay(to_c(world), origin, translation, to_c(filter), thunk, *bound);
 }
 
 // Calls `callback` with `user` for each shape whose bounding box overlaps `aabb`, until it returns false. It runs on
@@ -2004,7 +2004,7 @@ overlap_aabb :: (world: B2_World, aabb: B2_AABB, user: *$T, callback: (user: *T,
         return result;
     }
     bound := Bound.{ callback, user, *context };
-    C.World_OverlapAABB(to_c(world), .{}, to_c(aabb), to_c(filter), xx thunk, *bound);
+    C.World_OverlapAABB(to_c(world), .{}, to_c(aabb), to_c(filter), thunk, *bound);
 }
 
 // The shapes whose bounding boxes overlap `aabb`, in an array from `context.allocator`.
@@ -2036,7 +2036,7 @@ overlap_shape :: (world: B2_World, proxy: B2_Shape_Proxy, user: *$T, callback: (
         return result;
     }
     bound := Bound.{ callback, user, *context };
-    C.World_OverlapShape(to_c(world), .{}, cast(*C.ShapeProxy) *proxy, to_c(filter), xx thunk, *bound);
+    C.World_OverlapShape(to_c(world), .{}, cast(*C.ShapeProxy) *proxy, to_c(filter), thunk, *bound);
 }
 
 // The shapes that overlap `proxy`, in an array from `context.allocator`.
@@ -2083,7 +2083,7 @@ cast_shape :: (world: B2_World, proxy: B2_Shape_Proxy, translation: Vector2, use
         return result;
     }
     bound := Bound.{ callback, user, *context };
-    C.World_CastShape(to_c(world), .{}, cast(*C.ShapeProxy) *proxy, translation, to_c(filter), xx thunk, *bound);
+    C.World_CastShape(to_c(world), .{}, cast(*C.ShapeProxy) *proxy, translation, to_c(filter), thunk, *bound);
 }
 
 // Casts `proxy`, in world coordinates, along `translation`, and returns the first shape it meets, if `hit`: where it
@@ -2177,7 +2177,7 @@ collide_mover :: (world: B2_World, mover: B2_Capsule, user: *$T, callback: (user
         return result;
     }
     bound := Bound.{ callback, user, *context };
-    C.World_CollideMover(to_c(world), .{}, cast(*C.Capsule) *mover, to_c(filter), xx thunk, *bound);
+    C.World_CollideMover(to_c(world), .{}, cast(*C.Capsule) *mover, to_c(filter), thunk, *bound);
 }
 
 // The planes on which `mover` touches the world, as rigid planes that clip velocity, in an array from
@@ -2511,7 +2511,7 @@ set_pre_solve :: (world: B2_World, user: *$T, callback: (user: *T, shape_a: B2_S
         f := cast(type_of(callback)) state.pre_solve_proc;
         f(cast(*T) state.pre_solve_user, a, b, manifold);
     };
-    C.World_SetPreSolveCallback(to_c(world), xx pre_solve_thunk, null, state);
+    C.World_SetPreSolveCallback(to_c(world), pre_solve_thunk, null, state);
 }
 
 // Removes the pre-solve callback.
@@ -2534,7 +2534,7 @@ set_custom_filter :: (world: B2_World, user: *$T, callback: (user: *T, shape_a: 
         f := cast(type_of(callback)) state.filter_proc;
         return f(cast(*T) state.filter_user, a, b);
     };
-    C.World_SetCustomFilterCallback(to_c(world), xx custom_filter_thunk, state);
+    C.World_SetCustomFilterCallback(to_c(world), custom_filter_thunk, state);
 }
 
 // Removes the custom filter callback: every pair the filters allow collides.
@@ -3059,7 +3059,7 @@ log_target_data: *void;
 
 install_log_hook :: () {
     if log_hook_installed return;
-    C.SetLogCallback(xx log_hook);
+    C.SetLogCallback(log_hook);
     log_hook_installed = true;
 }
 
