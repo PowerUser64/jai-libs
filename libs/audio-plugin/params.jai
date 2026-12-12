@@ -255,7 +255,8 @@ param_to_text :: (param: Param_Info, value: float64) -> string {
     return number;
 }
 
-// Reads what [param_to_text] writes, or a plain number, with or without the unit. Returns false for text it can't read, and for a NaN.
+// Reads what [param_to_text] writes, or a plain number, with or without the unit. "inf" and "-inf" are the range's
+// ends. Returns false for text it can't read, and for a NaN.
 text_to_param :: (param: Param_Info, text: string) -> float64, ok: bool {
     t := trim(text);
     if param.unit && ends_with(t, param.unit) t = trim(slice(t, 0, t.count - param.unit.count));
@@ -266,9 +267,19 @@ text_to_param :: (param: Param_Info, text: string) -> float64, ok: bool {
     if param.kind == .ENUM {
         for param.enum_names if it == t return param.min + it_index, true;
     }
+    // Words are read here, and only what starts as a number is left to string_to_float64: Jacket's also reads "inf" and "nan", and the
+    // official compiler's doesn't seem to (round 13).
+    word := t;
+    end := param.max;
+    if t && (t[0] == #char "-" || t[0] == #char "+") {
+        if t[0] == #char "-" end = param.min;
+        word = slice(t, 1, t.count - 1);
+    }
+    if is_word(word, "inf") || is_word(word, "infinity") return end, true;
+    if !word || !((word[0] >= #char "0" && word[0] <= #char "9") || word[0] == #char ".") return 0, false;
     value, ok, rest := string_to_float64(t);
     if !ok || trim(rest) != "" return 0, false;
-    if !(value == value) return 0, false;       // "nan": a NaN is no change, and no text for a value
+    if !(value == value) return 0, false;       // a NaN is no change, and no text for a value
     return clamp_param(param, value), true;
 }
 
@@ -550,6 +561,17 @@ number :: (field: string, key: string, text: string) -> float64 {
     value, ok, rest := string_to_float64(text);
     assert(ok && rest == "", "audio-plugin: % has @Param %=%, which isn't a number", field, key, text);
     return value;
+}
+
+// Whether `text` is `word`, which is in small letters, in any case.
+is_word :: (text: string, word: string) -> bool {
+    if text.count != word.count return false;
+    for 0..text.count - 1 {
+        c := text[it];
+        if c >= #char "A" && c <= #char "Z" c += #char "a" - #char "A";
+        if c != word[it] return false;
+    }
+    return true;
 }
 
 // "gain_db" -> "Gain Db", "HARD_CLIP" -> "Hard Clip"
