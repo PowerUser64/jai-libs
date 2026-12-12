@@ -139,6 +139,8 @@ No development packages are needed.
 | NaN and infinity in a volume or a position | That voice is silent, and the others go on |
 | An inaudible, looping voice that keeps its place, with nothing to play after its loop point | Stays silent |
 | `seek` before the start or past the end | Goes to the start or the end |
+| `seek` forward at speed 1, in a sound that's in memory and has another sample rate than the engine | A little off, and more the longer it has played: about 25 ms after 30 s, and 150 ms after 5 minutes, with 44.1 kHz in an engine at 48 kHz. Back is exact, so seek to 0 first |
+| `seek` after a play speed of NaN, in a sound that's in memory | Stays where it is |
 | A loop point below 0 | Loops the whole sound |
 | A loop point late in a long MP3 stream | Each loop can take longer than the sound that's due, which you hear as a gap: 90 ms in a 3-minute file that loops from 160 s. Use Ogg, FLAC or WAV, or load it into memory |
 | A stream that loops only its last few samples | Can take far longer than it lasts. Load it into memory |

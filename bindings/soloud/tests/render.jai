@@ -79,6 +79,17 @@ near :: (actual: float64, expected: float64, tolerance: float64) -> bool {
     return ok;
 }
 
+// Both are false for NaN. Each comparison is a whole condition, as the official compiler takes a NaN for true elsewhere.
+above :: (actual: float64, limit: float64) -> bool {
+    if actual > limit return true;
+    return false;
+}
+
+between :: (actual: float64, low: float64, high: float64) -> bool {
+    if actual >= low if actual <= high return true;
+    return false;
+}
+
 // A canonical PCM WAV file, written by hand so the decoder has something it didn't make.
 wav_bytes :: (samples: [] s16, channels: u16, rate: u32) -> [] u8 {
     data_size := cast(u32) (samples.count * 2);
@@ -1115,7 +1126,7 @@ each_distance_model_has_the_gain_of_its_formula :: (t: *Test) {
     ];
     for cases {
         full := level_at(.NONE, it.distance, 1, 100, 1);
-        expect(full > 0.05);
+        expect(above(full, 0.05));
         left, right, overall := level_at(it.model, it.distance, it.min_distance, it.max_distance, it.rolloff);
         expect(near(left / full, it.gain, 0.001));
         expect(near(right / full, it.gain, 0.001));
@@ -1231,7 +1242,7 @@ doppler_is_silent_at_the_speed_of_sound_and_above :: (t: *Test) {
     silent := true;
     for one_of_them {
         hertz, speed := doppler_of(it.source, it.listener);
-        if hertz != 0 || speed != 0 silent = false;
+        if !between(hertz, 0, 0) || !between(speed, 0, 0) silent = false;
     }
     expect(silent);
     if !silent return;  // upstream's code: it crashes below, where it divides 0 by 0
@@ -1277,7 +1288,7 @@ a_voice_silenced_by_doppler_adds_nothing_to_the_others :: (t: *Test) {
         out := render(engine, 0.1);
         defer array_free(out);
         for 0..channels - 1 {
-            expect(rms(alone, channels, it) > 0.2);
+            expect(above(rms(alone, channels, it), 0.2));
             expect(near(rms(out, channels, it), rms(alone, channels, it), 0.002));
         }
     }
@@ -1433,7 +1444,7 @@ a_loop_point_plays_just_the_loop :: (t: *Test) {
     // Frames whose time in seconds, times the rate, comes out a little below the frame.
     tried := 0;
     for loop: 1..LENGTH - 1 {
-        if floor(cast(float64) loop / 48000.0 * 48000.0) == cast(float64) loop continue;
+        if floor(cast(float64) loop / 48000.0 * 48000.0) == cast(float64) loop continue;  // no NaN: whole numbers
         compare(1, 48000, loop, 1, .LINEAR, false);
         tried += 1;
         if tried == 10 break;
@@ -1482,7 +1493,7 @@ a_stream_loops_like_a_sound_in_memory :: (t: *Test) {
         defer array_free(looping);
         reference := play_one(long_file, -1, speed);
         defer array_free(reference);
-        expect(rms(reference, 2, 1, 0, 2900) > 0.05);
+        expect(above(rms(reference, 2, 1, 0, 2900), 0.05));
         wrong := 0;
         for looping if it != reference[it_index] wrong += 1;
         if wrong print("  a stream of % channels, loop from frame %, speed %: % of % samples are wrong\n", channels, loop, speed, wrong, looping.count);
@@ -1530,7 +1541,7 @@ compressed_streams_loop_and_seek_like_sounds_in_memory :: (t: *Test) {
             defer array_free(reference);
             looping := play_one(stream, loop, speed);
             defer array_free(looping);
-            expect(rms(reference, 2, 1, RATE / 2) > 0.01);
+            expect(above(rms(reference, 2, 1, RATE / 2), 0.01));
             wrong := 0;
             for looping if it != reference[it_index] wrong += 1;
             if wrong print("  %, loop from frame %, speed %: % of % samples are wrong\n", name, loop, speed, wrong, looping.count);
@@ -1539,7 +1550,7 @@ compressed_streams_loop_and_seek_like_sounds_in_memory :: (t: *Test) {
         // A loop point past the end, at 1 s: once through, then nothing, not even the last sample again.
         past := play_one(stream, RATE, 1);
         defer array_free(past);
-        expect(rms(past, 2, 0, 0, RATE / 5) > 0.01);
+        expect(above(rms(past, 2, 0, 0, RATE / 5), 0.01));
         expect(rms(past, 2, 0, RATE * 2 / 5) == 0);
         set_looping(wav, false);
         set_looping(stream, false);
@@ -1619,7 +1630,7 @@ the_position_stays_in_the_loop :: (t: *Test) {
         mix(engine, block);
         // The sound is 0.1 s long, and the position goes on in whole blocks.
         position := stream_position(voice);
-        expect(position >= 2048.0 / RATE - 0.0001 && position <= 0.1 + 2048.0 / RATE);
+        expect(between(position, 2048.0 / RATE - 0.0001, 0.1 + 2048.0 / RATE));
     }
     expect(loop_count(voice) > 30);
 } @test
@@ -1654,7 +1665,7 @@ an_inaudible_loop_keeps_its_place :: (t: *Test) {
         defer array_free(looping);
         reference := play_one(long, -1, speed);
         defer array_free(reference);
-        expect(rms(looping, 2, 0) > 0.05);
+        expect(above(rms(looping, 2, 0), 0.05));
         same := looping.count == reference.count;
         for looping if it != reference[it_index] same = false;
         expect(same);
@@ -1690,7 +1701,7 @@ seeking_before_the_start_goes_to_the_start :: (t: *Test) {
         found := false;
         for shift: 0..1100 {
             same := true;
-            for i: 0..999 if abs(cast(float64) out[(shift + i) * 2] - CENTER * scale * cast(float64) samples[i]) > 0.0001 { same = false; break; }
+            for i: 0..999 if !between(cast(float64) out[(shift + i) * 2] - CENTER * scale * cast(float64) samples[i], -0.0001, 0.0001) { same = false; break; }
             if same { found = true; break; }
         }
         expect(found);
@@ -1761,7 +1772,7 @@ seek_goes_to_the_place_at_any_speed :: (t: *Test) {
         place, later, reported := place_after(rate, speed, c.from, c.to, state, stream, loop);
         // By then, up to `skip` frames of the new place have been heard, and none if nothing was read before.
         most := (1024.0 / cast(float64) rate / speed + 3.0 / RATE) * speed;
-        ok := place >= c.to - 0.0005 && place <= c.to + most + 0.0005;
+        ok := between(place, c.to - 0.0005, c.to + most + 0.0005);
         if !ok print("  stream %, % Hz, speed %, %, loop %, from % to %: it's at %, not from % to %\n", stream, rate, speed, state, loop, c.from, c.to, place, c.to, c.to + most);
         expect(ok);
         expect(near(reported, c.to, 0.0001));
@@ -1769,7 +1780,7 @@ seek_goes_to_the_place_at_any_speed :: (t: *Test) {
         // each block of 512 samples, so it's that much faster at most, with or without seeking.
         rest := 0.5 * cast(float64) speed;
         faster := cast(float64) speed * cast(float64) rate / cast(float64) RATE / 512;
-        if c.to + rest * (1 + faster) < SECONDS expect(later > c.to + rest - most && later <= c.to + rest * (1 + faster) + 0.0005);
+        if c.to + rest * (1 + faster) < SECONDS expect(between(later, c.to + rest - most, c.to + rest * (1 + faster) + 0.0005));
     }
 } @test @timeout(60)
 
@@ -1792,15 +1803,14 @@ seek_in_a_looping_sound_keeps_the_loop :: (t: *Test) {
         out := render(engine, 1);
         defer array_free(out);
         // 0.1 s of the sound is left, then it's from 0.5 s on: never before that, and up to the end.
-        low: float64 = 1;
-        high: float64 = 0;
+        begins, ends, all_in_it := false, false, true;
         for i: RATE / 10..out.count / 2 - 1 {
             place := (cast(float64) out[i * 2] / CENTER - 0.1) / 0.8;
-            low = min(low, place);
-            high = max(high, place);
+            if !between(place, 0.499, 1.001) all_in_it = false;
+            if between(place, 0.499, 0.501) begins = true;
+            if between(place, 0.999, 1.001) ends = true;
         }
-        expect(near(low, 0.5, 0.001));
-        expect(near(high, 1, 0.001));
+        expect(begins && ends && all_in_it);
     }
 } @test
 
@@ -1922,7 +1932,7 @@ more_than_16_buses :: (t: *Test) {
         return rms(out, 2, 0, BLOCK);
     }
     one := level_of(1, 0);
-    expect(one > 0.005);
+    expect(above(one, 0.005));
     level_of(17, 0);  // the buses take all 16 places, so nothing on them is mixed, but it mustn't crash
     expect(near(level_of(17, 34) / one, 17, 0.1));
 } @test
@@ -1987,7 +1997,7 @@ not_a_number :: () -> float32 { zero: float32; return zero / zero; }
 infinity :: () -> float32 { zero: float32; return 1 / zero; }
 
 all_finite_and_at_most :: (samples: [] float32, limit: float32) -> bool {
-    for samples if it != it || abs(it) > limit return false;
+    for samples if !between(it, -limit, limit) return false;
     return true;
 }
 
@@ -2034,7 +2044,7 @@ no_sample_that_is_not_finite_reaches_the_output :: (t: *Test) {
         defer array_free(out);
         expect(all_finite_and_at_most(out, 0.5));
         for 3002..3099 expect(out[it * 2] == 0 && out[it * 2 + 1] == 0);
-        expect(rms(out, 2, 0, 0, 2900) > 0.2 && rms(out, 2, 0, 3200, 8000) > 0.2);  // before and after it, the tone plays
+        expect(above(rms(out, 2, 0, 0, 2900), 0.2) && above(rms(out, 2, 0, 3200, 8000), 0.2));  // before and after it, the tone plays
     }
 } @test
 
@@ -2093,7 +2103,7 @@ a_sample_that_is_not_finite_leaves_no_trace_in_a_filter :: (t: *Test) {
         // A NaN must do just what a 0 does in its place.
         zero := filtered(filter, place, 0);
         defer array_free(zero);
-        expect(rms(zero, 2, 0, RATE / 4) > 0.05);
+        expect(above(rms(zero, 2, 0, RATE / 4), 0.05));
         for bad: float32.[not_a_number(), infinity(), -infinity()] {
             out := filtered(filter, place, bad);
             defer array_free(out);
