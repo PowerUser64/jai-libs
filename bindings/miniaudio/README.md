@@ -2,13 +2,13 @@
 
 Jai bindings for [miniaudio](https://github.com/mackron/miniaudio) 0.11.26, for live audio in and out. A Jai procedure of yours is called on the audio thread for every piece of sound, to play it, record it, or both at once. It also decodes WAV, FLAC and MP3 files. For mixing sounds in a game, [soloud](https://github.com/PowerUser64/jai-libs/tree/trunk/bindings/soloud) does more by itself.
 
-**On Linux, playing and recording work:** on real hardware it was tried once, on Linux x64 on 2026-12-11, with [check_hardware](examples/check_hardware.jai), and CI tests it through PulseAudio and ALSA with virtual devices. **On macOS and Windows it has been tested only on devices that miniaudio simulates,** and no real device has been opened.
+**On Linux, playing and recording work:** CI tests them through PulseAudio and ALSA with virtual devices, and on real hardware they were tried once, on Linux x64. **On macOS and Windows, only devices that miniaudio simulates are tested.** Real devices are untested there.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | Public domain (Unlicense) or MIT-0, as you choose: [details](#license) |
 | **At run time** | The system's audio libraries, if there are any: [details](#what-it-needs-on-each-platform) |
-| **Is it ready?** | See [its status, and the official Jai compiler's](https://github.com/PowerUser64/jai-libs#libraries) |
+| **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## Quick start
 
@@ -46,19 +46,21 @@ main :: () {
 }
 ```
 
+[Install it](#install), save this as `main.jai`, and run:
+
 ```sh
 jaic main.jai -import_dir path/to/jai-libs/bindings -exe main && ./main
 ```
 
 ## Install
 
-You need [Jacket](https://github.com/matteopolak/jacket), whose compiler is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
+You need [Jacket](https://github.com/matteopolak/jacket), an independent compiler for Jai, whose command is `jaic`, and a linker: `cc` on Linux, Xcode Command Line Tools on macOS, or Visual Studio Build Tools on Windows. Then choose one:
 
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | `jaic path/to/jai-libs/build.jai -interp -- libs miniaudio` downloads the compiled library. Compile with `-import_dir path/to/jai-libs/bindings` |
-| A [package](https://github.com/PowerUser64/jai-libs/releases?q=miniaudio&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `miniaudio/`, or put `miniaudio/` into `modules/` beside your program |
-| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name miniaudio --module bindings/miniaudio --min-release-age 0`, then `jaic modules/miniaudio/build.jai -interp -- libs miniaudio` |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=miniaudio&expanded=true) | Unpack the one for your platform. Compile with `-import_dir` and the folder that holds `miniaudio/`, or put `miniaudio/` into `modules/` beside your program |
+| Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name miniaudio --module bindings/miniaudio --min-release-age 0`, then `jaic modules/miniaudio/build.jai -interp -- libs miniaudio`. Then `jacket run`, or compile with `-import_dir modules/miniaudio/bindings` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
 
@@ -122,7 +124,7 @@ No development packages are needed.
 
 ## Examples
 
-Run them from this folder, such as `jaic examples/sine.jai -import_dir .. -exe examples/sine.bin && ./examples/sine.bin`.
+Run them from this folder, such as `jaic examples/sine.jai -import_dir .. -exe .build/sine && .build/sine`.
 
 | Example | What it shows |
 |---|---|
