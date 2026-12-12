@@ -6,7 +6,7 @@
 // every case, so any difference here is a real change.
 //
 // The RMS is from the unmodified C++. The largest difference measured is 0.143%, in the formant path, with the others
-// under 0.00004%. These come from the C library's rounding: see "Agreement with Audacity" in README.md.
+// under 0.00004%. These come from the C library's rounding: see AGREEMENT.md.
 #import "Basic";
 #import "Math";
 #import "Extensions/Testing";
