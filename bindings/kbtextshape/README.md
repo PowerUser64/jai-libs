@@ -65,7 +65,9 @@ Everything from `#import "kbtextshape"`. The doc comments in [module.jai](module
 | `shape(*s, text, options)` | A `Shaped_Text`, error. Release with `free_shaped_text(*shaped)` |
 | `Shape_Options` | `.direction` (paragraph), `.language`, `.script` (set it to turn off detection), `.features` |
 | `Feature` | `.{tag = "liga", value = 0}`, with an optional byte range `start`, `end` |
-| `Shaped_Text` | `.glyphs` (all of them), `.runs` (`Glyph_Run`: `.glyphs` view, `.font_index`, `.script`, `.direction`, `.paragraph_direction`, `.flags`) |
+| `Shaped_Text` | `.glyphs` (all of them), `.runs` (`Glyph_Run`: `.glyphs` view, `.font_index`, `.script`, `.direction`, `.paragraph_direction`, `.flags`, `.level`) |
+| `visual_order(runs)`, `visual_order(levels)` | The order in which the parts of one line stand, from left to right |
+| `find_levels(text, direction)` | The embedding level of each byte, by UAX #9 |
 | `Shaped_Glyph` | `.id`, `.cluster` (byte offset in the text), `.x_advance`, `.y_advance`, `.x_offset`, `.y_offset`, in font units |
 | `set_variation(*s, font_index, "wght", 700)` | Variable fonts |
 | `total_advance(glyphs)` | Width in font units |
@@ -79,11 +81,12 @@ Everything from `#import "kbtextshape"`. The doc comments in [module.jai](module
 Things worth knowing:
 
 - **Units.** Everything is in font units, y up, unscaled: multiply by `pixel_size / font.units_per_em`. Draw each glyph at the pen plus its offset, then advance the pen. Within a run, glyphs are in visual order, left to right, also for right-to-left runs.
-- **Runs come in the order of the text.** Each has its direction, and the paragraph's direction. Placing the runs of a mixed-direction line left to right is yours to do; kb_text_shape exposes directions but not bidi embedding levels, so for a right-to-left paragraph, reverse the runs and then restore the order inside each stretch of left-to-right runs. A hard line break (`\n`) starts a run with `.LINE_HARD` in its flags.
+- **Runs come in the order of the text.** Each has its embedding level by Unicode's Bidirectional Algorithm, its direction, and its paragraph's direction. `visual_order(runs)` gives their places on a line, from left to right. Direction alone isn't enough for that: in a left-to-right paragraph, "א 12 ב" stands as ב 12 א, but "א a ב" keeps its order, though the number and the "a" are both left to right. A hard line break (`\n`) starts a run with `.LINE_HARD` in its flags: order each line on its own.
+- **If you wrap lines,** give white space at a line's end its paragraph's level before ordering (rule L1). `find_levels` has the levels byte by byte.
 - **Clusters** are the byte offset of the first character each glyph came from, as HarfBuzz gives with its cluster level 2. Unlike HarfBuzz's default, marks and reordered glyphs keep their own character's offset rather than their base's: an Indic pre-base matra has a larger cluster than the glyph after it. A ligature takes its first character's offset.
 - **Fonts** are tried in the order added; the first one that has a character is used, for whole graphemes. kb_text_shape itself prefers the last font pushed; this module sets the flag that reverses it.
 - **Features** apply in order, so for one tag a later `Feature` wins (kb_text_shape on its own keeps the earlier one, contrary to its documentation; this module only passes the winner). Ranges are bytes and must fall between characters.
-- **Explicit settings.** `options.script` other than `.DONT_KNOW` shapes the whole text as one run in that script, flowing in `options.direction`, or in the script's own direction. Use it with one font: see below.
+- **Explicit settings.** `options.script` other than `.DONT_KNOW` shapes the whole text as one run in that script, flowing in `options.direction`, or in the script's own direction. Runs still split between fonts.
 - **Errors** are an `error: string` returned last, empty on success, in temporary storage. A failed `shape` leaves the shaper usable.
 - **Memory.** kb_text_shape allocates its context and each font's parsed tables with `malloc`, freed by `close`. `shape` and `find_breaks` return memory from `context.allocator`, so `,, temp` works; `Shaped_Text` remembers its allocator.
 - **Zero values.** A zero `Shaper` works once given a font, and fails clearly before; a zero `Kbts_Font` answers 0, false or "". `close` and `free_shaped_text` are safe twice.
@@ -108,23 +111,17 @@ The allocator procedure itself doesn't change: none of its parameters is a callb
 
 ### Upstream's limits
 
-From kb_text_shape's own documentation: no hinting; no explicit bidi controls (U+202A to U+202E, U+2066 to U+2069 are ignored); no shaping for Zawgyi, the Syriac abbreviation mark, or (probably) Egyptian hieroglyphs; no dictionary-based word breaks for CJK; Indic fonts must use the v2 shaping model (`dev2`, not `deva`); no Windows 3.1 Arabic fonts or Thai/Lao PUA fonts; no `stch`. Vertical text isn't offered by its shaping API.
+From kb_text_shape's own documentation: no hinting; no explicit bidi controls in the raw C API (this module follows them, U+202A to U+202E and U+2066 to U+2069); no shaping for Zawgyi, the Syriac abbreviation mark, or (probably) Egyptian hieroglyphs; no dictionary-based word breaks for CJK; Indic fonts must use the v2 shaping model (`dev2`, not `deva`); no Windows 3.1 Arabic fonts or Thai/Lao PUA fonts; no `stch`. Vertical text isn't offered by its shaping API.
 
 ## Differences from HarfBuzz
 
-`tests/harfbuzz.jai` shapes 34 cases with Noto fonts in Latin (ligatures, kerning, small caps, fractions, a feature over part of the text, combining marks, a bold variation, Serbian `locl`), Arabic (joining, lam-alef, harakat, digits), Hebrew (points), Devanagari (i-matra reordering, conjuncts, reph), Thai (sara am, stacked marks), Japanese (three scripts, `palt`), emoji (ZWJ sequences, skin tones, flags, U+FE0F), mixed directions, fallback across three fonts, and explicit settings, and compares every glyph's ID, cluster, advance and offset, and every run's font, direction and script, with HarfBuzz 15.0.0. **30 cases agree exactly.** The other four, each pinned in the test exactly as it is so that a change on either side shows:
+`tests/harfbuzz.jai` shapes 34 cases with Noto fonts in Latin (ligatures, kerning, small caps, fractions, a feature over part of the text, combining marks, a bold variation, Serbian `locl`), Arabic (joining, lam-alef, harakat, digits), Hebrew (points), Devanagari (i-matra reordering, conjuncts, reph), Thai (sara am, stacked marks), Japanese (three scripts, `palt`), emoji (ZWJ sequences, skin tones, flags, U+FE0F), mixed directions, fallback across three fonts, and explicit settings, and compares every glyph's ID, cluster, advance and offset, and every run's font, direction and script, with HarfBuzz 15.0.0. **31 cases agree exactly.** The other three, each pinned in the test exactly as it is so that a change on either side shows:
 
 | Case | kb_text_shape 2.33 | HarfBuzz / Unicode |
 |---|---|---|
-| `bidi_rtl_paragraph`: "שלום, world!" | The final "!" stays in the left-to-right run with "world" | Unicode's bidi rules (N1, N2) make it right-to-left, so it shows at the far left. Glyphs agree |
 | `emoji_variation_selector`: 🏳️‍🌈 ❤️ | Keeps each U+FE0F as an extra zero-width invisible glyph | Folds it into the emoji. The visible glyphs and the total width agree |
 | `emoji_skin_tone_and_flag`: 👍🏽 🇯🇵 🇫🇷 | An extra run break before the flags | One run. Glyphs agree |
 | `explicit_hebrew_ltr`: Hebrew forced left to right | Kerns differently | Right to left, as Hebrew is written, both agree |
-
-Not shaping differences, but found here too:
-
-- **Directions in mixed text are often wrong.** The first row above is one case of many. In Unicode 17's `BidiCharacterTest.txt`, 35,673 of the 91,605 cases without explicit controls get a wrong direction for at least one character. Those cases are made to be hard, but ordinary text is affected too: a closing bracket, punctuation at the end of a text, spaces between the two directions. kb_text_shape decides in one pass, and Unicode's rules need to look ahead. Text in one direction isn't affected.
-- **An explicit `options.script` doesn't choose between fonts.** With two fonts and `script = .HEBREW`, "שלום" was shaped with the first font, which has no Hebrew, and gave four missing glyphs. With one font, or without `script`, this doesn't happen.
 
 None of these are listed in upstream's documented limitations.
 
@@ -139,11 +136,31 @@ The archive is built from a copy of the header with two changes to how it finds 
 
 Of the 5,225 emoji in Unicode 17's `emoji-test.txt`, 1,555 got a break inside before. None do now, and `tests/unicode.jai` checks them all.
 
+### What this module does itself
+
+These are in Jai, so they need no other archive. Kb_text_shape's own answers, through `C`, are as before.
+
+- **Directions.** `shape` and `find_breaks` follow Unicode's Bidirectional Algorithm ([bidi.jai](bidi.jai)). kb_text_shape decides in one pass, and the rules need to look ahead: in Unicode 17's `BidiCharacterTest.txt`, it gives a wrong direction in 35,673 of the 91,605 cases without explicit controls, and it ignores the controls.
+- **Fonts with an explicit `script`.** kb_text_shape chooses no font then. With two fonts and `script = .HEBREW`, "שלום" came out as four missing glyphs if the first font had no Hebrew.
+- **Scripts that go on for more than 32767 bytes** without a line break. kb_text_shape loses where they started, and shaped them as no script.
+- **Breaks in order.** `find_breaks` takes a time that grows with the text, and not with its square: 8 µs a byte came down to 0.2 for 40 KB of English. A change of script could also come after later breaks in the list.
+
+**What comes out differently since 2.33-1:**
+
+- Text that mixes directions, or has right-to-left letters and punctuation, splits into other runs. Brackets, punctuation and spaces between the directions, or at the end, can have another direction, and brackets that turn around have the other glyph.
+- If you placed the runs by `direction`, use `visual_order`.
+- `find_breaks` gives a `.DIRECTION` break at the start of every paragraph, and its `direction` is never `.DONT_KNOW`: text without letters is left to right, as Unicode says.
+- A run of a text with right-to-left characters that has no direction of its own is never `.DONT_KNOW` either.
+- `Glyph_Run` has a new last member, `level`, and `Shaper` has two. Programs that name members compile as before.
+
+Text that's all left to right goes the old way, and splits as it did. Shaping it takes at most 0.6% more instructions than before (counted for English and Hindi). Hebrew takes 43% more, and a text that changes direction at every word 71% more.
+
 ## How it was checked
 
 - **Against HarfBuzz**, as above. HarfBuzz doesn't split text into runs, so each case lists its runs in `tools/oracle/make_golden.py` by hand: their direction worked out by the Unicode Bidirectional Algorithm, their script by UAX #24 with common characters taking the script before them, and their font as the first in the list whose `cmap` has the character. HarfBuzz then shapes each run with the whole text as context, at cluster level 2. The fonts are subsets made by fontTools (every OpenType feature and variation table kept), and both shapers read the same files.
 - **Against the font files**: metrics, glyph IDs and names as fontTools reads them.
-- **Against Unicode's rules**: word, grapheme and line boundaries, script and direction detection.
+- **Against Unicode's own tests for directions:** every case of `BidiCharacterTest.txt` (91,707) and `BidiTest.txt` (490,846 sequences, 770,241 cases) of Unicode 17.0.0 gives the level of each character and their order on the line, explicit controls and isolates included. None is left out. `tests/unicode/` has them all, written shorter.
+- **Against Unicode's rules**: word, grapheme and line boundaries, script detection, and all emoji as whole graphemes.
 - Errors, zero values, double `close`, truncated and non-font data, invalid UTF-8, bad feature tags and ranges, feature order, variations, `#run`. Changing one number in the golden data fails the test, naming the glyph.
 - Linked with every other binding in this repository in one program on linux-x64, which ran and passed. The archive exports only `kbts_*` symbols.
 
@@ -168,7 +185,7 @@ With `lib/linux-x64/libkbtextshape.so` in place, which comes with the published 
 jaic tools/build_libs.jai -interp -- force     # the archive, and vendor/include/kb_text_shape.h
 jaic tools/generate.jai -interp                # c/module.jai, and enums.jai with the script and language enums
 jaic tools/make_shared.jai -interp             # the .so for compile-time use, on Linux
-jaic tools/make_unicode.jai -interp            # tests/unicode/, from Unicode's files
+jaic tools/make_unicode.jai -interp            # bidi_table.jai and tests/unicode/, from Unicode's files
 ```
 
 The golden data and test fonts come from `tools/oracle/make_golden.py`, run once by a maintainer in a uv virtual environment, never by tests:
@@ -182,6 +199,6 @@ uv venv <scratch>/venv && VIRTUAL_ENV=<scratch>/venv uv pip install -r tools/ora
 
 kb_text_shape is under the **zlib license**, © 2024-2025 Jimmy Lefevre, as its `LICENSE` file and the end of the header both say. It allows use in any software, including closed source, with no attribution required in binaries (an acknowledgment is appreciated), as long as altered sources are marked as such and the notice stays in source distributions. The header in `vendor/include/` is unmodified. The archive comes from a changed copy, which says so in its first line: see [above](#whats-changed-from-upstream).
 
-The data in `tests/unicode/` comes from Unicode's files, © 1991-2026 Unicode, Inc., under the **Unicode License V3**: [vendor/licenses/Unicode-LICENSE.txt](vendor/licenses/Unicode-LICENSE.txt). `tools/make_unicode.jai` writes it.
+`bidi_table.jai` and the data in `tests/unicode/` come from Unicode's files, © 1991-2026 Unicode, Inc., under the **Unicode License V3**: [vendor/licenses/Unicode-LICENSE.txt](vendor/licenses/Unicode-LICENSE.txt). `tools/make_unicode.jai` writes them. A program that uses this module holds that table, so the license's notice goes with it, in the program's documentation for example.
 
 The test fonts in `tests/fonts/` are subsets of Noto Sans, Noto Sans Arabic, Hebrew, Devanagari, Thai and JP, and Noto Color Emoji, from [google/fonts](https://github.com/google/fonts), under the **SIL Open Font License 1.1**; [tests/fonts/OFL.txt](tests/fonts/OFL.txt) has each family's copyright line and the license. The subsets keep their names and notices, and are only used by the tests and examples. Noto Sans JP's license reserves the name "Source", which the subset doesn't use.

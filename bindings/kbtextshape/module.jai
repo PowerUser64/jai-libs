@@ -29,6 +29,10 @@
 
 #load "raw.jai";
 
+#load "bidi.jai";
+
+#scope_export
+
 // The version of kb_text_shape in the archive.
 kbtextshape_version :: () -> string {
     return "2.33";
@@ -188,6 +192,19 @@ Shaper :: struct {
     fonts: [..] *Kbts_Font; // In the order added: a [Glyph_Run]'s `font_index` indexes this. Owned by the shaper.
     font_handles: [..] u32; // kb_text_shape's handle for each font, for variations.
     allocator: Allocator;
+    run_contexts: [..] Run_Context; // Beside `fonts`: what shapes a run of mixed-direction text. Made when first needed.
+    variations: [..] Font_Variation; // What [set_variation] was given, for contexts made later.
+
+    // A shaping context with one font. kb_text_shape chooses no font for a run whose direction and script it's told.
+    Run_Context :: struct {
+        handle: *C.shape_context;
+        font_handle: u32;
+    }
+    Font_Variation :: struct {
+        font_index: int;
+        tag: u32;
+        value: float;
+    }
 }
 
 // Parses font `index` of `data` and adds it to the end of the shaper's list, as the least preferred so far. Returns its
@@ -214,7 +231,17 @@ set_variation :: (shaper: *Shaper, font_index: int, axis: string, value: float) 
     if font_index < 0 || font_index >= shaper.fonts.count return false;
     tag, ok := tag_value(axis);
     if !ok return false;
-    return C.ShapeSetFontVariation(shaper.handle, shaper.font_handles[font_index], tag, value) > 0;
+    if C.ShapeSetFontVariation(shaper.handle, shaper.font_handles[font_index], tag, value) <= 0 return false;
+    own := *shaper.run_contexts[font_index];
+    if own.handle C.ShapeSetFontVariation(own.handle, own.font_handle, tag, value);
+    for * shaper.variations {
+        if it.font_index != font_index || it.tag != tag continue;
+        it.value = value;
+        return true;
+    }
+    push_allocator(shaper.allocator);
+    array_add(*shaper.variations, .{ font_index, tag, value });
+    return true;
 }
 
 // Frees the shaper and the fonts it holds. Safe twice, and on a zero value.
@@ -225,6 +252,9 @@ close :: (shaper: *Shaper) {
     }
     push_allocator(shaper.allocator);
     if shaper.handle C.DestroyShapeContext(shaper.handle);
+    for shaper.run_contexts if it.handle C.DestroyShapeContext(it.handle);
+    array_free(shaper.run_contexts);
+    array_free(shaper.variations);
     for shaper.fonts {
         close(it);
         free(it);
@@ -270,7 +300,7 @@ Shaped_Glyph :: struct {
     y_offset: s32;
 }
 
-// A stretch of glyphs in one font, script and direction. Its glyphs are in visual order, left to right, even in a
+// A stretch of glyphs in one font, script and level, so in one direction. Its glyphs are in visual order, left to right, even in a
 // right-to-left run.
 Glyph_Run :: struct {
     glyphs: [] Shaped_Glyph; // A view into [Shaped_Text].glyphs.
@@ -279,10 +309,10 @@ Glyph_Run :: struct {
     direction: Kbts_Direction;
     paragraph_direction: Kbts_Direction;
     flags: Kbts_Break_Flags; // The boundaries at the run's start: `.LINE_HARD` means it starts a new line.
+    level: u8; // The embedding level (UAX #9): even is left to right, odd right to left. [visual_order] places runs by it.
 }
 
-// What [shape] returns. Runs come in the order of the text: on a line mixing directions, placing the runs left to
-// right is up to you. `glyphs` holds every run's glyphs, one run after another. Release it with [free_shaped_text].
+// What [shape] returns. Runs come in the order of the text: [visual_order] gives their places on a line. `glyphs` holds every run's glyphs, one run after another. Release it with [free_shaped_text].
 Shaped_Text :: struct {
     glyphs: [] Shaped_Glyph;
     runs: [] Glyph_Run;
@@ -329,70 +359,26 @@ shape :: (shaper: *Shaper, text: string, options := Shape_Options.{}) -> Shaped_
     }
     quick_sort(cuts, x => x);
 
-    ctx := shaper.handle;
-    C.ShapeBegin(ctx, cast(u32) options.direction, cast(u32) options.language);
-    manual := options.script != .DONT_KNOW;
-    if manual {
-        direction := options.direction;
-        if direction == .DONT_KNOW direction = cast(Kbts_Direction) C.ScriptDirection(cast(u32) options.script);
-        C.ShapeBeginManualRuns(ctx);
-        C.ShapeNextManualRun(ctx, cast(u32) direction, cast(u32) options.script);
-    }
-    for i: 0..cuts.count - 2 {
-        a, b := cuts[i], cuts[i + 1];
-        if a == b continue;
-        pushed: [..] u32;
-        pushed.allocator = temp;
-        for options.features {
-            start, end := feature_range(it, text.count);
-            if start > a || b > end continue;
-            // kb_text_shape keeps the first of two overrides with one tag; ours promise the last.
-            overridden := false;
-            for later: it_index + 1..options.features.count - 1 {
-                later_start, later_end := feature_range(options.features[later], text.count);
-                if tags[later] == tags[it_index] && later_start <= a && b <= later_end overridden = true;
-            }
-            if overridden continue;
-            C.ShapePushFeature(ctx, tags[it_index], it.value);
-            array_add(*pushed, tags[it_index]);
-        }
-        // User IDs count bytes from `a`, so each glyph's cluster is a byte offset in the whole text.
-        C.ShapeUtf8WithUserId(ctx, text.data + a, cast(s32) (b - a), cast(s32) a, cast(u32) C.user_id_generation_mode_enum.SOURCE_INDEX);
-        for < pushed C.ShapePopFeature(ctx, it);
-    }
-    if manual C.ShapeEndManualRuns(ctx);
-    C.ShapeEnd(ctx);
-
     glyphs: [..] Shaped_Glyph;
-    Pending_Run :: struct {
-        run: Glyph_Run;
-        first: int;
-    }
     runs: [..] Pending_Run;
     runs.allocator = temp;
-    run: C.run;
-    while C.ShapeRun(ctx, *run) {
-        pending: Pending_Run;
-        pending.first = glyphs.count;
-        pending.run.font_index = font_index_of(shaper, run.Font);
-        pending.run.script = cast(Kbts_Script) run.Script;
-        pending.run.direction = cast(Kbts_Direction) run.Direction;
-        pending.run.paragraph_direction = cast(Kbts_Direction) run.ParagraphDirection;
-        pending.run.flags = cast(Kbts_Break_Flags) run.Flags;
-        g: *C.glyph;
-        while C.GlyphIteratorNext(*run.Glyphs, *g) {
-            source: C.shape_codepoint;
-            C.ShapeGetShapeCodepoint(ctx, g.UserIdOrCodepointIndex, *source);
-            array_add(*glyphs, .{ id = g.Id, cluster = source.UserId, x_advance = g.AdvanceX, y_advance = g.AdvanceY, x_offset = g.OffsetX, y_offset = g.OffsetY });
+    shape_error: string;
+    if options.script == .DONT_KNOW && options.direction != .RTL && !has_long_paragraph(text) && !may_need_bidi(text) {
+        // All of it is left to right, so kb_text_shape can split it itself.
+        ctx := shaper.handle;
+        C.ShapeBegin(ctx, cast(u32) options.direction, cast(u32) options.language);
+        push_text(ctx, text, 0, text.count, options.features, tags, cuts);
+        C.ShapeEnd(ctx);
+        shape_error = take_runs(shaper, ctx, *glyphs, *runs);
+    } else {
+        for split_into_runs(shaper, text, options) {
+            shape_error = shape_one_run(shaper, text, it, options, tags, cuts, *glyphs, *runs);
+            if shape_error break;
         }
-        array_add(*runs, pending);
     }
-    shape_error := C.ShapeError(ctx);
     if shape_error {
         array_free(glyphs);
-        // A context that has failed stays failed, so start a fresh one for the next call.
-        reset_context(shaper);
-        return .{}, tprint("kbtextshape.shape: %", shape_error_text(shape_error));
+        return .{}, shape_error;
     }
 
     result: Shaped_Text;
@@ -450,22 +436,75 @@ Text_Break :: struct {
 // ```
 find_breaks :: (text: string, direction := Kbts_Direction.DONT_KNOW, japanese := Japanese_Line_Breaks.NORMAL) -> [] Text_Break {
     if !text || text.count > S32_MAX || !is_valid_utf8(text) return .[];
-    count, flag_count: s32;
-    C.BreakEntireStringUtf8(cast(u32) direction, cast(u8) japanese, 0, text.data, cast(s32) text.count, null, 0, *count, null, 0, *flag_count);
-    raw := NewArray(count, C.break_info,, temp);
-    C.BreakEntireStringUtf8(cast(u32) direction, cast(u8) japanese, 0, text.data, cast(s32) text.count, raw.data, count, *count, null, 0, *flag_count);
+    raw := break_text(text, direction, japanese);
+    changes := direction_changes(text, direction);
+    next_change := 0;
     merged: [..] Text_Break;
     for raw {
-        if !it.Flags continue;
-        if !merged.count || peek(merged).position != it.Position array_add(*merged, .{ position = it.Position });
-        b := *merged[merged.count - 1];
-        b.flags |= cast(Kbts_Break_Flags) it.Flags;
-        if it.Flags & cast(u32) Kbts_Break_Flags.DIRECTION b.direction = cast(Kbts_Direction) it.Direction;
-        if it.Flags & cast(u32) Kbts_Break_Flags.PARAGRAPH_DIRECTION b.paragraph_direction = cast(Kbts_Direction) it.ParagraphDirection;
-        if it.Flags & cast(u32) Kbts_Break_Flags.SCRIPT b.script = cast(Kbts_Script) it.Script;
+        // Directions come from bidi.jai.
+        flags := it.Flags & ~cast(u32) (Kbts_Break_Flags.DIRECTION | .PARAGRAPH_DIRECTION);
+        if !flags continue;
+        while next_change < changes.count && changes[next_change].position < it.Position {
+            array_add(*merged, changes[next_change]);
+            next_change += 1;
+        }
+        b := Text_Break.{ position = it.Position };
+        if next_change < changes.count && changes[next_change].position == it.Position {
+            b = changes[next_change];
+            next_change += 1;
+        }
+        b.flags |= cast(Kbts_Break_Flags) flags;
+        b.script = cast(Kbts_Script) it.Script;
+        array_add(*merged, b);
     }
+    for next_change..changes.count - 1 array_add(*merged, changes[it]);
     return merged;
 }
+
+// The embedding level of each byte of `text` by Unicode's Bidirectional Algorithm (UAX #9), with explicit controls and isolates:
+// even is left to right, odd right to left. All bytes of a character have its level. `direction` is the paragraphs', and
+// `.DONT_KNOW` takes each one's from its first letter. White space at the end of a paragraph has the paragraph's level; if you
+// wrap lines, give white space at the end of a line its paragraph's level too (rule L1). [visual_order] then says where
+// everything goes. The result comes from `context.allocator`. Invalid UTF-8 gives `.[]`.
+//
+// ```jai
+// levels := find_levels("ab אב",, temp); // two Latin letters, a space, and two Hebrew letters of two bytes each
+// assert(levels.count == 7 && levels[2] == 0 && levels[3] == 1 && levels[6] == 1);
+// ```
+find_levels :: (text: string, direction := Kbts_Direction.DONT_KNOW) -> [] u8 {
+    if !text || text.count > S32_MAX || !is_valid_utf8(text) return .[];
+    result := NewArray(text.count, u8);
+    if direction != .RTL && !may_need_bidi(text) return result;
+    decoded := decode(text);
+    resolved := resolve_bidi(decoded.codepoints, direction);
+    for level, i: resolved.levels {
+        for decoded.offsets[i]..decoded.offsets[i + 1] - 1 result[it] = level;
+    }
+    return result;
+}
+
+// The order in which parts of one line stand, from left to right (UAX #9, rule L2). `levels` has each part's level, in the order of
+// the text, such as [Glyph_Run].level for the runs of a line. `order[0]` is the index of the leftmost part. The glyphs in a run
+// are already in their order, so only the runs move. The result comes from `context.allocator`.
+//
+// ```jai
+// // "he said CAR 12", with the capitals right to left, in a left-to-right paragraph: the number goes left of the word.
+// order := visual_order(u8.[0, 1, 2],, temp);
+// assert(order[0] == 0 && order[1] == 2 && order[2] == 1);
+// ```
+visual_order :: (levels: [] u8) -> [] int {
+    order := NewArray(levels.count, int);
+    order_by_level(levels, order);
+    return order;
+} @UseResult
+
+// The same for runs on one line, such as `shaped.runs` of a text without line breaks.
+visual_order :: (runs: [] Glyph_Run) -> [] int {
+    levels := NewArray(runs.count, u8,, temp);
+    for runs levels[it_index] = it.level;
+    order := visual_order(levels);
+    return order;
+} @UseResult
 
 // The direction and script of the first letters in `text` that have one. Only meaningful for text in one script and
 // direction; for anything else, use [find_breaks] or let [shape] split it.
@@ -513,6 +552,323 @@ language_from_tag :: (tag: string) -> Kbts_Language {
 
 #scope_file
 
+Pending_Run :: struct {
+    run: Glyph_Run; // Without its glyphs, as the array they're in still moves.
+    first: int; // The first of them.
+}
+
+// Gives `text` from `start` to `end` to a context, with the features that cover each piece of it pushed.
+push_text :: (ctx: *C.shape_context, text: string, start: int, end: int, features: [] Feature, tags: [] u32, cuts: [] int) {
+    for i: 0..cuts.count - 2 {
+        a, b := max(cuts[i], start), min(cuts[i + 1], end);
+        if a >= b continue;
+        pushed: [..] u32;
+        pushed.allocator = temp;
+        for features {
+            first, last := feature_range(it, text.count);
+            if first > a || b > last continue;
+            // kb_text_shape keeps the first of two overrides with one tag; ours promise the last.
+            overridden := false;
+            for later: it_index + 1..features.count - 1 {
+                later_first, later_last := feature_range(features[later], text.count);
+                if tags[later] == tags[it_index] && later_first <= a && b <= later_last overridden = true;
+            }
+            if overridden continue;
+            C.ShapePushFeature(ctx, tags[it_index], it.value);
+            array_add(*pushed, tags[it_index]);
+        }
+        // User IDs count bytes from `a`, so each glyph's cluster is a byte offset in the whole text.
+        C.ShapeUtf8WithUserId(ctx, text.data + a, cast(s32) (b - a), cast(s32) a, cast(u32) C.user_id_generation_mode_enum.SOURCE_INDEX);
+        for < pushed C.ShapePopFeature(ctx, it);
+    }
+}
+
+// Takes the runs of a context that has its text, or returns what went wrong.
+take_runs :: (shaper: *Shaper, ctx: *C.shape_context, glyphs: *[..] Shaped_Glyph, runs: *[..] Pending_Run) -> error: string {
+    run: C.run;
+    while C.ShapeRun(ctx, *run) {
+        pending: Pending_Run;
+        pending.first = glyphs.count;
+        pending.run.font_index = font_index_of(shaper, run.Font);
+        pending.run.script = cast(Kbts_Script) run.Script;
+        pending.run.direction = cast(Kbts_Direction) run.Direction;
+        pending.run.paragraph_direction = cast(Kbts_Direction) run.ParagraphDirection;
+        pending.run.flags = cast(Kbts_Break_Flags) run.Flags;
+        append_glyphs(ctx, *run, glyphs);
+        array_add(runs, pending);
+    }
+    error := C.ShapeError(ctx);
+    if !error return "";
+    // A context that has failed stays failed, so start a fresh one for the next call.
+    reset_context(shaper);
+    return tprint("kbtextshape.shape: %", shape_error_text(error));
+}
+
+append_glyphs :: (ctx: *C.shape_context, run: *C.run, glyphs: *[..] Shaped_Glyph) {
+    g: *C.glyph;
+    while C.GlyphIteratorNext(*run.Glyphs, *g) {
+        source: C.shape_codepoint;
+        C.ShapeGetShapeCodepoint(ctx, g.UserIdOrCodepointIndex, *source);
+        array_add(glyphs, .{ id = g.Id, cluster = source.UserId, x_advance = g.AdvanceX, y_advance = g.AdvanceY, x_offset = g.OffsetX, y_offset = g.OffsetY });
+    }
+}
+
+// A stretch of text to shape in one go: its bytes, and everything but the glyphs of its [Glyph_Run].
+Text_Run :: struct {
+    start, end: int;
+    run: Glyph_Run;
+}
+
+// Splits text by level, script, font and hard line break, by Unicode's rules. With an explicit script, only by font.
+split_into_runs :: (shaper: *Shaper, text: string, options: Shape_Options) -> [] Text_Run {
+    out: [..] Text_Run;
+    out.allocator = temp;
+    if !text return out;
+    breaks := find_breaks(text, options.direction,, temp);
+    levels: [] u8;
+    current: Glyph_Run;
+    explicit := options.script != .DONT_KNOW;
+    if explicit {
+        current.script = options.script;
+        current.direction = ifx options.direction == .DONT_KNOW then script_direction(options.script) else options.direction;
+        current.level = ifx current.direction == .RTL then cast(u8) 1 else 0;
+        current.paragraph_direction = current.direction;
+    } else {
+        levels = find_levels(text, options.direction,, temp);
+        // Text before the first that has a script goes with it.
+        for breaks if it.flags & .SCRIPT { current.script = it.script; break; }
+    }
+
+    for b, i: breaks {
+        if b.position >= text.count break;
+        if b.flags & .GRAPHEME {
+            end := text.count;
+            for next: i + 1..breaks.count - 1 {
+                if breaks[next].flags & .GRAPHEME { end = breaks[next].position; break; }
+            }
+            grapheme := text;
+            grapheme.data += b.position;
+            grapheme.count = end - b.position;
+            current.font_index = first_font_covering(shaper, grapheme);
+        }
+        new_line := false;
+        if !explicit {
+            if b.flags & .SCRIPT current.script = b.script;
+            if b.flags & .PARAGRAPH_DIRECTION current.paragraph_direction = b.paragraph_direction;
+            if b.position > 0 && (b.flags & .LINE_HARD) new_line = true;
+        }
+
+        // Levels can also change between two breaks, as from 0 to 2, which is the same direction.
+        stop := ifx i + 1 < breaks.count then min(breaks[i + 1].position, text.count) else text.count;
+        at := b.position;
+        while at < stop {
+            next := stop;
+            if !explicit {
+                current.level = levels[at];
+                current.direction = ifx current.level & 1 then Kbts_Direction.RTL else .LTR;
+                next = at + 1;
+                while next < stop && levels[next] == levels[at] next += 1;
+            }
+            same := out.count > 0 && !(new_line && at == b.position);
+            if same {
+                last := *out[out.count - 1].run;
+                same = last.font_index == current.font_index && last.script == current.script && last.level == current.level && last.paragraph_direction == current.paragraph_direction;
+            }
+            if same {
+                out[out.count - 1].end = next;
+            } else {
+                current.flags = ifx at == b.position then b.flags else 0;
+                array_add(*out, .{ at, next, current });
+            }
+            at = next;
+        }
+    }
+    // Text that ends with a line break has an empty run after it, for the empty line that this starts.
+    last_break := breaks[breaks.count - 1];
+    if !explicit && last_break.position == text.count {
+        if last_break.flags & .LINE_HARD {
+            current.flags = last_break.flags;
+            array_add(*out, .{ text.count, text.count, current });
+        }
+    }
+    return out;
+}
+
+// The first font with all characters of a grapheme, or the first one of all, as kb_text_shape chooses.
+first_font_covering :: (shaper: *Shaper, grapheme: string) -> int {
+    if shaper.fonts.count > 1 {
+        for shaper.fonts if covers(it, grapheme) return it_index;
+    }
+    return 0;
+}
+
+// Shapes a run whose font, script and direction are known, and adds it to `glyphs` and `runs`.
+shape_one_run :: (shaper: *Shaper, text: string, piece: Text_Run, options: Shape_Options, tags: [] u32, cuts: [] int, glyphs: *[..] Shaped_Glyph, runs: *[..] Pending_Run) -> error: string {
+    ctx, error := context_for_font(shaper, piece.run.font_index);
+    if error return error;
+    array_add(runs, .{ piece.run, glyphs.count });
+    if piece.start == piece.end return "";
+    C.ShapeBegin(ctx, cast(u32) piece.run.direction, cast(u32) options.language);
+    C.ShapeBeginManualRuns(ctx);
+    C.ShapeNextManualRun(ctx, cast(u32) piece.run.direction, cast(u32) piece.run.script);
+    push_text(ctx, text, piece.start, piece.end, options.features, tags, cuts);
+    C.ShapeEndManualRuns(ctx);
+    C.ShapeEnd(ctx);
+    run: C.run;
+    while C.ShapeRun(ctx, *run) append_glyphs(ctx, *run, glyphs);
+    shape_error := C.ShapeError(ctx);
+    if !shape_error return "";
+    // As in `take_runs`: the next call makes a fresh one.
+    C.DestroyShapeContext(ctx);
+    shaper.run_contexts[piece.run.font_index] = .{};
+    return tprint("kbtextshape.shape: %", shape_error_text(shape_error));
+}
+
+context_for_font :: (shaper: *Shaper, font_index: int) -> *C.shape_context, error: string {
+    own := *shaper.run_contexts[font_index];
+    if own.handle return own.handle, "";
+    made: Shaper.Run_Context;
+    made.handle = C.CreateShapeContext2(null, null, 0);
+    if !made.handle return null, "kbtextshape: out of memory";
+    if !C.ShapePushFont2(made.handle, *shaper.fonts[font_index].raw, null, 0, *made.font_handle) {
+        C.DestroyShapeContext(made.handle);
+        return null, "kbtextshape: out of memory";
+    }
+    for shaper.variations if it.font_index == font_index C.ShapeSetFontVariation(made.handle, made.font_handle, it.tag, it.value);
+    own.* = made;
+    return own.handle, "";
+}
+
+// True if a paragraph may be too long for kb_text_shape to split by script itself: see `moved` in `break_text`.
+has_long_paragraph :: (text: string) -> bool {
+    if text.count < 30000 return false;
+    start := 0;
+    for 0..text.count - 1 {
+        if text[it] == #char "\n" start = it + 1;
+        if it - start >= 30000 return true;
+    }
+    return false;
+}
+
+// Every break that kb_text_shape finds, in order, with those at one position as one. In temporary storage. It finds a change of script
+// only after the text in that script, and the rest a few characters late. Its own procedure for whole strings leaves them in that
+// order, and takes a time that grows with the square of the text.
+break_text :: (text: string, direction: Kbts_Direction, japanese: Japanese_Line_Breaks) -> [] C.break_info {
+    out: [..] C.break_info;
+    out.allocator = temp;
+    state: C.break_state;
+    C.BreakBegin(*state, cast(u32) direction, cast(u8) japanese, 0);
+    at := 0;
+    late: [..] C.break_info; // Changes of script, in order themselves.
+    late.allocator = temp;
+    // How far back the script started is kept in 16 bits, so in a script that goes on for over 32767 bytes the change was lost. Part
+    // of the distance is kept here instead.
+    moved := 0;
+    while at < text.count {
+        if state.ScriptPositionOffset < -24000 {
+            state.ScriptPositionOffset += 16000;
+            moved += 16000;
+        }
+        decoded := C.DecodeUtf8(text.data + at, cast(u64) (text.count - at));
+        at += decoded.SourceCharactersConsumed;
+        C.BreakAddCodepoint(*state, decoded.Codepoint, decoded.SourceCharactersConsumed, ifx at >= text.count then cast(s32) 1 else 0);
+        found: C.break_info;
+        while C.Break(*state, *found) {
+            SCRIPT :: cast(u32) Kbts_Break_Flags.SCRIPT;
+            if found.Flags & SCRIPT {
+                add_break(*late, .{ Position = cast(s32) (found.Position - moved), Flags = SCRIPT, Script = found.Script });
+                moved = 0;
+                found.Flags &= ~SCRIPT;
+            }
+            if found.Flags add_break(*out, .{ Position = found.Position, Flags = found.Flags });
+        }
+    }
+    // Both lists are in order.
+    merged: [..] C.break_info;
+    merged.allocator = temp;
+    next := 0;
+    for out {
+        while next < late.count && late[next].Position < it.Position { array_add(*merged, late[next]); next += 1; }
+        b := it;
+        if next < late.count && late[next].Position == it.Position {
+            b.Flags |= late[next].Flags;
+            b.Script = late[next].Script;
+            next += 1;
+        }
+        array_add(*merged, b);
+    }
+    for next..late.count - 1 array_add(*merged, late[it]);
+    return merged;
+}
+
+// Puts a break into a list in order, where it belongs at the end or close to it.
+add_break :: (list: *[..] C.break_info, new: C.break_info) {
+    i := list.count;
+    while i > 0 && list.*[i - 1].Position > new.Position i -= 1;
+    if i > 0 && list.*[i - 1].Position == new.Position {
+        existing := *list.*[i - 1];
+        existing.Flags |= new.Flags;
+        if new.Flags & cast(u32) Kbts_Break_Flags.SCRIPT existing.Script = new.Script;
+        return;
+    }
+    array_insert_at(list, new, i);
+}
+
+Decoded_Text :: struct {
+    codepoints: [] u32;
+    offsets: [] int; // Where each starts, and the text's length at the end.
+}
+
+// Valid UTF-8 to code points, in temporary storage.
+decode :: (text: string) -> Decoded_Text {
+    count := 0;
+    for text if (it & 0xC0) != 0x80 count += 1;
+    out: Decoded_Text;
+    out.codepoints = NewArray(count, u32, false,, temp);
+    out.offsets = NewArray(count + 1, int, false,, temp);
+    at := 0;
+    for i: 0..count - 1 {
+        decoded := C.DecodeUtf8(text.data + at, cast(u64) (text.count - at));
+        out.codepoints[i] = cast(u32) decoded.Codepoint;
+        out.offsets[i] = at;
+        at += decoded.SourceCharactersConsumed;
+    }
+    out.offsets[count] = text.count;
+    return out;
+}
+
+// Where paragraphs start and where the direction changes inside them, as [find_breaks] reports both. In temporary storage.
+direction_changes :: (text: string, direction: Kbts_Direction) -> [] Text_Break {
+    out: [..] Text_Break;
+    out.allocator = temp;
+    decoded := decode(text);
+    resolved: Bidi_Levels;
+    plain := direction != .RTL && !may_need_bidi(text);
+    if !plain resolved = resolve_bidi(decoded.codepoints, direction);
+    new_paragraph := true;
+    previous: u8;
+    for codepoint, i: decoded.codepoints {
+        level, paragraph: u8 = 0, 0;
+        if !plain {
+            level = resolved.levels[i];
+            paragraph = resolved.paragraphs[i];
+        }
+        if new_paragraph || (level & 1) != (previous & 1) {
+            b := Text_Break.{ position = decoded.offsets[i], flags = .DIRECTION };
+            b.direction = ifx level & 1 then Kbts_Direction.RTL else .LTR;
+            if new_paragraph {
+                b.flags |= .PARAGRAPH_DIRECTION;
+                b.paragraph_direction = ifx paragraph then Kbts_Direction.RTL else .LTR;
+            }
+            array_add(*out, b);
+        }
+        previous = level;
+        new_paragraph = is_paragraph_separator(codepoint);
+        if codepoint == 0x0D && i + 1 < decoded.codepoints.count && decoded.codepoints[i + 1] == 0x0A new_paragraph = false;
+    }
+    return out;
+}
+
 adopt_font :: (shaper: *Shaper, font: Kbts_Font) -> int, string {
     if !shaper.allocator.proc shaper.allocator = context.allocator;
     push_allocator(shaper.allocator);
@@ -534,6 +890,7 @@ adopt_font :: (shaper: *Shaper, font: Kbts_Font) -> int, string {
     }
     array_add(*shaper.fonts, stored);
     array_add(*shaper.font_handles, handle);
+    array_add(*shaper.run_contexts, .{});
     return shaper.fonts.count - 1, "";
 }
 
@@ -548,6 +905,7 @@ reset_context :: (shaper: *Shaper) -> error: string {
         C.ShapePushFont2(shaper.handle, *it.raw, null, 0, *handle);
         shaper.font_handles[it_index] = handle;
     }
+    for shaper.variations C.ShapeSetFontVariation(shaper.handle, shaper.font_handles[it.font_index], it.tag, it.value);
     return "";
 }
 

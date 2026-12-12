@@ -14,7 +14,7 @@ each library is under.
   where they're more than plain declarations. Many hold upstream's comments.
 - Fonts: libs/font/data/ (Noto Sans, SIL Open Font License 1.1, with its text there) and
   bindings/kbtextshape/tests/fonts/ (Noto fonts, the same license, see that binding's README).
-- bindings/kbtextshape/tests/unicode/: data from Unicode's test files (Unicode License V3, with its text in that binding's
+- bindings/kbtextshape/bidi_table.jai and tests/unicode/: data from Unicode's files (Unicode License V3, with its text in that binding's
   vendor/licenses/).
 - libs/uniform/upstream/: rluba/uniform (MIT), translated in large part from RE2 (BSD-3-Clause), with UTF-8 code by Lucent
   Technologies and tables from the Unicode Character Database (Unicode License), changed here. The texts are in
