@@ -24,31 +24,31 @@ Faust_X86_Features :: enum_flags u64 {
 // OSXSAVE. `avx512_saved_lazily` is for macOS, which enables AVX-512 state on a thread's first use, so XCR0 says no until
 // then; LLVM makes the same exception.
 faust_x86_features :: (leaves: [X64.x86_Feature_Leaf.NUMBER] u32, xcr0: u64, avx512_saved_lazily := OS == .MACOS) -> Faust_X86_Features {
-    add :: (flag: X64.x86_Feature_Flag, feature: Faust_X86_Features) #expand {
-        if X64.check_feature(leaves, flag) `result |= feature;
+    add :: (result: *Faust_X86_Features, leaves: [X64.x86_Feature_Leaf.NUMBER] u32, flag: X64.x86_Feature_Flag, feature: Faust_X86_Features) {
+        if X64.check_feature(leaves, flag) result.* |= feature;
     }
     result: Faust_X86_Features;
-    add(.SSE3, .SSE3);       add(.SSSE3, .SSSE3);   add(.SSE4_1, .SSE4_1); add(.SSE4_2, .SSE4_2);
-    add(.SSE4A, .SSE4A);     add(.POPCNT, .POPCNT); add(.CX16, .CX16);     add(.LAHF_SAHF, .LAHF);
-    add(.MOVBE, .MOVBE);     add(.ABM, .LZCNT);     add(.BMI1, .BMI);      add(.BMI2, .BMI2);
-    add(.ADX, .ADX);         add(.AES, .AES);       add(.PCLMULQDQ, .PCLMUL);
-    add(.SHA, .SHA);         add(.GFNI, .GFNI);
+    add(*result, leaves, .SSE3, .SSE3);       add(*result, leaves, .SSSE3, .SSSE3);   add(*result, leaves, .SSE4_1, .SSE4_1); add(*result, leaves, .SSE4_2, .SSE4_2);
+    add(*result, leaves, .SSE4A, .SSE4A);     add(*result, leaves, .POPCNT, .POPCNT); add(*result, leaves, .CX16, .CX16);     add(*result, leaves, .LAHF_SAHF, .LAHF);
+    add(*result, leaves, .MOVBE, .MOVBE);     add(*result, leaves, .ABM, .LZCNT);     add(*result, leaves, .BMI1, .BMI);      add(*result, leaves, .BMI2, .BMI2);
+    add(*result, leaves, .ADX, .ADX);         add(*result, leaves, .AES, .AES);       add(*result, leaves, .PCLMULQDQ, .PCLMUL);
+    add(*result, leaves, .SHA, .SHA);         add(*result, leaves, .GFNI, .GFNI);
 
     os_saves_ymm := X64.check_feature(leaves, .OSXSAVE) && (xcr0 & 0x6) == 0x6;
     if os_saves_ymm {
-        add(.AVX, .AVX);     add(.AVX2, .AVX2);     add(.F16C, .F16C);     add(.FMA, .FMA);
-        add(.VAES, .VAES);   add(.VPCLMULQDQ, .VPCLMUL);                   add(.AVX_VNNI, .AVX_VNNI);
+        add(*result, leaves, .AVX, .AVX);     add(*result, leaves, .AVX2, .AVX2);     add(*result, leaves, .F16C, .F16C);     add(*result, leaves, .FMA, .FMA);
+        add(*result, leaves, .VAES, .VAES);   add(*result, leaves, .VPCLMULQDQ, .VPCLMUL);                   add(*result, leaves, .AVX_VNNI, .AVX_VNNI);
 
         // Opmask, the upper halves of ZMM0-15, and ZMM16-31.
         if avx512_saved_lazily || (xcr0 & 0xE0) == 0xE0 {
-            add(.AVX512F, .AVX512F);                 add(.AVX512BW, .AVX512BW);
-            add(.AVX512CD, .AVX512CD);               add(.AVX512DQ, .AVX512DQ);
-            add(.AVX512VL, .AVX512VL);               add(.AVX512_IFMA, .AVX512_IFMA);
-            add(.AVX512_VBMI, .AVX512_VBMI);         add(.AVX512_VBMI2, .AVX512_VBMI2);
-            add(.AVX512_VNNI, .AVX512_VNNI);         add(.AVX512_BITALG, .AVX512_BITALG);
-            add(.AVX512_VPOPCNTDQ, .AVX512_VPOPCNTDQ);
-            add(.AVX512_BF16, .AVX512_BF16);         add(.AVX512_FP16, .AVX512_FP16);
-            add(.AVX512_VP2INTERSECT, .AVX512_VP2INTERSECT);
+            add(*result, leaves, .AVX512F, .AVX512F);                 add(*result, leaves, .AVX512BW, .AVX512BW);
+            add(*result, leaves, .AVX512CD, .AVX512CD);               add(*result, leaves, .AVX512DQ, .AVX512DQ);
+            add(*result, leaves, .AVX512VL, .AVX512VL);               add(*result, leaves, .AVX512_IFMA, .AVX512_IFMA);
+            add(*result, leaves, .AVX512_VBMI, .AVX512_VBMI);         add(*result, leaves, .AVX512_VBMI2, .AVX512_VBMI2);
+            add(*result, leaves, .AVX512_VNNI, .AVX512_VNNI);         add(*result, leaves, .AVX512_BITALG, .AVX512_BITALG);
+            add(*result, leaves, .AVX512_VPOPCNTDQ, .AVX512_VPOPCNTDQ);
+            add(*result, leaves, .AVX512_BF16, .AVX512_BF16);         add(*result, leaves, .AVX512_FP16, .AVX512_FP16);
+            add(*result, leaves, .AVX512_VP2INTERSECT, .AVX512_VP2INTERSECT);
         }
     }
     return result;
@@ -125,20 +125,18 @@ jit_target :: (target: string) -> string {
     }
 }
 
-using Faust_X86_Features;
-
 // The levels are LLVM's definitions of x86-64-v2 and v3.
-LEVEL_2 :: SSE3 | SSSE3 | SSE4_1 | SSE4_2 | POPCNT | CX16 | LAHF;
-LEVEL_3 :: LEVEL_2 | AVX | AVX2 | BMI | BMI2 | F16C | FMA | LZCNT | MOVBE;
+LEVEL_2 :: Faust_X86_Features.SSE3 | .SSSE3 | .SSE4_1 | .SSE4_2 | .POPCNT | .CX16 | .LAHF;
+LEVEL_3 :: LEVEL_2 | .AVX | .AVX2 | .BMI | .BMI2 | .F16C | .FMA | .LZCNT | .MOVBE;
 
-SKYLAKE :: LEVEL_3 | PCLMUL | ADX | AES;
-SKYLAKE_X :: SKYLAKE | AVX512F | AVX512BW | AVX512CD | AVX512DQ | AVX512VL;
-ICELAKE :: SKYLAKE_X | SHA | GFNI | VAES | VPCLMUL | AVX512_IFMA | AVX512_VBMI | AVX512_VBMI2 | AVX512_VNNI | AVX512_BITALG | AVX512_VPOPCNTDQ;
-SAPPHIRE_RAPIDS :: ICELAKE | AVX_VNNI | AVX512_BF16 | AVX512_FP16;
-ALDER_LAKE :: SKYLAKE | SHA | GFNI | VAES | VPCLMUL | AVX_VNNI;
-ZEN :: SKYLAKE | SHA | SSE4A;
-ZEN3 :: ZEN | VAES | VPCLMUL;
-ZEN4 :: ZEN3 | GFNI | AVX512F | AVX512BW | AVX512CD | AVX512DQ | AVX512VL | AVX512_IFMA | AVX512_VBMI | AVX512_VBMI2 | AVX512_VNNI | AVX512_BITALG | AVX512_VPOPCNTDQ | AVX512_BF16;
+SKYLAKE :: LEVEL_3 | .PCLMUL | .ADX | .AES;
+SKYLAKE_X :: SKYLAKE | .AVX512F | .AVX512BW | .AVX512CD | .AVX512DQ | .AVX512VL;
+ICELAKE :: SKYLAKE_X | .SHA | .GFNI | .VAES | .VPCLMUL | .AVX512_IFMA | .AVX512_VBMI | .AVX512_VBMI2 | .AVX512_VNNI | .AVX512_BITALG | .AVX512_VPOPCNTDQ;
+SAPPHIRE_RAPIDS :: ICELAKE | .AVX_VNNI | .AVX512_BF16 | .AVX512_FP16;
+ALDER_LAKE :: SKYLAKE | .SHA | .GFNI | .VAES | .VPCLMUL | .AVX_VNNI;
+ZEN :: SKYLAKE | .SHA | .SSE4A;
+ZEN3 :: ZEN | .VAES | .VPCLMUL;
+ZEN4 :: ZEN3 | .GFNI | .AVX512F | .AVX512BW | .AVX512CD | .AVX512DQ | .AVX512VL | .AVX512_IFMA | .AVX512_VBMI | .AVX512_VBMI2 | .AVX512_VNNI | .AVX512_BITALG | .AVX512_VPOPCNTDQ | .AVX512_BF16;
 
 // What each CPU implies in LLVM 23 (X86TargetParser.cpp), for the names of its Host.cpp worth keeping. Left out, so they
 // take a generic level: anything older or low-power, and anything whose features Machine_X64 doesn't read (AVX-IFMA and
@@ -146,19 +144,19 @@ ZEN4 :: ZEN3 | GFNI | AVX512F | AVX512BW | AVX512CD | AVX512DQ | AVX512VL | AVX5
 Known_Cpu :: struct { name: string; needs: Faust_X86_Features; }
 KNOWN_CPUS :: Known_Cpu.[
     .{"nehalem",        LEVEL_2},
-    .{"westmere",       LEVEL_2 | PCLMUL},
-    .{"sandybridge",    LEVEL_2 | PCLMUL | AVX},
-    .{"ivybridge",      LEVEL_2 | PCLMUL | AVX | F16C},
-    .{"haswell",        LEVEL_3 | PCLMUL},
-    .{"broadwell",      LEVEL_3 | PCLMUL | ADX},
+    .{"westmere",       LEVEL_2 | .PCLMUL},
+    .{"sandybridge",    LEVEL_2 | .PCLMUL | .AVX},
+    .{"ivybridge",      LEVEL_2 | .PCLMUL | .AVX | .F16C},
+    .{"haswell",        LEVEL_3 | .PCLMUL},
+    .{"broadwell",      LEVEL_3 | .PCLMUL | .ADX},
     .{"skylake",        SKYLAKE},
     .{"skylake-avx512", SKYLAKE_X},
-    .{"cascadelake",    SKYLAKE_X | AVX512_VNNI},
-    .{"cooperlake",     SKYLAKE_X | AVX512_VNNI | AVX512_BF16},
+    .{"cascadelake",    SKYLAKE_X | .AVX512_VNNI},
+    .{"cooperlake",     SKYLAKE_X | .AVX512_VNNI | .AVX512_BF16},
     .{"icelake-client", ICELAKE},
     .{"icelake-server", ICELAKE},
     .{"rocketlake",     ICELAKE},
-    .{"tigerlake",      ICELAKE | AVX512_VP2INTERSECT},
+    .{"tigerlake",      ICELAKE | .AVX512_VP2INTERSECT},
     .{"sapphirerapids", SAPPHIRE_RAPIDS},
     .{"emeraldrapids",  SAPPHIRE_RAPIDS},
     .{"graniterapids",  SAPPHIRE_RAPIDS},
@@ -171,7 +169,7 @@ KNOWN_CPUS :: Known_Cpu.[
     .{"znver2",         ZEN},
     .{"znver3",         ZEN3},
     .{"znver4",         ZEN4},
-    .{"znver5",         ZEN4 | AVX_VNNI | AVX512_VP2INTERSECT},
+    .{"znver5",         ZEN4 | .AVX_VNNI | .AVX512_VP2INTERSECT},
 ];
 
 #scope_export
