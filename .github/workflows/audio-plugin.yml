@@ -211,6 +211,16 @@ jobs:
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R examples/gain/Gain.component tests/features/presets/Presets.component tests/features/presets/many/Many.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
+      # Also when the build failed: whether the object was linked (__objc_classlist is in the library), and where its name went. The byte
+      # before the name is the end of another section, which build_plugin once took for a NUL.
+      - name: What the linker made of the object
+        if: ${{ !cancelled() }}
+        run: |
+          xcrun ld -v 2>&1 | head -3 || true
+          nm examples/gain/.build/Gain/au_view_factory.o || true
+          nm examples/gain/.build/Gain/Gain.dylib | grep -i jai_ || true
+          otool -l examples/gain/.build/Gain/Gain.dylib | awk '$1 == "sectname" { s = $2 } $1 == "segname" { g = $2 } $1 == "addr" { a = $2 } $1 == "size" { print g "," s, a, $2 }' || true
+          perl -0777 -ne 'while (/JaiAUViewFactory[_C]\w*/g) { printf "0x%x %s, before it: %s, after it: %s\n", $-[0], $&, unpack("H*", substr($_, $-[0] > 8 ? $-[0] - 8 : 0, 8)), unpack("H*", substr($_, $+[0], 4)) }' examples/gain/.build/Gain/Gain.dylib || true
       - name: The class came from the object, and is in the component under its own name
         run: |
           nm examples/gain/.build/Gain/au_view_factory.o | grep l_jai_class

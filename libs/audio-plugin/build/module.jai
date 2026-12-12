@@ -180,6 +180,10 @@ build :: (b: Plugin_Build, here: string) -> problem: string {
     array_add(*files, .{folder = licenses, inside = "NotoSans-OFL.txt", source = tprint("%/font/data/OFL.txt", libs)});
     array_add(*wrote, tprint("%/NotoSans-OFL.txt", licenses));
 
+    #if OS == .MACOS for sign {
+        problem = signing_problem(it, b.name, has_signature);
+        if problem return problem;
+    }
     problem = put_files(files);
     if problem return problem;
     // Last, so that a bundle's signature covers all that's in it.
@@ -273,19 +277,11 @@ build_standalone :: (b: Plugin_Build, here: string, output_dir: string, work: st
 
 // Writes the file `source` as `path` with its one NUL-terminated string `from` replaced by `to`, of the same length.
 write_renamed :: (source: string, path: string, from: string, to: string) -> problem: string {
-    assert(from.count == to.count);
     bytes, ok := read_entire_file(source);
     if !ok return tprint("can't read %", source);
     defer free(bytes);
-    found := -1;
-    for i: 1..bytes.count - from.count - 1 {
-        if bytes[i - 1] != 0 || bytes[i + from.count] != 0 continue;
-        if slice(bytes, i, from.count) != from continue;
-        if found >= 0 return tprint("% is in % twice", from, source);
-        found = i;
-    }
-    if found < 0 return tprint("no % in %", from, source);
-    memcpy(bytes.data + found, to.data, to.count);
+    problem := rename_string(bytes, from, to);
+    if problem return tprint("in %: %", source, problem);
     if !write_entire_file(path, bytes) return tprint("couldn't write %", path);
     return "";
 }
@@ -371,7 +367,14 @@ XML, xml_escape(name), xml_escape(bundle_id), xml_escape(version), extra);
 sign_ad_hoc :: (path: string) -> problem: string {
     result, out, err := run_command("codesign", "--force", "--sign", "-", path, capture_and_return_output = true);
     if result.type == .EXITED && result.exit_code == 0 return "";
-    return tprint("codesign --sign - % failed (it comes with Xcode's command line tools):\n%\n%", path, out, err);
+    if result.type != .EXITED return tprint("couldn't run codesign to sign % (it comes with Xcode's command line tools)", path);
+    return tprint("codesign --sign - % failed:\n%\n%", path, out, err);
+}
+
+// Whether the file has a signature of its own that holds, as codesign wants of the programs in a bundle.
+has_signature :: (path: string) -> bool {
+    result := run_command("codesign", "--verify", path, capture_and_return_output = true);
+    return result.type == .EXITED && result.exit_code == 0;
 }
 
 xml_escape :: (s: string) -> string {
