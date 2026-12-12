@@ -268,7 +268,27 @@ It's for someone who knows some Jai and has never heard of this repository. Leav
 
    To publish a library again, raise its version on a branch made for releases, in a clone with nothing else on that branch: `.github/release/raise_version.sh <library> <new version> reuse|build|none`. It changes the manifest, `fetch.jai`, a constant such as `MIDI_VERSION`, the README's links to the release and the status page's line about the archive, commits and pushes, and prints the commands that try and publish it. If it stops halfway, run the same command again. It refuses a version that isn't the next one, a binding's version that its `tools/build_libs.jai` doesn't build, and audio-plugin, which is published by hand. Never raise a version anywhere else: until that version is out, the script refuses every other library. With several to publish, do one after another on the same branch, and merge the branch to trunk once, at the end.
 
-   audio-plugin's examples' DSP isn't built by that workflow: `tools/faust_aot.jai` makes it on one machine. To publish it, put the files in a folder as they sit under `examples/` and run `tools/package.jai` once per platform with that folder, then upload the results the same way.
+   Release from a fresh branch of trunk. GitHub takes a workflow from the branch it's started on, so an older branch releases by its older rules, without the checks described here.
+
+   Then merge the branch to trunk. That's the end of it: the push makes the package index, checks it and publishes it by itself, once for a batch of releases that's merged together. The packages are tried on all five platforms first, which takes two macOS jobs. Look at the `index` run. It ends without publishing, and green, when nothing has changed, or with a warning when a manifest names a version that isn't released yet: the push that brings that release starts it again. It fails if packages don't fit or don't work, or if the new index would take back a library, a version or a source archive that's listed now.
+
+   By hand, `gh workflow run index.yml --ref <branch>` tries an index and publishes nothing, without macOS unless you add `-f check=all`. To publish one after a repair: `gh workflow run index.yml --ref trunk -f publish=true`. If a library is dropped, that push fails, as it has to be meant. Name exactly what goes: `-f publish=true -f removed=mylib` for a library, `-f removed=mylib@1.2.3` for one version, with commas between several.
+
+   **When one library needs another** and both changed, publish the needed one first. The tests here use both as they are in the repository, and whoever downloads the packages gets the needed one as it was published. `.github/index/packages_fit.sh` type-checks packages that need each other, as published, for all five targets and without a Mac. It runs in `publish-prebuilts` for the new package, and in `index` for the latest of all. It goes by `needs` in `jai-libs.toml`, so an example's own needs aren't covered.
+
+   A change that breaks the packages which need this one, such as a new name for a procedure, is refused. It's best to keep the old name beside the new one for a version. If that can't be:
+
+   1. Publish the needed library with `-f unfit=<each published package that it breaks>`. Exactly those must not fit: one that's named and fits is an error too. From then on, who downloads the newest of both without the index has a pair that doesn't compile.
+   2. Publish each of those again, right after. With more than one, name those that are still to come, as they're checked together: with ggml, `unfit=whisper,llama`, then whisper with `unfit=llama`, and llama with nothing.
+   3. Merge to trunk when all of them are out. The index knows no exceptions, so it stays as it was, with the old pair, and its runs are red until all fit.
+
+   audio-plugin's examples' DSP isn't built by that workflow: `tools/faust_aot.jai` makes it on one machine. To publish it, put the files in a folder as they sit under `examples/` and run `tools/package.jai` once per platform with that folder, then upload the results the same way: to a draft, and publish that when all files are there. Nothing checks by itself that it fits what's published, so first:
+
+   ```sh
+   python3 -I .github/index/make_index.py PowerUser64/jai-libs index.json as-published                       # never publish this one
+   python3 -I .github/index/fetch_platform.py index.json linux-x64 related related <folder with the .json and linux-x64's file>
+   .github/index/packages_fit.sh related fit                                                                 # on linux-x64. Up to 7 GB of memory
+   ```
 
 ## 9. Check it
 
