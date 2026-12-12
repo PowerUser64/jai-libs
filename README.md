@@ -245,7 +245,20 @@ This repository's own code is under the [MIT License](LICENSE). [NOTICE](NOTICE)
 
 ## Packages
 
-Every version of a library is a [release](https://github.com/PowerUser64/jai-libs/releases), named `<library>-<version>`. Choose the file for your platform:
+**All libraries in one download,** each in its newest released version, about 160 to 400 MB:
+
+| Platform | File |
+|---|---|
+| Linux x64 | [jai-libs-linux-x64.tar.gz](https://github.com/PowerUser64/jai-libs/releases/latest/download/jai-libs-linux-x64.tar.gz) |
+| Linux ARM64 | [jai-libs-linux-arm64.tar.gz](https://github.com/PowerUser64/jai-libs/releases/latest/download/jai-libs-linux-arm64.tar.gz) |
+| macOS ARM64 | [jai-libs-macos-arm64.tar.gz](https://github.com/PowerUser64/jai-libs/releases/latest/download/jai-libs-macos-arm64.tar.gz) |
+| macOS x64 | [jai-libs-macos-x64.tar.gz](https://github.com/PowerUser64/jai-libs/releases/latest/download/jai-libs-macos-x64.tar.gz) |
+| Windows x64 | [jai-libs-windows-x64.zip](https://github.com/PowerUser64/jai-libs/releases/latest/download/jai-libs-windows-x64.zip) |
+
+Unpack it beside your `main.jai`. You get a folder `modules`, which Jacket finds by itself: `jaic main.jai -exe main`. Its `README.md` has the rest, and `VERSIONS.md` the versions and which of them are known to work with the official compiler. `staffpad-timestretch` isn't in it, as it's under the GPL.
+[SHA256SUMS](https://github.com/PowerUser64/jai-libs/releases/latest/download/SHA256SUMS) has the checksums.
+
+**One library:** every version of a library is a [release](https://github.com/PowerUser64/jai-libs/releases), named `<library>-<version>`. Choose the file for your platform:
 
 | Platform | File |
 |---|---|
@@ -253,7 +266,7 @@ Every version of a library is a [release](https://github.com/PowerUser64/jai-lib
 | `windows-x64` | `<library>-windows-x64.zip` |
 | All, if nothing is compiled | `<library>-any.tar.gz` or `.zip` |
 
-Unpack it into a folder, with the packages that it needs, and give that folder to `-import_dir`. [index.json](https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json) lists every library and version, with addresses, SHA-256 and licenses, and what each needs: `needs`, and on Windows also `windows_needs`.
+Unpack it into a folder, with the packages that it needs, and give that folder to `-import_dir`. [index.json](https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json) lists every library and version, with addresses, SHA-256 and licenses, and what each needs: `needs`, and on Windows also `windows_needs`. `official` says whether a version is known to work with the official compiler, and `all` has the downloads with everything.
 
 ## The repository in your project
 

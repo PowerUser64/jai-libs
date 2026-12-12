@@ -1,10 +1,11 @@
 // Tests the released packages themselves, on the platform it runs on, with no checkout of this repository involved:
-//   jaic tests/packages/check.jai -exe .build/packages_check && .build/packages_check <folder from .github/index/fetch_platform.py> <platform> <empty scratch folder>
+//   jaic tests/packages/check.jai -exe .build/packages_check && .build/packages_check <folder from .github/index/fetch_platform.py> <platform> <empty scratch folder> [<folder from .github/index/make_all.py with this platform's archive>]
 // Give absolute paths.
 // For each library in the index: its file and those of the libraries it needs are unpacked into an empty folder, and a small
 // program is compiled against them and run. That's the program in this folder named for the library if there is one, else the
 // first example its manifest runs, the copy shipped in the package. Then every library but those kept apart goes in one
-// folder, and all_libraries.jai, which must import each, runs against that.
+// folder, and all_libraries.jai, which must import each, runs against that. With the last argument, that folder is the one in the archive of all libraries, as people download it,
+// and the program in its README is compiled and run as the README says: beside `modules`, with no import path.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -76,7 +77,7 @@ main :: () {
     args := get_command_line_arguments();
     arguments: [..] string;
     for args if it_index > 0 && it != "--" array_add(*arguments, it);
-    if arguments.count != 3 { print("usage: packages_check <assets> <platform> <scratch>\n"); exit(2); }
+    if arguments.count != 3 && arguments.count != 4 { print("usage: packages_check <assets> <platform> <scratch> [<folder with the archive of all libraries>]\n"); exit(2); }
     assets := arguments[0];
     platform := arguments[1];
     scratch := arguments[2];
@@ -117,9 +118,13 @@ main :: () {
     print("\n== every library in one program ==\n");
     together := tprint("%/all/modules", scratch);
     names: [..] string;
-    for entries if !it.apart {
-        array_add(*names, it.name);
-        unpack(tprint("%/%", assets, it.file), together);
+    for entries if !it.apart array_add(*names, it.name);
+    if arguments.count == 4 {
+        archive := tprint("%/jai-libs-%", arguments[3], platform);
+        #if OS == .WINDOWS archive = tprint("%.zip", archive); else archive = tprint("%.tar.gz", archive);
+        if unpack(archive, tprint("%/all", scratch)) check_archive(together, entries, scratch);
+    } else {
+        for entries if !it.apart unpack(tprint("%/%", assets, it.file), together);
     }
     check_all_imported(names, here);
     compile_and_run("all libraries", tprint("%/all_libraries.jai", here), together, tprint("%/all/run", scratch), here, scratch);
@@ -131,6 +136,36 @@ main :: () {
         exit(1);
     }
     print("ALL PASSED\n");
+}
+
+// The one folder that people download has every library but those kept apart, and the program in its README works.
+check_archive :: (modules: string, entries: [] Entry, scratch: string) {
+    for string.["README.md", "VERSIONS.md", "LICENSES.md"] {
+        if !file_exists(tprint("%/%", modules, it)) fail("the archive has no modules/%", it);
+    }
+    for entries {
+        there := file_exists(tprint("%/%/PACKAGE.txt", modules, it.name));
+        if it.apart && there fail("the archive has %, which is kept apart for its license", it.name);
+        if !it.apart {
+            if !there fail("the archive has no %", it.name);
+            else check_library_files(modules, it.name);
+        }
+    }
+    readme, ok := read_entire_file(tprint("%/README.md", modules));
+    if !ok return;
+    readme = replace(readme, "\r\n", "\n");
+    BEGIN :: "```jai\n";
+    start := find_index_from_left(readme, BEGIN);
+    if start < 0 { fail("the archive's README has no program"); return; }
+    program := slice(readme, start + BEGIN.count, readme.count - start - BEGIN.count);
+    end := find_index_from_left(program, "```");
+    if end < 0 { fail("the program in the archive's README has no end"); return; }
+    folder := tprint("%/all", scratch);
+    if !write_entire_file(tprint("%/main.jai", folder), slice(program, 0, end)) { fail("can't write main.jai"); return; }
+    #if OS == .WINDOWS exe := "main.exe"; else exe := "main";
+    if !run_quiet("the README's program builds, beside modules and with no import path", "jaic", "main.jai", "-exe", exe, cwd = folder) return;
+    run_quiet("the README's program runs", tprint("%/%", folder, exe), cwd = folder);
+    checks += 1;
 }
 
 // all_libraries.jai must import every library not kept apart, so that a new one can't be left out by accident.

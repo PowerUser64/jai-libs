@@ -5,6 +5,7 @@
 #     release to trunk starts this again. It is a failure when publishing was asked for.
 #   - Nothing has changed since the index that's out: there's nothing to publish, and that's no failure.
 #   - It takes back something that's listed: a failure, as that has to be meant (`removed`, by hand). A trial only says so.
+#   - What's known of a version with the official compiler has changed (official.py): that's a change too, and is published.
 #   - A file that isn't what its checksum says, or metadata that's wrong: a failure.
 # Writes to $GITHUB_OUTPUT: ready (there's an index, so it can be checked), changed, and publish (if the checks pass). Only the publish job can write, and it compares again.
 import os, subprocess, sys, urllib.request
@@ -46,8 +47,11 @@ def main():
         finish(ready=False, changed=False, publish=False)
     if code:
         fail("The index can't be made")
-    if run("verify_index.py", path)[0]:
+    # Keeps the latest packages, which make_all.py puts into one archive.
+    if run("verify_index.py", path, f"{path}.packages")[0]:
         fail("The index isn't what's published")
+    if run("official.py", path, f"{path}.packages/code.json")[0]:
+        fail("Can't say what works with the official compiler")
 
     now = f"{path}.now"
     with urllib.request.urlopen(os.environ.get("INDEX_NOW") or f"https://github.com/{repo}/releases/latest/download/index.json", timeout=120) as response, open(now, "wb") as f:

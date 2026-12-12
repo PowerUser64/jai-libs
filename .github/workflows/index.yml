@@ -4,12 +4,17 @@
 #     https://github.com/PowerUser64/jai-libs/releases/latest/download/index.json
 # So every other release must be published with --latest=false.
 #
+# The same release has every library in one download, jai-libs-<platform>.tar.gz or .zip, made from the published packages and never built (make_all.py), and the source archives of
+# those that have one. index.json says for each version whether it's known to work with the official compiler, from tools/official_status (official.py), and so do the packages' release
+# notes (notes.py). A new result there is a change too: a push to trunk that brings one starts this.
+#
 # A push to trunk that brings a release (its checksums, or a manifest) makes the index, checks it and publishes it, so nobody has to remember that. It's published only if
 #   - everything that the manifests name is released. If not, the index waits, with a warning: the push that brings that release starts this again. That isn't a failure, as it's
 #     what happens while a release is under way;
 #   - every URL and checksum is right;
 #   - the latest packages that need each other fit together, type-checked for all five targets, which takes no Mac (packages_fit.sh);
-#   - packages downloaded through it compile and run, with no checkout of this repository (tests/packages/check.jai), on the platforms that AUTOMATIC_CHECK names;
+#   - packages downloaded through it compile and run, with no checkout of this repository (tests/packages/check.jai), on the platforms that AUTOMATIC_CHECK names. The same check
+#     tries the archive of all libraries there: its README's program, and one that uses every library in it;
 #   - it takes back nothing that the index has that's out now: no library, version or source archive is gone, and none goes back (compare_index.py);
 #   - trunk has nothing newer that the index is made from (newest.py). If it has, that push started a run of its own, which publishes if it can, and this one leaves it to that;
 #   - and something has changed. If not, it ends here, and that's no failure either.
@@ -21,7 +26,7 @@ name: index
 on:
   push:
     branches: [trunk]
-    paths: ["*/*/tools/prebuilts.sha256", "*/*/jai-libs.toml", ".github/workflows/index.yml", ".github/index/**", "tests/packages/**"]
+    paths: ["*/*/tools/prebuilts.sha256", "*/*/jai-libs.toml", ".github/workflows/index.yml", ".github/index/**", "tests/packages/**", "tools/official_status/*.txt"]
   workflow_dispatch:
     inputs:
       check:
@@ -107,6 +112,28 @@ jobs:
           [ "$READY" = true ] || run_check=false
           { echo "matrix=$matrix"; echo "run_check=$run_check"; } >> "$GITHUB_OUTPUT"
           echo "Package check: $CHECK, run: $run_check"
+      # From the packages that were just checked. Only if they're going to be tried: without that, they can't be published either.
+      - name: Put every library into one archive for each platform
+        if: steps.platforms.outputs.run_check == 'true'
+        run: python3 -I .github/index/make_all.py index.json index.json.packages all
+      - uses: actions/upload-artifact@v4
+        if: steps.platforms.outputs.run_check == 'true'
+        with: {name: all-linux-x64, path: all/linux-x64, retention-days: 7, compression-level: 0, if-no-files-found: error}
+      - uses: actions/upload-artifact@v4
+        if: steps.platforms.outputs.run_check == 'true'
+        with: {name: all-linux-arm64, path: all/linux-arm64, retention-days: 7, compression-level: 0, if-no-files-found: error}
+      - uses: actions/upload-artifact@v4
+        if: steps.platforms.outputs.run_check == 'true'
+        with: {name: all-macos-arm64, path: all/macos-arm64, retention-days: 7, compression-level: 0, if-no-files-found: error}
+      - uses: actions/upload-artifact@v4
+        if: steps.platforms.outputs.run_check == 'true'
+        with: {name: all-macos-x64, path: all/macos-x64, retention-days: 7, compression-level: 0, if-no-files-found: error}
+      - uses: actions/upload-artifact@v4
+        if: steps.platforms.outputs.run_check == 'true'
+        with: {name: all-windows-x64, path: all/windows-x64, retention-days: 7, compression-level: 0, if-no-files-found: error}
+      - uses: actions/upload-artifact@v4
+        if: steps.platforms.outputs.run_check == 'true'
+        with: {name: all, path: "all/all.json\nall/sources", retention-days: 7, compression-level: 0, if-no-files-found: error}
 
   # The latest packages with each other.
   fit:
@@ -153,9 +180,11 @@ jobs:
       - name: Download this platform's packages through the index
         run: |
           python3 -I .github/index/fetch_platform.py "${{ runner.temp }}/index.json" "${{ matrix.plat }}" "${{ runner.temp }}/assets"
+      - uses: actions/download-artifact@v4
+        with: {name: "all-${{ matrix.plat }}", path: "${{ runner.temp }}/all"}
       - name: Unpack, compile and run
         working-directory: ${{ runner.temp }}
-        run: jaic "${{ github.workspace }}/tests/packages/check.jai" -exe packages_check.exe && ./packages_check.exe "${{ runner.temp }}/assets" "${{ matrix.plat }}" "${{ runner.temp }}/check"
+        run: jaic "${{ github.workspace }}/tests/packages/check.jai" -exe packages_check.exe && ./packages_check.exe "${{ runner.temp }}/assets" "${{ matrix.plat }}" "${{ runner.temp }}/check" "${{ runner.temp }}/all"
 
   publish:
     needs: [generate, fit, check]
@@ -196,27 +225,23 @@ jobs:
             3) echo "::notice::This index is out already" ;;
             *) echo "::error::Another index was published since this one was made, and has more. Start a new run."; exit 1 ;;
           esac
-      - name: Publish it as the latest release, and check the stable URL
+      - uses: actions/download-artifact@v4
+        if: steps.still.outputs.go == 'true'
+        with: {name: all, path: all}
+      - uses: actions/download-artifact@v4
+        if: steps.still.outputs.go == 'true'
+        with: {pattern: all-*, path: all/archives}
+      # A draft until it holds everything and that was compared. See publish.py.
+      - name: Publish it as the latest release, with the archives, and check the stable URL
         if: steps.still.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Drafts have no tag yet but do hold a name, and an edit by name could reach one of them, so count those too.
-          last=$( { gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/index-" --jq '.[].ref' | sed 's#.*/index-##'
-                    gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | sed -n 's/^index-//p'; } | sort -n | tail -1)
-          TAG="index-$(( ${last:-0} + 1 ))"
-          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/trees" -f 'tree[][path]=README.md' -f 'tree[][mode]=100644' -f 'tree[][type]=blob' \
-            -f "tree[][content]=Anchor for release $TAG of jai-libs. It holds no source: the release's assets are the point." --jq .sha)
-          anchor=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f "message=Anchor for release $TAG" -f "tree=$tree" --jq .sha)
-          # With its asset named here, gh makes a draft, uploads and publishes that same release, by its id.
-          gh release create "$TAG" draft/index.json -R "$GITHUB_REPOSITORY" --latest --target "$anchor" --title "Package index $TAG" \
-            --notes "Every library in jai-libs: each platform's URL, SHA-256 and size, with license and dependencies. Stable URL: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json"
-          for attempt in 1 2 3 4 5 6; do
-            sleep 20
-            if curl -fsSL -o stable.json "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/index.json" && cmp stable.json draft/index.json; then
-              echo "The stable URL serves $TAG"
-              exit 0
-            fi
-          done
-          echo "::error::releases/latest/download/index.json doesn't serve $TAG"
-          exit 1
+          for folder in all/archives/all-*; do mv "$folder" "all/${folder#all/archives/all-}"; done
+          python3 -I .github/index/publish.py "$GITHUB_REPOSITORY" draft/index.json all
+      # After the index is out. If this fails, the index is still right, and the next one does it.
+      - name: Each package's release says whether it works with the official compiler
+        if: steps.still.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I .github/index/notes.py "$GITHUB_REPOSITORY" draft/index.json

@@ -99,3 +99,5 @@ jobs:
           python3 -I .github/index/compare_index_test.py
           python3 -I .github/index/decide_test.py
           python3 -I .github/index/newest_test.py
+          python3 -I .github/index/official_test.py
+          python3 -I .github/index/publish_test.py

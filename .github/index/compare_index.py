@@ -1,5 +1,6 @@
 # Refuses an index that takes something back from the one that's out: a library or a version that's no longer listed, a library whose latest version is one that was there
 # already and wasn't the latest, or anything else under a version that's out: its files, where they are, its source archive, or that it's kept apart for its license. A release can't change, so those can't either.
+# Whether it works with the official compiler can change, as more is tried. Only `libraries` is compared: `all`, the archives of all libraries, is made from them.
 # What a version needs and its license can: the manifest is newer than the release's own text. That's only shown. make_index.py goes by the checkout it runs in, so one from an older
 # commit loses what came since, and verify_index.py can't see that, as everything it lists is there.
 # Usage: compare_index.py <new index.json> <the index that's out> [<library>|<library>@<version>,...]
@@ -55,9 +56,9 @@ def main():
         if before != now:
             print(f"{name}: {before or 'new'} -> {now}")
         for version, entry in old.get(name, {}).get("versions", {}).items():
-            for key in ("needs", "windows_needs", "license"):
+            for key in ("needs", "windows_needs", "license", "official"):
                 after = new[name]["versions"].get(version, entry).get(key)
-                if after != entry.get(key):
+                if after != entry.get(key) and not (key == "official" and key not in entry):   # the first index that has it is about every version
                     print(f"{name} {version}: {key} was {entry.get(key)!r}, and is {after!r}")
     if found:
         sys.exit("This index takes back what's published:\n  " + "\n  ".join(found))

@@ -4,9 +4,9 @@ name: official-status
 on:
   push:
     branches: [trunk, "ci/translate-release", "ci/status-round9", "ci/generators"]
-    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", ".github/workflows/official-status.yml", ".github/actions/**", "!**.md", "docs/OFFICIAL_STATUS.md"]
+    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", ".github/index/official.py", ".github/workflows/official-status.yml", ".github/actions/**", "!**.md", "docs/OFFICIAL_STATUS.md"]
   pull_request:
-    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", ".github/workflows/official-status.yml", ".github/actions/**", "!**.md", "docs/OFFICIAL_STATUS.md"]
+    paths: ["bindings/**", "libs/**", "ports/**", "tools/**", ".github/index/official.py", ".github/workflows/official-status.yml", ".github/actions/**", "!**.md", "docs/OFFICIAL_STATUS.md"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -22,3 +22,14 @@ jobs:
         run: jaic build.jai -interp -- libs $(grep -l '^archive' bindings/*/jai-libs.toml | cut -d/ -f2)
       - name: The page is what the libraries are
         run: tools/official_status/status.sh
+      # The package index says which published versions work there, by the same digest. If the two differed, it would say "unknown" of everything.
+      - name: The package index takes the same digest of a library's code
+        run: |
+          wrong=0
+          for manifest in bindings/*/jai-libs.toml libs/*/jai-libs.toml ports/*/jai-libs.toml; do
+            folder=$(dirname "$manifest")
+            here=$(jaic tools/official_status/status.jai - -digest "$PWD/$folder" | tail -1)
+            index=$(python3 -I .github/index/official.py -digest "$PWD/$folder")
+            [ -n "$here" ] && [ "$here" = "$index" ] || { echo "::error::$folder: $here by status.jai, $index by official.py"; wrong=1; }
+          done
+          exit $wrong
