@@ -1,4 +1,4 @@
-// What code that the JIT compiles can call of GCC's runtime. On Linux only: elsewhere the JIT finds the system's. Loaded by module.jai. See c/runtime_helpers.jai.
+// What code that the JIT compiles can call of GCC's runtime. On Linux only. Windows' runtime has none of these, and nobody has tried which of them macOS has. Loaded by module.jai. See c/runtime_helpers.jai.
 #scope_file
 #import "Basic";
 

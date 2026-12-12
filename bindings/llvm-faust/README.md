@@ -79,7 +79,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), an independent compile
 | Choices for these | `Llvm_Int_Predicate` (`.SLE`), `Llvm_Real_Predicate` (`.OLT`), `Llvm_Linkage` (`.INTERNAL`), `Llvm_Code_Gen_Opt` (`.AGGRESSIVE`), `Llvm_Reloc_Mode` (`.PIC`), `Llvm_Code_Model` (`.SMALL`) |
 | Errors of the raw C API | `llvm_take_error`, `llvm_take_message` |
 
-Compiled code finds the C library's functions by itself. For your own `#c_call` procedures, use `jit_define_symbol`. It also finds what LLVM calls where a processor has no instruction, such as dividing 128-bit integers. On Linux, `llvm_jit_create` gives it the archive's own copies of those. A procedure of the same name in your module comes first.
+Compiled code finds the C library's functions by itself. For your own `#c_call` procedures, use `jit_define_symbol`. **On Linux,** it also finds what LLVM calls where a processor has no instruction, such as dividing 128-bit integers: `llvm_jit_create` gives it the archive's own copies of those. A procedure of the same name in your module comes first. **On Windows** there are none, so `jit_lookup` gives an error for such code. On macOS, nobody has tried which of them the system has.
 
 ## Who owns what
 

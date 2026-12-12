@@ -10,6 +10,7 @@
 Wide :: struct { low, high: u64; }
 
 wide_numbers_divide :: (t: *Test) {
+    #if OS != .LINUX skip(t, ONLY_LINUX);
     a := Wide.{0x4674edea40003039, 0x4000000c9f2c9cd0};              // 2^126 + 10^30 + 12345
     b := Wide.{0x3b9aca07, 0x0};                                               // 10^9 + 7
     minus_a := Wide.{0xb98b1215bfffcfc7, 0xbffffff360d3632f};
@@ -21,6 +22,7 @@ wide_numbers_divide :: (t: *Test) {
 
 // A quadruple-precision number has 112 bits after its first. 1/3 is 1.0101... times 2^-2, so its bits are fives, and the last is rounded down.
 quadruple_precision_computes :: (t: *Test) {
+    #if OS != .LINUX skip(t, ONLY_LINUX);
     one, two, three := Wide.{0, 0x3fff000000000000}, Wide.{0, 0x4000000000000000}, Wide.{0, 0x4000800000000000};
     third := Wide.{0x5555555555555555, 0x3ffd555555555555};
     tiny := Wide.{0, 0x3f9b000000000000};   // 2^-100, which 1 + 2^-100 keeps, and a double would lose
@@ -35,6 +37,7 @@ quadruple_precision_computes :: (t: *Test) {
 
 // GCC 11 has no procedures for these on x64, so the module brings its own.
 short_floats_round_once :: (t: *Test) {
+    #if OS != .LINUX skip(t, ONLY_LINUX);
     // 1 + 2^-11 + 2^-40 is just above the middle between 1 and the next half, 1 + 2^-10. Rounding to a float first would lose the 2^-40, and the tie would go down to 1.
     expect_half(t, "half", 0x3ff0020000001000, 0x3c01);
     expect_half(t, "half", 0x3ff0020000000000, 0x3c00);   // the middle itself goes to the even one
@@ -48,12 +51,14 @@ short_floats_round_once :: (t: *Test) {
 
 // A module's own procedure is taken, and not the archive's.
 a_programs_own_helper_is_used :: (t: *Test) {
+    #if OS != .LINUX skip(t, ONLY_LINUX);
     own := "define i128 @__udivti3(i128 %a, i128 %b) {\n  ret i128 7\n}\n";
     expect_wide(t, "i128", "%z = udiv i128 %x, %y", "i128", .{100, 1}, .{3, 1}, .{7, 0}, own);
 } @test
 
 // Also when compiled code has used the archive's before, and one given with jit_define_symbol.
 a_programs_own_helper_can_come_later :: (t: *Test) {
+    #if OS != .LINUX skip(t, ONLY_LINUX);
     jit, error := llvm_jit_create();
     require(error == "", error);
     defer close(*jit);
@@ -85,6 +90,7 @@ a_programs_own_helper_can_come_later :: (t: *Test) {
 
 // LLVM's JIT compiles on the thread that asks. Two of them mustn't compile at the same time, and the archive's helpers are compiled too.
 helpers_are_found_from_several_threads :: (t: *Test) {
+    #if OS != .LINUX skip(t, ONLY_LINUX);
     for round: 1..40 {
         jit, error := llvm_jit_create();
         require(error == "", error);
@@ -115,6 +121,20 @@ helpers_are_found_from_several_threads :: (t: *Test) {
     }
 } @test
 
+// Windows' runtime has no such procedures, and the module brings them only on Linux. Then the lookup says so, and nothing crashes.
+a_missing_helper_is_an_error_on_windows :: (t: *Test) {
+    #if OS != .WINDOWS skip(t, "for Windows");
+    jit, error := llvm_jit_create();
+    require(error == "", error);
+    defer close(*jit);
+    m, parse_error := parse_ir(jit.llvm_context, "define i128 @f(i128 %a, i128 %b) {\n  %z = udiv i128 %a, %b\n  ret i128 %z\n}\n");
+    require(parse_error == "", parse_error);
+    require(jit_add_module(*jit, *m) == "");
+    f, lookup_error := jit_lookup(*jit, "f", Two_In);
+    expect(lookup_error != "");
+    expect(f == null);
+} @test
+
 // arm64's atomics can be calls, so that a program chooses the newer instructions at run time.
 arm64_atomics_out_of_line :: (t: *Test) {
     #if CPU != .ARM64 || OS != .LINUX skip(t, "for arm64 on Linux");
@@ -123,6 +143,8 @@ arm64_atomics_out_of_line :: (t: *Test) {
 } @test
 
 #scope_file
+
+ONLY_LINUX :: "for Linux: elsewhere the module brings no such procedures";
 
 Lookup :: struct {
     jit: *Llvm_Jit;
