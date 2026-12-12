@@ -385,6 +385,7 @@ list_probes :: (here: string) {
     add("cast_force_float");
     add("defer_scope_caller");
     add("defer_backtick");
+    add("enum_sizes");
     // Round 11 too: the new build's test runner, as it is.
     add("test_runner_process");
 }

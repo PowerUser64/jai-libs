@@ -616,6 +616,7 @@ Prepared, not yet run on the official compiler. One file for each form, as a ref
 | `cast_force_float` | does `cast,force(u32)` of a float32 give its bits, or its value? Round 11: 0 for 0.1, in llvm-faust's tests. | INFO |  |
 | `defer_scope_caller` | does a macro's `defer,scope(caller)` run its statement at the end of the caller's block? faust's `faust_lib_context` has it. | PASS |  |
 | `defer_backtick` | does a macro's `` `defer `` run its statement at the end of the caller's block? The older form of `defer_scope_caller`. | PASS |  |
+| `enum_sizes` | how large are an `enum` and an `enum_flags` without a type, alone and as a member of a struct, and with u32? A difference would give a struct shared with C other offsets, with no message. | INFO |  |
 
 ### Round 11: uniform, and the new build's test runner
 
