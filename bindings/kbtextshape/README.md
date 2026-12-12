@@ -90,6 +90,7 @@ Things worth knowing:
 - **Errors** are an `error: string` returned last, empty on success, in temporary storage. A failed `shape` leaves the shaper usable.
 - **Memory.** kb_text_shape allocates its context and each font's parsed tables with `malloc`, freed by `close`. `shape` and `find_breaks` return memory from `context.allocator`, so `,, temp` works; `Shaped_Text` remembers its allocator.
 - **Zero values.** A zero `Shaper` works once given a font, and fails clearly before; a zero `Kbts_Font` answers 0, false or "". `close` and `free_shaped_text` are safe twice.
+- **Long text.** `shape` and `find_breaks` use much temporary storage: 8.4 MB of text took 1.95 GB. Give them a paragraph at a time, and reset temporary storage in between. Inside kb_text_shape, a very long paragraph without line breaks can take a time that grows with the square of its length: 80 KB of nothing but combining marks took 15 s.
 - **Threads.** One `Shaper` per thread.
 - **Untrusted fonts.** Upstream says plainly that it gives no security guarantee: don't shape with font files you don't trust. This module rejects data that isn't a font and fonts with no `head` table, nothing more.
 - **Logging.** Neither kb_text_shape nor this module logs anything.
