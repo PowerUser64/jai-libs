@@ -44,7 +44,8 @@ fetch :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) -> [
     defer orm_release(*s);
     err = bind_arguments(s.stmt, args);
     if err.kind return out, err;
-    map: [#run field_count(T)] s32 = ---;
+    FIELDS :: #run field_count(T);
+    map: [FIELDS] s32 = ---;
     err = map_fields(s.stmt, T, map, allow_extra, sql);
     if err.kind return out, err;
     while true {
@@ -76,7 +77,8 @@ fetch_one :: (db: $D, $T: Type, sql: string, args: ..Any, allow_extra := false) 
     defer orm_release(*s);
     err = bind_arguments(s.stmt, args);
     if err.kind return no_row(T), false, err;
-    map: [#run field_count(T)] s32 = ---;
+    FIELDS :: #run field_count(T);
+    map: [FIELDS] s32 = ---;
     err = map_fields(s.stmt, T, map, allow_extra, sql);
     if err.kind return no_row(T), false, err;
     has_row, step_err := step(s.stmt);
