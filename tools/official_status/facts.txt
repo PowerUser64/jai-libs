@@ -9,7 +9,7 @@ who	shell	Extensions/Regex	ci/uniform
 who	shell	Extensions/Io	ci/shell-cmd
 who	shell	delete_directory_tree	ci/shell-cmd
 who	testkit	Extensions/Testing	ci/build-port-2
-fact	kbtextshape	known	jai-libs.toml	version = "2.33-1"	the archive needs `__popcountdi2` from the C compiler's runtime library, which that compiler doesn't link (inferred from the archive: blake3's and box2d's failed there for it)	a new package: building the archive adds the procedure now
+fact	kbtextshape	unknown	jai-libs.toml	version = "2.33-2"	the archive is new, with a change to the C code besides: CI's hasn't been linked there. One without that change worked there in round 11	the next round
 fact	git2	known	jai-libs.toml	version = "1.9.7-3"	the archive takes procedures from the C compiler's runtime library, which that compiler doesn't link (inferred from the archive)	a new package: building the archive takes nothing from there now. It works there (rounds 12 and 13)
 fact	ffmpeg	known	jai-libs.toml	version = "9.1-2"	the archive takes procedures from the C compiler's runtime library, which that compiler doesn't link (inferred from the archive)	a new package: building the archive takes nothing from there now. It works there (rounds 12 and 13)
 fact	faust	known	jai-libs.toml	version = "2.95.5-3"	the archive takes its exception unwinder from the C compiler's runtime library, which that compiler doesn't link (inferred from the archive)	a new package, from ci/faust-unwinder-2: its archive works there (rounds 12 and 13)
