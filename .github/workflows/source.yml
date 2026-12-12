@@ -23,7 +23,7 @@ jobs:
           - {os: windows-2025, plat: windows-x64, shell: pwsh, python: python}
         group:
           # `before` for those whose scripts this branch has changed.
-          - {name: ggml, libraries: whisper llama, before: before=15d8340}
+          - {name: ggml, libraries: ggml whisper llama, before: before=15d8340}
           - {name: faust, libraries: llvm-faust faust, before: before=15d8340}
     name: ${{ matrix.group.name }} ${{ matrix.platform.plat }}
     runs-on: ${{ matrix.platform.os }}
