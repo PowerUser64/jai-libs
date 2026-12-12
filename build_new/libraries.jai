@@ -10,6 +10,7 @@ Library :: struct {
     compile: [] string;         // examples that only compile here
     needs: [] string;           // other libraries that its module imports
     windows_needs: [] string;   // other libraries whose archives its programs link on Windows too
+    tests_need: [] string;      // programs and build scripts in its folder, without .jai, that are built before its tests run: see built_first.jai
     example_folders: [..] Library;  // examples that are projects of their own, with a jai-libs.toml
 }
 
@@ -100,7 +101,7 @@ parse_manifest :: (text: string) -> Library, problem: string {
         // Each becomes part of a path or a URL, so none may be more than it says: `run = ["../../x"]` once led the build to delete a file anywhere.
         for values {
             good := true;
-            if key == "run" || key == "compile" good = is_plain_path(it);   // it can be in a folder, such as orm_tracker/main
+            if key == "run" || key == "compile" || key == "tests_need" good = is_plain_path(it);   // it can be in a folder, such as orm_tracker/main
             else if key == "needs" || key == "windows_needs" good = is_plain_name(it);
             else if key == "archive" good = is_plain_name(it);
             else if key == "version" good = is_plain_path(it) && find_byte(it, #char "/") < 0;
@@ -115,6 +116,7 @@ parse_manifest :: (text: string) -> Library, problem: string {
         else if key == "compile"       l.compile = values;
         else if key == "needs"         l.needs = values;
         else if key == "windows_needs" l.windows_needs = values;
+        else if key == "tests_need"    l.tests_need = values;
         else if !has(PUBLISHING_KEYS, key) return l, tprint("unknown key %", key);
     }
     return l, "";

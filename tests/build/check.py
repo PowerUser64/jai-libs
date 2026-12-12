@@ -1038,7 +1038,7 @@ leaves_something_running :: (t: *Test) {
 
 PASSED = ("passes takes_a_test is_quick_enough should_and_does should_and_crashes subtests cleans_up_in_order has_its_own_new_folder has_its_own_new_folder_too "
           "told_by_the_compiler not_by_the_compiler keeps_nothing leaves_anothers_alone has_one_of_its_own frees_in_a_cleanup subtests_keep_nothing threads_share_it keeps_track_of_thousands "
-          "near the_same leaves_something_running should_and_says_it_second should_and_says_it_to_standard_error should_for_the_compiler").split()
+          "sees_what_was_built near the_same leaves_something_running should_and_says_it_second should_and_says_it_to_standard_error should_for_the_compiler").split()
 SKIPPED = {"skips": "on purpose", "should_and_skips": "not here", "told_by_the_compiler_to_skip": "there", "frees_in_a_defer_after_a_skip": "with memory"}
 FAILED = {
     "fails": "one: got 1, expected 2 (the first of 2 failed checks)", "fails_by_name": "said so", "requires": "stops here", "fails_then_skips": "first",
@@ -1066,6 +1066,38 @@ hangs_with_children :: (t: *Test) {
     while true sleep_milliseconds(50);
 } @test @timeout(2)
 ''')
+OUTCOMES += r'''
+#import "String";
+#import "Extensions/Environment";
+// The manifest's tests_need has a script, a program and one that doesn't compile.
+sees_what_was_built :: () {
+    push_allocator(temp);
+    list_path := environment_variable("JAI_LIBS_BUILT");
+    require(list_path.count > 0, "JAI_LIBS_BUILT names a file");
+    list := split(trim(read_entire_file(list_path)), "\n");
+    require(list.count == 2, tprint("built: %", list));
+    expect(list[0] == "tests/needed/script\t", tprint("a script has no program: %", list[0]));
+    tab := find_index_from_left(list[1], #char "\t");
+    require(tab > 0 && slice(list[1], 0, tab) == "tests/needed/helper", list[1]);
+    result, output := run_command(slice(list[1], tab + 1, list[1].count - tab - 1), capture_and_return_output = true);
+    expect(result.exit_code == 0 && trim(output) == "helped", output);
+    started := file_modtime_and_size(tprint("%.started", list_path));
+    written, _, there := file_modtime_and_size("tests/needed/written.txt");
+    expect(there && !(written < started), "what the script wrote is from this run");
+    old, _, old_there := file_modtime_and_size("tests/needed/yesterday.txt");
+    expect(old_there && old < started, "and what was there before isn't");
+} @test
+'''
+def needed(folder):
+    """What the tests need to have been built, which tests_need in the manifest lists."""
+    write(folder / "jai-libs.toml", 'version = "1"\ntests_need = ["tests/needed/script", "tests/needed/helper", "tests/needed/wrong"]\n')
+    there = folder / "tests" / "needed"
+    write(there / "script.jai", '#import "Basic"; #import "Compiler"; #import "File";\n#run { set_build_options_dc(.{do_output = false}); write_entire_file(tprint("%written.txt", #filepath), "x"); }\n')
+    write(there / "helper.jai", '#import "Basic";\nmain :: () { print("helped\\n"); }\n')
+    write(there / "wrong.jai", "main :: () { nonsense; }\n")
+    for name in ("written.txt", "yesterday.txt"):
+        write(there / name, "old"); os.utime(there / name, (time.time() - 86400,) * 2)
+
 FAILED["leaks_once"] %= next(i for i, line in enumerate(OUTCOMES.splitlines(), 1) if line.startswith("leaks_once"))
 
 def results_of(ran):
@@ -1135,7 +1167,7 @@ def programs(folder):
 
 JACKET = shutil.which("jacket")
 # What only this build says of a test, or what Jacket's runner says in another way.
-NOT_COMPARED = {"hangs_though_it_should_fail", "has_a_strange_note", "has_a_bad_timeout", "hangs_with_children", "cleanup_runs_after_require"}
+NOT_COMPARED = {"sees_what_was_built", "hangs_though_it_should_fail", "has_a_strange_note", "has_a_bad_timeout", "hangs_with_children", "cleanup_runs_after_require"}
 
 def against_jacket(folder, found):
     """The same test file by `jacket test`: every verdict on memory, skips and the rest must be the same."""
@@ -1165,6 +1197,7 @@ def tests():
     write(folder / "jai-libs.toml", 'version = "1"\n')
     write(folder / "module.jai", "OUTCOMES :: 1;\nsomeone_elses :: () { p: *int; p.* = 1; } @test\n#import \"Basic\";\n" + DOCS)
     write(folder / "tests" / "outcomes.jai", OUTCOMES)
+    needed(folder)
     programs(folder)
     write(folder / "tests" / "compile_fail" / "bad.jai", "main :: () { nonsense; }\n")
     write(folder / ".build" / "r-0123456789abcdef" / "t" / "1" / "from_last_time.txt", "x")
@@ -1178,11 +1211,13 @@ def tests():
     check(ran.code != 0 and ran.done, "with failures, it gets to the end and the compiler exits with an error", ran.out)
     for n, text in PROGRAMS_FAILED.items():
         check(any(line.startswith(f"FAIL program libs/outcomes/tests/{n}.jai: ") and text in line for line in ran.results.splitlines()), f"{n}: FAIL {text}", ran.results)
+    check([l for l in ran.results.splitlines() if "needed by the tests" in l] == ["PASS needed by the tests: libs/outcomes/tests/needed/script", "PASS needed by the tests: libs/outcomes/tests/needed/helper",
+          "FAIL needed by the tests: libs/outcomes/tests/needed/wrong: it doesn't compile: see the compiler's messages above"], "what the tests need is built first", ran.results)
     docs = re.findall(r"(?m)^(PASS|FAIL|SKIP) doc example libs/outcomes/module\.jai:(\d+)(?:: (.*))?$", ran.results)
     check([(kind, int(line)) for kind, line, _ in docs] == [(kind, line) for kind, line, _ in DOC_RESULTS] and all(wanted in text for (_, _, text), (_, _, wanted) in zip(docs, DOC_RESULTS)), "examples in doc comments, of every kind", docs)
     check("outcomes-module-line-8.jai:9" in ran.out, "what doesn't compile is named with its own line", ran.out)
     for n in PROGRAMS_PASSED: check(f"PASS program libs/outcomes/tests/{n}.jai" in ran.results.splitlines(), f"{n}: PASS", ran.results)
-    check(f"DONE test {name}: {len(PASSED) + len(PROGRAMS_PASSED) + 2} passed, {len(FAILED) + len(PROGRAMS_FAILED) + 4} failed, {len(SKIPPED) + 1} skipped, 0 not possible here yet" in ran.results, "it counts them all", ran.results[-300:])
+    check(f"DONE test {name}: {len(PASSED) + len(PROGRAMS_PASSED) + 2 + 2} passed, {len(FAILED) + len(PROGRAMS_FAILED) + 4 + 1} failed, {len(SKIPPED) + 1} skipped, 0 not possible here yet" in ran.results, "it counts them all", ran.results[-300:])
     check("THIS MUST NOT BE PRINTED" not in ran.out and "CLEANED UP" in ran.out and "IT WENT ON" in ran.out, "`require` ends a test, after its cleanups, and in a subtest only that")
     if JACKET: against_jacket(folder, found)
     listed = ran.out[ran.out.rindex(" failed:\n"):]
@@ -1194,6 +1229,7 @@ def tests():
 
     shutil.rmtree(folder / "tests")
     write(folder / "module.jai", "OUTCOMES :: 1;\n")   # without the examples
+    write(folder / "jai-libs.toml", 'version = "1"\n')
     write(folder / "tests" / "outcomes.jai", '#import "jai_libs_testing";\npasses :: () { expect(true); } @test\n')
     passes("only passing tests", build("test", name))
     check([p.name for p in (folder / ".build").iterdir()] == ["run.lock"], "then only the lock's file stays", list((folder / ".build").iterdir()))

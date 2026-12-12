@@ -86,6 +86,7 @@ Binding :: struct {
 //     windows_needs = ["onnxruntime"]     # optional
 //     needs = ["miniaudio"]               # optional: libraries its module imports, which `libs` provides too
 //     shared = ["linux-x64"]              # optional: also publish a .so from tools/make_shared.jai, for `#run`
+//     tests_need = ["tests/probe/build"]  # optional: programs and build scripts that build_new.jai builds before the tests
 //     version = "1.2.3-1"                 # the release this library is published as: tag <folder name>-<version>
 //     license = "MIT"                     # for the package index
 //     source = ["<url>#<sha256>"]         # copyleft libraries: upstream's archives, attached to each release
@@ -180,6 +181,7 @@ parse_manifest :: (text: string) -> Binding, error: string {
             case "windows_needs"; b.windows_needs = strings;
             case "needs";         b.needs = strings;
             case "shared";        b.shared = strings;
+            case "tests_need";    // read by build_new.jai: what it builds before the tests. Here the tests do that
             case "version";       // read by tools/package.jai and publish-prebuilts.yml
             case "license";       // the same
             case "source";        // the same

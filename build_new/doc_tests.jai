@@ -131,9 +131,3 @@ compile_docs :: (l: Library, rules: Import_Rules, folder: string, which: string,
     if !only_check r.name = "doc_examples";
     return compile(r);
 }
-
-with_dashes :: (path: string) -> string {
-    r := copy_string(path);
-    for i: 0..r.count-1 if r[i] == #char "/" r[i] = #char "-";
-    return r;
-}

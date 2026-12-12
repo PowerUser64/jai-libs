@@ -93,11 +93,7 @@ example_request :: (folder: string, file: string, paths: [] string) -> Compile_R
 }
 
 // "orm_tracker/main" is in a folder of its own, and its program isn't.
-as_file_name :: (name: string) -> string {
-    r := copy_string(tprint("example_%", name));
-    for i: 0..r.count-1 if r[i] == #char "/" r[i] = #char "-";
-    return r;
-}
+as_file_name :: (name: string) -> string { return with_dashes(tprint("example_%", name)); }
 
 build_example :: (l: Library, name: string, run: bool) {
     r := example_program(l, name);

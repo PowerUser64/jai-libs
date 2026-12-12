@@ -55,6 +55,7 @@ else               #load "build_new/owned_posix.jai";
 #load "build_new/test_jobs.jai";
 #load "build_new/test_verdict.jai";
 #load "build_new/tests.jai";
+#load "build_new/built_first.jai";
 #load "build_new/program_header.jai";
 #load "build_new/programs.jai";
 #load "build_new/doc_examples.jai";

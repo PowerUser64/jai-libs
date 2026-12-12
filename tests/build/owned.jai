@@ -228,13 +228,13 @@ messages :: () {
 }
 
 manifests :: () {
-    for key: string.["run", "compile", "needs", "windows_needs", "archive", "version"] for BAD_NAMES if it.count && find_byte(it, #char "\n") < 0 && find_byte(it, 0) < 0 && find_byte(it, #char "#") < 0 {
+    for key: string.["run", "compile", "tests_need", "needs", "windows_needs", "archive", "version"] for BAD_NAMES if it.count && find_byte(it, #char "\n") < 0 && find_byte(it, 0) < 0 && find_byte(it, #char "#") < 0 {
         text := ifx key == "archive" || key == "version" then tprint("% = \"%\"", key, it) else tprint("% = [\"%\"]", key, it);
         l, problem := parse_manifest(text);
         check(problem.count > 0, "% isn't a manifest's", text);
     }
-    l, problem := parse_manifest("archive = \"a-b\"\nversion = \"1.2.3-1\"\nrun = [\"hello\", \"tracker/main\"]\nneeds = [\"llvm-faust\"]   # why\n");
-    check(problem == "" && l.archive == "a-b" && l.version == "1.2.3-1" && l.run.count == 2 && l.needs.count == 1, "a usual one: %", problem);
+    l, problem := parse_manifest("archive = \"a-b\"\nversion = \"1.2.3-1\"\nrun = [\"hello\", \"tracker/main\"]\nneeds = [\"llvm-faust\"]   # why\ntests_need = [\"tests/a/build\", \"tests/b\"]\n");
+    check(problem == "" && l.archive == "a-b" && l.version == "1.2.3-1" && l.run.count == 2 && l.needs.count == 1 && l.tests_need.count == 2 && l.tests_need[0] == "tests/a/build", "a usual one: %", problem);
     l.name = "a-b";
     l.windows_needs = string.["only-there"];
     array_add(*libraries, l);   // where the libraries that it needs are looked up

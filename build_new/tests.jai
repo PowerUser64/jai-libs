@@ -24,6 +24,7 @@
 test_library :: (l: Library) {
     what := tprint("tests of %", l.name);
     if archive_missing(l) { fail(what, tprint("its archive isn't here. %", how_to_get_archive(l))); return; }
+    build_what_tests_need(l);
     found := 0;
     for folders_with_tests(l) found += test_folder(l, it);
     if !found fail(what, "no tests were found");
