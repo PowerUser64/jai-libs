@@ -4,6 +4,7 @@
 // The command is for #run, so it runs there, on a small repository made under .build. Each test looks at what came of it.
 #load "../command.jai";
 #import "Extensions/Testing";
+#import "Process";
 
 Result :: struct {
     report_only, wrote, wrote_again, copied, copied_again, copied_inside, bad_option, no_such: s32;   // exit codes
@@ -24,7 +25,22 @@ Result :: struct {
     for_windows, for_macos: string;
     two_modules: string;
     asked_report, build_report: string;
+    kept_first: string;
+    one_system: string;
+    shared_test: string;
+    left_by_run, left_by_output: string;
+    probes_without_line, lines_for_nothing: [] string;
+    one_system_code: s32;
+    kept_code, kept_changed_code: s32;
     too_many: s32;
+    link_out, not_read_code, unwritten_code, linked_code, no_permission_code: s32;
+    link_out_made: bool;
+    link_report: string;
+    not_read_report, not_read_copy: string;
+    no_permission_report: string;
+    unwritten: string;
+    linked: string;
+    still_a_link, mode_kept, part_left: bool;
 }
 
 RESULT :: #run,stallable run_commands();
@@ -39,6 +55,20 @@ MODULE_AFTER :: #string END
 END
 
 OWN :: "delete_directory_tree :: (x: int) -> bool { return true; }\nmain :: () { delete_directory_tree(1); }\n";
+
+// translator-verify/repro/05_facts_of_one_system: Word is a u32 on Windows.
+ONE_SYSTEM :: #string END
+#if OS == .WINDOWS { Word :: u32; two :: () -> int { return 1; } } else { Word :: u64; two :: () -> int, string { return 1, "one"; } }
+pick :: (c: bool) -> Word { return ifx c then 1 else 2; }
+defaults :: () -> a: int, b: string = "none" { return two(); }
+#if OS == .LINUX   { for_linux :: (c: bool) -> u8 { return ifx c then 1 else 2; } }
+#if OS == .WINDOWS { for_windows :: (c: bool) -> u8 { return ifx c then 1 else 2; } }
+main :: () { }
+END
+ONE_SYSTEM_AFTER :: #run ifx OS == .LINUX then replace(ONE_SYSTEM, "for_linux :: (c: bool) -> u8 { return ifx c then 1", "for_linux :: (c: bool) -> u8 { return ifx c then cast(u8) 1")
+                         else ifx OS == .WINDOWS then replace(ONE_SYSTEM, "for_windows :: (c: bool) -> u8 { return ifx c then 1", "for_windows :: (c: bool) -> u8 { return ifx c then cast(u8) 1") else ONE_SYSTEM;
+
+KEPT_PROBE :: "#system_library \"m\";\nmain :: () { }\n";
 
 TWO_MODULES :: "#import \"Basic\";\n#import,file \"own_new.jai\";\nmain :: () { x: int = New(int, initialized = 3); }\n";
 
@@ -57,7 +87,7 @@ write_changes_only_what_is_named :: (t: *Test) {
 
 output_is_a_whole_copy :: (t: *Test) {
     expect_equal(RESULT.copied, 1, "something is left in it");
-    expect_equal(RESULT.copy_listing, ".github/form.jai LICENSE libs/Five/module.jai libs/Four/module.jai libs/One/data.bin libs/One/module.jai libs/One/tests/test.jai libs/Other/module.jai libs/Three/module.jai official_compatibility.txt");
+    expect_equal(RESULT.copy_listing, ".github/form.jai LICENSE bindings/README.md build.jai libs/Five/module.jai libs/Four/module.jai libs/One/data.bin libs/One/module.jai libs/One/tests/test.jai libs/Other/module.jai libs/Three/module.jai official_compatibility.txt tests/official/libs/questions/probe.jai");
     expect_equal(RESULT.copied_module, MODULE_AFTER);
     expect_equal(RESULT.copied_hidden, MODULE, "what isn't this command's business is copied as it is");
     expect_equal(RESULT.source_after_copy, MODULE);
@@ -98,7 +128,55 @@ a_replacement_takes_the_place_of_the_standard_procedure_only :: (t: *Test) {
 the_report_with_the_compiler_asked :: (t: *Test) {
     expect(contains(RESULT.asked_report, "asked\tcompiler\n") && !contains(RESULT.asked_report, "left_out\tIFX_LITERALS: "), RESULT.asked_report);
     expect(contains(RESULT.asked_report, "library\tFour\tnothing_found\tnothing_found\n"), RESULT.asked_report);
-    expect(contains(RESULT.asked_report, "library\tFive\tnothing_found\tnothing_found\n"), RESULT.asked_report);
+    // It has an edit that wasn't written.
+    expect(contains(RESULT.asked_report, "library\tFive\tnot_translated_yet\tnot_translated_yet\n"), RESULT.asked_report);
+    expect(contains(RESULT.asked_report, "pending\tFive\tmodule\tIFX_LITERALS\tmodule.jai:1\t"), RESULT.asked_report);
+} @test
+
+// `libs` deeper in a repository isn't the folder of its libraries.
+a_folder_named_libs_elsewhere_is_no_library :: (t: *Test) {
+    expect(!contains(RESULT.report, "library\tquestions"), RESULT.report);
+    expect(!contains(RESULT.report, "pending\t"), "a copy has its edits");
+} @test
+
+// A probe that holds a rejected form on purpose stays as it is, as long as its line says what it holds.
+kept_files_are_kept :: (t: *Test) {
+    expect_equal(RESULT.kept_first, KEPT_PROBE);
+    expect_equal(RESULT.kept_code, 0);
+    expect_equal(RESULT.kept_changed_code, 1, "a kept file that doesn't hold what its line says");
+} @test
+
+// The identity test sees what the text alone gives away. For the probes where it doesn't, the compiler is asked here: without its line in kept.txt, each has an edit.
+every_probe_that_would_change_has_its_line :: (t: *Test) {
+    for RESULT.probes_without_line expect(false, tprint("% would be translated, and isn't in kept.txt", it));
+    for RESULT.lines_for_nothing expect(false, tprint("%: without its line in kept.txt, nothing would be noticed", it));
+} @test
+
+only_probes_may_be_kept :: (t: *Test) {
+    push_allocator(temp);
+    kept, error := read_kept();
+    expect(!error && kept.count > 5, error);
+    for string.["libs/x/module.jai\tNAN_COMPARISON", "tests/official/../../libs/x.jai\tNAN_COMPARISON", "tests/official/x.jai", "tests/officially/x.jai\tNAN_COMPARISON"] {
+        _, refused := read_kept_text(it);
+        expect(refused.count > 0, it);
+    }
+} @test
+
+// What only this system was asked about isn't certain for the others, except in code that's only for this one.
+facts_of_one_system_are_not_enough :: (t: *Test) {
+    expect_equal(RESULT.one_system, ONE_SYSTEM_AFTER);
+    expect_equal(RESULT.one_system_code, 1);
+} @test
+
+// A tool loads a file that the tests share. It's still compiled with them.
+tests_are_one_program_with_what_they_share :: (t: *Test) {
+    expect_equal(RESULT.shared_test, "f :: (c: bool) -> u8 { return (ifx c then cast(u8) 1 else 2) + shared(); }\n");
+} @test
+
+// audio-plugin's #run writes moduleinfo.json, which was committed twice from where the translator is.
+what_a_program_writes_goes_to_the_build_folder :: (t: *Test) {
+    expect_equal(RESULT.left_by_run, "x");
+    expect_equal(RESULT.left_by_output, "y");
 } @test
 
 // Compiling a build program would run it, and end this one when it calls `exit`.
@@ -117,6 +195,102 @@ two_modules_with_a_procedure_of_one_name :: (t: *Test) {
     expect_equal(RESULT.two_modules, TWO_MODULES);
 } @test
 
+// translator-verify/repro/06_command: the copy was made in what it copies, until the step budget ended.
+output_through_a_link_into_the_source :: (t: *Test) {
+    #if OS != .WINDOWS {
+        expect_equal(RESULT.link_out, 2);
+        expect(!RESULT.link_out_made);
+    }
+} @test
+
+what_the_compiler_says_is_found_through_a_link :: (t: *Test) {
+    #if OS != .WINDOWS expect(contains(RESULT.link_report, "pending\tFive\tmodule\tIFX_LITERALS\tmodule.jai:1\t"), RESULT.link_report);
+} @test
+
+// Nothing is known about such a file, so nothing is claimed for its library. The copy has it as it was.
+what_is_not_read_is_unknown :: (t: *Test) {
+    expect_equal(RESULT.not_read_code, 3);
+    for string.["library\tBad\tunknown\tunknown\n", "left\tBad\tmodule\tunknown\tnot_read\tmodule.jai\t"] {
+        expect(contains(RESULT.not_read_report, it), tprint("no \"%\" in:\n%", it, RESULT.not_read_report));
+    }
+    expect_equal(RESULT.not_read_copy, "x :: (\n");
+    #if OS != .WINDOWS {
+        expect_equal(RESULT.no_permission_code, 3);
+        expect(contains(RESULT.no_permission_report, "library\tBad\tunknown\tunknown\n"), RESULT.no_permission_report);
+        expect(contains(RESULT.no_permission_report, "can't be read"), RESULT.no_permission_report);
+    }
+} @test
+
+// A folder is where the new text is to be written first, so that fails.
+a_failed_write_leaves_the_file_as_it_was :: (t: *Test) {
+    expect_equal(RESULT.unwritten_code, 3);
+    expect_equal(RESULT.unwritten, MODULE);
+} @test
+
+a_written_file_keeps_its_link_and_mode :: (t: *Test) {
+    #if OS != .WINDOWS {
+        expect_equal(RESULT.linked_code, 0);
+        expect_equal(RESULT.linked, MODULE_AFTER);
+        expect(RESULT.still_a_link);
+        expect(RESULT.mode_kept);
+    }
+    expect(!RESULT.part_left);
+} @test
+
+a_generator_that_fails_leaves_the_file :: (t: *Test) {
+    #if OS != .WINDOWS {
+        folder := tprint("%../.build/command/generator", #filepath);
+        program := tprint("Translate :: #import,dir \"%\";\n#import \"Basic\";\n#import \"File\";\nmain :: () { set_working_directory(#filepath); write_entire_file(Translate.raw_output(), get_command_line_arguments()[1]); Translate.write_generated_from(\"module.jai\", Translate.raw_output()); }\n",
+            path_in(folder, tprint("%..", #filepath)));
+        assert(make_directory_if_it_does_not_exist(folder, recursive = true) && write_entire_file(tprint("%/generate.jai", folder), program));
+        path := tprint("%/module.jai", folder);
+        assert(write_entire_file(path, "committed :: 1;\n"));
+        generate :: (folder: string, text: string) -> int, string {
+            result, output := run_command("jaic", tprint("%/generate.jai", folder), "-interp", "--", text, capture_and_return_output = true,, temp);
+            return result.exit_code, output;
+        }
+        code, output := generate(folder, "f: () #c_call #align 16;\n");
+        expect_equal(code, 1, output);
+        expect_equal(read_entire_file(path,, temp), "committed :: 1;\n", output);
+        code, output = generate(folder, "f: () #c_call #align 8;\n");
+        expect_equal(code, 0, output);
+        expect_equal(read_entire_file(path,, temp), "f: () #c_call;\n", output);
+    }
+} @test
+
+// The compiler runs this in the folder of translate.jai, wherever it was started.
+relative_paths_are_from_where_it_was_started :: (t: *Test) {
+    #if OS != .WINDOWS {
+        folder := tprint("%../.build/command/relative", #filepath);
+        from_here := path_in(folder, tprint("%../translate.jai", #filepath));
+        run :: (script: string) -> code: int, output: string {
+            result, output := run_command("sh", "-c", script, capture_and_return_output = true,, temp);
+            return result.exit_code, output;
+        }
+        path := tprint("%/in/module.jai", folder);
+        assert(make_directory_if_it_does_not_exist(tprint("%/in", folder), recursive = true) && write_entire_file(path, MODULE));
+        code, output := run(tprint("cd '%1' && jaic '%2' - -text_only -write in", folder, from_here));
+        expect_equal(code, 0, output);
+        expect_equal(read_entire_file(path,, temp), MODULE_AFTER, output);
+
+        assert(write_entire_file(path, MODULE));
+        code, output = run(tprint("cd '%1/in' && jaic '../%2' - -text_only -write .", folder, from_here));
+        expect_equal(code, 0, output);
+        expect_equal(read_entire_file(path,, temp), MODULE_AFTER, output);
+
+        assert(write_entire_file(path, MODULE));
+        #if OS == .LINUX {
+            code, output = run(tprint("cd '%1' && PWD=/usr exec env PWD=/usr jaic '%2' - -text_only -write in", folder, from_here));
+            expect_equal(code, 2, output);
+            expect(contains(output, "started elsewhere"), output);
+        }
+        code, output = run(tprint("cd '%1' && exec env -u PWD jaic '%2' - -text_only -write in", folder, from_here));
+        expect_equal(code, 2, output);
+        expect(contains(output, "in is relative"), output);
+        expect_equal(read_entire_file(path,, temp), MODULE);
+    }
+} @test
+
 a_big_job_is_refused_until_asked_for :: (t: *Test) {
     expect_equal(RESULT.too_many, 2);
 } @test
@@ -132,6 +306,17 @@ a_generator_hears_what_is_left :: (t: *Test) {
 
 #scope_file
 
+// The way to `path` from `folder`, both whole.
+path_in :: (folder: string, path: string) -> string {
+    from, to := split(Translate.normalized_path(folder), "/",, temp), split(Translate.normalized_path(path), "/",, temp);
+    same := 0;
+    while same < from.count && same < to.count && from[same] == to[same] same += 1;
+    b: String_Builder;
+    for same..from.count-1 append(*b, "../");
+    for same..to.count-1 { if it > same append(*b, "/"); append(*b, to[it]); }
+    return builder_to_string(*b,, temp);
+}
+
 #if OS == .WINDOWS {
     make_executable :: (path: string) { }
     is_executable :: (path: string) -> bool { return ends_with(path, "LICENSE"); }
@@ -141,6 +326,42 @@ a_generator_hears_what_is_left :: (t: *Test) {
         info: Posix.stat_t;
         return Posix.stat(temp_c_string(path), *info) == 0 && (info.st_mode & 0x49) != 0;
     }
+}
+
+// Only the probes where a rule can't decide by the text are compiled, or those that load such a file: all of them would take much memory.
+check_probes :: (kept: [] Kept) -> without_line: [..] string, for_nothing: [..] string {
+    without_line, for_nothing: [..] string;
+    root := repository_root();
+    if !is_directory(tprint("%/tests/official", root)) return without_line, for_nothing;
+    files, asked, texts, helpers: [..] string;
+    collect_files(tprint("%/tests/official", root), *files);
+    for path: files {
+        text := read_entire_file(path);
+        t := Translate.translate_text(text);
+        undecided := false;
+        for t.problems if it.kind == .UNDECIDED && it.rule != .STRUCT_MODIFY undecided = true;
+        if !undecided continue;
+        if has_main(text) { array_add(*asked, path); array_add(*texts, text); }
+        else if contains(path, "/helpers/") array_add(*helpers, path);
+    }
+    for helper: helpers for path: files {
+        text := read_entire_file(path);
+        if path == helper || !contains(text, tprint("#load \"helpers/%\"", path_filename(helper))) continue;
+        array_add(*asked, path); array_add(*texts, text);
+        array_add(*asked, helper); array_add(*texts, read_entire_file(helper));
+        break;
+    }
+    not_compiled: [..] string;
+    facts: Translate.Facts;
+    Translate.gather_facts(*facts, programs_of(asked, texts, *not_compiled), Translate.DEFAULT_TARGETS, .[tprint("%/bindings", root), tprint("%/libs", root)]);
+    changed: [..] string;
+    for path: files {
+        t := Translate.translate_text(read_entire_file(path), path, .{facts = *facts});
+        if t.edits array_add(*changed, slice(path, root.count + 1, path.count - root.count - 1));
+    }
+    for path: changed { found := false; for kept if it.path == path found = true; if !found array_add(*without_line, path); }
+    for kept if !array_find(changed, it.path) array_add(*for_nothing, it.path);
+    return without_line, for_nothing;
 }
 
 run_commands :: () -> Result {
@@ -157,6 +378,9 @@ run_commands :: () -> Result {
         return ifx ok then text else "(not there)";
     }
     put(tprint("%/LICENSE", root), "ours\n");
+    put(tprint("%/build.jai", root), "main :: () { }\n");       // these two make it a repository
+    put(tprint("%/bindings/README.md", root), "none\n");
+    put(tprint("%/tests/official/libs/questions/probe.jai", root), "x :: 1;\n");
     make_executable(tprint("%/LICENSE", root));
     put(tprint("%/.github/form.jai", root), MODULE);
     put(tprint("%/.build/junk.jai", root), MODULE);
@@ -203,10 +427,37 @@ run_commands :: () -> Result {
     r.for_windows = get(tprint("%/systems/windows.jai", base));
     r.for_macos = get(tprint("%/systems/macos.jai", base));
 
-    run_command_line(.["-quiet", "-no_problems", "-host_only", "-report", tprint("%/asked.txt", base), tprint("%/libs/Four", root), tprint("%/libs/Five", root)]);
+    run_command_line(.["-quiet", "-no_problems", "-report", tprint("%/asked.txt", base), tprint("%/libs/Four", root), tprint("%/libs/Five", root)]);
     r.asked_report = get(tprint("%/asked.txt", base));
 
-    put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#run,stallable { exit(0); }\nmain :: () { }\n");
+    // In the place of a file that kept.txt has.
+    probe := tprint("%/tests/official/link_sys_lib_m.jai", root);
+    put(probe, KEPT_PROBE);
+    r.kept_code = run_command_line(.["-quiet", "-text_only", "-write", probe]);
+    r.kept_first = get(probe);
+    put(probe, "main :: () { }\n");
+    r.kept_changed_code = run_command_line(.["-quiet", "-text_only", "-write", probe]);
+
+    r.probes_without_line, r.lines_for_nothing = check_probes(read_kept());
+
+    put(tprint("%/one/main.jai", base), ONE_SYSTEM);
+    r.one_system_code = run_command_line(.["-quiet", "-no_problems", "-host_only", "-write", tprint("%/one", base)]);
+    r.one_system = get(tprint("%/one/main.jai", base));
+
+    put(tprint("%/shared/tests/a.jai", base), "f :: (c: bool) -> u8 { return (ifx c then 1 else 2) + shared(); }\n");
+    put(tprint("%/shared/tests/b.jai", base), "shared :: () -> u8 { return 1; }\n");
+    put(tprint("%/shared/tools/tool.jai", base), "#load \"../tests/b.jai\";\nmain :: () { shared(); }\n");
+    run_command_line(.["-quiet", "-no_problems", "-write", tprint("%/shared", base)]);
+    r.shared_test = get(tprint("%/shared/tests/a.jai", base));
+
+    put(tprint("%/writes/main.jai", base), "#import \"File\";\n#import \"Basic\";\nCompiler :: #import \"Compiler\";\nf: float32 = 1;\nmain :: () { f = 2.5; }\n#run write_entire_file(\"left_by_run.txt\", \"x\");\n#run write_entire_file(tprint(\"%/left_by_output.txt\", Compiler.get_build_options().output_path), \"y\");\n");
+    left := string.[tprint("%/left_by_run.txt", Translate.PROGRAMS_FOLDER), tprint("%/left_by_output.txt", Translate.PROGRAMS_FOLDER)];
+    for left file_delete(it);
+    run_command_line(.["-quiet", "-no_problems", "-host_only", tprint("%/writes", base)]);
+    r.left_by_run, r.left_by_output = get(left[0]), get(left[1]);
+
+    put(tprint("%/build/build.jai", base), "#import \"Basic\";\nf :: (w: u32, c: bool) -> u32 { return w | (ifx c then 2 else 0); }\n#load \"steps.jai\";\nmain :: () { }\n");
+    put(tprint("%/build/steps.jai", base), "#run,stallable { exit(0); }\n");   // the file that does it isn't the one that is compiled
     run_command_line(.["-quiet", "-no_problems", "-report", tprint("%/build.txt", base), tprint("%/build", base)]);
     r.build_report = get(tprint("%/build.txt", base));
 
@@ -218,12 +469,52 @@ run_commands :: () -> Result {
     for 0..MOST_PROGRAMS put(tprint("%/many/p%.jai", base, it), "f :: () -> int, int { return f(); }\nmain :: () { }\n");
     r.too_many = run_command_line(.["-quiet", tprint("%/many", base)]);
 
+    put(tprint("%/bad/build.jai", base), "main :: () { }\n");
+    put(tprint("%/bad/bindings/README.md", base), "none\n");
+    put(tprint("%/bad/libs/Bad/module.jai", base), "x :: (\n");
+    r.not_read_code = run_command_line(.["-quiet", "-no_problems", "-text_only", "-output", tprint("%/bad_copy", base), tprint("%/bad", base)]);
+    r.not_read_report = get(tprint("%/bad_copy/official_compatibility.txt", base));
+    r.not_read_copy = get(tprint("%/bad_copy/libs/Bad/module.jai", base));
+
+    unwritten := tprint("%/unwritten.jai", base);
+    put(unwritten, MODULE);
+    put(tprint("%.translate-part/in_the_way", unwritten), "");
+    r.unwritten_code = run_command_line(.["-quiet", "-text_only", "-write", unwritten]);
+    r.unwritten = get(unwritten);
+
+    #if OS != .WINDOWS {
+        link := tprint("%/link", base);
+        assert(Posix.symlink(temp_c_string(root), temp_c_string(link)) == 0);
+        r.link_out = run_command_line(.["-quiet", "-no_problems", "-text_only", "-output", tprint("%/out", link), root]);
+        r.link_out_made = is_directory(tprint("%/out", root)) || is_directory(tprint("%/out.translate-part", root));
+
+        run_command_line(.["-quiet", "-no_problems", "-report", tprint("%/through_link.txt", base), tprint("%/libs/Five", link)]);
+        r.link_report = get(tprint("%/through_link.txt", base));
+
+        closed := tprint("%/bad/libs/Bad/module.jai", base);
+        assert(Posix.chmod(temp_c_string(closed), 0) == 0);
+        r.no_permission_code = run_command_line(.["-quiet", "-no_problems", "-text_only", "-report", tprint("%/closed.txt", base), tprint("%/bad", base)]);
+        r.no_permission_report = get(tprint("%/closed.txt", base));
+        assert(Posix.chmod(temp_c_string(closed), 0x1A4) == 0);
+
+        script, to_script := tprint("%/linked/script.jai", base), tprint("%/linked.jai", base);
+        put(script, MODULE);
+        make_executable(script);
+        assert(Posix.symlink(temp_c_string(script), temp_c_string(to_script)) == 0);
+        r.linked_code = run_command_line(.["-quiet", "-text_only", "-write", to_script]);
+        r.linked = get(script);
+        info: Posix.stat_t;
+        r.still_a_link = Posix.lstat(temp_c_string(to_script), *info) == 0 && (info.st_mode & 0xF000) == 0xA000;
+        r.mode_kept = is_executable(script);
+        r.part_left = file_exists(tprint("%.translate-part", script)) || file_exists(tprint("%.translate-part", to_script));
+    }
+
     replace_in :: (path: string, text: string) -> Translate.Translation {
         assert(write_entire_file(path, text));
         facts: Translate.Facts;
         program: Translate.Program;
         array_add(*program.files, path);
-        Translate.gather_facts(*facts, .[program], .[.{OS, CPU}], .[]);
+        Translate.gather_facts(*facts, .[program], Translate.DEFAULT_TARGETS, .[]);
         return Translate.translate_text(text, path, .{facts = *facts, replacements = .[.{"delete_directory_tree", "Ours.delete_tree"}]});
     }
     r.replaced = replace_in(tprint("%/replace.jai", base), "#import \"File_Utilities\";\nOurs :: struct { delete_tree :: (path: string) -> bool { return true; } }\nmain :: () { delete_directory_tree(\"x\"); }\n").text;

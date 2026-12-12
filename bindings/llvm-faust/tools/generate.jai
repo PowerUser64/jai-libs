@@ -34,15 +34,16 @@ main :: () {
     o.footer = "#scope_file\n#load \"link.jai\";\n";
     o.try_to_preserve_comments = false;
     o.visitor = omit_host_constants;
-    if !generate_bindings(o, "c/module.jai") exit(1);
-    add_short_enum_names("c/module.jai");
-    rename_parameters("c/module.jai", .[
+    raw := Translate.raw_output();
+    if !generate_bindings(o, raw) exit(1);
+    add_short_enum_names(raw);
+    rename_parameters(raw, .[
         .["(ContextRef: ContextRef,", "(Context: ContextRef,"], .[", Linkage: Linkage)", ", TheLinkage: Linkage)"], .[", UnnamedAddr: UnnamedAddr)", ", TheUnnamedAddr: UnnamedAddr)"],
         .[", ChecksumKind: ChecksumKind,", ", TheChecksumKind: ChecksumKind,"], .[", CodeModel: CodeModel)", ", TheCodeModel: CodeModel)"],
         // A field keeps its name, which users write, and its type gets a second one.
         .["\n CodeModel: CodeModel;", "\n CodeModel: CodeModel_Type;"], .["\nCodeModel :: enum", "\nCodeModel_Type :: CodeModel;\nCodeModel :: enum"],
     ]);
-    Translate.translate_generated_file("c/module.jai");
+    Translate.write_generated_from("c/module.jai", raw);
 }
 
 // Enum members lose `LLVM` as everything else does, and keep C's name as a second one: `C.Opcode.Ret` and `C.Opcode.LLVMRet`. Jacket 0.45.0's generator no longer
