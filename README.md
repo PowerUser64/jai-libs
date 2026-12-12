@@ -123,7 +123,7 @@ This says what happened on the official compiler the last time each was tried. C
 - **miniaudio:** no real audio device was opened. It played and recorded on null devices, which are part of miniaudio.
 - **sherpa-onnx:** it transcribed a recording exactly and found the speech in one. Text to speech, keyword spotting, streaming recognition and speaker identification compiled, but weren't run.
 
-Published packages can be older than this table. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules, and uniform has no package yet.
+Published packages can be older than this table. Those of box2d, kbtextshape and ffmpeg still have wrong callback types in their raw C modules.
 
 ## Licenses
 
