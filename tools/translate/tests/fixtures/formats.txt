@@ -1,0 +1,73 @@
+// Probe ws_memory, and generator/compare.jai:137 of round 6. Reported only.
+#import "Basic";
+B :: #import "Basic";
+main :: () {
+    a := tprint("100%");                          // problem: REJECTED FORMAT_ARGUMENTS
+    b := B.tprint("% of %", 1);                   // problem: REJECTED FORMAT_ARGUMENTS
+    print("100%%\n");                             // problem: UNPROBED FORMAT_ARGUMENTS
+    print("%\n", 1, 2);                           // problem: UNPROBED FORMAT_ARGUMENTS
+    print("%3\n", 1, 2);                          // problem: UNPROBED FORMAT_ARGUMENTS
+    builder: String_Builder;
+    print_to_builder(*builder, "% %", 1);         // problem: UNPROBED FORMAT_ARGUMENTS
+
+    c := tprint("100\%");
+    d := tprint("%%", 1, 2);
+    e := tprint("%2 %1 %2", 1, 2);
+    o := tprint("%1%2% %", 1, 2, 3, 4);
+    q := tprint("%0% %", 1, 2, 3);
+    print("% \\%\n", 1, max(1, 2), to_standard_error = true);
+    f := tprint("%", "a",, temp);
+    g := tprint("% %", ..Any.[1, 2]);
+    h := tprint(#string END
+% of %
+END, 1, 2);
+    format := "%";
+    i := tprint(format);
+    k := tprint("%", "%%%");   // tprint("%")
+
+    info := type_info(int);
+    l := cast(Type) cast(*Type_Info) info;        // problem: REJECTED TYPE_CAST
+    m := cast(Type) l;
+    n := cast(*Type_Info) info;
+    o2 := (cast(*Type) *n).*;                     // what works on both
+    assert(o2 == int);
+}
+// Code outside procedures isn't in the compiler's messages.
+#run { n := cast(Type) type_info(int); }          // problem: UNDECIDED TYPE_CAST
+---- after ----
+// Probe ws_memory, and generator/compare.jai:137 of round 6. Reported only.
+#import "Basic";
+B :: #import "Basic";
+main :: () {
+    a := tprint("100%");                          // problem: REJECTED FORMAT_ARGUMENTS
+    b := B.tprint("% of %", 1);                   // problem: REJECTED FORMAT_ARGUMENTS
+    print("100%%\n");                             // problem: UNPROBED FORMAT_ARGUMENTS
+    print("%\n", 1, 2);                           // problem: UNPROBED FORMAT_ARGUMENTS
+    print("%3\n", 1, 2);                          // problem: UNPROBED FORMAT_ARGUMENTS
+    builder: String_Builder;
+    print_to_builder(*builder, "% %", 1);         // problem: UNPROBED FORMAT_ARGUMENTS
+
+    c := tprint("100\%");
+    d := tprint("%%", 1, 2);
+    e := tprint("%2 %1 %2", 1, 2);
+    o := tprint("%1%2% %", 1, 2, 3, 4);
+    q := tprint("%0% %", 1, 2, 3);
+    print("% \\%\n", 1, max(1, 2), to_standard_error = true);
+    f := tprint("%", "a",, temp);
+    g := tprint("% %", ..Any.[1, 2]);
+    h := tprint(#string END
+% of %
+END, 1, 2);
+    format := "%";
+    i := tprint(format);
+    k := tprint("%", "%%%");   // tprint("%")
+
+    info := type_info(int);
+    l := cast(Type) cast(*Type_Info) info;        // problem: REJECTED TYPE_CAST
+    m := cast(Type) l;
+    n := cast(*Type_Info) info;
+    o2 := (cast(*Type) *n).*;                     // what works on both
+    assert(o2 == int);
+}
+// Code outside procedures isn't in the compiler's messages.
+#run { n := cast(Type) type_info(int); }          // problem: UNDECIDED TYPE_CAST

@@ -5,6 +5,7 @@
 #import "String";
 #import "File";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 HEADERS :: string.[
     "libavformat/avformat.h", "libavformat/avio.h",
@@ -34,6 +35,7 @@ main :: () {
     for HEADERS array_add(*o.source_files, tprint("vendor/include/%", it));
     o.visitor = visit;
     o.footer = #string END
+#scope_export
 // `unsigned long` is 32 bits on Windows, which moves AVIOContext's later fields. See tools/generate.jai.
 #if OS == .WINDOWS C_ulong :: u32; else C_ulong :: u64;
 #if OS == .WINDOWS {
@@ -68,13 +70,40 @@ END;
     text = expect_replace(text, "update_checksum: (checksum: u64, buf: *u8, size: u32) -> u64 #c_call;", "update_checksum: (checksum: C_ulong, buf: *u8, size: u32) -> C_ulong #c_call;");
     text = expect_replace(text, "#assert(size_of(AVIOContext)", "#if OS != .WINDOWS #assert(size_of(AVIOContext)");
     text = expect_replace(text, "#assert(offset_of(AVIOContext,", "#if OS != .WINDOWS #assert(offset_of(AVIOContext,");
+    // Channel masks are uint64_t in C. Without the type, a variable made from them is an s64, which no FFmpeg call takes.
+    text = type_channel_masks(text);
+    // `((int64_t)UINT64_C(0x8000000000000000))`, which the generator leaves out.
+    if contains(text, "\nAV_NOPTS_VALUE ::") {
+        print("generate.jai: the generator writes AV_NOPTS_VALUE now, so take it out of here\n");
+        exit(1);
+    }
+    text = expect_replace(text, "\nAV_TIME_BASE ::", "\n// Undefined timestamp value.\nAV_NOPTS_VALUE :: cast(s64) (-9223372036854775808);\nAV_TIME_BASE ::");
     // A header's comment names a section of an ASS file in brackets, which `jacket doc` would read as a doc link.
     text = expect_replace(text, "plus the [Events] line and", "plus the `[Events]` line and");
-    text = drop_align_on_procedure_fields(text);
+    text = Translate.translate_generated(text, "c/module.jai");
     if !write_entire_file("c/module.jai", text) {
         print("cannot write c/module.jai\n");
         exit(1);
     }
+}
+
+type_channel_masks :: (text: string) -> string {
+    out: String_Builder;
+    count := 0;
+    for line: split(text, "\n") {
+        if it_index append(*out, "\n");
+        found, name, rest := split_from_left(line, " :: ");
+        ends := find_index_from_left(rest, ";");
+        if found && begins_with(name, "AV_CH_") && rest.count && is_digit(rest[0]) && ends > 0 {
+            print_to_builder(*out, "% :: cast(u64) (%)%", name, slice(rest, 0, ends), slice(rest, ends, rest.count - ends));
+            count += 1;
+        } else append(*out, line);
+    }
+    if count < 30 {
+        print("generate.jai: only % channel masks found\n", count);
+        exit(1);
+    }
+    return builder_to_string(*out);
 }
 
 expect_replace :: (text: string, old: string, new: string) -> string {
@@ -87,17 +116,4 @@ expect_replace :: (text: string, old: string, new: string) -> string {
 
 visit :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Result {
     return .RECURSE;
-}
-
-// The official Jai compiler rejects `#align` on a procedure-typed field ("Invalid directive in procedure header"), which
-// Bindings_Generator writes on a struct's first member when the C struct has an explicit alignment. A function pointer is
-// 8-byte aligned anyway on every platform this repository targets, so dropping it moves nothing.
-drop_align_on_procedure_fields :: (text: string) -> string {
-    lines := split(text, "\n");
-    for * line: lines {
-        at := find_index_from_left(line.*, " #c_call #align ");
-        if at < 0 || !ends_with(line.*, ";") continue;
-        line.* = tprint("% #c_call;", slice(line.*, 0, at));
-    }
-    return join(..lines, separator = "\n");
 }

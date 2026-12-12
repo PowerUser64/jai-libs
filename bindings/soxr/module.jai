@@ -624,7 +624,7 @@ type_name :: (type: Soxr_Data_Type) -> string {
 
 check_rates :: (input_rate: float64, output_rate: float64, procedure: string) -> error: string {
     good :: (rate: float64) -> bool {
-        return rate > 0 && rate < FLOAT64_INFINITY;
+        return rate == rate && rate > 0 && rate < FLOAT64_INFINITY; // A NaN is above 0 on the official compiler
     }
     if !good(input_rate) return tprint("soxr.%: the input rate must be positive and finite, not %", procedure, input_rate);
     if !good(output_rate) return tprint("soxr.%: the output rate must be positive and finite, not %", procedure, output_rate);

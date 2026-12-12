@@ -53,6 +53,7 @@ Plugin :: #import "audio-plugin";
 Dsp    :: #import "dsp";
 Font   :: #import "font";
 Midi   :: #import "midi";
+Uniform :: #import "uniform";
 Realtime :: #import "realtime";
 Shell  :: #import "shell";
 Testkit :: #import "testkit";
@@ -922,6 +923,17 @@ test_dsp :: () {
     check(abs(frequency - 440) < 0.05 && abs(amplitude - 1) < 0.01, tprint("testkit: the same tone measures 440 Hz at 1 (% Hz, %)", frequency, amplitude));
 }
 
+// uniform: a date's groups, rearranged, and a pattern it refuses.
+test_uniform :: () {
+    re, error := Uniform.compile_regex("(?P<year>\\d{4})-(\\d\\d)-(\\d\\d)");
+    defer Uniform.close(*re);
+    text := Uniform.replace_all(*re, "2026-12-11 or 2027-01-02", "$3/$2/$year");
+    defer free(text);
+    check(error.kind == .NONE && text == "11/12/2026 or 02/01/2027", "uniform: dates rearranged");
+    _, error = Uniform.compile_regex("(a");
+    check(error.kind == .SYNTAX, "uniform: a missing ) is an error");
+}
+
 // midi: a Standard MIDI File written and read back, with the header bytes the specification gives, and the tempo map.
 test_midi :: () {
     check(Midi.note_to_frequency(69) == 440 && Midi.note_to_frequency(81) == 880 && Midi.note_name(61) == "C#4", "midi: A4 is 440 Hz, A5 880, key 61 is C#4");
@@ -1040,6 +1052,7 @@ main :: () {
     run("shell", test_shell);
     run("dsp", test_dsp);
     run("midi", test_midi);
+    run("uniform", test_uniform);
     run("sherpa-onnx/vad-last", test_sherpa_vad_again);
     test_every_library();
     for skips print("skipped: %\n", it);

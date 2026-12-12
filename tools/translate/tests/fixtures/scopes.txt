@@ -1,0 +1,81 @@
+// before: diff_scope_file_expand_jacket_form and diff_scope_file_for_expansion_jacket_form; after: their _official_form
+#import "Basic";
+
+add_three :: (x: *int) #expand {
+    #scope_file
+    x.* += 3;
+    if true { #scope_module x.* += 1; }
+    inner :: () -> int { #scope_export; return 1; }   // a comment
+    x.* += inner();
+}
+Three :: struct { values: [3] int = .[1, 2, 3]; }
+for_expansion :: (t: *Three, body: Code, flags: For_Flags) #expand {
+    #scope_file   // a comment
+    for i: 0..2 { `it := t.values[i]; `it_index := i; #insert body; }
+}
+#if OS == .WINDOWS {
+    elsewhere :: () #expand {
+        #scope_export
+    }
+}
+procedure :: () -> int {
+    #scope_file   // problem: UNPROBED SCOPE_IN_MACRO
+    return 1;
+}
+
+// Nothing to do:
+#scope_file
+after :: () #expand { }
+#scope_export
+// #scope_file
+TEXT :: "#scope_file";
+
+check :: () -> int {
+    v := 4;
+    add_three(*v);
+    t: Three;
+    for t v += it;
+    return v;
+}
+#assert #run check() == 15;
+main :: () { }
+---- after ----
+// before: diff_scope_file_expand_jacket_form and diff_scope_file_for_expansion_jacket_form; after: their _official_form
+#import "Basic";
+
+add_three :: (x: *int) #expand {
+    x.* += 3;
+    if true { x.* += 1; }
+    inner :: () -> int { return 1; }   // a comment
+    x.* += inner();
+}
+Three :: struct { values: [3] int = .[1, 2, 3]; }
+for_expansion :: (t: *Three, body: Code, flags: For_Flags) #expand {
+    // a comment
+    for i: 0..2 { `it := t.values[i]; `it_index := i; #insert body; }
+}
+#if OS == .WINDOWS {
+    elsewhere :: () #expand {
+    }
+}
+procedure :: () -> int {
+    #scope_file   // problem: UNPROBED SCOPE_IN_MACRO
+    return 1;
+}
+
+// Nothing to do:
+#scope_file
+after :: () #expand { }
+#scope_export
+// #scope_file
+TEXT :: "#scope_file";
+
+check :: () -> int {
+    v := 4;
+    add_three(*v);
+    t: Three;
+    for t v += it;
+    return v;
+}
+#assert #run check() == 15;
+main :: () { }

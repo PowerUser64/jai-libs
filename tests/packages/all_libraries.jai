@@ -37,6 +37,7 @@ Midi        :: #import "midi";
 Realtime    :: #import "realtime";
 Shell       :: #import "shell";
 Testkit     :: #import "testkit";
+Uniform     :: #import "uniform";
 
 failures := 0;
 
@@ -77,7 +78,7 @@ main :: () {
     Tree_Sitter.close(*ts_parser);
     // A TUID's first word is stored little-endian on Windows, where it's COM's GUID, and big-endian elsewhere.
     tuid := Vst3.make_tuid(0x01020304, 0, 0, 0);
-    check(tuid[0] == (ifx OS == .WINDOWS then 4 else 1), "vst3: make_tuid");
+    check(tuid[0] == cast(u8) (ifx OS == .WINDOWS then 4 else 1), "vst3: make_tuid");
     check(Whisper.whisper_version() == "1.9.6", "whisper: version");
     check(Zstd.zstd_version().count > 0, "zstd: version");
     info: Plugin.Plugin_Info;
@@ -87,6 +88,7 @@ main :: () {
     check(Midi.midi_version().count > 0, "midi: version");
     check(Realtime.realtime_version().count > 0, "realtime: version");
     check(Testkit.testkit_version().count > 0, "testkit: version");
+    check(Uniform.uniform_version().count > 0, "uniform: version");
     check(Shell.split_lines("a\nb").count == 2, "shell: split_lines");
     if failures { print("% FAILED\n", failures); exit(1); }
     print("every library works\n");

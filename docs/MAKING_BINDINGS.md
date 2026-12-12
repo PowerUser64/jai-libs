@@ -134,6 +134,9 @@ Run it with `jaic tools/generate.jai -interp`. Calling it from `#run` failed in 
 | `long` and `wchar_t` differ on Windows | Generate per platform or patch those fields, with Windows-only layout asserts |
 | Headers under `/usr/include` are treated as system headers and omitted | Vendor the headers |
 | `va_list` functions are stripped | Wrap in C, or use a `*void` parameter in callbacks and test on each platform |
+| `SomeFcn*`, where the header has `typedef void SomeFcn(...)` (a function type, not a pointer), was written as `*SomeFcn` before 0.45.0 | It's `SomeFcn` in Jai. Someone who follows `*SomeFcn` passes a pointer to a variable, and C jumps into it. Check with the header, and don't hide it with `xx` in the wrapper |
+
+Never edit `c/module.jai` by hand: change `tools/generate.jai`. The `generated` workflow fails when the committed file isn't what the generator writes. To see for yourself, run `jaic tools/check_generated.jai -interp -- <lib>` from the repo root.
 
 ## 5. Write the API
 
@@ -514,7 +517,7 @@ Archives are always fetched, so a module checks for its archive at compile time 
     PLATFORM := "linux-x64";   // from your OS and CPU, as in link.jai
     path := tprint("%lib/%/libthing.a", #filepath, PLATFORM);
     if file_exists(path) return;
-    compiler_report(tprint("thing: the archive for % isn't here. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../build.jai\" -interp -- libs thing", PLATFORM, #filepath));
+    compiler_report(tprint("thing: the archive for % isn't here. A package holds one platform's archive, and the others are at https://github.com/PowerUser64/jai-libs/releases. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../../build.jai\" -interp -- libs thing", PLATFORM, #filepath));
 }
 ```
 

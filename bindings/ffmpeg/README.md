@@ -195,6 +195,14 @@ This API has no outside users yet, and these changed when it was tried against r
 
 **The raw C API** is out of plain imports, so another binding's `C` can't get in the way. To reach it, write `C :: #import "ffmpeg/c";` under FFmpeg's own names: `C.avcodec_send_packet`, `C.AVCodecContext`, and the hand-written macros `C.AVERROR_EOF`, `C.av_q2d`, `C.AV_PIX_FMT_RGB32`. It's the same module this one uses, so `frame.raw`, `packet.raw`, `media.format`, `stream.encoder` and `to_ffmpeg_error(code)` all connect straight to it. A few fields, such as `frame.color_range`, keep FFmpeg's C enums, because they come through `using`.
 
+**Changed after 9.1-2:** in the raw module, `AVFilterGraph.execute` is an `avfilter_execute_func`, and the `func` it gets is an `avfilter_action_func` to call as it is. Both were declared as pointers to procedure variables, where C has function pointers. If you set `graph.execute`:
+
+- **Your procedure has to change its own parameter**, or it no longer compiles: `func: *C.avfilter_action_func` becomes `func: C.avfilter_action_func`, and a cast of `func` before calling it goes: `func(ctx, arg, job, nb_jobs)`.
+- Variables, fields and parameters of yours declared as `*C.avfilter_execute_func` or `*C.avfilter_action_func` lose the `*`.
+- `graph.execute = xx my_execute` still compiles. Drop the `xx`, so that the compiler checks the procedure's type.
+
+**Types:** seven have just the names they have in C: `C.AVFilterGraph`, which was `C.AVFilterGraph_1` or `C.AVFilterContext.AVFilterGraph`, and likewise `AVBitStreamFilter`, `AVBitStreamFilterGraph`, `AVCodecParser`, `AVHWAccel`, `AVOption` and `AVStreamGroup`. `C.AVCodecContext.AVCodecInternal` is `C.AVCodecInternal`. `C.AV_CODEC_ID_H265` and `C.AV_CODEC_ID_H266` pass where an `AVCodecID` is wanted, without a cast. `C.AV_CODEC_FLAG_CLOSED_GOP` and `C.AV_CODEC_FLAG2_ICC_PROFILES` are `u32`, as in C, so shifting them wraps at 32 bits, and `~C.AV_CODEC_FLAG_CLOSED_GOP` clears the upper half of a 64-bit mask too: write `~cast(int) C.AV_CODEC_FLAG_CLOSED_GOP`. `x := C.AV_CODEC_ID_H265` is an `s64`: write `x: s32 = C.AV_CODEC_ID_H265;` for an `s32`.
+
 **Logging** goes to stderr at FFmpeg's default INFO level until you change it. `use_ffmpeg_context_logger()` sends it to `context.logger`, captured at that call. `set_ffmpeg_log_handler` sends it to a procedure instead. Either can run on FFmpeg's worker threads, with a fresh context that has its own temporary storage. All of these are process-wide.
 
 ## Using it at compile time

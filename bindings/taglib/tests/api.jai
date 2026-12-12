@@ -242,7 +242,7 @@ missing_and_unreadable_paths_have_their_own_kinds :: (t: *Test) {
             if path[i] >= 0x80 return false;
             wide[i] = path[i];
         }
-        return SetFileAttributesW(wide.data, ifx read_only then FILE_ATTRIBUTE_READONLY else FILE_ATTRIBUTE_NORMAL) != 0;
+        return SetFileAttributesW(wide.data, cast(u32) (ifx read_only then FILE_ATTRIBUTE_READONLY else FILE_ATTRIBUTE_NORMAL)) != 0;
     }
 } else {
     P :: #import "POSIX";

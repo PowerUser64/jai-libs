@@ -35,6 +35,7 @@ first_program :: (lib: string) -> string {
         case "realtime"; return "hello";
         case "shell"; return "log_grep";
         case "testkit"; return "hello";
+        case "uniform"; return "hello";
         case "staffpad-timestretch"; return "hello";
     }
     print("FAIL  no program named for %: add it to tests/packages/programs.jai, or add tests/packages/%.jai\n", lib, lib);

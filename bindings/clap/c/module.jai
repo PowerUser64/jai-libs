@@ -15,7 +15,7 @@ CLAP_PLUGIN_FEATURE_ANALYZER :: "analyzer";
 // ////////////////////// Plugin sub-category // //////////////////////
 CLAP_PLUGIN_FEATURE_SYNTHESIZER :: "synthesizer";
 CLAP_PLUGIN_FEATURE_SAMPLER :: "sampler";
-CLAP_PLUGIN_FEATURE_DRUM :: "drum";
+CLAP_PLUGIN_FEATURE_DRUM :: "drum"; // For single drum
 CLAP_PLUGIN_FEATURE_DRUM_MACHINE :: "drum-machine";
 CLAP_PLUGIN_FEATURE_FILTER :: "filter";
 CLAP_PLUGIN_FEATURE_PHASER :: "phaser";
@@ -39,7 +39,7 @@ CLAP_PLUGIN_FEATURE_TREMOLO :: "tremolo";
 CLAP_PLUGIN_FEATURE_GLITCH :: "glitch";
 CLAP_PLUGIN_FEATURE_UTILITY :: "utility";
 CLAP_PLUGIN_FEATURE_PITCH_CORRECTION :: "pitch-correction";
-CLAP_PLUGIN_FEATURE_RESTORATION :: "restoration";
+CLAP_PLUGIN_FEATURE_RESTORATION :: "restoration"; // repair the sound
 CLAP_PLUGIN_FEATURE_MULTI_EFFECTS :: "multi-effects";
 CLAP_PLUGIN_FEATURE_MIXING :: "mixing";
 CLAP_PLUGIN_FEATURE_MASTERING :: "mastering";
@@ -309,8 +309,14 @@ clap_event_header_t :: clap_event_header;
 // The clap core event space
 CLAP_CORE_EVENT_SPACE_ID: u16 : cast(u16) (0);
 clap_event_flags :: enum u32 {
+// Indicate a live user event, for example a user turning a physical knob or playing a physical
+// key.
  IS_LIVE :: cast(u32) (1);
  CLAP_EVENT_IS_LIVE :: IS_LIVE;
+
+// Indicate that the event should not be recorded. For example this is useful when a parameter
+// changes because of a MIDI CC, because if the host records both the MIDI CC automation and the
+// parameter automation there will be a conflict.
  DONT_RECORD :: cast(u32) (2);
  CLAP_EVENT_DONT_RECORD :: DONT_RECORD;
 }
@@ -327,6 +333,37 @@ clap_event_flags :: enum u32 {
 // The plugins are encouraged to be able to handle note events encoded as raw midi or midi2, or
 // implement clap_plugin_event_filter and reject raw midi and midi2 events.
 CLAP_EVENT :: enum u32 {
+// NOTE_ON and NOTE_OFF represent a key pressed and key released event, respectively. A NOTE_ON
+// with a velocity of 0 is valid and should not be interpreted as a NOTE_OFF.
+//
+// NOTE_CHOKE is meant to choke the voice(s), like in a drum machine when a closed hihat chokes an
+// open hihat. This event can be sent by the host to the plugin. Here are two use cases:
+// - a plugin is inside a drum pad in Bitwig Studio's drum machine, and this pad is choked by
+//   another one
+// - the user double-clicks the DAW's stop button in the transport which then stops the sound on
+//   every track
+//
+// NOTE_END is sent by the plugin to the host. The port, channel, key and note_id are those given
+// by the host in the NOTE_ON event. In other words, this event is matched against the plugin's
+// note input port. NOTE_END is useful to help the host to match the plugin's voice life time.
+//
+// When using polyphonic modulations, the host has to allocate and release voices for its
+// polyphonic modulator. Yet only the plugin effectively knows when the host should terminate a
+// voice. NOTE_END solves that issue in a non-intrusive and cooperative way.
+//
+// CLAP assumes that the host will allocate a unique voice on NOTE_ON event for a given port,
+// channel and key. This voice will run until the plugin will instruct the host to terminate it by
+// sending a NOTE_END event.
+//
+// Consider the following sequence:
+// - process() Host->Plugin NoteOn(port:0, channel:0, key:16, time:t0) Host->Plugin NoteOn(port:0,
+//   channel:0, key:64, time:t0) Host->Plugin NoteOff(port:0, channel:0, key:16, t1) Host->Plugin
+//   NoteOff(port:0, channel:0, key:64, t1) # on t2, both notes did terminate Host->Plugin
+//   NoteOn(port:0, channel:0, key:64, t3) # Here the plugin finished processing all the frames and
+//   will tell the host # to terminate the voice on key 16 but not 64, because a note has been
+//   started at t3 Plugin->Host NoteEnd(port:0, channel:0, key:16, time:ignored)
+//
+// These four events use clap_event_note.
  NOTE_ON :: cast(u32) (0);
  CLAP_EVENT_NOTE_ON :: NOTE_ON;
  NOTE_OFF :: cast(u32) (1);
@@ -335,16 +372,32 @@ CLAP_EVENT :: enum u32 {
  CLAP_EVENT_NOTE_CHOKE :: NOTE_CHOKE;
  NOTE_END :: cast(u32) (3);
  CLAP_EVENT_NOTE_END :: NOTE_END;
+
+// Represents a note expression. Uses clap_event_note_expression.
  NOTE_EXPRESSION :: cast(u32) (4);
  CLAP_EVENT_NOTE_EXPRESSION :: NOTE_EXPRESSION;
+
+// PARAM_VALUE sets the parameter's value; uses clap_event_param_value. PARAM_MOD sets the
+// parameter's modulation amount; uses clap_event_param_mod.
+//
+// The value heard is: param_value + param_mod.
+//
+// In case of a concurrent global value/modulation versus a polyphonic one, the voice should only
+// use the polyphonic one and the polyphonic modulation amount will already include the monophonic
+// signal.
  PARAM_VALUE :: cast(u32) (5);
  CLAP_EVENT_PARAM_VALUE :: PARAM_VALUE;
  PARAM_MOD :: cast(u32) (6);
  CLAP_EVENT_PARAM_MOD :: PARAM_MOD;
+
+// Indicates that the user started or finished adjusting a knob. This is not mandatory to wrap
+// parameter changes with gesture events, but this improves the user experience a lot when
+// recording automation or overriding automation playback. Uses clap_event_param_gesture.
  PARAM_GESTURE_BEGIN :: cast(u32) (7);
  CLAP_EVENT_PARAM_GESTURE_BEGIN :: PARAM_GESTURE_BEGIN;
  PARAM_GESTURE_END :: cast(u32) (8);
  CLAP_EVENT_PARAM_GESTURE_END :: PARAM_GESTURE_END;
+
  TRANSPORT :: cast(u32) (9); // update the transport info; clap_event_transport
  CLAP_EVENT_TRANSPORT :: TRANSPORT;
  MIDI :: cast(u32) (10); // raw midi event; clap_event_midi
@@ -439,12 +492,20 @@ clap_event_note_t :: clap_event_note;
 // event should initiate the voice with default values and then apply the note expression when
 // received. A plugin may make a choice to smooth note expression streams.
 CLAP_NOTE_EXPRESSION :: enum u32 {
+// with 0 < x <= 4, plain = 20 * log(x)
  VOLUME :: cast(u32) (0);
  CLAP_NOTE_EXPRESSION_VOLUME :: VOLUME;
+
+// pan, 0 left, 0.5 center, 1 right
  PAN :: cast(u32) (1);
  CLAP_NOTE_EXPRESSION_PAN :: PAN;
+
+// Relative tuning in semitones, from -120 to +120. Semitones are in equal temperament and are
+// doubles; the resulting note would be retuned by `100 * evt->value` cents.
  TUNING :: cast(u32) (2);
  CLAP_NOTE_EXPRESSION_TUNING :: TUNING;
+
+// 0..1
  VIBRATO :: cast(u32) (3);
  CLAP_NOTE_EXPRESSION_VIBRATO :: VIBRATO;
  EXPRESSION :: cast(u32) (4);
@@ -654,14 +715,25 @@ clap_audio_buffer :: struct {
 // The constant mask is a hint.
 clap_audio_buffer_t :: clap_audio_buffer;
 CLAP_PROCESS :: enum u32 {
+// Processing failed. The output buffer must be discarded.
  ERROR :: cast(u32) (0);
  CLAP_PROCESS_ERROR :: ERROR;
+
+// Processing succeeded, keep processing.
  CONTINUE :: cast(u32) (1);
  CLAP_PROCESS_CONTINUE :: CONTINUE;
+
+// Processing succeeded, keep processing if the output is not quiet.
  CONTINUE_IF_NOT_QUIET :: cast(u32) (2);
  CLAP_PROCESS_CONTINUE_IF_NOT_QUIET :: CONTINUE_IF_NOT_QUIET;
+
+// Rely upon the plugin's tail to determine if the plugin should continue to process. see
+// clap_plugin_tail
  TAIL :: cast(u32) (3);
  CLAP_PROCESS_TAIL :: TAIL;
+
+// Processing succeeded, but no more processing is required, until the next event or variation in
+// audio input.
  SLEEP :: cast(u32) (4);
  CLAP_PROCESS_SLEEP :: SLEEP;
 }
@@ -823,18 +895,33 @@ CLAP_PRESET_DISCOVERY_FACTORY_ID :: "clap.preset-discovery-factory/2";
 // The latest draft is 100% compatible. This compat ID may be removed in 2026.
 CLAP_PRESET_DISCOVERY_FACTORY_ID_COMPAT :: "clap.preset-discovery-factory/draft-2";
 clap_preset_discovery_location_kind :: enum u32 {
+// The preset are located in a file on the OS filesystem. The location is then a path which works
+// with the OS file system functions (open, stat, ...) So both '/' and '\' shall work on Windows as
+// a separator.
  FILE :: cast(u32) (0);
  CLAP_PRESET_DISCOVERY_LOCATION_FILE :: FILE;
+
+// The preset is bundled within the plugin DSO itself. The location must then be null, as the
+// preset are within the plugin itself and then the plugin will act as a preset container.
  PLUGIN :: cast(u32) (1);
  CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN :: PLUGIN;
 }
 clap_preset_discovery_flags :: enum u32 {
+// This is for factory or sound-pack presets.
  FACTORY_CONTENT :: cast(u32) (1);
  CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT :: FACTORY_CONTENT;
+
+// This is for user presets.
  USER_CONTENT :: cast(u32) (2);
  CLAP_PRESET_DISCOVERY_IS_USER_CONTENT :: USER_CONTENT;
+
+// This location is meant for demo presets, those are preset which may trigger some limitation in
+// the plugin because they require additional features which the user needs to purchase or the
+// content itself needs to be bought and is only available in demo mode.
  DEMO_CONTENT :: cast(u32) (4);
  CLAP_PRESET_DISCOVERY_IS_DEMO_CONTENT :: DEMO_CONTENT;
+
+// This preset is a user's favorite
  FAVORITE :: cast(u32) (8);
  CLAP_PRESET_DISCOVERY_IS_FAVORITE :: FAVORITE;
 }
@@ -1006,8 +1093,11 @@ CLAP_EXT_AMBISONIC :: "clap.ambisonic/3";
 CLAP_EXT_AMBISONIC_COMPAT :: "clap.ambisonic.draft/3";
 CLAP_PORT_AMBISONIC :: "ambisonic";
 clap_ambisonic_ordering :: enum u32 {
+// FuMa channel ordering
  FUMA :: cast(u32) (0);
  CLAP_AMBISONIC_ORDERING_FUMA :: FUMA;
+
+// ACN channel ordering
  ACN :: cast(u32) (1);
  CLAP_AMBISONIC_ORDERING_ACN :: ACN;
 }
@@ -1081,8 +1171,14 @@ clap_plugin_audio_ports_activation :: struct {
 }
 clap_plugin_audio_ports_activation_t :: clap_plugin_audio_ports_activation;
 CLAP :: enum u32 {
+// String capacity for names that can be displayed to the user.
  NAME_SIZE :: cast(u32) (256);
  CLAP_NAME_SIZE :: NAME_SIZE;
+
+// String capacity for describing a path, like a parameter in a module hierarchy or path within a
+// set of nested track groups.
+//
+// This is not suited for describing a file path on the disk, as NTFS allows up to 32K long paths.
  PATH_SIZE :: cast(u32) (1024);
  CLAP_PATH_SIZE :: PATH_SIZE;
 }
@@ -1099,12 +1195,22 @@ CLAP_EXT_AUDIO_PORTS :: "clap.audio-ports";
 CLAP_PORT_MONO :: "mono";
 CLAP_PORT_STEREO :: "stereo";
 CLAP_AUDIO_PORT :: enum u32 {
+// This port is the main audio input or output. There can be only one main input and main output.
+// Main port must be at index 0.
  IS_MAIN :: cast(u32) (1);
  CLAP_AUDIO_PORT_IS_MAIN :: IS_MAIN;
+
+// This port can be used with 64 bits audio
  SUPPORTS_64BITS :: cast(u32) (2);
  CLAP_AUDIO_PORT_SUPPORTS_64BITS :: SUPPORTS_64BITS;
+
+// 64 bits audio is preferred with this port
  PREFERS_64BITS :: cast(u32) (4);
  CLAP_AUDIO_PORT_PREFERS_64BITS :: PREFERS_64BITS;
+
+// This port must be used with the same sample size as all the other ports which have this flag. In
+// other words if all ports have this flag then the plugin may either be used entirely with 64 bits
+// audio or 32 bits audio, but it can't be mixed.
  REQUIRES_COMMON_SAMPLE_SIZE :: cast(u32) (8);
  CLAP_AUDIO_PORT_REQUIRES_COMMON_SAMPLE_SIZE :: REQUIRES_COMMON_SAMPLE_SIZE;
 }
@@ -1138,16 +1244,27 @@ clap_plugin_audio_ports :: struct {
 // The audio ports scan has to be done while the plugin is deactivated.
 clap_plugin_audio_ports_t :: clap_plugin_audio_ports;
 CLAP_AUDIO_PORTS_RESCAN :: enum u32 {
+// The ports name did change, the host can scan them right away.
  NAMES :: cast(u32) (1);
  CLAP_AUDIO_PORTS_RESCAN_NAMES :: NAMES;
+
+// [!active] The flags did change
  FLAGS :: cast(u32) (2);
  CLAP_AUDIO_PORTS_RESCAN_FLAGS :: FLAGS;
+
+// [!active] The channel_count did change
  CHANNEL_COUNT :: cast(u32) (4);
  CLAP_AUDIO_PORTS_RESCAN_CHANNEL_COUNT :: CHANNEL_COUNT;
+
+// [!active] The port type did change
  PORT_TYPE :: cast(u32) (8);
  CLAP_AUDIO_PORTS_RESCAN_PORT_TYPE :: PORT_TYPE;
+
+// [!active] The in-place pair did change, this requires.
  IN_PLACE_PAIR :: cast(u32) (16);
  CLAP_AUDIO_PORTS_RESCAN_IN_PLACE_PAIR :: IN_PLACE_PAIR;
+
+// [!active] The list of ports have changed: entries have been removed/added.
  LIST :: cast(u32) (32);
  CLAP_AUDIO_PORTS_RESCAN_LIST :: LIST;
 }
@@ -1289,16 +1406,28 @@ clap_context_menu_target :: struct {
 // Describes the context menu target
 clap_context_menu_target_t :: clap_context_menu_target;
 CLAP_CONTEXT_MENU_ITEM :: enum u32 {
+// Adds a clickable menu entry. data: const clap_context_menu_item_entry_t*
  ENTRY :: cast(u32) (0);
  CLAP_CONTEXT_MENU_ITEM_ENTRY :: ENTRY;
+
+// Adds a clickable menu entry which will feature both a checkmark and a label. data: const
+// clap_context_menu_item_check_entry_t*
  CHECK_ENTRY :: cast(u32) (1);
  CLAP_CONTEXT_MENU_ITEM_CHECK_ENTRY :: CHECK_ENTRY;
+
+// Adds a separator line. data: NULL
  SEPARATOR :: cast(u32) (2);
  CLAP_CONTEXT_MENU_ITEM_SEPARATOR :: SEPARATOR;
+
+// Starts a sub menu with the given label. data: const clap_context_menu_item_begin_submenu_t*
  BEGIN_SUBMENU :: cast(u32) (3);
  CLAP_CONTEXT_MENU_ITEM_BEGIN_SUBMENU :: BEGIN_SUBMENU;
+
+// Ends the current sub menu. data: NULL
  END_SUBMENU :: cast(u32) (4);
  CLAP_CONTEXT_MENU_ITEM_END_SUBMENU :: END_SUBMENU;
+
+// Adds a title entry data: const clap_context_menu_item_title_t *
  TITLE :: cast(u32) (5);
  CLAP_CONTEXT_MENU_ITEM_TITLE :: TITLE;
 }
@@ -1582,6 +1711,9 @@ CLAP_LOG :: enum u32 {
  CLAP_LOG_ERROR :: ERROR;
  FATAL :: cast(u32) (4);
  CLAP_LOG_FATAL :: FATAL;
+
+// These severities should be used to report misbehaviour. The plugin one can be used by a layer
+// between the plugin and the host.
  HOST_MISBEHAVING :: cast(u32) (5);
  CLAP_LOG_HOST_MISBEHAVING :: HOST_MISBEHAVING;
  PLUGIN_MISBEHAVING :: cast(u32) (6);
@@ -1620,12 +1752,19 @@ clap_host_note_name_t :: clap_host_note_name;
 // to change its note ports configuration while it is deactivated.
 CLAP_EXT_NOTE_PORTS :: "clap.note-ports";
 clap_note_dialect :: enum u32 {
+// Uses clap_event_note and clap_event_note_expression.
  CLAP :: cast(u32) (1);
  CLAP_NOTE_DIALECT_CLAP :: CLAP;
+
+// Uses clap_event_midi, no polyphonic expression
  MIDI :: cast(u32) (2);
  CLAP_NOTE_DIALECT_MIDI :: MIDI;
+
+// Uses clap_event_midi, with polyphonic expression (MPE)
  MIDI_MPE :: cast(u32) (4);
  CLAP_NOTE_DIALECT_MIDI_MPE :: MIDI_MPE;
+
+// Uses clap_event_midi2
  MIDI2 :: cast(u32) (8);
  CLAP_NOTE_DIALECT_MIDI2 :: MIDI2;
 }
@@ -1648,8 +1787,13 @@ clap_plugin_note_ports :: struct {
 // The note ports scan has to be done while the plugin is deactivated.
 clap_plugin_note_ports_t :: clap_plugin_note_ports;
 CLAP_NOTE_PORTS_RESCAN :: enum u32 {
+// The ports have changed, the host shall perform a full scan of the ports. This flag can only be
+// used if the plugin is not active. If the plugin active, call host->request_restart() and then
+// call rescan() when the host calls deactivate()
  ALL :: cast(u32) (1);
  CLAP_NOTE_PORTS_RESCAN_ALL :: ALL;
+
+// The ports name did change, the host can scan them right away.
  NAMES :: cast(u32) (2);
  CLAP_NOTE_PORTS_RESCAN_NAMES :: NAMES;
 }
@@ -1778,38 +1922,90 @@ clap_host_note_ports_t :: clap_host_note_ports;
 //   the adapter requirements
 CLAP_EXT_PARAMS :: "clap.params";
 CLAP_PARAM :: enum u32 {
+// Is this param stepped? (integer values only) if so the double value is converted to integer
+// using a cast (equivalent to trunc).
  IS_STEPPED :: cast(u32) (1);
  CLAP_PARAM_IS_STEPPED :: IS_STEPPED;
+
+// Useful for periodic parameters like a phase
  IS_PERIODIC :: cast(u32) (2);
  CLAP_PARAM_IS_PERIODIC :: IS_PERIODIC;
+
+// The parameter should not be shown to the user, because it is currently not used. It is not
+// necessary to process automation for this parameter.
  IS_HIDDEN :: cast(u32) (4);
  CLAP_PARAM_IS_HIDDEN :: IS_HIDDEN;
+
+// The parameter can't be changed by the host.
  IS_READONLY :: cast(u32) (8);
  CLAP_PARAM_IS_READONLY :: IS_READONLY;
+
+// This parameter is used to merge the plugin and host bypass button. It implies that the parameter
+// is stepped. Only zero or one bypass parameter is allowed per plugin. min: 0 -> bypass off max: 1
+// -> bypass on The value of this parameter should not influence whether the host calls
+// plugin->process() or not. If a plugin wants to save CPU cycles during bypass, the plugin will
+// implement that in its process() routine, possibly returning CLAP_PROCESS_SLEEP at some point.
  IS_BYPASS :: cast(u32) (16);
  CLAP_PARAM_IS_BYPASS :: IS_BYPASS;
+
+// When set:
+// - automation can be recorded
+// - automation can be played back
+//
+// The host can send live user changes for this parameter regardless of this flag.
+//
+// If this parameter affects the internal processing structure of the plugin, ie: max delay, fft
+// size, ... and the plugins needs to re-allocate its working buffers, then it should call
+// host->request_restart(), and perform the change once the plugin is re-activated.
  IS_AUTOMATABLE :: cast(u32) (32);
  CLAP_PARAM_IS_AUTOMATABLE :: IS_AUTOMATABLE;
+
+// Does this parameter support per note automations?
  IS_AUTOMATABLE_PER_NOTE_ID :: cast(u32) (64);
  CLAP_PARAM_IS_AUTOMATABLE_PER_NOTE_ID :: IS_AUTOMATABLE_PER_NOTE_ID;
+
+// Does this parameter support per key automations?
  IS_AUTOMATABLE_PER_KEY :: cast(u32) (128);
  CLAP_PARAM_IS_AUTOMATABLE_PER_KEY :: IS_AUTOMATABLE_PER_KEY;
+
+// Does this parameter support per channel automations?
  IS_AUTOMATABLE_PER_CHANNEL :: cast(u32) (256);
  CLAP_PARAM_IS_AUTOMATABLE_PER_CHANNEL :: IS_AUTOMATABLE_PER_CHANNEL;
+
+// Does this parameter support per port automations?
  IS_AUTOMATABLE_PER_PORT :: cast(u32) (512);
  CLAP_PARAM_IS_AUTOMATABLE_PER_PORT :: IS_AUTOMATABLE_PER_PORT;
+
+// Does this parameter support the modulation signal?
  IS_MODULATABLE :: cast(u32) (1024);
  CLAP_PARAM_IS_MODULATABLE :: IS_MODULATABLE;
+
+// Does this parameter support per note modulations?
  IS_MODULATABLE_PER_NOTE_ID :: cast(u32) (2048);
  CLAP_PARAM_IS_MODULATABLE_PER_NOTE_ID :: IS_MODULATABLE_PER_NOTE_ID;
+
+// Does this parameter support per key modulations?
  IS_MODULATABLE_PER_KEY :: cast(u32) (4096);
  CLAP_PARAM_IS_MODULATABLE_PER_KEY :: IS_MODULATABLE_PER_KEY;
+
+// Does this parameter support per channel modulations?
  IS_MODULATABLE_PER_CHANNEL :: cast(u32) (8192);
  CLAP_PARAM_IS_MODULATABLE_PER_CHANNEL :: IS_MODULATABLE_PER_CHANNEL;
+
+// Does this parameter support per port modulations?
  IS_MODULATABLE_PER_PORT :: cast(u32) (16384);
  CLAP_PARAM_IS_MODULATABLE_PER_PORT :: IS_MODULATABLE_PER_PORT;
+
+// Any change to this parameter will affect the plugin output and requires to be done via process()
+// if the plugin is active.
+//
+// A simple example would be a DC Offset, changing it will change the output signal and must be
+// processed.
  REQUIRES_PROCESS :: cast(u32) (32768);
  CLAP_PARAM_REQUIRES_PROCESS :: REQUIRES_PROCESS;
+
+// This parameter represents an enumerated value. If you set this flag, then you must set
+// CLAP_PARAM_IS_STEPPED too. All values from min to max must not have a blank value_to_text().
  IS_ENUM :: cast(u32) (65536);
  CLAP_PARAM_IS_ENUM :: IS_ENUM;
 }
@@ -1881,21 +2077,56 @@ clap_plugin_params :: struct {
 }
 clap_plugin_params_t :: clap_plugin_params;
 CLAP_PARAM_RESCAN :: enum u32 {
+// The parameter values did change, eg. after loading a preset. The host will scan all the
+// parameters value. The host will not record those changes as automation points. New values takes
+// effect immediately.
  VALUES :: cast(u32) (1);
  CLAP_PARAM_RESCAN_VALUES :: VALUES;
+
+// The value to text conversion changed, and the text needs to be rendered again.
  TEXT :: cast(u32) (2);
  CLAP_PARAM_RESCAN_TEXT :: TEXT;
+
+// The parameter info did change, use this flag for:
+// - name change
+// - module change
+// - is_periodic (flag)
+// - is_hidden (flag) New info takes effect immediately.
  INFO :: cast(u32) (4);
  CLAP_PARAM_RESCAN_INFO :: INFO;
+
+// Invalidates everything the host knows about parameters. It can only be used while the plugin is
+// deactivated. If the plugin is activated use clap_host->restart() and delay any change until the
+// host calls clap_plugin->deactivate().
+//
+// You must use this flag if:
+// - some parameters were added or removed.
+// - some parameters had critical changes:
+// - is_per_note (flag)
+// - is_per_key (flag)
+// - is_per_channel (flag)
+// - is_per_port (flag)
+// - is_readonly (flag)
+// - is_bypass (flag)
+// - is_stepped (flag)
+// - is_modulatable (flag)
+// - min_value
+// - max_value
+// - cookie
  ALL :: cast(u32) (8);
  CLAP_PARAM_RESCAN_ALL :: ALL;
 }
 clap_param_rescan_flags :: u32;
 CLAP_PARAM_CLEAR :: enum u32 {
+// Clears all possible references to a parameter
  ALL :: cast(u32) (1);
  CLAP_PARAM_CLEAR_ALL :: ALL;
+
+// Clears all automations to a parameter
  AUTOMATIONS :: cast(u32) (2);
  CLAP_PARAM_CLEAR_AUTOMATIONS :: AUTOMATIONS;
+
+// Clears all modulations to a parameter
  MODULATIONS :: cast(u32) (4);
  CLAP_PARAM_CLEAR_MODULATIONS :: MODULATIONS;
 }
@@ -1939,14 +2170,24 @@ CLAP_EXT_PARAM_INDICATION :: "clap.param-indication/4";
 // The latest draft is 100% compatible. This compat ID may be removed in 2026.
 CLAP_EXT_PARAM_INDICATION_COMPAT :: "clap.param-indication.draft/4";
 CLAP_PARAM_INDICATION_AUTOMATION :: enum u32 {
+// The host doesn't have an automation for this parameter
  NONE :: cast(u32) (0);
  CLAP_PARAM_INDICATION_AUTOMATION_NONE :: NONE;
+
+// The host has an automation for this parameter, but it isn't playing it
  PRESENT :: cast(u32) (1);
  CLAP_PARAM_INDICATION_AUTOMATION_PRESENT :: PRESENT;
+
+// The host is playing an automation for this parameter
  PLAYING :: cast(u32) (2);
  CLAP_PARAM_INDICATION_AUTOMATION_PLAYING :: PLAYING;
+
+// The host is recording an automation on this parameter
  RECORDING :: cast(u32) (3);
  CLAP_PARAM_INDICATION_AUTOMATION_RECORDING :: RECORDING;
+
+// The host should play an automation for this parameter, but the user has started to adjust this
+// parameter and is overriding the automation playback
  OVERRIDING :: cast(u32) (4);
  CLAP_PARAM_INDICATION_AUTOMATION_OVERRIDING :: OVERRIDING;
 }
@@ -1975,6 +2216,9 @@ clap_plugin_param_indication_t :: clap_plugin_param_indication;
 // is useful to handle asynchronous I/O on the main thread.
 CLAP_EXT_POSIX_FD_SUPPORT :: "clap.posix-fd-support";
 CLAP_POSIX_FD :: enum u32 {
+// IO events flags, they can be used to form a mask which describes:
+// - which events you are interested in (register_fd/modify_fd)
+// - which events happened (on_fd)
  READ :: cast(u32) (1);
  CLAP_POSIX_FD_READ :: READ;
  WRITE :: cast(u32) (2);
@@ -2073,8 +2317,12 @@ clap_host_remote_controls :: struct {
 clap_host_remote_controls_t :: clap_host_remote_controls;
 CLAP_EXT_RENDER :: "clap.render";
 CLAP_RENDER :: enum u32 {
+// Default setting, for "realtime" processing
  REALTIME :: cast(u32) (0);
  CLAP_RENDER_REALTIME :: REALTIME;
+
+// For processing without realtime pressure The plugin may use more expensive algorithms for higher
+// sound quality.
  OFFLINE :: cast(u32) (1);
  CLAP_RENDER_OFFLINE :: OFFLINE;
 }
@@ -2107,10 +2355,15 @@ clap_ostream :: struct {
 clap_ostream_t :: clap_ostream;
 CLAP_EXT_STATE_CONTEXT :: "clap.state-context/2";
 clap_plugin_state_context_type :: enum u32 {
+// suitable for storing and loading a state as a preset
  PRESET :: cast(u32) (1);
  CLAP_STATE_CONTEXT_FOR_PRESET :: PRESET;
+
+// suitable for duplicating a plugin instance
  DUPLICATE :: cast(u32) (2);
  CLAP_STATE_CONTEXT_FOR_DUPLICATE :: DUPLICATE;
+
+// suitable for storing and loading a state within a project/song
  PROJECT :: cast(u32) (3);
  CLAP_STATE_CONTEXT_FOR_PROJECT :: PROJECT;
 }
@@ -2332,10 +2585,16 @@ CLAP_TRACK_INFO :: enum u32 {
  CLAP_TRACK_INFO_HAS_TRACK_COLOR :: HAS_TRACK_COLOR;
  HAS_AUDIO_CHANNEL :: cast(u32) (4);
  CLAP_TRACK_INFO_HAS_AUDIO_CHANNEL :: HAS_AUDIO_CHANNEL;
+
+// This plugin is on a return track, initialize with wet 100%
  IS_FOR_RETURN_TRACK :: cast(u32) (8);
  CLAP_TRACK_INFO_IS_FOR_RETURN_TRACK :: IS_FOR_RETURN_TRACK;
+
+// This plugin is on a bus track, initialize with appropriate settings for bus processing
  IS_FOR_BUS :: cast(u32) (16);
  CLAP_TRACK_INFO_IS_FOR_BUS :: IS_FOR_BUS;
+
+// This plugin is on the master, initialize with appropriate settings for channel processing
  IS_FOR_MASTER :: cast(u32) (32);
  CLAP_TRACK_INFO_IS_FOR_MASTER :: IS_FOR_MASTER;
 }
@@ -2369,6 +2628,8 @@ clap_host_track_info_t :: clap_host_track_info;
 // - turn the host's voice management to mono when the plugin is mono
 CLAP_EXT_VOICE_INFO :: "clap.voice-info";
 anon_enum_1 :: enum u32 {
+// Allows the host to send overlapping NOTE_ON events. The plugin will then rely upon the note_id
+// to distinguish between them.
  CLAP_VOICE_INFO_SUPPORTS_OVERLAPPING_NOTES :: cast(u32) (1);
 }
 clap_voice_info :: struct {
@@ -2853,8 +3114,13 @@ CLAP_EXT_EMBEDDED_HARDWARE :: "clap.embedded-hardware/2";
 CLAP_EMBEDDED_HARDWARE_NO_ROLE: u32 : cast(u32) ((cast(u64) (4294967295)));
 // -- Devices --
 clap_embedded_hardware_device_flags :: enum u32 {
+// The host runs inside this device: a pedal, a desk, a handheld. At most one device has it, and
+// suspend() and request_quit() are about it.
  HOST :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_DEVICE_HOST :: HOST;
+
+// The device can be attached or removed while the plugin runs, e.g. a controller on USB. See
+// hardware_changed and RESET.
  REMOVABLE :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_DEVICE_REMOVABLE :: REMOVABLE;
 }
@@ -2887,8 +3153,13 @@ clap_embedded_hardware_device_info :: struct {
 clap_embedded_hardware_device_info_t :: clap_embedded_hardware_device_info;
 // -- Panels --
 clap_embedded_hardware_panel_flags :: enum u32 {
+// The panel can be attached or removed while its device stays: an expander, a game controller
+// plugged into a handheld. See hardware_changed and RESET.
  REMOVABLE :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_PANEL_REMOVABLE :: REMOVABLE;
+
+// The host does not know the panel's size or where its controls are, e.g. a generic USB pad; sizes
+// and positions on it are 0, and roles are the way to find things.
  NO_GEOMETRY :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_PANEL_NO_GEOMETRY :: NO_GEOMETRY;
 }
@@ -2906,6 +3177,8 @@ clap_embedded_hardware_face :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_FACE_LEFT :: LEFT;
  RIGHT :: cast(u32) (5);
  CLAP_EMBEDDED_HARDWARE_FACE_RIGHT :: RIGHT;
+
+// Not part of the case, e.g. a game controller on a cable or wireless; x_mm and y_mm are 0.
  DETACHED :: cast(u32) (6);
  CLAP_EMBEDDED_HARDWARE_FACE_DETACHED :: DETACHED;
 }
@@ -2930,75 +3203,149 @@ clap_embedded_hardware_panel_info :: struct {
 clap_embedded_hardware_panel_info_t :: clap_embedded_hardware_panel_info;
 // -- Elements --
 clap_embedded_hardware_element_kind :: enum u32 {
+// A push button; see MOMENTARY/LATCHING, VELOCITY, PRESSURE, ANALOG. Sends BUTTON, and VALUE with
+// PRESSURE or ANALOG. Details: CONTINUOUS with PRESSURE or ANALOG.
  BUTTON :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_KIND_BUTTON :: BUTTON;
+
+// A switch with fixed positions, 2 for a toggle, a lid or a headphone jack. Sends SWITCH. Details:
+// SWITCH.
  SWITCH :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_KIND_SWITCH :: SWITCH;
+
+// An absolute rotary control, a potentiometer. Sends VALUE. Details: CONTINUOUS.
  POT :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_KIND_POT :: POT;
+
+// An absolute linear control. Sends VALUE. Details: CONTINUOUS.
  FADER :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_KIND_FADER :: FADER;
+
+// An endless relative rotary control. Sends DELTA; its push switch, if PUSHABLE, is a BUTTON whose
+// parent is the encoder. Details: ENCODER.
  ENCODER :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_KIND_ENCODER :: ENCODER;
+
+// A touch sensitive strip, one finger; sends VALUE for the position and TOUCH. Details:
+// CONTINUOUS.
  TOUCH_STRIP :: cast(u32) (5);
  CLAP_EMBEDDED_HARDWARE_KIND_TOUCH_STRIP :: TOUCH_STRIP;
+
+// An expression pedal, usually through a jack. Sends VALUE. Details: CONTINUOUS.
  PEDAL :: cast(u32) (6);
  CLAP_EMBEDDED_HARDWARE_KIND_PEDAL :: PEDAL;
+
+// An analog stick, springing back to its centre. Sends AXIS; its click is a BUTTON whose parent is
+// the stick. Details: AXES.
  STICK :: cast(u32) (7);
  CLAP_EMBEDDED_HARDWARE_KIND_STICK :: STICK;
+
+// A touch screen or pad. Sends TOUCH_POINT. One laid over a display has that display as its
+// parent. Details: TOUCH_SURFACE.
  TOUCH_SURFACE :: cast(u32) (8);
  CLAP_EMBEDDED_HARDWARE_KIND_TOUCH_SURFACE :: TOUCH_SURFACE;
+
+// An accelerometer or gyroscope, see its role. Sends MOTION. Details: AXES.
  MOTION :: cast(u32) (9);
  CLAP_EMBEDDED_HARDWARE_KIND_MOTION :: MOTION;
+
+// A single LED. Takes PIXELS. Details: LIGHT.
  LED :: cast(u32) (64);
  CLAP_EMBEDDED_HARDWARE_KIND_LED :: LED;
+
+// LEDs on an arc. Takes PIXELS. Details: LIGHT.
  LED_RING :: cast(u32) (65);
  CLAP_EMBEDDED_HARDWARE_KIND_LED_RING :: LED_RING;
+
+// LEDs on a line through the element's centre, along its width and turned by rotation_deg; pixel 0
+// is at the left end before rotation. Takes PIXELS. Details: LIGHT.
  LED_STRIP :: cast(u32) (66);
  CLAP_EMBEDDED_HARDWARE_KIND_LED_STRIP :: LED_STRIP;
+
+// A display. Takes TEXT, or is drawn through display_open. Details: DISPLAY.
  DISPLAY :: cast(u32) (67);
  CLAP_EMBEDDED_HARDWARE_KIND_DISPLAY :: DISPLAY;
+
+// A vibration motor. Takes RUMBLE. Details: RUMBLE.
  RUMBLE :: cast(u32) (68);
  CLAP_EMBEDDED_HARDWARE_KIND_RUMBLE :: RUMBLE;
 }
 clap_embedded_hardware_shape :: enum u32 {
  RECT :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_SHAPE_RECT :: RECT;
+
+// An ellipse inscribed in the bounding box; a circle when width equals height.
  ROUND :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_SHAPE_ROUND :: ROUND;
 }
 clap_embedded_hardware_element_flags :: enum u32 {
+// BUTTON: pressed for as long as it is held. The default.
  MOMENTARY :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_FLAG_MOMENTARY :: MOMENTARY;
+
+// BUTTON: mechanically stays down until pressed again
  LATCHING :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_FLAG_LATCHING :: LATCHING;
+
+// BUTTON: velocity in BUTTON events is meaningful
  VELOCITY :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_FLAG_VELOCITY :: VELOCITY;
+
+// BUTTON: the element reports pressure while held, as VALUE events.
  PRESSURE :: cast(u32) (8);
  CLAP_EMBEDDED_HARDWARE_FLAG_PRESSURE :: PRESSURE;
+
+// Any input: the element senses a finger on it and sends TOUCH, e.g. a capacitive knob.
  TOUCH_SENSE :: cast(u32) (16);
  CLAP_EMBEDDED_HARDWARE_FLAG_TOUCH_SENSE :: TOUCH_SENSE;
+
+// POT, FADER: the device can move it. There is no way to ask it to; the flag tells the plugin that
+// the control may move under its own power.
  MOTORIZED :: cast(u32) (32);
  CLAP_EMBEDDED_HARDWARE_FLAG_MOTORIZED :: MOTORIZED;
+
+// POT, ENCODER: clicks into detents, see the CONTINUOUS and ENCODER details.
  DETENTED :: cast(u32) (64);
  CLAP_EMBEDDED_HARDWARE_FLAG_DETENTED :: DETENTED;
+
+// POT, FADER: has a single notch in the centre of its travel, which the user feels, near VALUE
+// 0.5. The host reports the raw reading, as for a stick: it does not snap values in the notch to
+// 0.5, and a plugin which wants a dead zone applies its own.
  CENTER_NOTCH :: cast(u32) (128);
  CLAP_EMBEDDED_HARDWARE_FLAG_CENTER_NOTCH :: CENTER_NOTCH;
+
+// BUTTON: an analog trigger. Sends VALUE, 0 released to 1 fully pulled, over its whole travel, and
+// BUTTON press and release at a threshold the host chooses.
  ANALOG :: cast(u32) (256);
  CLAP_EMBEDDED_HARDWARE_FLAG_ANALOG :: ANALOG;
+
+// Any element: the host also acts on it, e.g. menu + volume for brightness, a charging light.
+// Inputs are still delivered and outputs still taken, but the host may override an output, and a
+// plugin should not bind critical actions to an input.
  HOST_SHARED :: cast(u32) (512);
  CLAP_EMBEDDED_HARDWARE_FLAG_HOST_SHARED :: HOST_SHARED;
+
+// Any element: its position is unknown, see PANEL_NO_GEOMETRY; x, y, width, height and rotation
+// are 0.
  NO_GEOMETRY :: cast(u32) (1024);
  CLAP_EMBEDDED_HARDWARE_FLAG_NO_GEOMETRY :: NO_GEOMETRY;
+
+// ENCODER, POT, STICK: the control can be pushed. The push switch is a BUTTON element of its own
+// with this element as parent_id, which has the id and sends the events; the flag says it is there
+// without searching the list. A host sets the flag exactly when it lists that BUTTON.
  PUSHABLE :: cast(u32) (2048);
  CLAP_EMBEDDED_HARDWARE_FLAG_PUSHABLE :: PUSHABLE;
 }
 // Where a print sits, as the user faces the panel.
 clap_embedded_hardware_label_position :: enum u32 {
+// Unknown, or no print
  UNKNOWN :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_LABEL_UNKNOWN :: UNKNOWN;
+
+// On the control itself, e.g. a letter on a face button.
  ON :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_LABEL_ON :: ON;
+
  BELOW :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_LABEL_BELOW :: BELOW;
  ABOVE :: cast(u32) (3);
@@ -3047,20 +3394,35 @@ clap_embedded_hardware_element_info :: struct {
 clap_embedded_hardware_element_info_t :: clap_embedded_hardware_element_info;
 // What get_element_detail() reads; each kind says which it has.
 clap_embedded_hardware_detail_type :: enum u32 {
+// clap_embedded_hardware_detail_switch
  SWITCH :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_DETAIL_SWITCH :: SWITCH;
+
+// clap_embedded_hardware_detail_continuous
  CONTINUOUS :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_DETAIL_CONTINUOUS :: CONTINUOUS;
+
+// clap_embedded_hardware_detail_encoder
  ENCODER :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_DETAIL_ENCODER :: ENCODER;
+
+// clap_embedded_hardware_detail_axes
  AXES :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_DETAIL_AXES :: AXES;
+
+// clap_embedded_hardware_detail_touch_surface
  TOUCH_SURFACE :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_DETAIL_TOUCH_SURFACE :: TOUCH_SURFACE;
+
+// clap_embedded_hardware_detail_light
  LIGHT :: cast(u32) (5);
  CLAP_EMBEDDED_HARDWARE_DETAIL_LIGHT :: LIGHT;
+
+// clap_embedded_hardware_detail_display
  DISPLAY :: cast(u32) (6);
  CLAP_EMBEDDED_HARDWARE_DETAIL_DISPLAY :: DISPLAY;
+
+// clap_embedded_hardware_detail_rumble
  RUMBLE :: cast(u32) (7);
  CLAP_EMBEDDED_HARDWARE_DETAIL_RUMBLE :: RUMBLE;
 }
@@ -3115,10 +3477,15 @@ clap_embedded_hardware_detail_touch_surface :: struct {
 }
 clap_embedded_hardware_detail_touch_surface_t :: clap_embedded_hardware_detail_touch_surface;
 clap_embedded_hardware_color_model :: enum u32 {
+// A single colour, native_color, at brightness_steps levels
  MONO :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_COLOR_MONO :: MONO;
+
+// Two dies, typically red and green, which together make an amber.
  BICOLOR :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_COLOR_BICOLOR :: BICOLOR;
+
+// Full colour
  RGB :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_COLOR_RGB :: RGB;
 }
@@ -3143,22 +3510,35 @@ clap_embedded_hardware_detail_light :: struct {
 // LED, LED_RING, LED_STRIP
 clap_embedded_hardware_detail_light_t :: clap_embedded_hardware_detail_light;
 clap_embedded_hardware_display_kind :: enum u32 {
+// A character display: width columns by height rows. Takes TEXT.
  TEXT :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_TEXT :: TEXT;
+
+// A pixel display: width x height pixels. Takes TEXT, or the plugin's own pixels through
+// display_open.
  GRAPHIC :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_GRAPHIC :: GRAPHIC;
 }
 // The colours a display can show natively. The plugin draws pixels/2 in XRGB8888 whatever this
 // says, and the host converts.
 clap_embedded_hardware_display_color_format :: enum u32 {
+// TEXT displays, and unknown
  NONE :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_NONE :: NONE;
+
+// On or off, in native_color, e.g. a monochrome OLED.
  MONO1 :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_MONO1 :: MONO1;
+
+// 256 levels of native_color
  GRAY8 :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_GRAY8 :: GRAY8;
+
+// 16 bit colour, 5 bits red, 6 green, 5 blue.
  RGB565 :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_RGB565 :: RGB565;
+
+// 32 bit native endian 0xXXRRGGBB, as DRM_FORMAT_XRGB8888; X is ignored.
  XRGB8888 :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_DISPLAY_COLOR_FORMAT_XRGB8888 :: XRGB8888;
 }
@@ -3188,6 +3568,7 @@ clap_embedded_hardware_detail_rumble_t :: clap_embedded_hardware_detail_rumble;
 // because the letters move between layouts: most handhelds use the SNES layout (A east, B south)
 // while Xbox style devices put A south. The print is in label.
 clap_embedded_hardware_input_role :: enum u32 {
+// D-pad
  DPAD_UP :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_INPUT_DPAD_UP :: DPAD_UP;
  DPAD_DOWN :: cast(u32) (1);
@@ -3196,6 +3577,8 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_DPAD_LEFT :: DPAD_LEFT;
  DPAD_RIGHT :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_INPUT_DPAD_RIGHT :: DPAD_RIGHT;
+
+// Face buttons, by position in the diamond
  FACE_SOUTH :: cast(u32) (16);
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_SOUTH :: FACE_SOUTH;
  FACE_EAST :: cast(u32) (17);
@@ -3204,10 +3587,13 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_WEST :: FACE_WEST;
  FACE_NORTH :: cast(u32) (19);
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_NORTH :: FACE_NORTH;
+// Six-button layouts (Saturn / Mega Drive style C and Z).
  FACE_EXTRA_1 :: cast(u32) (20);
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_EXTRA_1 :: FACE_EXTRA_1;
  FACE_EXTRA_2 :: cast(u32) (21);
  CLAP_EMBEDDED_HARDWARE_INPUT_FACE_EXTRA_2 :: FACE_EXTRA_2;
+
+// Shoulders and triggers; L2 and R2 may be ANALOG.
  L1 :: cast(u32) (32);
  CLAP_EMBEDDED_HARDWARE_INPUT_L1 :: L1;
  R1 :: cast(u32) (33);
@@ -3216,6 +3602,7 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_L2 :: L2;
  R2 :: cast(u32) (35);
  CLAP_EMBEDDED_HARDWARE_INPUT_R2 :: R2;
+// Rear grip buttons or paddles
  BACK_L1 :: cast(u32) (36);
  CLAP_EMBEDDED_HARDWARE_INPUT_BACK_L1 :: BACK_L1;
  BACK_R1 :: cast(u32) (37);
@@ -3224,6 +3611,8 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_BACK_L2 :: BACK_L2;
  BACK_R2 :: cast(u32) (39);
  CLAP_EMBEDDED_HARDWARE_INPUT_BACK_R2 :: BACK_R2;
+
+// STICK elements; their clicks (L3 / R3) are BUTTONs with the stick as parent.
  STICK_L :: cast(u32) (48);
  CLAP_EMBEDDED_HARDWARE_INPUT_STICK_L :: STICK_L;
  STICK_R :: cast(u32) (49);
@@ -3232,6 +3621,8 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_STICK_L_CLICK :: STICK_L_CLICK;
  STICK_R_CLICK :: cast(u32) (51);
  CLAP_EMBEDDED_HARDWARE_INPUT_STICK_R_CLICK :: STICK_R_CLICK;
+
+// System buttons
  START :: cast(u32) (64);
  CLAP_EMBEDDED_HARDWARE_INPUT_START :: START;
  SELECT :: cast(u32) (65);
@@ -3240,20 +3631,26 @@ clap_embedded_hardware_input_role :: enum u32 {
  CLAP_EMBEDDED_HARDWARE_INPUT_MENU :: MENU;
  FUNCTION :: cast(u32) (67); // A second system button, "F", "FN"
  CLAP_EMBEDDED_HARDWARE_INPUT_FUNCTION :: FUNCTION;
+// POWER, VOLUME_UP and VOLUME_DOWN are always HOST_SHARED, see the top.
  POWER :: cast(u32) (68);
  CLAP_EMBEDDED_HARDWARE_INPUT_POWER :: POWER;
+// A reset button the plugin can read; a hard reset which cuts the power never reaches the plugin
+// and is not listed.
  RESET :: cast(u32) (69);
  CLAP_EMBEDDED_HARDWARE_INPUT_RESET :: RESET;
  VOLUME_UP :: cast(u32) (70);
  CLAP_EMBEDDED_HARDWARE_INPUT_VOLUME_UP :: VOLUME_UP;
  VOLUME_DOWN :: cast(u32) (71);
  CLAP_EMBEDDED_HARDWARE_INPUT_VOLUME_DOWN :: VOLUME_DOWN;
+
  LID :: cast(u32) (80); // 1 = lid closed
  CLAP_EMBEDDED_HARDWARE_INPUT_LID :: LID;
  HEADPHONES :: cast(u32) (81); // 1 = plug inserted
  CLAP_EMBEDDED_HARDWARE_INPUT_HEADPHONES :: HEADPHONES;
  FUNCTION_SWITCH :: cast(u32) (82); // Two position slider, 1 = on
  CLAP_EMBEDDED_HARDWARE_INPUT_FUNCTION_SWITCH :: FUNCTION_SWITCH;
+
+// Surfaces and sensors
  TOUCHSCREEN :: cast(u32) (96);
  CLAP_EMBEDDED_HARDWARE_INPUT_TOUCHSCREEN :: TOUCHSCREEN;
  ACCELEROMETER :: cast(u32) (97);
@@ -3263,20 +3660,30 @@ clap_embedded_hardware_input_role :: enum u32 {
 }
 // What an output is on any device
 clap_embedded_hardware_output_role :: enum u32 {
+// The only motor, or the heavy low frequency one of a pair.
  RUMBLE :: cast(u32) (1024);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_RUMBLE :: RUMBLE;
+// The light high frequency motor of a pair.
  RUMBLE_HIGH :: cast(u32) (1025);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_RUMBLE_HIGH :: RUMBLE_HIGH;
+
+// Power / charge / notification light
  LED_STATUS :: cast(u32) (1040);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_STATUS :: LED_STATUS;
+// Rings around the sticks, LED_RINGs with the stick as parent.
  LED_STICK_L :: cast(u32) (1041);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_STICK_L :: LED_STICK_L;
  LED_STICK_R :: cast(u32) (1042);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_STICK_R :: LED_STICK_R;
+// Light bar on a game controller
  LED_LIGHTBAR :: cast(u32) (1043);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_LIGHTBAR :: LED_LIGHTBAR;
+// A lit logo or emblem on the case, often also a power or charge light, then HOST_SHARED; label
+// holds the logo's text, if it has any.
  LED_LOGO :: cast(u32) (1044);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_LED_LOGO :: LED_LOGO;
+
+// The device's main screen, a DISPLAY
  SCREEN :: cast(u32) (1072);
  CLAP_EMBEDDED_HARDWARE_OUTPUT_SCREEN :: SCREEN;
 }
@@ -3290,30 +3697,58 @@ clap_embedded_hardware_output_role :: enum u32 {
 //   they replay state after a RESET or answer get_input_state
 // - input events carry timestamp_ns, see get_time_ns.
 clap_embedded_hardware_event_type :: enum u32 {
+// clap_embedded_hardware_event_button
  BUTTON :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_EVENT_BUTTON :: BUTTON;
+
+// clap_embedded_hardware_event_switch
  SWITCH :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_EVENT_SWITCH :: SWITCH;
+
+// clap_embedded_hardware_event_value
  VALUE :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_EVENT_VALUE :: VALUE;
+
+// clap_embedded_hardware_event_delta; no state, get_input_state returns false
  DELTA :: cast(u32) (3);
  CLAP_EMBEDDED_HARDWARE_EVENT_DELTA :: DELTA;
+
+// clap_embedded_hardware_event_touch
  TOUCH :: cast(u32) (4);
  CLAP_EMBEDDED_HARDWARE_EVENT_TOUCH :: TOUCH;
+
+// clap_embedded_hardware_event_axis, from a STICK
  AXIS :: cast(u32) (5);
  CLAP_EMBEDDED_HARDWARE_EVENT_AXIS :: AXIS;
+
+// clap_embedded_hardware_event_axis, from a MOTION sensor; apart from AXIS so a plugin can leave
+// out a high rate stream.
  MOTION :: cast(u32) (6);
  CLAP_EMBEDDED_HARDWARE_EVENT_MOTION :: MOTION;
+
+// clap_embedded_hardware_event_touch_point, from a TOUCH_SURFACE; one event per finger, so
+// get_input_state returns false and fingers come only as events.
  TOUCH_POINT :: cast(u32) (7);
  CLAP_EMBEDDED_HARDWARE_EVENT_TOUCH_POINT :: TOUCH_POINT;
+
+// clap_embedded_hardware_event_reset; delivered to every thread which gets any event of the panel,
+// whatever the routing says.
  RESET :: cast(u32) (8);
  CLAP_EMBEDDED_HARDWARE_EVENT_RESET :: RESET;
+
+// clap_embedded_hardware_event_focus; delivered as RESET is
  FOCUS :: cast(u32) (9);
  CLAP_EMBEDDED_HARDWARE_EVENT_FOCUS :: FOCUS;
+
+// clap_embedded_hardware_event_pixels
  PIXELS :: cast(u32) (16);
  CLAP_EMBEDDED_HARDWARE_EVENT_PIXELS :: PIXELS;
+
+// clap_embedded_hardware_event_rumble
  RUMBLE :: cast(u32) (17);
  CLAP_EMBEDDED_HARDWARE_EVENT_RUMBLE :: RUMBLE;
+
+// clap_embedded_hardware_event_text
  TEXT :: cast(u32) (18);
  CLAP_EMBEDDED_HARDWARE_EVENT_TEXT :: TEXT;
 }
@@ -3433,8 +3868,12 @@ clap_embedded_hardware_event_focus :: struct {
 }
 clap_embedded_hardware_event_focus_t :: clap_embedded_hardware_event_focus;
 clap_embedded_hardware_pixels_mode :: enum u32 {
+// The event carries count colours, one per pixel.
  EACH :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_PIXELS_EACH :: EACH;
+
+// The event carries one colour for all count pixels; first = 0 and count = UINT32_MAX set every
+// pixel of the element.
  FILL :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_PIXELS_FILL :: FILL;
 }
@@ -3562,10 +4001,16 @@ clap_embedded_hardware_frame :: struct {
 }
 clap_embedded_hardware_frame_t :: clap_embedded_hardware_frame;
 clap_embedded_hardware_render_result :: enum u32 {
+// The frame is drawn; present it, or the damage of it.
  RENDERED :: cast(u32) (0);
  CLAP_EMBEDDED_HARDWARE_RENDER_RENDERED :: RENDERED;
+
+// Nothing differs from the previous frame; upload nothing.
  UNCHANGED :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_RENDER_UNCHANGED :: UNCHANGED;
+
+// Drawing failed; keep the previous frame. The host may display_close a display which keeps
+// failing.
  FAILED :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_RENDER_FAILED :: FAILED;
 }
@@ -3634,8 +4079,11 @@ clap_host_embedded_hardware :: struct {
 clap_host_embedded_hardware_t :: clap_host_embedded_hardware;
 // -- The plugin side --
 clap_embedded_hardware_routing :: enum u32 {
+// The events arrive in process()
  PROCESS :: cast(u32) (1);
  CLAP_EMBEDDED_HARDWARE_ROUTE_PROCESS :: PROCESS;
+
+// The events arrive in process_main_thread(), on the main thread.
  MAIN_THREAD :: cast(u32) (2);
  CLAP_EMBEDDED_HARDWARE_ROUTE_MAIN_THREAD :: MAIN_THREAD;
 }
@@ -3753,16 +4201,37 @@ clap_plugin_gain_adjustment_metering_t :: clap_plugin_gain_adjustment_metering;
 // is to render an EQ frequency response in the DAW mixer view.
 CLAP_EXT_MINI_CURVE_DISPLAY :: "clap.mini-curve-display/3";
 clap_mini_curve_display_curve_kind :: enum u32 {
+// If the curve's kind doesn't fit in any proposed kind, use this one and perhaps, make a pull
+// request to extend the list.
  UNSPECIFIED :: cast(u32) (0);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_UNSPECIFIED :: UNSPECIFIED;
+
+// The mini curve is intended to draw the total gain response of the plugin. In this case the y
+// values are in dB and the x values are in Hz (logarithmic). This would be useful in for example
+// an equalizer.
  GAIN_RESPONSE :: cast(u32) (1);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_GAIN_RESPONSE :: GAIN_RESPONSE;
+
+// The mini curve is intended to draw the total phase response of the plugin. In this case the y
+// values are in radians and the x values are in Hz (logarithmic). This would be useful in for
+// example an equalizer.
  PHASE_RESPONSE :: cast(u32) (2);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_PHASE_RESPONSE :: PHASE_RESPONSE;
+
+// The mini curve is intended to draw the transfer curve of the plugin. In this case the both x and
+// y values are in dB. This would be useful in for example a compressor or distortion plugin.
  TRANSFER_CURVE :: cast(u32) (3);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_TRANSFER_CURVE :: TRANSFER_CURVE;
+
+// This mini curve is intended to draw gain reduction over time. In this case x refers to the
+// window in seconds and y refers to level in dB, x_min is always 0, and x_max would be the
+// duration of the window. This would be useful in for example a compressor or limiter.
  GAIN_REDUCTION :: cast(u32) (4);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_GAIN_REDUCTION :: GAIN_REDUCTION;
+
+// This curve is intended as a generic time series plot. In this case x refers to the window in
+// seconds. x_min is always 0, and x_max would be the duration of the window. Y is not specified
+// and up to the plugin.
  TIME_SERIES :: cast(u32) (5);
  CLAP_MINI_CURVE_DISPLAY_CURVE_KIND_TIME_SERIES :: TIME_SERIES;
 }
@@ -3817,8 +4286,12 @@ clap_plugin_mini_curve_display :: struct {
 }
 clap_plugin_mini_curve_display_t :: clap_plugin_mini_curve_display;
 clap_mini_curve_display_change_flags :: enum u32 {
+// Informs the host that the curve content changed. Can only be called if the curve is observed and
+// is static.
  CURVE_CHANGED :: cast(u32) (1);
  CLAP_MINI_CURVE_DISPLAY_CURVE_CHANGED :: CURVE_CHANGED;
+
+// Informs the host that the curve axis name changed. Can only be called if the curve is observed.
  AXIS_NAME_CHANGED :: cast(u32) (2);
  CLAP_MINI_CURVE_DISPLAY_AXIS_NAME_CHANGED :: AXIS_NAME_CHANGED;
 }
@@ -3937,26 +4410,48 @@ clap_host_param_hovered_t :: clap_host_param_hovered;
 // session.
 CLAP_EXT_PROJECT_LOCATION :: "clap.project-location/2";
 clap_project_location_kind :: enum u32 {
+// Represents a document/project/session.
  PROJECT :: cast(u32) (1);
  CLAP_PROJECT_LOCATION_PROJECT :: PROJECT;
+
+// Represents a group of tracks. It can contain track groups, tracks, and devices (post
+// processing). The first device within a track group has the index of the last track or track
+// group within this group + 1.
  TRACK_GROUP :: cast(u32) (2);
  CLAP_PROJECT_LOCATION_TRACK_GROUP :: TRACK_GROUP;
+
+// Represents a single track. It contains devices (serial).
  TRACK :: cast(u32) (3);
  CLAP_PROJECT_LOCATION_TRACK :: TRACK;
+
+// Represents a single device. It can contain other nested device chains.
  DEVICE :: cast(u32) (4);
  CLAP_PROJECT_LOCATION_DEVICE :: DEVICE;
+
+// Represents a nested device chain (serial). Its parent must be a device. It contains other
+// devices.
  NESTED_DEVICE_CHAIN :: cast(u32) (5);
  CLAP_PROJECT_LOCATION_NESTED_DEVICE_CHAIN :: NESTED_DEVICE_CHAIN;
 }
 clap_project_location_track_kind :: enum u32 {
+// This track is an instrument track.
  INSTUMENT_TRACK :: cast(u32) (1);
  CLAP_PROJECT_LOCATION_INSTUMENT_TRACK :: INSTUMENT_TRACK;
+
+// This track is an audio track.
  AUDIO_TRACK :: cast(u32) (2);
  CLAP_PROJECT_LOCATION_AUDIO_TRACK :: AUDIO_TRACK;
+
+// This track is both an instrument and audio track.
  HYBRID_TRACK :: cast(u32) (3);
  CLAP_PROJECT_LOCATION_HYBRID_TRACK :: HYBRID_TRACK;
+
+// This track is a return track.
  RETURN_TRACK :: cast(u32) (4);
  CLAP_PROJECT_LOCATION_RETURN_TRACK :: RETURN_TRACK;
+
+// This track is a master track. Each group have a master track for processing the sum of all its
+// children tracks.
  MASTER_TRACK :: cast(u32) (5);
  CLAP_PROJECT_LOCATION_MASTER_TRACK :: MASTER_TRACK;
 }
@@ -4187,12 +4682,19 @@ CLAP_EXT_TRIGGERS :: "clap.triggers/1";
 // - trigger an envelope which is independent of the notes
 // - trigger a sample-and-hold unit (maybe even per-voice)
 CLAP_TRIGGER_IS_AUTOMATABLE_PER :: enum u32 {
+// Does this trigger support per note automations?
  NOTE_ID :: cast(u32) (1);
  CLAP_TRIGGER_IS_AUTOMATABLE_PER_NOTE_ID :: NOTE_ID;
+
+// Does this trigger support per key automations?
  KEY :: cast(u32) (2);
  CLAP_TRIGGER_IS_AUTOMATABLE_PER_KEY :: KEY;
+
+// Does this trigger support per channel automations?
  CHANNEL :: cast(u32) (4);
  CLAP_TRIGGER_IS_AUTOMATABLE_PER_CHANNEL :: CHANNEL;
+
+// Does this trigger support per port automations?
  PORT :: cast(u32) (8);
  CLAP_TRIGGER_IS_AUTOMATABLE_PER_PORT :: PORT;
 }
@@ -4244,15 +4746,34 @@ clap_plugin_triggers :: struct {
 }
 clap_plugin_triggers_t :: clap_plugin_triggers;
 CLAP_TRIGGER_RESCAN :: enum u32 {
+// The trigger info did change, use this flag for:
+// - name change
+// - module change New info takes effect immediately.
  INFO :: cast(u32) (1);
  CLAP_TRIGGER_RESCAN_INFO :: INFO;
+
+// Invalidates everything the host knows about triggers. It can only be used while the plugin is
+// deactivated. If the plugin is activated use clap_host->restart() and delay any change until the
+// host calls clap_plugin->deactivate().
+//
+// You must use this flag if:
+// - some triggers were added or removed.
+// - some triggers had critical changes:
+// - is_per_note (flag)
+// - is_per_key (flag)
+// - is_per_channel (flag)
+// - is_per_port (flag)
+// - cookie
  ALL :: cast(u32) (2);
  CLAP_TRIGGER_RESCAN_ALL :: ALL;
 }
 clap_trigger_rescan_flags :: u32;
 CLAP_TRIGGER_CLEAR :: enum u32 {
+// Clears all possible references to a trigger
  ALL :: cast(u32) (1);
  CLAP_TRIGGER_CLEAR_ALL :: ALL;
+
+// Clears all automations to a trigger
  AUTOMATIONS :: cast(u32) (2);
  CLAP_TRIGGER_CLEAR_AUTOMATIONS :: AUTOMATIONS;
 }
@@ -4561,1001 +5082,193 @@ clap_host_webview :: struct {
 clap_host_webview_t :: clap_host_webview;
 
 #scope_file
-#assert(size_of(clap_version) == 12);
-#assert(align_of(clap_version) == 4);
-#assert(offset_of(clap_version, "major") == 0);
-#assert(offset_of(clap_version, "minor") == 4);
-#assert(offset_of(clap_version, "revision") == 8);
-#assert(size_of(clap_plugin_entry) == 40);
-#assert(align_of(clap_plugin_entry) == 8);
-#assert(offset_of(clap_plugin_entry, "clap_version") == 0);
-#assert(offset_of(clap_plugin_entry, "init") == 16);
-#assert(offset_of(clap_plugin_entry, "deinit") == 24);
-#assert(offset_of(clap_plugin_entry, "get_factory") == 32);
-#assert(size_of(clap_host) == 88);
-#assert(align_of(clap_host) == 8);
-#assert(offset_of(clap_host, "clap_version") == 0);
-#assert(offset_of(clap_host, "host_data") == 16);
-#assert(offset_of(clap_host, "name") == 24);
-#assert(offset_of(clap_host, "vendor") == 32);
-#assert(offset_of(clap_host, "url") == 40);
-#assert(offset_of(clap_host, "version") == 48);
-#assert(offset_of(clap_host, "get_extension") == 56);
-#assert(offset_of(clap_host, "request_restart") == 64);
-#assert(offset_of(clap_host, "request_process") == 72);
-#assert(offset_of(clap_host, "request_callback") == 80);
-#assert(size_of(clap_event_header) == 16);
-#assert(align_of(clap_event_header) == 4);
-#assert(offset_of(clap_event_header, "size") == 0);
-#assert(offset_of(clap_event_header, "time") == 4);
-#assert(offset_of(clap_event_header, "space_id") == 8);
-#assert(offset_of(clap_event_header, "type") == 10);
-#assert(offset_of(clap_event_header, "flags") == 12);
-#assert(size_of(clap_event_note) == 40);
-#assert(align_of(clap_event_note) == 8);
-#assert(offset_of(clap_event_note, "header") == 0);
-#assert(offset_of(clap_event_note, "note_id") == 16);
-#assert(offset_of(clap_event_note, "port_index") == 20);
-#assert(offset_of(clap_event_note, "channel") == 22);
-#assert(offset_of(clap_event_note, "key") == 24);
-#assert(offset_of(clap_event_note, "velocity") == 32);
-#assert(size_of(clap_event_note_expression) == 40);
-#assert(align_of(clap_event_note_expression) == 8);
-#assert(offset_of(clap_event_note_expression, "header") == 0);
-#assert(offset_of(clap_event_note_expression, "expression_id") == 16);
-#assert(offset_of(clap_event_note_expression, "note_id") == 20);
-#assert(offset_of(clap_event_note_expression, "port_index") == 24);
-#assert(offset_of(clap_event_note_expression, "channel") == 26);
-#assert(offset_of(clap_event_note_expression, "key") == 28);
-#assert(offset_of(clap_event_note_expression, "value") == 32);
-#assert(size_of(clap_event_param_value) == 56);
-#assert(align_of(clap_event_param_value) == 8);
-#assert(offset_of(clap_event_param_value, "header") == 0);
-#assert(offset_of(clap_event_param_value, "param_id") == 16);
-#assert(offset_of(clap_event_param_value, "cookie") == 24);
-#assert(offset_of(clap_event_param_value, "note_id") == 32);
-#assert(offset_of(clap_event_param_value, "port_index") == 36);
-#assert(offset_of(clap_event_param_value, "channel") == 38);
-#assert(offset_of(clap_event_param_value, "key") == 40);
-#assert(offset_of(clap_event_param_value, "value") == 48);
-#assert(size_of(clap_event_param_mod) == 56);
-#assert(align_of(clap_event_param_mod) == 8);
-#assert(offset_of(clap_event_param_mod, "header") == 0);
-#assert(offset_of(clap_event_param_mod, "param_id") == 16);
-#assert(offset_of(clap_event_param_mod, "cookie") == 24);
-#assert(offset_of(clap_event_param_mod, "note_id") == 32);
-#assert(offset_of(clap_event_param_mod, "port_index") == 36);
-#assert(offset_of(clap_event_param_mod, "channel") == 38);
-#assert(offset_of(clap_event_param_mod, "key") == 40);
-#assert(offset_of(clap_event_param_mod, "amount") == 48);
-#assert(size_of(clap_event_param_gesture) == 20);
-#assert(align_of(clap_event_param_gesture) == 4);
-#assert(offset_of(clap_event_param_gesture, "header") == 0);
-#assert(offset_of(clap_event_param_gesture, "param_id") == 16);
-#assert(size_of(clap_event_transport) == 104);
-#assert(align_of(clap_event_transport) == 8);
-#assert(offset_of(clap_event_transport, "header") == 0);
-#assert(offset_of(clap_event_transport, "flags") == 16);
-#assert(offset_of(clap_event_transport, "song_pos_beats") == 24);
-#assert(offset_of(clap_event_transport, "song_pos_seconds") == 32);
-#assert(offset_of(clap_event_transport, "tempo") == 40);
-#assert(offset_of(clap_event_transport, "tempo_inc") == 48);
-#assert(offset_of(clap_event_transport, "loop_start_beats") == 56);
-#assert(offset_of(clap_event_transport, "loop_end_beats") == 64);
-#assert(offset_of(clap_event_transport, "loop_start_seconds") == 72);
-#assert(offset_of(clap_event_transport, "loop_end_seconds") == 80);
-#assert(offset_of(clap_event_transport, "bar_start") == 88);
-#assert(offset_of(clap_event_transport, "bar_number") == 96);
-#assert(offset_of(clap_event_transport, "tsig_num") == 100);
-#assert(offset_of(clap_event_transport, "tsig_denom") == 102);
-#assert(size_of(clap_event_midi) == 24);
-#assert(align_of(clap_event_midi) == 4);
-#assert(offset_of(clap_event_midi, "header") == 0);
-#assert(offset_of(clap_event_midi, "port_index") == 16);
-#assert(offset_of(clap_event_midi, "data") == 18);
-#assert(size_of(clap_event_midi_sysex) == 40);
-#assert(align_of(clap_event_midi_sysex) == 8);
-#assert(offset_of(clap_event_midi_sysex, "header") == 0);
-#assert(offset_of(clap_event_midi_sysex, "port_index") == 16);
-#assert(offset_of(clap_event_midi_sysex, "buffer") == 24);
-#assert(offset_of(clap_event_midi_sysex, "size") == 32);
-#assert(size_of(clap_event_midi2) == 36);
-#assert(align_of(clap_event_midi2) == 4);
-#assert(offset_of(clap_event_midi2, "header") == 0);
-#assert(offset_of(clap_event_midi2, "port_index") == 16);
-#assert(offset_of(clap_event_midi2, "data") == 20);
-#assert(size_of(clap_input_events) == 24);
-#assert(align_of(clap_input_events) == 8);
-#assert(offset_of(clap_input_events, "ctx") == 0);
-#assert(offset_of(clap_input_events, "size") == 8);
-#assert(offset_of(clap_input_events, "get") == 16);
-#assert(size_of(clap_output_events) == 16);
-#assert(align_of(clap_output_events) == 8);
-#assert(offset_of(clap_output_events, "ctx") == 0);
-#assert(offset_of(clap_output_events, "try_push") == 8);
-#assert(size_of(clap_audio_buffer) == 32);
-#assert(align_of(clap_audio_buffer) == 8);
-#assert(offset_of(clap_audio_buffer, "data32") == 0);
-#assert(offset_of(clap_audio_buffer, "data64") == 8);
-#assert(offset_of(clap_audio_buffer, "channel_count") == 16);
-#assert(offset_of(clap_audio_buffer, "latency") == 20);
-#assert(offset_of(clap_audio_buffer, "constant_mask") == 24);
-#assert(size_of(clap_process) == 64);
-#assert(align_of(clap_process) == 8);
-#assert(offset_of(clap_process, "steady_time") == 0);
-#assert(offset_of(clap_process, "frames_count") == 8);
-#assert(offset_of(clap_process, "transport") == 16);
-#assert(offset_of(clap_process, "audio_inputs") == 24);
-#assert(offset_of(clap_process, "audio_outputs") == 32);
-#assert(offset_of(clap_process, "audio_inputs_count") == 40);
-#assert(offset_of(clap_process, "audio_outputs_count") == 44);
-#assert(offset_of(clap_process, "in_events") == 48);
-#assert(offset_of(clap_process, "out_events") == 56);
-#assert(size_of(clap_plugin_descriptor) == 88);
-#assert(align_of(clap_plugin_descriptor) == 8);
-#assert(offset_of(clap_plugin_descriptor, "clap_version") == 0);
-#assert(offset_of(clap_plugin_descriptor, "id") == 16);
-#assert(offset_of(clap_plugin_descriptor, "name") == 24);
-#assert(offset_of(clap_plugin_descriptor, "vendor") == 32);
-#assert(offset_of(clap_plugin_descriptor, "url") == 40);
-#assert(offset_of(clap_plugin_descriptor, "manual_url") == 48);
-#assert(offset_of(clap_plugin_descriptor, "support_url") == 56);
-#assert(offset_of(clap_plugin_descriptor, "version") == 64);
-#assert(offset_of(clap_plugin_descriptor, "description") == 72);
-#assert(offset_of(clap_plugin_descriptor, "features") == 80);
-#assert(size_of(clap_plugin) == 96);
-#assert(align_of(clap_plugin) == 8);
-#assert(offset_of(clap_plugin, "desc") == 0);
-#assert(offset_of(clap_plugin, "plugin_data") == 8);
-#assert(offset_of(clap_plugin, "init") == 16);
-#assert(offset_of(clap_plugin, "destroy") == 24);
-#assert(offset_of(clap_plugin, "activate") == 32);
-#assert(offset_of(clap_plugin, "deactivate") == 40);
-#assert(offset_of(clap_plugin, "start_processing") == 48);
-#assert(offset_of(clap_plugin, "stop_processing") == 56);
-#assert(offset_of(clap_plugin, "reset") == 64);
-#assert(offset_of(clap_plugin, "process") == 72);
-#assert(offset_of(clap_plugin, "get_extension") == 80);
-#assert(offset_of(clap_plugin, "on_main_thread") == 88);
-#assert(size_of(clap_plugin_factory) == 24);
-#assert(align_of(clap_plugin_factory) == 8);
-#assert(offset_of(clap_plugin_factory, "get_plugin_count") == 0);
-#assert(offset_of(clap_plugin_factory, "get_plugin_descriptor") == 8);
-#assert(offset_of(clap_plugin_factory, "create_plugin") == 16);
-#assert(size_of(clap_universal_plugin_id) == 16);
-#assert(align_of(clap_universal_plugin_id) == 8);
-#assert(offset_of(clap_universal_plugin_id, "abi") == 0);
-#assert(offset_of(clap_universal_plugin_id, "id") == 8);
-#assert(size_of(clap_preset_discovery_metadata_receiver) == 88);
-#assert(align_of(clap_preset_discovery_metadata_receiver) == 8);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "receiver_data") == 0);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "on_error") == 8);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "begin_preset") == 16);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "add_plugin_id") == 24);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "set_soundpack_id") == 32);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "set_flags") == 40);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "add_creator") == 48);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "set_description") == 56);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "set_timestamps") == 64);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "add_feature") == 72);
-#assert(offset_of(clap_preset_discovery_metadata_receiver, "add_extra_info") == 80);
-#assert(size_of(clap_preset_discovery_filetype) == 24);
-#assert(align_of(clap_preset_discovery_filetype) == 8);
-#assert(offset_of(clap_preset_discovery_filetype, "name") == 0);
-#assert(offset_of(clap_preset_discovery_filetype, "description") == 8);
-#assert(offset_of(clap_preset_discovery_filetype, "file_extension") == 16);
-#assert(size_of(clap_preset_discovery_location) == 32);
-#assert(align_of(clap_preset_discovery_location) == 8);
-#assert(offset_of(clap_preset_discovery_location, "flags") == 0);
-#assert(offset_of(clap_preset_discovery_location, "name") == 8);
-#assert(offset_of(clap_preset_discovery_location, "kind") == 16);
-#assert(offset_of(clap_preset_discovery_location, "location") == 24);
-#assert(size_of(clap_preset_discovery_soundpack) == 64);
-#assert(align_of(clap_preset_discovery_soundpack) == 8);
-#assert(offset_of(clap_preset_discovery_soundpack, "flags") == 0);
-#assert(offset_of(clap_preset_discovery_soundpack, "id") == 8);
-#assert(offset_of(clap_preset_discovery_soundpack, "name") == 16);
-#assert(offset_of(clap_preset_discovery_soundpack, "description") == 24);
-#assert(offset_of(clap_preset_discovery_soundpack, "homepage_url") == 32);
-#assert(offset_of(clap_preset_discovery_soundpack, "vendor") == 40);
-#assert(offset_of(clap_preset_discovery_soundpack, "image_path") == 48);
-#assert(offset_of(clap_preset_discovery_soundpack, "release_timestamp") == 56);
-#assert(size_of(clap_preset_discovery_provider_descriptor) == 40);
-#assert(align_of(clap_preset_discovery_provider_descriptor) == 8);
-#assert(offset_of(clap_preset_discovery_provider_descriptor, "clap_version") == 0);
-#assert(offset_of(clap_preset_discovery_provider_descriptor, "id") == 16);
-#assert(offset_of(clap_preset_discovery_provider_descriptor, "name") == 24);
-#assert(offset_of(clap_preset_discovery_provider_descriptor, "vendor") == 32);
-#assert(size_of(clap_preset_discovery_provider) == 48);
-#assert(align_of(clap_preset_discovery_provider) == 8);
-#assert(offset_of(clap_preset_discovery_provider, "desc") == 0);
-#assert(offset_of(clap_preset_discovery_provider, "provider_data") == 8);
-#assert(offset_of(clap_preset_discovery_provider, "init") == 16);
-#assert(offset_of(clap_preset_discovery_provider, "destroy") == 24);
-#assert(offset_of(clap_preset_discovery_provider, "get_metadata") == 32);
-#assert(offset_of(clap_preset_discovery_provider, "get_extension") == 40);
-#assert(size_of(clap_preset_discovery_indexer) == 88);
-#assert(align_of(clap_preset_discovery_indexer) == 8);
-#assert(offset_of(clap_preset_discovery_indexer, "clap_version") == 0);
-#assert(offset_of(clap_preset_discovery_indexer, "name") == 16);
-#assert(offset_of(clap_preset_discovery_indexer, "vendor") == 24);
-#assert(offset_of(clap_preset_discovery_indexer, "url") == 32);
-#assert(offset_of(clap_preset_discovery_indexer, "version") == 40);
-#assert(offset_of(clap_preset_discovery_indexer, "indexer_data") == 48);
-#assert(offset_of(clap_preset_discovery_indexer, "declare_filetype") == 56);
-#assert(offset_of(clap_preset_discovery_indexer, "declare_location") == 64);
-#assert(offset_of(clap_preset_discovery_indexer, "declare_soundpack") == 72);
-#assert(offset_of(clap_preset_discovery_indexer, "get_extension") == 80);
-#assert(size_of(clap_preset_discovery_factory) == 24);
-#assert(align_of(clap_preset_discovery_factory) == 8);
-#assert(offset_of(clap_preset_discovery_factory, "count") == 0);
-#assert(offset_of(clap_preset_discovery_factory, "get_descriptor") == 8);
-#assert(offset_of(clap_preset_discovery_factory, "create") == 16);
-#assert(size_of(clap_ambisonic_config) == 8);
-#assert(align_of(clap_ambisonic_config) == 4);
-#assert(offset_of(clap_ambisonic_config, "ordering") == 0);
-#assert(offset_of(clap_ambisonic_config, "normalization") == 4);
-#assert(size_of(clap_plugin_ambisonic) == 16);
-#assert(align_of(clap_plugin_ambisonic) == 8);
-#assert(offset_of(clap_plugin_ambisonic, "is_config_supported") == 0);
-#assert(offset_of(clap_plugin_ambisonic, "get_config") == 8);
-#assert(size_of(clap_host_ambisonic) == 8);
-#assert(align_of(clap_host_ambisonic) == 8);
-#assert(offset_of(clap_host_ambisonic, "changed") == 0);
-#assert(size_of(clap_plugin_audio_ports_activation) == 16);
-#assert(align_of(clap_plugin_audio_ports_activation) == 8);
-#assert(offset_of(clap_plugin_audio_ports_activation, "can_activate_while_processing") == 0);
-#assert(offset_of(clap_plugin_audio_ports_activation, "set_active") == 8);
-#assert(size_of(clap_audio_port_info) == 288);
-#assert(align_of(clap_audio_port_info) == 8);
-#assert(offset_of(clap_audio_port_info, "id") == 0);
-#assert(offset_of(clap_audio_port_info, "name") == 4);
-#assert(offset_of(clap_audio_port_info, "flags") == 260);
-#assert(offset_of(clap_audio_port_info, "channel_count") == 264);
-#assert(offset_of(clap_audio_port_info, "port_type") == 272);
-#assert(offset_of(clap_audio_port_info, "in_place_pair") == 280);
-#assert(size_of(clap_plugin_audio_ports) == 16);
-#assert(align_of(clap_plugin_audio_ports) == 8);
-#assert(offset_of(clap_plugin_audio_ports, "count") == 0);
-#assert(offset_of(clap_plugin_audio_ports, "get") == 8);
-#assert(size_of(clap_host_audio_ports) == 16);
-#assert(align_of(clap_host_audio_ports) == 8);
-#assert(offset_of(clap_host_audio_ports, "is_rescan_flag_supported") == 0);
-#assert(offset_of(clap_host_audio_ports, "rescan") == 8);
-#assert(size_of(clap_audio_ports_config) == 304);
-#assert(align_of(clap_audio_ports_config) == 8);
-#assert(offset_of(clap_audio_ports_config, "id") == 0);
-#assert(offset_of(clap_audio_ports_config, "name") == 4);
-#assert(offset_of(clap_audio_ports_config, "input_port_count") == 260);
-#assert(offset_of(clap_audio_ports_config, "output_port_count") == 264);
-#assert(offset_of(clap_audio_ports_config, "has_main_input") == 268);
-#assert(offset_of(clap_audio_ports_config, "main_input_channel_count") == 272);
-#assert(offset_of(clap_audio_ports_config, "main_input_port_type") == 280);
-#assert(offset_of(clap_audio_ports_config, "has_main_output") == 288);
-#assert(offset_of(clap_audio_ports_config, "main_output_channel_count") == 292);
-#assert(offset_of(clap_audio_ports_config, "main_output_port_type") == 296);
-#assert(size_of(clap_plugin_audio_ports_config) == 24);
-#assert(align_of(clap_plugin_audio_ports_config) == 8);
-#assert(offset_of(clap_plugin_audio_ports_config, "count") == 0);
-#assert(offset_of(clap_plugin_audio_ports_config, "get") == 8);
-#assert(offset_of(clap_plugin_audio_ports_config, "select") == 16);
-#assert(size_of(clap_plugin_audio_ports_config_info) == 16);
-#assert(align_of(clap_plugin_audio_ports_config_info) == 8);
-#assert(offset_of(clap_plugin_audio_ports_config_info, "current_config") == 0);
-#assert(offset_of(clap_plugin_audio_ports_config_info, "get") == 8);
-#assert(size_of(clap_host_audio_ports_config) == 8);
-#assert(align_of(clap_host_audio_ports_config) == 8);
-#assert(offset_of(clap_host_audio_ports_config, "rescan") == 0);
-#assert(size_of(clap_audio_port_configuration_request) == 32);
-#assert(align_of(clap_audio_port_configuration_request) == 8);
-#assert(offset_of(clap_audio_port_configuration_request, "is_input") == 0);
-#assert(offset_of(clap_audio_port_configuration_request, "port_index") == 4);
-#assert(offset_of(clap_audio_port_configuration_request, "channel_count") == 8);
-#assert(offset_of(clap_audio_port_configuration_request, "port_type") == 16);
-#assert(offset_of(clap_audio_port_configuration_request, "port_details") == 24);
-#assert(size_of(clap_plugin_configurable_audio_ports) == 16);
-#assert(align_of(clap_plugin_configurable_audio_ports) == 8);
-#assert(offset_of(clap_plugin_configurable_audio_ports, "can_apply_configuration") == 0);
-#assert(offset_of(clap_plugin_configurable_audio_ports, "apply_configuration") == 8);
-#assert(size_of(clap_context_menu_target) == 8);
-#assert(align_of(clap_context_menu_target) == 4);
-#assert(offset_of(clap_context_menu_target, "kind") == 0);
-#assert(offset_of(clap_context_menu_target, "id") == 4);
-#assert(size_of(clap_context_menu_entry) == 16);
-#assert(align_of(clap_context_menu_entry) == 8);
-#assert(offset_of(clap_context_menu_entry, "label") == 0);
-#assert(offset_of(clap_context_menu_entry, "is_enabled") == 8);
-#assert(offset_of(clap_context_menu_entry, "action_id") == 12);
-#assert(size_of(clap_context_menu_check_entry) == 16);
-#assert(align_of(clap_context_menu_check_entry) == 8);
-#assert(offset_of(clap_context_menu_check_entry, "label") == 0);
-#assert(offset_of(clap_context_menu_check_entry, "is_enabled") == 8);
-#assert(offset_of(clap_context_menu_check_entry, "is_checked") == 9);
-#assert(offset_of(clap_context_menu_check_entry, "action_id") == 12);
-#assert(size_of(clap_context_menu_item_title) == 16);
-#assert(align_of(clap_context_menu_item_title) == 8);
-#assert(offset_of(clap_context_menu_item_title, "title") == 0);
-#assert(offset_of(clap_context_menu_item_title, "is_enabled") == 8);
-#assert(size_of(clap_context_menu_submenu) == 16);
-#assert(align_of(clap_context_menu_submenu) == 8);
-#assert(offset_of(clap_context_menu_submenu, "label") == 0);
-#assert(offset_of(clap_context_menu_submenu, "is_enabled") == 8);
-#assert(size_of(clap_context_menu_builder) == 24);
-#assert(align_of(clap_context_menu_builder) == 8);
-#assert(offset_of(clap_context_menu_builder, "ctx") == 0);
-#assert(offset_of(clap_context_menu_builder, "add_item") == 8);
-#assert(offset_of(clap_context_menu_builder, "supports") == 16);
-#assert(size_of(clap_plugin_context_menu) == 16);
-#assert(align_of(clap_plugin_context_menu) == 8);
-#assert(offset_of(clap_plugin_context_menu, "populate") == 0);
-#assert(offset_of(clap_plugin_context_menu, "perform") == 8);
-#assert(size_of(clap_host_context_menu) == 32);
-#assert(align_of(clap_host_context_menu) == 8);
-#assert(offset_of(clap_host_context_menu, "populate") == 0);
-#assert(offset_of(clap_host_context_menu, "perform") == 8);
-#assert(offset_of(clap_host_context_menu, "can_popup") == 16);
-#assert(offset_of(clap_host_context_menu, "popup") == 24);
-#assert(size_of(clap_host_event_registry) == 8);
-#assert(align_of(clap_host_event_registry) == 8);
-#assert(offset_of(clap_host_event_registry, "query") == 0);
-#assert(size_of(clap_window) == 16);
-#assert(align_of(clap_window) == 8);
-#assert(offset_of(clap_window, "api") == 0);
-#assert(size_of(clap_gui_resize_hints) == 12);
-#assert(align_of(clap_gui_resize_hints) == 4);
-#assert(offset_of(clap_gui_resize_hints, "can_resize_horizontally") == 0);
-#assert(offset_of(clap_gui_resize_hints, "can_resize_vertically") == 1);
-#assert(offset_of(clap_gui_resize_hints, "preserve_aspect_ratio") == 2);
-#assert(offset_of(clap_gui_resize_hints, "aspect_ratio_width") == 4);
-#assert(offset_of(clap_gui_resize_hints, "aspect_ratio_height") == 8);
-#assert(size_of(clap_plugin_gui) == 120);
-#assert(align_of(clap_plugin_gui) == 8);
-#assert(offset_of(clap_plugin_gui, "is_api_supported") == 0);
-#assert(offset_of(clap_plugin_gui, "get_preferred_api") == 8);
-#assert(offset_of(clap_plugin_gui, "create") == 16);
-#assert(offset_of(clap_plugin_gui, "destroy") == 24);
-#assert(offset_of(clap_plugin_gui, "set_scale") == 32);
-#assert(offset_of(clap_plugin_gui, "get_size") == 40);
-#assert(offset_of(clap_plugin_gui, "can_resize") == 48);
-#assert(offset_of(clap_plugin_gui, "get_resize_hints") == 56);
-#assert(offset_of(clap_plugin_gui, "adjust_size") == 64);
-#assert(offset_of(clap_plugin_gui, "set_size") == 72);
-#assert(offset_of(clap_plugin_gui, "set_parent") == 80);
-#assert(offset_of(clap_plugin_gui, "set_transient") == 88);
-#assert(offset_of(clap_plugin_gui, "suggest_title") == 96);
-#assert(offset_of(clap_plugin_gui, "show") == 104);
-#assert(offset_of(clap_plugin_gui, "hide") == 112);
-#assert(size_of(clap_host_gui) == 40);
-#assert(align_of(clap_host_gui) == 8);
-#assert(offset_of(clap_host_gui, "resize_hints_changed") == 0);
-#assert(offset_of(clap_host_gui, "request_resize") == 8);
-#assert(offset_of(clap_host_gui, "request_show") == 16);
-#assert(offset_of(clap_host_gui, "request_hide") == 24);
-#assert(offset_of(clap_host_gui, "closed") == 32);
-#assert(size_of(clap_plugin_latency) == 8);
-#assert(align_of(clap_plugin_latency) == 8);
-#assert(offset_of(clap_plugin_latency, "get") == 0);
-#assert(size_of(clap_host_latency) == 8);
-#assert(align_of(clap_host_latency) == 8);
-#assert(offset_of(clap_host_latency, "changed") == 0);
-#assert(size_of(clap_host_log) == 8);
-#assert(align_of(clap_host_log) == 8);
-#assert(offset_of(clap_host_log, "log") == 0);
-#assert(size_of(clap_note_name) == 262);
-#assert(align_of(clap_note_name) == 2);
-#assert(offset_of(clap_note_name, "name") == 0);
-#assert(offset_of(clap_note_name, "port") == 256);
-#assert(offset_of(clap_note_name, "key") == 258);
-#assert(offset_of(clap_note_name, "channel") == 260);
-#assert(size_of(clap_plugin_note_name) == 16);
-#assert(align_of(clap_plugin_note_name) == 8);
-#assert(offset_of(clap_plugin_note_name, "count") == 0);
-#assert(offset_of(clap_plugin_note_name, "get") == 8);
-#assert(size_of(clap_host_note_name) == 8);
-#assert(align_of(clap_host_note_name) == 8);
-#assert(offset_of(clap_host_note_name, "changed") == 0);
-#assert(size_of(clap_note_port_info) == 268);
-#assert(align_of(clap_note_port_info) == 4);
-#assert(offset_of(clap_note_port_info, "id") == 0);
-#assert(offset_of(clap_note_port_info, "supported_dialects") == 4);
-#assert(offset_of(clap_note_port_info, "preferred_dialect") == 8);
-#assert(offset_of(clap_note_port_info, "name") == 12);
-#assert(size_of(clap_plugin_note_ports) == 16);
-#assert(align_of(clap_plugin_note_ports) == 8);
-#assert(offset_of(clap_plugin_note_ports, "count") == 0);
-#assert(offset_of(clap_plugin_note_ports, "get") == 8);
-#assert(size_of(clap_host_note_ports) == 16);
-#assert(align_of(clap_host_note_ports) == 8);
-#assert(offset_of(clap_host_note_ports, "supported_dialects") == 0);
-#assert(offset_of(clap_host_note_ports, "rescan") == 8);
-#assert(size_of(clap_param_info) == 1320);
-#assert(align_of(clap_param_info) == 8);
-#assert(offset_of(clap_param_info, "id") == 0);
-#assert(offset_of(clap_param_info, "flags") == 4);
-#assert(offset_of(clap_param_info, "cookie") == 8);
-#assert(offset_of(clap_param_info, "name") == 16);
-#assert(offset_of(clap_param_info, "module") == 272);
-#assert(offset_of(clap_param_info, "min_value") == 1296);
-#assert(offset_of(clap_param_info, "max_value") == 1304);
-#assert(offset_of(clap_param_info, "default_value") == 1312);
-#assert(size_of(clap_plugin_params) == 48);
-#assert(align_of(clap_plugin_params) == 8);
-#assert(offset_of(clap_plugin_params, "count") == 0);
-#assert(offset_of(clap_plugin_params, "get_info") == 8);
-#assert(offset_of(clap_plugin_params, "get_value") == 16);
-#assert(offset_of(clap_plugin_params, "value_to_text") == 24);
-#assert(offset_of(clap_plugin_params, "text_to_value") == 32);
-#assert(offset_of(clap_plugin_params, "flush") == 40);
-#assert(size_of(clap_host_params) == 24);
-#assert(align_of(clap_host_params) == 8);
-#assert(offset_of(clap_host_params, "rescan") == 0);
-#assert(offset_of(clap_host_params, "clear") == 8);
-#assert(offset_of(clap_host_params, "request_flush") == 16);
-#assert(size_of(clap_color) == 4);
-#assert(align_of(clap_color) == 1);
-#assert(offset_of(clap_color, "alpha") == 0);
-#assert(offset_of(clap_color, "red") == 1);
-#assert(offset_of(clap_color, "green") == 2);
-#assert(offset_of(clap_color, "blue") == 3);
-#assert(size_of(clap_plugin_param_indication) == 16);
-#assert(align_of(clap_plugin_param_indication) == 8);
-#assert(offset_of(clap_plugin_param_indication, "set_mapping") == 0);
-#assert(offset_of(clap_plugin_param_indication, "set_automation") == 8);
-#assert(size_of(clap_plugin_posix_fd_support) == 8);
-#assert(align_of(clap_plugin_posix_fd_support) == 8);
-#assert(offset_of(clap_plugin_posix_fd_support, "on_fd") == 0);
-#assert(size_of(clap_host_posix_fd_support) == 24);
-#assert(align_of(clap_host_posix_fd_support) == 8);
-#assert(offset_of(clap_host_posix_fd_support, "register_fd") == 0);
-#assert(offset_of(clap_host_posix_fd_support, "modify_fd") == 8);
-#assert(offset_of(clap_host_posix_fd_support, "unregister_fd") == 16);
-#assert(size_of(clap_plugin_preset_load) == 8);
-#assert(align_of(clap_plugin_preset_load) == 8);
-#assert(offset_of(clap_plugin_preset_load, "from_location") == 0);
-#assert(size_of(clap_host_preset_load) == 16);
-#assert(align_of(clap_host_preset_load) == 8);
-#assert(offset_of(clap_host_preset_load, "on_error") == 0);
-#assert(offset_of(clap_host_preset_load, "loaded") == 8);
-#assert(size_of(clap_remote_controls_page) == 552);
-#assert(align_of(clap_remote_controls_page) == 4);
-#assert(offset_of(clap_remote_controls_page, "section_name") == 0);
-#assert(offset_of(clap_remote_controls_page, "page_id") == 256);
-#assert(offset_of(clap_remote_controls_page, "page_name") == 260);
-#assert(offset_of(clap_remote_controls_page, "param_ids") == 516);
-#assert(offset_of(clap_remote_controls_page, "is_for_preset") == 548);
-#assert(size_of(clap_plugin_remote_controls) == 16);
-#assert(align_of(clap_plugin_remote_controls) == 8);
-#assert(offset_of(clap_plugin_remote_controls, "count") == 0);
-#assert(offset_of(clap_plugin_remote_controls, "get") == 8);
-#assert(size_of(clap_host_remote_controls) == 16);
-#assert(align_of(clap_host_remote_controls) == 8);
-#assert(offset_of(clap_host_remote_controls, "changed") == 0);
-#assert(offset_of(clap_host_remote_controls, "suggest_page") == 8);
-#assert(size_of(clap_plugin_render) == 16);
-#assert(align_of(clap_plugin_render) == 8);
-#assert(offset_of(clap_plugin_render, "has_hard_realtime_requirement") == 0);
-#assert(offset_of(clap_plugin_render, "set") == 8);
-#assert(size_of(clap_istream) == 16);
-#assert(align_of(clap_istream) == 8);
-#assert(offset_of(clap_istream, "ctx") == 0);
-#assert(offset_of(clap_istream, "read") == 8);
-#assert(size_of(clap_ostream) == 16);
-#assert(align_of(clap_ostream) == 8);
-#assert(offset_of(clap_ostream, "ctx") == 0);
-#assert(offset_of(clap_ostream, "write") == 8);
-#assert(size_of(clap_plugin_state_context) == 16);
-#assert(align_of(clap_plugin_state_context) == 8);
-#assert(offset_of(clap_plugin_state_context, "save") == 0);
-#assert(offset_of(clap_plugin_state_context, "load") == 8);
-#assert(size_of(clap_plugin_state) == 16);
-#assert(align_of(clap_plugin_state) == 8);
-#assert(offset_of(clap_plugin_state, "save") == 0);
-#assert(offset_of(clap_plugin_state, "load") == 8);
-#assert(size_of(clap_host_state) == 8);
-#assert(align_of(clap_host_state) == 8);
-#assert(offset_of(clap_host_state, "mark_dirty") == 0);
-#assert(size_of(clap_plugin_surround) == 16);
-#assert(align_of(clap_plugin_surround) == 8);
-#assert(offset_of(clap_plugin_surround, "is_channel_mask_supported") == 0);
-#assert(offset_of(clap_plugin_surround, "get_channel_map") == 8);
-#assert(size_of(clap_host_surround) == 8);
-#assert(align_of(clap_host_surround) == 8);
-#assert(offset_of(clap_host_surround, "changed") == 0);
-#assert(size_of(clap_plugin_tail) == 8);
-#assert(align_of(clap_plugin_tail) == 8);
-#assert(offset_of(clap_plugin_tail, "get") == 0);
-#assert(size_of(clap_host_tail) == 8);
-#assert(align_of(clap_host_tail) == 8);
-#assert(offset_of(clap_host_tail, "changed") == 0);
-#assert(size_of(clap_host_thread_check) == 16);
-#assert(align_of(clap_host_thread_check) == 8);
-#assert(offset_of(clap_host_thread_check, "is_main_thread") == 0);
-#assert(offset_of(clap_host_thread_check, "is_audio_thread") == 8);
-#assert(size_of(clap_plugin_thread_pool) == 8);
-#assert(align_of(clap_plugin_thread_pool) == 8);
-#assert(offset_of(clap_plugin_thread_pool, "exec") == 0);
-#assert(size_of(clap_host_thread_pool) == 8);
-#assert(align_of(clap_host_thread_pool) == 8);
-#assert(offset_of(clap_host_thread_pool, "request_exec") == 0);
-#assert(size_of(clap_plugin_timer_support) == 8);
-#assert(align_of(clap_plugin_timer_support) == 8);
-#assert(offset_of(clap_plugin_timer_support, "on_timer") == 0);
-#assert(size_of(clap_host_timer_support) == 16);
-#assert(align_of(clap_host_timer_support) == 8);
-#assert(offset_of(clap_host_timer_support, "register_timer") == 0);
-#assert(offset_of(clap_host_timer_support, "unregister_timer") == 8);
-#assert(size_of(clap_track_info) == 280);
-#assert(align_of(clap_track_info) == 8);
-#assert(offset_of(clap_track_info, "flags") == 0);
-#assert(offset_of(clap_track_info, "name") == 8);
-#assert(offset_of(clap_track_info, "color") == 264);
-#assert(offset_of(clap_track_info, "audio_channel_count") == 268);
-#assert(offset_of(clap_track_info, "audio_port_type") == 272);
-#assert(size_of(clap_plugin_track_info) == 8);
-#assert(align_of(clap_plugin_track_info) == 8);
-#assert(offset_of(clap_plugin_track_info, "changed") == 0);
-#assert(size_of(clap_host_track_info) == 8);
-#assert(align_of(clap_host_track_info) == 8);
-#assert(offset_of(clap_host_track_info, "get") == 0);
-#assert(size_of(clap_voice_info) == 16);
-#assert(align_of(clap_voice_info) == 8);
-#assert(offset_of(clap_voice_info, "voice_count") == 0);
-#assert(offset_of(clap_voice_info, "voice_capacity") == 4);
-#assert(offset_of(clap_voice_info, "flags") == 8);
-#assert(size_of(clap_plugin_voice_info) == 8);
-#assert(align_of(clap_plugin_voice_info) == 8);
-#assert(offset_of(clap_plugin_voice_info, "get") == 0);
-#assert(size_of(clap_host_voice_info) == 8);
-#assert(align_of(clap_host_voice_info) == 8);
-#assert(offset_of(clap_host_voice_info, "changed") == 0);
-#assert(size_of(clap_plugin_invalidation_source) == 24);
-#assert(align_of(clap_plugin_invalidation_source) == 8);
-#assert(offset_of(clap_plugin_invalidation_source, "directory") == 0);
-#assert(offset_of(clap_plugin_invalidation_source, "filename_glob") == 8);
-#assert(offset_of(clap_plugin_invalidation_source, "recursive_scan") == 16);
-#assert(size_of(clap_plugin_invalidation_factory) == 24);
-#assert(align_of(clap_plugin_invalidation_factory) == 8);
-#assert(offset_of(clap_plugin_invalidation_factory, "count") == 0);
-#assert(offset_of(clap_plugin_invalidation_factory, "get") == 8);
-#assert(offset_of(clap_plugin_invalidation_factory, "refresh") == 16);
-#assert(size_of(clap_plugin_state_converter_descriptor) == 88);
-#assert(align_of(clap_plugin_state_converter_descriptor) == 8);
-#assert(offset_of(clap_plugin_state_converter_descriptor, "clap_version") == 0);
-#assert(offset_of(clap_plugin_state_converter_descriptor, "src_plugin_id") == 16);
-#assert(offset_of(clap_plugin_state_converter_descriptor, "dst_plugin_id") == 32);
-#assert(offset_of(clap_plugin_state_converter_descriptor, "id") == 48);
-#assert(offset_of(clap_plugin_state_converter_descriptor, "name") == 56);
-#assert(offset_of(clap_plugin_state_converter_descriptor, "vendor") == 64);
-#assert(offset_of(clap_plugin_state_converter_descriptor, "version") == 72);
-#assert(offset_of(clap_plugin_state_converter_descriptor, "description") == 80);
-#assert(size_of(clap_plugin_state_converter) == 48);
-#assert(align_of(clap_plugin_state_converter) == 8);
-#assert(offset_of(clap_plugin_state_converter, "desc") == 0);
-#assert(offset_of(clap_plugin_state_converter, "converter_data") == 8);
-#assert(offset_of(clap_plugin_state_converter, "destroy") == 16);
-#assert(offset_of(clap_plugin_state_converter, "convert_state") == 24);
-#assert(offset_of(clap_plugin_state_converter, "convert_normalized_value") == 32);
-#assert(offset_of(clap_plugin_state_converter, "convert_plain_value") == 40);
-#assert(size_of(clap_plugin_state_converter_factory) == 24);
-#assert(align_of(clap_plugin_state_converter_factory) == 8);
-#assert(offset_of(clap_plugin_state_converter_factory, "count") == 0);
-#assert(offset_of(clap_plugin_state_converter_factory, "get_descriptor") == 8);
-#assert(offset_of(clap_plugin_state_converter_factory, "create") == 16);
-#assert(size_of(clap_plugin_background_activation) == 16);
-#assert(align_of(clap_plugin_background_activation) == 8);
-#assert(offset_of(clap_plugin_background_activation, "activate_from_background_thread") == 0);
-#assert(offset_of(clap_plugin_background_activation, "deactivate_from_background_thread") == 8);
-#assert(size_of(clap_host_background_progress) == 16);
-#assert(align_of(clap_host_background_progress) == 8);
-#assert(offset_of(clap_host_background_progress, "is_canceled") == 0);
-#assert(offset_of(clap_host_background_progress, "progress") == 8);
-#assert(size_of(clap_plugin_background_state_context) == 16);
-#assert(align_of(clap_plugin_background_state_context) == 8);
-#assert(offset_of(clap_plugin_background_state_context, "save_from_background_thread") == 0);
-#assert(offset_of(clap_plugin_background_state_context, "load_from_background_thread") == 8);
-#assert(size_of(clap_embedded_hardware_device_info) == 1816);
-#assert(align_of(clap_embedded_hardware_device_info) == 4);
-#assert(offset_of(clap_embedded_hardware_device_info, "id") == 0);
-#assert(offset_of(clap_embedded_hardware_device_info, "flags") == 4);
-#assert(offset_of(clap_embedded_hardware_device_info, "product") == 8);
-#assert(offset_of(clap_embedded_hardware_device_info, "vendor") == 264);
-#assert(offset_of(clap_embedded_hardware_device_info, "model_id") == 520);
-#assert(offset_of(clap_embedded_hardware_device_info, "chip") == 776);
-#assert(offset_of(clap_embedded_hardware_device_info, "serial") == 1032);
-#assert(offset_of(clap_embedded_hardware_device_info, "hardware_revision") == 1288);
-#assert(offset_of(clap_embedded_hardware_device_info, "firmware_version") == 1544);
-#assert(offset_of(clap_embedded_hardware_device_info, "reserved") == 1800);
-#assert(size_of(clap_embedded_hardware_panel_info) == 320);
-#assert(align_of(clap_embedded_hardware_panel_info) == 8);
-#assert(offset_of(clap_embedded_hardware_panel_info, "id") == 0);
-#assert(offset_of(clap_embedded_hardware_panel_info, "device_id") == 4);
-#assert(offset_of(clap_embedded_hardware_panel_info, "flags") == 8);
-#assert(offset_of(clap_embedded_hardware_panel_info, "face") == 12);
-#assert(offset_of(clap_embedded_hardware_panel_info, "name") == 16);
-#assert(offset_of(clap_embedded_hardware_panel_info, "width_mm") == 272);
-#assert(offset_of(clap_embedded_hardware_panel_info, "height_mm") == 280);
-#assert(offset_of(clap_embedded_hardware_panel_info, "x_mm") == 288);
-#assert(offset_of(clap_embedded_hardware_panel_info, "y_mm") == 296);
-#assert(offset_of(clap_embedded_hardware_panel_info, "reserved") == 304);
-#assert(size_of(clap_embedded_hardware_element_info) == 608);
-#assert(align_of(clap_embedded_hardware_element_info) == 8);
-#assert(offset_of(clap_embedded_hardware_element_info, "id") == 0);
-#assert(offset_of(clap_embedded_hardware_element_info, "panel_id") == 4);
-#assert(offset_of(clap_embedded_hardware_element_info, "parent_id") == 8);
-#assert(offset_of(clap_embedded_hardware_element_info, "kind") == 12);
-#assert(offset_of(clap_embedded_hardware_element_info, "role") == 16);
-#assert(offset_of(clap_embedded_hardware_element_info, "flags") == 20);
-#assert(offset_of(clap_embedded_hardware_element_info, "x_mm") == 24);
-#assert(offset_of(clap_embedded_hardware_element_info, "y_mm") == 32);
-#assert(offset_of(clap_embedded_hardware_element_info, "width_mm") == 40);
-#assert(offset_of(clap_embedded_hardware_element_info, "height_mm") == 48);
-#assert(offset_of(clap_embedded_hardware_element_info, "rotation_deg") == 56);
-#assert(offset_of(clap_embedded_hardware_element_info, "shape") == 64);
-#assert(offset_of(clap_embedded_hardware_element_info, "label_position") == 68);
-#assert(offset_of(clap_embedded_hardware_element_info, "label") == 72);
-#assert(offset_of(clap_embedded_hardware_element_info, "alt_label") == 328);
-#assert(offset_of(clap_embedded_hardware_element_info, "label_color") == 584);
-#assert(offset_of(clap_embedded_hardware_element_info, "cap_color") == 588);
-#assert(offset_of(clap_embedded_hardware_element_info, "reserved") == 592);
-#assert(size_of(clap_embedded_hardware_detail_header) == 8);
-#assert(align_of(clap_embedded_hardware_detail_header) == 4);
-#assert(offset_of(clap_embedded_hardware_detail_header, "size") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_header, "type") == 4);
-#assert(size_of(clap_embedded_hardware_detail_switch) == 28);
-#assert(align_of(clap_embedded_hardware_detail_switch) == 4);
-#assert(offset_of(clap_embedded_hardware_detail_switch, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_switch, "position_count") == 8);
-#assert(offset_of(clap_embedded_hardware_detail_switch, "reserved") == 12);
-#assert(size_of(clap_embedded_hardware_detail_continuous) == 32);
-#assert(align_of(clap_embedded_hardware_detail_continuous) == 4);
-#assert(offset_of(clap_embedded_hardware_detail_continuous, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_continuous, "resolution") == 8);
-#assert(offset_of(clap_embedded_hardware_detail_continuous, "detent_count") == 12);
-#assert(offset_of(clap_embedded_hardware_detail_continuous, "reserved") == 16);
-#assert(size_of(clap_embedded_hardware_detail_encoder) == 28);
-#assert(align_of(clap_embedded_hardware_detail_encoder) == 4);
-#assert(offset_of(clap_embedded_hardware_detail_encoder, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_encoder, "steps_per_revolution") == 8);
-#assert(offset_of(clap_embedded_hardware_detail_encoder, "reserved") == 12);
-#assert(size_of(clap_embedded_hardware_detail_axes) == 28);
-#assert(align_of(clap_embedded_hardware_detail_axes) == 4);
-#assert(offset_of(clap_embedded_hardware_detail_axes, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_axes, "axis_count") == 8);
-#assert(offset_of(clap_embedded_hardware_detail_axes, "reserved") == 12);
-#assert(size_of(clap_embedded_hardware_detail_touch_surface) == 28);
-#assert(align_of(clap_embedded_hardware_detail_touch_surface) == 4);
-#assert(offset_of(clap_embedded_hardware_detail_touch_surface, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_touch_surface, "max_touch_points") == 8);
-#assert(offset_of(clap_embedded_hardware_detail_touch_surface, "reserved") == 12);
-#assert(size_of(clap_embedded_hardware_detail_light) == 56);
-#assert(align_of(clap_embedded_hardware_detail_light) == 8);
-#assert(offset_of(clap_embedded_hardware_detail_light, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_light, "color_model") == 8);
-#assert(offset_of(clap_embedded_hardware_detail_light, "native_color") == 12);
-#assert(offset_of(clap_embedded_hardware_detail_light, "brightness_steps") == 16);
-#assert(offset_of(clap_embedded_hardware_detail_light, "pixel_count") == 20);
-#assert(offset_of(clap_embedded_hardware_detail_light, "arc_start_deg") == 24);
-#assert(offset_of(clap_embedded_hardware_detail_light, "arc_sweep_deg") == 32);
-#assert(offset_of(clap_embedded_hardware_detail_light, "reserved") == 40);
-#assert(size_of(clap_embedded_hardware_detail_display) == 48);
-#assert(align_of(clap_embedded_hardware_detail_display) == 4);
-#assert(offset_of(clap_embedded_hardware_detail_display, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_display, "display_kind") == 8);
-#assert(offset_of(clap_embedded_hardware_detail_display, "width") == 12);
-#assert(offset_of(clap_embedded_hardware_detail_display, "height") == 16);
-#assert(offset_of(clap_embedded_hardware_detail_display, "color_format") == 20);
-#assert(offset_of(clap_embedded_hardware_detail_display, "native_color") == 24);
-#assert(offset_of(clap_embedded_hardware_detail_display, "reserved") == 28);
-#assert(size_of(clap_embedded_hardware_detail_rumble) == 28);
-#assert(align_of(clap_embedded_hardware_detail_rumble) == 4);
-#assert(offset_of(clap_embedded_hardware_detail_rumble, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_detail_rumble, "intensity_steps") == 8);
-#assert(offset_of(clap_embedded_hardware_detail_rumble, "reserved") == 12);
-#assert(size_of(clap_embedded_hardware_event_button) == 40);
-#assert(align_of(clap_embedded_hardware_event_button) == 8);
-#assert(offset_of(clap_embedded_hardware_event_button, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_button, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_button, "pressed") == 20);
-#assert(offset_of(clap_embedded_hardware_event_button, "timestamp_ns") == 24);
-#assert(offset_of(clap_embedded_hardware_event_button, "velocity") == 32);
-#assert(size_of(clap_embedded_hardware_event_switch) == 32);
-#assert(align_of(clap_embedded_hardware_event_switch) == 8);
-#assert(offset_of(clap_embedded_hardware_event_switch, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_switch, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_switch, "selected_index") == 20);
-#assert(offset_of(clap_embedded_hardware_event_switch, "timestamp_ns") == 24);
-#assert(size_of(clap_embedded_hardware_event_value) == 40);
-#assert(align_of(clap_embedded_hardware_event_value) == 8);
-#assert(offset_of(clap_embedded_hardware_event_value, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_value, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_value, "padding") == 20);
-#assert(offset_of(clap_embedded_hardware_event_value, "timestamp_ns") == 24);
-#assert(offset_of(clap_embedded_hardware_event_value, "value") == 32);
-#assert(size_of(clap_embedded_hardware_event_delta) == 32);
-#assert(align_of(clap_embedded_hardware_event_delta) == 8);
-#assert(offset_of(clap_embedded_hardware_event_delta, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_delta, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_delta, "steps") == 20);
-#assert(offset_of(clap_embedded_hardware_event_delta, "timestamp_ns") == 24);
-#assert(size_of(clap_embedded_hardware_event_touch) == 32);
-#assert(align_of(clap_embedded_hardware_event_touch) == 8);
-#assert(offset_of(clap_embedded_hardware_event_touch, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_touch, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_touch, "touched") == 20);
-#assert(offset_of(clap_embedded_hardware_event_touch, "timestamp_ns") == 24);
-#assert(size_of(clap_embedded_hardware_event_axis) == 56);
-#assert(align_of(clap_embedded_hardware_event_axis) == 8);
-#assert(offset_of(clap_embedded_hardware_event_axis, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_axis, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_axis, "axis_count") == 20);
-#assert(offset_of(clap_embedded_hardware_event_axis, "timestamp_ns") == 24);
-#assert(offset_of(clap_embedded_hardware_event_axis, "values") == 32);
-#assert(size_of(clap_embedded_hardware_event_touch_point) == 56);
-#assert(align_of(clap_embedded_hardware_event_touch_point) == 8);
-#assert(offset_of(clap_embedded_hardware_event_touch_point, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_touch_point, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_touch_point, "touch_id") == 20);
-#assert(offset_of(clap_embedded_hardware_event_touch_point, "timestamp_ns") == 24);
-#assert(offset_of(clap_embedded_hardware_event_touch_point, "phase") == 32);
-#assert(offset_of(clap_embedded_hardware_event_touch_point, "padding") == 36);
-#assert(offset_of(clap_embedded_hardware_event_touch_point, "x") == 40);
-#assert(offset_of(clap_embedded_hardware_event_touch_point, "y") == 48);
-#assert(size_of(clap_embedded_hardware_event_reset) == 32);
-#assert(align_of(clap_embedded_hardware_event_reset) == 8);
-#assert(offset_of(clap_embedded_hardware_event_reset, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_reset, "panel_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_reset, "padding") == 20);
-#assert(offset_of(clap_embedded_hardware_event_reset, "timestamp_ns") == 24);
-#assert(size_of(clap_embedded_hardware_event_focus) == 32);
-#assert(align_of(clap_embedded_hardware_event_focus) == 8);
-#assert(offset_of(clap_embedded_hardware_event_focus, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_focus, "panel_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_focus, "focused") == 20);
-#assert(offset_of(clap_embedded_hardware_event_focus, "timestamp_ns") == 24);
-#assert(size_of(clap_embedded_hardware_event_pixels) == 32);
-#assert(align_of(clap_embedded_hardware_event_pixels) == 4);
-#assert(offset_of(clap_embedded_hardware_event_pixels, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_pixels, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_pixels, "first") == 20);
-#assert(offset_of(clap_embedded_hardware_event_pixels, "count") == 24);
-#assert(offset_of(clap_embedded_hardware_event_pixels, "mode") == 28);
-#assert(size_of(clap_embedded_hardware_event_rumble) == 32);
-#assert(align_of(clap_embedded_hardware_event_rumble) == 8);
-#assert(offset_of(clap_embedded_hardware_event_rumble, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_rumble, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_rumble, "duration_ms") == 20);
-#assert(offset_of(clap_embedded_hardware_event_rumble, "intensity") == 24);
-#assert(size_of(clap_embedded_hardware_event_text) == 152);
-#assert(align_of(clap_embedded_hardware_event_text) == 4);
-#assert(offset_of(clap_embedded_hardware_event_text, "header") == 0);
-#assert(offset_of(clap_embedded_hardware_event_text, "element_id") == 16);
-#assert(offset_of(clap_embedded_hardware_event_text, "line") == 20);
-#assert(offset_of(clap_embedded_hardware_event_text, "text") == 24);
-#assert(size_of(clap_embedded_hardware_rect) == 16);
-#assert(align_of(clap_embedded_hardware_rect) == 4);
-#assert(offset_of(clap_embedded_hardware_rect, "x") == 0);
-#assert(offset_of(clap_embedded_hardware_rect, "y") == 4);
-#assert(offset_of(clap_embedded_hardware_rect, "width") == 8);
-#assert(offset_of(clap_embedded_hardware_rect, "height") == 12);
-#assert(size_of(clap_embedded_hardware_pixels_surface) == 48);
-#assert(align_of(clap_embedded_hardware_pixels_surface) == 8);
-#assert(offset_of(clap_embedded_hardware_pixels_surface, "data") == 0);
-#assert(offset_of(clap_embedded_hardware_pixels_surface, "stride_bytes") == 8);
-#assert(offset_of(clap_embedded_hardware_pixels_surface, "color_format") == 12);
-#assert(offset_of(clap_embedded_hardware_pixels_surface, "buffer_age") == 16);
-#assert(offset_of(clap_embedded_hardware_pixels_surface, "damage_capacity") == 20);
-#assert(offset_of(clap_embedded_hardware_pixels_surface, "damage") == 24);
-#assert(offset_of(clap_embedded_hardware_pixels_surface, "damage_count") == 32);
-#assert(offset_of(clap_embedded_hardware_pixels_surface, "reserved") == 36);
-#assert(size_of(clap_embedded_hardware_display_config) == 48);
-#assert(align_of(clap_embedded_hardware_display_config) == 8);
-#assert(offset_of(clap_embedded_hardware_display_config, "api") == 0);
-#assert(offset_of(clap_embedded_hardware_display_config, "surface") == 8);
-#assert(offset_of(clap_embedded_hardware_display_config, "width") == 16);
-#assert(offset_of(clap_embedded_hardware_display_config, "height") == 20);
-#assert(offset_of(clap_embedded_hardware_display_config, "refresh_rate_hz") == 24);
-#assert(offset_of(clap_embedded_hardware_display_config, "reserved") == 32);
-#assert(size_of(clap_embedded_hardware_frame) == 48);
-#assert(align_of(clap_embedded_hardware_frame) == 8);
-#assert(offset_of(clap_embedded_hardware_frame, "api") == 0);
-#assert(offset_of(clap_embedded_hardware_frame, "surface") == 8);
-#assert(offset_of(clap_embedded_hardware_frame, "present_time_ns") == 16);
-#assert(offset_of(clap_embedded_hardware_frame, "width") == 24);
-#assert(offset_of(clap_embedded_hardware_frame, "height") == 28);
-#assert(offset_of(clap_embedded_hardware_frame, "reserved") == 32);
-#assert(size_of(clap_host_embedded_hardware) == 128);
-#assert(align_of(clap_host_embedded_hardware) == 8);
-#assert(offset_of(clap_host_embedded_hardware, "count_devices") == 0);
-#assert(offset_of(clap_host_embedded_hardware, "get_device") == 8);
-#assert(offset_of(clap_host_embedded_hardware, "count_panels") == 16);
-#assert(offset_of(clap_host_embedded_hardware, "get_panel") == 24);
-#assert(offset_of(clap_host_embedded_hardware, "count_elements") == 32);
-#assert(offset_of(clap_host_embedded_hardware, "get_element") == 40);
-#assert(offset_of(clap_host_embedded_hardware, "get_element_detail") == 48);
-#assert(offset_of(clap_host_embedded_hardware, "get_input_state") == 56);
-#assert(offset_of(clap_host_embedded_hardware, "routing_changed") == 64);
-#assert(offset_of(clap_host_embedded_hardware, "request_process_main_thread") == 72);
-#assert(offset_of(clap_host_embedded_hardware, "get_time_ns") == 80);
-#assert(offset_of(clap_host_embedded_hardware, "set_pixels") == 88);
-#assert(offset_of(clap_host_embedded_hardware, "display_request_frame") == 96);
-#assert(offset_of(clap_host_embedded_hardware, "request_quit") == 104);
-#assert(offset_of(clap_host_embedded_hardware, "get_property") == 112);
-#assert(offset_of(clap_host_embedded_hardware, "display_is_api_supported") == 120);
-#assert(size_of(clap_plugin_embedded_hardware) == 88);
-#assert(align_of(clap_plugin_embedded_hardware) == 8);
-#assert(offset_of(clap_plugin_embedded_hardware, "input_routing") == 0);
-#assert(offset_of(clap_plugin_embedded_hardware, "output_routing") == 8);
-#assert(offset_of(clap_plugin_embedded_hardware, "process_main_thread") == 16);
-#assert(offset_of(clap_plugin_embedded_hardware, "hardware_changed") == 24);
-#assert(offset_of(clap_plugin_embedded_hardware, "display_get_preferred_api") == 32);
-#assert(offset_of(clap_plugin_embedded_hardware, "display_open") == 40);
-#assert(offset_of(clap_plugin_embedded_hardware, "display_set_visible") == 48);
-#assert(offset_of(clap_plugin_embedded_hardware, "display_render") == 56);
-#assert(offset_of(clap_plugin_embedded_hardware, "display_close") == 64);
-#assert(offset_of(clap_plugin_embedded_hardware, "suspend") == 72);
-#assert(offset_of(clap_plugin_embedded_hardware, "resume") == 80);
-#assert(size_of(clap_plugin_extensible_audio_ports) == 16);
-#assert(align_of(clap_plugin_extensible_audio_ports) == 8);
-#assert(offset_of(clap_plugin_extensible_audio_ports, "add_port") == 0);
-#assert(offset_of(clap_plugin_extensible_audio_ports, "remove_port") == 8);
-#assert(size_of(clap_plugin_flush_events) == 8);
-#assert(align_of(clap_plugin_flush_events) == 8);
-#assert(offset_of(clap_plugin_flush_events, "flush") == 0);
-#assert(size_of(clap_host_flush_events) == 8);
-#assert(align_of(clap_host_flush_events) == 8);
-#assert(offset_of(clap_host_flush_events, "request_flush") == 0);
-#assert(size_of(clap_plugin_gain_adjustment_metering) == 8);
-#assert(align_of(clap_plugin_gain_adjustment_metering) == 8);
-#assert(offset_of(clap_plugin_gain_adjustment_metering, "get") == 0);
-#assert(size_of(clap_mini_curve_display_curve_hints) == 32);
-#assert(align_of(clap_mini_curve_display_curve_hints) == 8);
-#assert(offset_of(clap_mini_curve_display_curve_hints, "x_min") == 0);
-#assert(offset_of(clap_mini_curve_display_curve_hints, "x_max") == 8);
-#assert(offset_of(clap_mini_curve_display_curve_hints, "y_min") == 16);
-#assert(offset_of(clap_mini_curve_display_curve_hints, "y_max") == 24);
-#assert(size_of(clap_mini_curve_display_curve_data) == 24);
-#assert(align_of(clap_mini_curve_display_curve_data) == 8);
-#assert(offset_of(clap_mini_curve_display_curve_data, "curve_kind") == 0);
-#assert(offset_of(clap_mini_curve_display_curve_data, "values") == 8);
-#assert(offset_of(clap_mini_curve_display_curve_data, "values_count") == 16);
-#assert(size_of(clap_plugin_mini_curve_display) == 32);
-#assert(align_of(clap_plugin_mini_curve_display) == 8);
-#assert(offset_of(clap_plugin_mini_curve_display, "get_curve_count") == 0);
-#assert(offset_of(clap_plugin_mini_curve_display, "render") == 8);
-#assert(offset_of(clap_plugin_mini_curve_display, "set_observed") == 16);
-#assert(offset_of(clap_plugin_mini_curve_display, "get_axis_name") == 24);
-#assert(size_of(clap_host_mini_curve_display) == 24);
-#assert(align_of(clap_host_mini_curve_display) == 8);
-#assert(offset_of(clap_host_mini_curve_display, "get_hints") == 0);
-#assert(offset_of(clap_host_mini_curve_display, "set_dynamic") == 8);
-#assert(offset_of(clap_host_mini_curve_display, "changed") == 16);
-#assert(size_of(clap_plugin_octave_number) == 8);
-#assert(align_of(clap_plugin_octave_number) == 8);
-#assert(offset_of(clap_plugin_octave_number, "set_note60_octave") == 0);
-#assert(size_of(clap_plugin_params_origin) == 8);
-#assert(align_of(clap_plugin_params_origin) == 8);
-#assert(offset_of(clap_plugin_params_origin, "get") == 0);
-#assert(size_of(clap_host_params_origin) == 8);
-#assert(align_of(clap_host_params_origin) == 8);
-#assert(offset_of(clap_host_params_origin, "changed") == 0);
-#assert(size_of(clap_host_param_hovered) == 8);
-#assert(align_of(clap_host_param_hovered) == 8);
-#assert(offset_of(clap_host_param_hovered, "update") == 0);
-#assert(size_of(clap_project_location_element) == 1304);
-#assert(align_of(clap_project_location_element) == 8);
-#assert(offset_of(clap_project_location_element, "flags") == 0);
-#assert(offset_of(clap_project_location_element, "kind") == 8);
-#assert(offset_of(clap_project_location_element, "track_kind") == 12);
-#assert(offset_of(clap_project_location_element, "index") == 16);
-#assert(offset_of(clap_project_location_element, "id") == 20);
-#assert(offset_of(clap_project_location_element, "name") == 1044);
-#assert(offset_of(clap_project_location_element, "color") == 1300);
-#assert(size_of(clap_plugin_project_location) == 8);
-#assert(align_of(clap_plugin_project_location) == 8);
-#assert(offset_of(clap_plugin_project_location, "set") == 0);
-#assert(size_of(clap_plugin_resource_directory) == 32);
-#assert(align_of(clap_plugin_resource_directory) == 8);
-#assert(offset_of(clap_plugin_resource_directory, "set_directory") == 0);
-#assert(offset_of(clap_plugin_resource_directory, "collect") == 8);
-#assert(offset_of(clap_plugin_resource_directory, "get_files_count") == 16);
-#assert(offset_of(clap_plugin_resource_directory, "get_file_path") == 24);
-#assert(size_of(clap_host_resource_directory) == 16);
-#assert(align_of(clap_host_resource_directory) == 8);
-#assert(offset_of(clap_host_resource_directory, "request_directory") == 0);
-#assert(offset_of(clap_host_resource_directory, "release_directory") == 8);
-#assert(size_of(clap_host_scratch_memory) == 16);
-#assert(align_of(clap_host_scratch_memory) == 8);
-#assert(offset_of(clap_host_scratch_memory, "reserve") == 0);
-#assert(offset_of(clap_host_scratch_memory, "access") == 8);
-#assert(size_of(clap_host_transport_control) == 104);
-#assert(align_of(clap_host_transport_control) == 8);
-#assert(offset_of(clap_host_transport_control, "request_start") == 0);
-#assert(offset_of(clap_host_transport_control, "request_stop") == 8);
-#assert(offset_of(clap_host_transport_control, "request_continue") == 16);
-#assert(offset_of(clap_host_transport_control, "request_pause") == 24);
-#assert(offset_of(clap_host_transport_control, "request_toggle_play") == 32);
-#assert(offset_of(clap_host_transport_control, "request_jump") == 40);
-#assert(offset_of(clap_host_transport_control, "request_loop_region") == 48);
-#assert(offset_of(clap_host_transport_control, "request_toggle_loop") == 56);
-#assert(offset_of(clap_host_transport_control, "request_enable_loop") == 64);
-#assert(offset_of(clap_host_transport_control, "request_record") == 72);
-#assert(offset_of(clap_host_transport_control, "request_toggle_record") == 80);
-#assert(offset_of(clap_host_transport_control, "request_tempo") == 88);
-#assert(offset_of(clap_host_transport_control, "request_time_signature") == 96);
-#assert(size_of(clap_event_trigger) == 48);
-#assert(align_of(clap_event_trigger) == 8);
-#assert(offset_of(clap_event_trigger, "header") == 0);
-#assert(offset_of(clap_event_trigger, "trigger_id") == 16);
-#assert(offset_of(clap_event_trigger, "cookie") == 24);
-#assert(offset_of(clap_event_trigger, "note_id") == 32);
-#assert(offset_of(clap_event_trigger, "port_index") == 36);
-#assert(offset_of(clap_event_trigger, "channel") == 38);
-#assert(offset_of(clap_event_trigger, "key") == 40);
-#assert(size_of(clap_trigger_info) == 1296);
-#assert(align_of(clap_trigger_info) == 8);
-#assert(offset_of(clap_trigger_info, "id") == 0);
-#assert(offset_of(clap_trigger_info, "flags") == 4);
-#assert(offset_of(clap_trigger_info, "cookie") == 8);
-#assert(offset_of(clap_trigger_info, "name") == 16);
-#assert(offset_of(clap_trigger_info, "module") == 272);
-#assert(size_of(clap_plugin_triggers) == 16);
-#assert(align_of(clap_plugin_triggers) == 8);
-#assert(offset_of(clap_plugin_triggers, "count") == 0);
-#assert(offset_of(clap_plugin_triggers, "get_info") == 8);
-#assert(size_of(clap_host_triggers) == 16);
-#assert(align_of(clap_host_triggers) == 8);
-#assert(offset_of(clap_host_triggers, "rescan") == 0);
-#assert(offset_of(clap_host_triggers, "clear") == 8);
-#assert(size_of(clap_event_tuning) == 24);
-#assert(align_of(clap_event_tuning) == 4);
-#assert(offset_of(clap_event_tuning, "header") == 0);
-#assert(offset_of(clap_event_tuning, "port_index") == 16);
-#assert(offset_of(clap_event_tuning, "channel") == 18);
-#assert(offset_of(clap_event_tuning, "tunning_id") == 20);
-#assert(size_of(clap_tuning_info) == 264);
-#assert(align_of(clap_tuning_info) == 4);
-#assert(offset_of(clap_tuning_info, "tuning_id") == 0);
-#assert(offset_of(clap_tuning_info, "name") == 4);
-#assert(offset_of(clap_tuning_info, "is_dynamic") == 260);
-#assert(size_of(clap_plugin_tuning) == 8);
-#assert(align_of(clap_plugin_tuning) == 8);
-#assert(offset_of(clap_plugin_tuning, "changed") == 0);
-#assert(size_of(clap_host_tuning) == 32);
-#assert(align_of(clap_host_tuning) == 8);
-#assert(offset_of(clap_host_tuning, "get_relative") == 0);
-#assert(offset_of(clap_host_tuning, "should_play") == 8);
-#assert(offset_of(clap_host_tuning, "get_tuning_count") == 16);
-#assert(offset_of(clap_host_tuning, "get_info") == 24);
-#assert(size_of(clap_undo_delta_properties) == 8);
-#assert(align_of(clap_undo_delta_properties) == 4);
-#assert(offset_of(clap_undo_delta_properties, "has_delta") == 0);
-#assert(offset_of(clap_undo_delta_properties, "are_deltas_persistent") == 1);
-#assert(offset_of(clap_undo_delta_properties, "format_version") == 4);
-#assert(size_of(clap_plugin_undo_delta) == 32);
-#assert(align_of(clap_plugin_undo_delta) == 8);
-#assert(offset_of(clap_plugin_undo_delta, "get_delta_properties") == 0);
-#assert(offset_of(clap_plugin_undo_delta, "can_use_delta_format_version") == 8);
-#assert(offset_of(clap_plugin_undo_delta, "undo") == 16);
-#assert(offset_of(clap_plugin_undo_delta, "redo") == 24);
-#assert(size_of(clap_plugin_undo_context) == 32);
-#assert(align_of(clap_plugin_undo_context) == 8);
-#assert(offset_of(clap_plugin_undo_context, "set_can_undo") == 0);
-#assert(offset_of(clap_plugin_undo_context, "set_can_redo") == 8);
-#assert(offset_of(clap_plugin_undo_context, "set_undo_name") == 16);
-#assert(offset_of(clap_plugin_undo_context, "set_redo_name") == 24);
-#assert(size_of(clap_host_undo) == 48);
-#assert(align_of(clap_host_undo) == 8);
-#assert(offset_of(clap_host_undo, "begin_change") == 0);
-#assert(offset_of(clap_host_undo, "cancel_change") == 8);
-#assert(offset_of(clap_host_undo, "change_made") == 16);
-#assert(offset_of(clap_host_undo, "request_undo") == 24);
-#assert(offset_of(clap_host_undo, "request_redo") == 32);
-#assert(offset_of(clap_host_undo, "set_wants_context_updates") == 40);
-#assert(size_of(clap_plugin_webview) == 24);
-#assert(align_of(clap_plugin_webview) == 8);
-#assert(offset_of(clap_plugin_webview, "get_uri") == 0);
-#assert(offset_of(clap_plugin_webview, "get_resource") == 8);
-#assert(offset_of(clap_plugin_webview, "receive") == 16);
-#assert(size_of(clap_host_webview) == 8);
-#assert(align_of(clap_host_webview) == 8);
-#assert(offset_of(clap_host_webview, "send") == 0);
+#run check_layout(type_info(Layout_Of(clap_version)), 12, 4, string.["major", "minor", "revision"], int.[0, 4, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_entry)), 40, 8, string.["clap_version", "init", "deinit", "get_factory"], int.[0, 16, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_host)), 88, 8, string.["clap_version", "host_data", "name", "vendor", "url", "version", "get_extension", "request_restart", "request_process", "request_callback"], int.[0, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
+#run check_layout(type_info(Layout_Of(clap_event_header)), 16, 4, string.["size", "time", "space_id", "type", "flags"], int.[0, 4, 8, 10, 12]);
+#run check_layout(type_info(Layout_Of(clap_event_note)), 40, 8, string.["header", "note_id", "port_index", "channel", "key", "velocity"], int.[0, 16, 20, 22, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_event_note_expression)), 40, 8, string.["header", "expression_id", "note_id", "port_index", "channel", "key", "value"], int.[0, 16, 20, 24, 26, 28, 32]);
+#run check_layout(type_info(Layout_Of(clap_event_param_value)), 56, 8, string.["header", "param_id", "cookie", "note_id", "port_index", "channel", "key", "value"], int.[0, 16, 24, 32, 36, 38, 40, 48]);
+#run check_layout(type_info(Layout_Of(clap_event_param_mod)), 56, 8, string.["header", "param_id", "cookie", "note_id", "port_index", "channel", "key", "amount"], int.[0, 16, 24, 32, 36, 38, 40, 48]);
+#run check_layout(type_info(Layout_Of(clap_event_param_gesture)), 20, 4, string.["header", "param_id"], int.[0, 16]);
+#run check_layout(type_info(Layout_Of(clap_event_transport)), 104, 8, string.["header", "flags", "song_pos_beats", "song_pos_seconds", "tempo", "tempo_inc", "loop_start_beats", "loop_end_beats", "loop_start_seconds", "loop_end_seconds", "bar_start", "bar_number", "tsig_num", "tsig_denom"], int.[0, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 100, 102]);
+#run check_layout(type_info(Layout_Of(clap_event_midi)), 24, 4, string.["header", "port_index", "data"], int.[0, 16, 18]);
+#run check_layout(type_info(Layout_Of(clap_event_midi_sysex)), 40, 8, string.["header", "port_index", "buffer", "size"], int.[0, 16, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_event_midi2)), 36, 4, string.["header", "port_index", "data"], int.[0, 16, 20]);
+#run check_layout(type_info(Layout_Of(clap_input_events)), 24, 8, string.["ctx", "size", "get"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_output_events)), 16, 8, string.["ctx", "try_push"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_audio_buffer)), 32, 8, string.["data32", "data64", "channel_count", "latency", "constant_mask"], int.[0, 8, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(clap_process)), 64, 8, string.["steady_time", "frames_count", "transport", "audio_inputs", "audio_outputs", "audio_inputs_count", "audio_outputs_count", "in_events", "out_events"], int.[0, 8, 16, 24, 32, 40, 44, 48, 56]);
+#run check_layout(type_info(Layout_Of(clap_plugin_descriptor)), 88, 8, string.["clap_version", "id", "name", "vendor", "url", "manual_url", "support_url", "version", "description", "features"], int.[0, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
+#run check_layout(type_info(Layout_Of(clap_plugin)), 96, 8, string.["desc", "plugin_data", "init", "destroy", "activate", "deactivate", "start_processing", "stop_processing", "reset", "process", "get_extension", "on_main_thread"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88]);
+#run check_layout(type_info(Layout_Of(clap_plugin_factory)), 24, 8, string.["get_plugin_count", "get_plugin_descriptor", "create_plugin"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_universal_plugin_id)), 16, 8, string.["abi", "id"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_preset_discovery_metadata_receiver)), 88, 8, string.["receiver_data", "on_error", "begin_preset", "add_plugin_id", "set_soundpack_id", "set_flags", "add_creator", "set_description", "set_timestamps", "add_feature", "add_extra_info"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
+#run check_layout(type_info(Layout_Of(clap_preset_discovery_filetype)), 24, 8, string.["name", "description", "file_extension"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_preset_discovery_location)), 32, 8, string.["flags", "name", "kind", "location"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_preset_discovery_soundpack)), 64, 8, string.["flags", "id", "name", "description", "homepage_url", "vendor", "image_path", "release_timestamp"], int.[0, 8, 16, 24, 32, 40, 48, 56]);
+#run check_layout(type_info(Layout_Of(clap_preset_discovery_provider_descriptor)), 40, 8, string.["clap_version", "id", "name", "vendor"], int.[0, 16, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_preset_discovery_provider)), 48, 8, string.["desc", "provider_data", "init", "destroy", "get_metadata", "get_extension"], int.[0, 8, 16, 24, 32, 40]);
+#run check_layout(type_info(Layout_Of(clap_preset_discovery_indexer)), 88, 8, string.["clap_version", "name", "vendor", "url", "version", "indexer_data", "declare_filetype", "declare_location", "declare_soundpack", "get_extension"], int.[0, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
+#run check_layout(type_info(Layout_Of(clap_preset_discovery_factory)), 24, 8, string.["count", "get_descriptor", "create"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_ambisonic_config)), 8, 4, string.["ordering", "normalization"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(clap_plugin_ambisonic)), 16, 8, string.["is_config_supported", "get_config"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_ambisonic)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_plugin_audio_ports_activation)), 16, 8, string.["can_activate_while_processing", "set_active"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_audio_port_info)), 288, 8, string.["id", "name", "flags", "channel_count", "port_type", "in_place_pair"], int.[0, 4, 260, 264, 272, 280]);
+#run check_layout(type_info(Layout_Of(clap_plugin_audio_ports)), 16, 8, string.["count", "get"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_audio_ports)), 16, 8, string.["is_rescan_flag_supported", "rescan"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_audio_ports_config)), 304, 8, string.["id", "name", "input_port_count", "output_port_count", "has_main_input", "main_input_channel_count", "main_input_port_type", "has_main_output", "main_output_channel_count", "main_output_port_type"], int.[0, 4, 260, 264, 268, 272, 280, 288, 292, 296]);
+#run check_layout(type_info(Layout_Of(clap_plugin_audio_ports_config)), 24, 8, string.["count", "get", "select"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_plugin_audio_ports_config_info)), 16, 8, string.["current_config", "get"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_audio_ports_config)), 8, 8, string.["rescan"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_audio_port_configuration_request)), 32, 8, string.["is_input", "port_index", "channel_count", "port_type", "port_details"], int.[0, 4, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_plugin_configurable_audio_ports)), 16, 8, string.["can_apply_configuration", "apply_configuration"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_context_menu_target)), 8, 4, string.["kind", "id"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(clap_context_menu_entry)), 16, 8, string.["label", "is_enabled", "action_id"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(clap_context_menu_check_entry)), 16, 8, string.["label", "is_enabled", "is_checked", "action_id"], int.[0, 8, 9, 12]);
+#run check_layout(type_info(Layout_Of(clap_context_menu_item_title)), 16, 8, string.["title", "is_enabled"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_context_menu_submenu)), 16, 8, string.["label", "is_enabled"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_context_menu_builder)), 24, 8, string.["ctx", "add_item", "supports"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_plugin_context_menu)), 16, 8, string.["populate", "perform"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_context_menu)), 32, 8, string.["populate", "perform", "can_popup", "popup"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_host_event_registry)), 8, 8, string.["query"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_window)), 16, 8, string.["api"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_gui_resize_hints)), 12, 4, string.["can_resize_horizontally", "can_resize_vertically", "preserve_aspect_ratio", "aspect_ratio_width", "aspect_ratio_height"], int.[0, 1, 2, 4, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_gui)), 120, 8, string.["is_api_supported", "get_preferred_api", "create", "destroy", "set_scale", "get_size", "can_resize", "get_resize_hints", "adjust_size", "set_size", "set_parent", "set_transient", "suggest_title", "show", "hide"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112]);
+#run check_layout(type_info(Layout_Of(clap_host_gui)), 40, 8, string.["resize_hints_changed", "request_resize", "request_show", "request_hide", "closed"], int.[0, 8, 16, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_plugin_latency)), 8, 8, string.["get"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_latency)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_log)), 8, 8, string.["log"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_note_name)), 262, 2, string.["name", "port", "key", "channel"], int.[0, 256, 258, 260]);
+#run check_layout(type_info(Layout_Of(clap_plugin_note_name)), 16, 8, string.["count", "get"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_note_name)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_note_port_info)), 268, 4, string.["id", "supported_dialects", "preferred_dialect", "name"], int.[0, 4, 8, 12]);
+#run check_layout(type_info(Layout_Of(clap_plugin_note_ports)), 16, 8, string.["count", "get"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_note_ports)), 16, 8, string.["supported_dialects", "rescan"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_param_info)), 1320, 8, string.["id", "flags", "cookie", "name", "module", "min_value", "max_value", "default_value"], int.[0, 4, 8, 16, 272, 1296, 1304, 1312]);
+#run check_layout(type_info(Layout_Of(clap_plugin_params)), 48, 8, string.["count", "get_info", "get_value", "value_to_text", "text_to_value", "flush"], int.[0, 8, 16, 24, 32, 40]);
+#run check_layout(type_info(Layout_Of(clap_host_params)), 24, 8, string.["rescan", "clear", "request_flush"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_color)), 4, 1, string.["alpha", "red", "green", "blue"], int.[0, 1, 2, 3]);
+#run check_layout(type_info(Layout_Of(clap_plugin_param_indication)), 16, 8, string.["set_mapping", "set_automation"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_posix_fd_support)), 8, 8, string.["on_fd"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_posix_fd_support)), 24, 8, string.["register_fd", "modify_fd", "unregister_fd"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_plugin_preset_load)), 8, 8, string.["from_location"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_preset_load)), 16, 8, string.["on_error", "loaded"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_remote_controls_page)), 552, 4, string.["section_name", "page_id", "page_name", "param_ids", "is_for_preset"], int.[0, 256, 260, 516, 548]);
+#run check_layout(type_info(Layout_Of(clap_plugin_remote_controls)), 16, 8, string.["count", "get"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_remote_controls)), 16, 8, string.["changed", "suggest_page"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_render)), 16, 8, string.["has_hard_realtime_requirement", "set"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_istream)), 16, 8, string.["ctx", "read"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_ostream)), 16, 8, string.["ctx", "write"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_state_context)), 16, 8, string.["save", "load"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_state)), 16, 8, string.["save", "load"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_state)), 8, 8, string.["mark_dirty"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_plugin_surround)), 16, 8, string.["is_channel_mask_supported", "get_channel_map"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_surround)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_plugin_tail)), 8, 8, string.["get"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_tail)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_thread_check)), 16, 8, string.["is_main_thread", "is_audio_thread"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_thread_pool)), 8, 8, string.["exec"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_thread_pool)), 8, 8, string.["request_exec"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_plugin_timer_support)), 8, 8, string.["on_timer"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_timer_support)), 16, 8, string.["register_timer", "unregister_timer"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_track_info)), 280, 8, string.["flags", "name", "color", "audio_channel_count", "audio_port_type"], int.[0, 8, 264, 268, 272]);
+#run check_layout(type_info(Layout_Of(clap_plugin_track_info)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_track_info)), 8, 8, string.["get"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_voice_info)), 16, 8, string.["voice_count", "voice_capacity", "flags"], int.[0, 4, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_voice_info)), 8, 8, string.["get"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_voice_info)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_plugin_invalidation_source)), 24, 8, string.["directory", "filename_glob", "recursive_scan"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_plugin_invalidation_factory)), 24, 8, string.["count", "get", "refresh"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_plugin_state_converter_descriptor)), 88, 8, string.["clap_version", "src_plugin_id", "dst_plugin_id", "id", "name", "vendor", "version", "description"], int.[0, 16, 32, 48, 56, 64, 72, 80]);
+#run check_layout(type_info(Layout_Of(clap_plugin_state_converter)), 48, 8, string.["desc", "converter_data", "destroy", "convert_state", "convert_normalized_value", "convert_plain_value"], int.[0, 8, 16, 24, 32, 40]);
+#run check_layout(type_info(Layout_Of(clap_plugin_state_converter_factory)), 24, 8, string.["count", "get_descriptor", "create"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_plugin_background_activation)), 16, 8, string.["activate_from_background_thread", "deactivate_from_background_thread"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_background_progress)), 16, 8, string.["is_canceled", "progress"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_background_state_context)), 16, 8, string.["save_from_background_thread", "load_from_background_thread"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_device_info)), 1816, 4, string.["id", "flags", "product", "vendor", "model_id", "chip", "serial", "hardware_revision", "firmware_version", "reserved"], int.[0, 4, 8, 264, 520, 776, 1032, 1288, 1544, 1800]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_panel_info)), 320, 8, string.["id", "device_id", "flags", "face", "name", "width_mm", "height_mm", "x_mm", "y_mm", "reserved"], int.[0, 4, 8, 12, 16, 272, 280, 288, 296, 304]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_element_info)), 608, 8, string.["id", "panel_id", "parent_id", "kind", "role", "flags", "x_mm", "y_mm", "width_mm", "height_mm", "rotation_deg", "shape", "label_position", "label", "alt_label", "label_color", "cap_color", "reserved"], int.[0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64, 68, 72, 328, 584, 588, 592]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_header)), 8, 4, string.["size", "type"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_switch)), 28, 4, string.["header", "position_count", "reserved"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_continuous)), 32, 4, string.["header", "resolution", "detent_count", "reserved"], int.[0, 8, 12, 16]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_encoder)), 28, 4, string.["header", "steps_per_revolution", "reserved"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_axes)), 28, 4, string.["header", "axis_count", "reserved"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_touch_surface)), 28, 4, string.["header", "max_touch_points", "reserved"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_light)), 56, 8, string.["header", "color_model", "native_color", "brightness_steps", "pixel_count", "arc_start_deg", "arc_sweep_deg", "reserved"], int.[0, 8, 12, 16, 20, 24, 32, 40]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_display)), 48, 4, string.["header", "display_kind", "width", "height", "color_format", "native_color", "reserved"], int.[0, 8, 12, 16, 20, 24, 28]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_detail_rumble)), 28, 4, string.["header", "intensity_steps", "reserved"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_button)), 40, 8, string.["header", "element_id", "pressed", "timestamp_ns", "velocity"], int.[0, 16, 20, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_switch)), 32, 8, string.["header", "element_id", "selected_index", "timestamp_ns"], int.[0, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_value)), 40, 8, string.["header", "element_id", "padding", "timestamp_ns", "value"], int.[0, 16, 20, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_delta)), 32, 8, string.["header", "element_id", "steps", "timestamp_ns"], int.[0, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_touch)), 32, 8, string.["header", "element_id", "touched", "timestamp_ns"], int.[0, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_axis)), 56, 8, string.["header", "element_id", "axis_count", "timestamp_ns", "values"], int.[0, 16, 20, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_touch_point)), 56, 8, string.["header", "element_id", "touch_id", "timestamp_ns", "phase", "padding", "x", "y"], int.[0, 16, 20, 24, 32, 36, 40, 48]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_reset)), 32, 8, string.["header", "panel_id", "padding", "timestamp_ns"], int.[0, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_focus)), 32, 8, string.["header", "panel_id", "focused", "timestamp_ns"], int.[0, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_pixels)), 32, 4, string.["header", "element_id", "first", "count", "mode"], int.[0, 16, 20, 24, 28]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_rumble)), 32, 8, string.["header", "element_id", "duration_ms", "intensity"], int.[0, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_event_text)), 152, 4, string.["header", "element_id", "line", "text"], int.[0, 16, 20, 24]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_rect)), 16, 4, string.["x", "y", "width", "height"], int.[0, 4, 8, 12]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_pixels_surface)), 48, 8, string.["data", "stride_bytes", "color_format", "buffer_age", "damage_capacity", "damage", "damage_count", "reserved"], int.[0, 8, 12, 16, 20, 24, 32, 36]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_display_config)), 48, 8, string.["api", "surface", "width", "height", "refresh_rate_hz", "reserved"], int.[0, 8, 16, 20, 24, 32]);
+#run check_layout(type_info(Layout_Of(clap_embedded_hardware_frame)), 48, 8, string.["api", "surface", "present_time_ns", "width", "height", "reserved"], int.[0, 8, 16, 24, 28, 32]);
+#run check_layout(type_info(Layout_Of(clap_host_embedded_hardware)), 128, 8, string.["count_devices", "get_device", "count_panels", "get_panel", "count_elements", "get_element", "get_element_detail", "get_input_state", "routing_changed", "request_process_main_thread", "get_time_ns", "set_pixels", "display_request_frame", "request_quit", "get_property", "display_is_api_supported"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120]);
+#run check_layout(type_info(Layout_Of(clap_plugin_embedded_hardware)), 88, 8, string.["input_routing", "output_routing", "process_main_thread", "hardware_changed", "display_get_preferred_api", "display_open", "display_set_visible", "display_render", "display_close", "suspend", "resume"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80]);
+#run check_layout(type_info(Layout_Of(clap_plugin_extensible_audio_ports)), 16, 8, string.["add_port", "remove_port"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_plugin_flush_events)), 8, 8, string.["flush"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_flush_events)), 8, 8, string.["request_flush"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_plugin_gain_adjustment_metering)), 8, 8, string.["get"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_mini_curve_display_curve_hints)), 32, 8, string.["x_min", "x_max", "y_min", "y_max"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_mini_curve_display_curve_data)), 24, 8, string.["curve_kind", "values", "values_count"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_plugin_mini_curve_display)), 32, 8, string.["get_curve_count", "render", "set_observed", "get_axis_name"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_host_mini_curve_display)), 24, 8, string.["get_hints", "set_dynamic", "changed"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_plugin_octave_number)), 8, 8, string.["set_note60_octave"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_plugin_params_origin)), 8, 8, string.["get"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_params_origin)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_param_hovered)), 8, 8, string.["update"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_project_location_element)), 1304, 8, string.["flags", "kind", "track_kind", "index", "id", "name", "color"], int.[0, 8, 12, 16, 20, 1044, 1300]);
+#run check_layout(type_info(Layout_Of(clap_plugin_project_location)), 8, 8, string.["set"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_plugin_resource_directory)), 32, 8, string.["set_directory", "collect", "get_files_count", "get_file_path"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_host_resource_directory)), 16, 8, string.["request_directory", "release_directory"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_scratch_memory)), 16, 8, string.["reserve", "access"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_transport_control)), 104, 8, string.["request_start", "request_stop", "request_continue", "request_pause", "request_toggle_play", "request_jump", "request_loop_region", "request_toggle_loop", "request_enable_loop", "request_record", "request_toggle_record", "request_tempo", "request_time_signature"], int.[0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96]);
+#run check_layout(type_info(Layout_Of(clap_event_trigger)), 48, 8, string.["header", "trigger_id", "cookie", "note_id", "port_index", "channel", "key"], int.[0, 16, 24, 32, 36, 38, 40]);
+#run check_layout(type_info(Layout_Of(clap_trigger_info)), 1296, 8, string.["id", "flags", "cookie", "name", "module"], int.[0, 4, 8, 16, 272]);
+#run check_layout(type_info(Layout_Of(clap_plugin_triggers)), 16, 8, string.["count", "get_info"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_host_triggers)), 16, 8, string.["rescan", "clear"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(clap_event_tuning)), 24, 4, string.["header", "port_index", "channel", "tunning_id"], int.[0, 16, 18, 20]);
+#run check_layout(type_info(Layout_Of(clap_tuning_info)), 264, 4, string.["tuning_id", "name", "is_dynamic"], int.[0, 4, 260]);
+#run check_layout(type_info(Layout_Of(clap_plugin_tuning)), 8, 8, string.["changed"], int.[0]);
+#run check_layout(type_info(Layout_Of(clap_host_tuning)), 32, 8, string.["get_relative", "should_play", "get_tuning_count", "get_info"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_undo_delta_properties)), 8, 4, string.["has_delta", "are_deltas_persistent", "format_version"], int.[0, 1, 4]);
+#run check_layout(type_info(Layout_Of(clap_plugin_undo_delta)), 32, 8, string.["get_delta_properties", "can_use_delta_format_version", "undo", "redo"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_plugin_undo_context)), 32, 8, string.["set_can_undo", "set_can_redo", "set_undo_name", "set_redo_name"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(clap_host_undo)), 48, 8, string.["begin_change", "cancel_change", "change_made", "request_undo", "request_redo", "set_wants_context_updates"], int.[0, 8, 16, 24, 32, 40]);
+#run check_layout(type_info(Layout_Of(clap_plugin_webview)), 24, 8, string.["get_uri", "get_resource", "receive"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(clap_host_webview)), 8, 8, string.["send"], int.[0]);
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

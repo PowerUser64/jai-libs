@@ -1,0 +1,35 @@
+// A program with a New and a NewArray of its own, where the name has to stay: `initialized` isn't where its position says. The compiler names the first
+// overload for a call, whichever is called, so even the calls of the standard library's aren't certain.
+#import "Basic";
+B :: #import "Basic";
+New :: ($T: Type, count := 1, initialized := true, own: int) -> int { return ifx initialized then count else -count; }
+Own :: struct {
+    NewArray :: (name: string, $T: Type, spare := 0, initialized := true) -> int { return ifx initialized then name.count else -name.count; }
+    main :: () {
+        a := New(int, initialized = false, own = 1);      // problem: UNPROBED NEW_INITIALIZED
+        b := NewArray("four", int, initialized = false);  // problem: UNDECIDED NEW_INITIALIZED
+        c := New(int, initialized = false);               // problem: UNDECIDED NEW_INITIALIZED
+        d := B.New(int, initialized = false);
+        assert(a == -1 && b == -4 && type_of(c) == *int);
+    }
+}
+#assert #run -> bool { Own.main(); return true; };
+main :: () { }
+---- after ----
+// A program with a New and a NewArray of its own, where the name has to stay: `initialized` isn't where its position says. The compiler names the first
+// overload for a call, whichever is called, so even the calls of the standard library's aren't certain.
+#import "Basic";
+B :: #import "Basic";
+New :: ($T: Type, count := 1, initialized := true, own: int) -> int { return ifx initialized then count else -count; }
+Own :: struct {
+    NewArray :: (name: string, $T: Type, spare := 0, initialized := true) -> int { return ifx initialized then name.count else -name.count; }
+    main :: () {
+        a := New(int, initialized = false, own = 1);      // problem: UNPROBED NEW_INITIALIZED
+        b := NewArray("four", int, initialized = false);  // problem: UNDECIDED NEW_INITIALIZED
+        c := New(int, initialized = false);               // problem: UNDECIDED NEW_INITIALIZED
+        d := B.New(int, false);
+        assert(a == -1 && b == -4 && type_of(c) == *int);
+    }
+}
+#assert #run -> bool { Own.main(); return true; };
+main :: () { }

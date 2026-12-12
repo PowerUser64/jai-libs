@@ -192,6 +192,12 @@ merge_linux :: (work: string, unpacked: string, output: string) {
     array_add(*compile, "-c", "-O2", "-fPIC", "-o", compat, "tools/compat_glibc.c");
     run(..compile);
 
+    inputs: [..] string;
+    array_add(*inputs, compat, tprint("%/%", unpacked, library_file(C_API_MEMBER, false)));
+    for MEMBERS array_add(*inputs, tprint("%/%", unpacked, library_file(it, false)));
+    for runtime array_add(*inputs, it);
+    for inputs check_no_executable_stack(it);
+
     // One relocatable object holding what the C API reaches. COMDAT groups must be resolved now: left in place they
     // keep their signature's name, and a later link could discard our private copy in favor of someone else's.
     linker := option("ld");
@@ -199,6 +205,10 @@ merge_linux :: (work: string, unpacked: string, output: string) {
     merged := tprint("%/sherpa-onnx-merged.o", work);
     args: [..] string;
     array_add(*args, linker, "-r", "-o", merged, "--force-group-allocation");
+    // ONNX Runtime's assembly files lack the .note.GNU-stack section that says they need no executable stack (39 of them on x64), and for want
+    // of it `ld` marks the whole object as needing one. The official Jai compiler's linker refuses that. None of them needs it: code that does,
+    // such as a C function passing a nested one, comes with a note that says so, and check_no_executable_stack below stops if an input has one.
+    array_add(*args, "-z", "noexecstack");
     // GNU ld can drop unreachable sections here; lld refuses --gc-sections together with -r.
     if !contains(linker, "lld") array_add(*args, "--gc-sections");
     for api array_add(*args, "-u", it);
@@ -234,6 +244,7 @@ merge_linux :: (work: string, unpacked: string, output: string) {
     ar := option("ar");
     if !ar ar = "ar";
     run(ar, "rcs", output, private);
+    check_no_executable_stack(output, note_required = true);
 }
 
 // A file the host's C++ compiler ships, or the path given on the command line.
@@ -368,6 +379,44 @@ weaken_tm_references :: (b: [] u8) -> int {
         }
     }
     return changed;
+}
+
+// Fails if an object file, or one in an archive, says that it needs an executable stack. With `note_required`, also if it doesn't say.
+check_no_executable_stack :: (path: string, note_required := false) {
+    text, ok := read_entire_file(path);
+    if !ok die("cannot read %", path);
+    bytes := cast([] u8) text;
+    defer free(text);
+    if !begins_with(text, "!<arch>\n") {
+        check_object_stack(path, bytes, note_required);
+        return;
+    }
+    at := 8;
+    while at + 60 <= bytes.count {
+        size, parsed := string_to_int(trim(slice(text, at + 48, 10)));
+        if !parsed || at + 60 + size > bytes.count die("% is a damaged archive", path);
+        member := array_view(bytes, at + 60, size);
+        if member.count > 64 && member[0] == 0x7f && member[1] == #char "E" check_object_stack(path, member, note_required);
+        at += 60 + size + (size & 1);
+    }
+}
+
+check_object_stack :: (path: string, b: [] u8, note_required: bool) {
+    SHF_EXECINSTR :: 4;
+    table := read_u64(b, 40);
+    entry := read_u16(b, 58);
+    count := cast(u64) read_u16(b, 60);
+    if !count count = elf_section(b, 0).size;
+    names_index := cast(u64) read_u16(b, 62);
+    if names_index == 0xffff names_index = elf_section(b, 0).link;
+    names := elf_section(b, names_index);
+    for i: 0..cast(int) count - 1 {
+        at := table + cast(u64) i * entry;
+        if to_string(b.data + names.offset + read_u32(b, at)) != ".note.GNU-stack" continue;
+        if read_u64(b, at + 8) & SHF_EXECINSTR die("an object in % needs an executable stack", path);
+        return;
+    }
+    if note_required die("an object in % doesn't say whether it needs an executable stack", path);
 }
 
 // Fails unless the object defines exactly the public names, and needs nothing C++ from outside.

@@ -8,6 +8,7 @@
 #import "File";
 #import "String";
 #import "Bindings_Generator";
+Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 OUTPUT :: "c/module.jai";
 
@@ -26,6 +27,7 @@ visitor :: (decl: *Declaration, parent: *Declaration) -> Declaration_Visit_Resul
 found_globals := 0;
 
 FOOTER :: #string END
+#scope_export
 randombytes_internal_implementation: randombytes_implementation #elsewhere sodium_lib;
 randombytes_sysrandom_implementation: randombytes_implementation #elsewhere sodium_lib;
 
@@ -55,7 +57,7 @@ main :: () {
     {
         text, ok := read_entire_file(OUTPUT);
         if !ok exit(1);
-        if !write_entire_file(OUTPUT, drop_align_on_procedure_fields(text)) exit(1);
+        if !write_entire_file(OUTPUT, Translate.translate_generated(type_constants(text), OUTPUT)) exit(1);
     }
     if found_globals != EXTERN_GLOBALS.count {
         print("error: expected % extern globals, found %; check the headers\n", EXTERN_GLOBALS.count, found_globals);
@@ -64,15 +66,32 @@ main :: () {
     print("wrote %\n", OUTPUT);
 }
 
-// The official Jai compiler rejects `#align` on a procedure-typed field ("Invalid directive in procedure header"), which
-// Bindings_Generator writes on a struct's first member when the C struct has an explicit alignment. A function pointer is
-// 8-byte aligned anyway on every platform this repository targets, so dropping it moves nothing.
-drop_align_on_procedure_fields :: (text: string) -> string {
+// Limits that are unsigned in C and that the generator writes without a type. A variable made from one would be an s64, which a u64 parameter doesn't take.
+UNSIGNED_CONSTANTS :: string.[
+    "u64 crypto_aead_chacha20poly1305_IETF_MESSAGEBYTES_MAX", "u64 crypto_stream_chacha20_IETF_MESSAGEBYTES_MAX", "u64 crypto_pwhash_BYTES_MAX",
+    "u64 crypto_pwhash_argon2i_MEMLIMIT_MAX", "u64 crypto_pwhash_argon2id_MEMLIMIT_MAX",
+    "u32 crypto_box_curve25519xsalsa20poly1305_ZEROBYTES", "u32 crypto_secretbox_xsalsa20poly1305_ZEROBYTES",
+];
+
+type_constants :: (text: string) -> string {
     lines := split(text, "\n");
-    for * line: lines {
-        at := find_index_from_left(line.*, " #c_call #align ");
-        if at < 0 || !ends_with(line.*, ";") continue;
-        line.* = tprint("% #c_call;", slice(line.*, 0, at));
+    for constant: UNSIGNED_CONSTANTS {
+        type := slice(constant, 0, 3);
+        name := slice(constant, 4, constant.count - 4);
+        done := false;
+        for * line: lines {
+            found, left, rest := split_from_left(line.*, " :: ");
+            if !found || left != name continue;
+            end := find_index_from_left(rest, ";");
+            if end <= 0 || !is_digit(rest[0]) break;
+            line.* = tprint("% :: cast(%) (%)%", name, type, slice(rest, 0, end), slice(rest, end, rest.count - end));
+            done = true;
+            break;
+        }
+        if !done {
+            print("expected % as a plain number in the output\n", name);
+            exit(1);
+        }
     }
     return join(..lines, separator = "\n");
 }

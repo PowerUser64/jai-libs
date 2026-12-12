@@ -73,21 +73,21 @@ backend_name :: (backend: s32) -> *u8 #c_call #foreign miniaudio_lib "jma_backen
 backend_enabled :: (backend: s32) -> s32 #c_call #foreign miniaudio_lib "jma_backend_enabled";
 // `backends` in order of preference, or null and 0 for miniaudio's default order.
 context_open :: (backends: *s32, count: u32, out: **_context) -> s32 #c_call #foreign miniaudio_lib "jma_context_open";
-context_close :: (_context: *_context) -> void #c_call #foreign miniaudio_lib "jma_context_close";
-context_backend :: (_context: *_context) -> s32 #c_call #foreign miniaudio_lib "jma_context_backend";
+context_close :: (audio_context: *_context) -> void #c_call #foreign miniaudio_lib "jma_context_close";
+context_backend :: (audio_context: *_context) -> s32 #c_call #foreign miniaudio_lib "jma_context_backend";
 // Fills up to `capacity` entries of `out` with `kind`'s devices (1 playback, 2 capture), and sets
 // `count` to how many there are, which may be more.
-context_devices :: (_context: *_context, kind: s32, out: *device_info, capacity: u32, count: *u32) -> s32 #c_call #foreign miniaudio_lib "jma_context_devices";
+context_devices :: (audio_context: *_context, kind: s32, out: *device_info, capacity: u32, count: *u32) -> s32 #c_call #foreign miniaudio_lib "jma_context_devices";
 // Everything the backend knows of one device, native formats included. `id` null for the default.
-context_device_info :: (_context: *_context, kind: s32, id: *device_id, out: *device_info) -> s32 #c_call #foreign miniaudio_lib "jma_context_device_info";
+context_device_info :: (audio_context: *_context, kind: s32, id: *device_id, out: *device_info) -> s32 #c_call #foreign miniaudio_lib "jma_context_device_info";
 // `context` may be null, for a context of the device's own with the default backends.
-device_open :: (_context: *_context, config: *device_config, out: **device) -> s32 #c_call #foreign miniaudio_lib "jma_device_open";
-device_close :: (device: *device) -> void #c_call #foreign miniaudio_lib "jma_device_close";
-device_start :: (device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_start";
-device_stop :: (device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_stop";
+device_open :: (audio_context: *_context, config: *device_config, out: **device) -> s32 #c_call #foreign miniaudio_lib "jma_device_open";
+device_close :: (audio_device: *device) -> void #c_call #foreign miniaudio_lib "jma_device_close";
+device_start :: (audio_device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_start";
+device_stop :: (audio_device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_stop";
 // ma_device_state: 0 uninitialized, 1 stopped, 2 started, 3 starting, 4 stopping
-device_state :: (device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_state";
-device_get_props :: (device: *device, out: *device_props) -> void #c_call #foreign miniaudio_lib "jma_device_get_props";
+device_state :: (audio_device: *device) -> s32 #c_call #foreign miniaudio_lib "jma_device_state";
+device_get_props :: (audio_device: *device, out: *device_props) -> void #c_call #foreign miniaudio_lib "jma_device_get_props";
 // Decodes WAV, FLAC or MP3 to interleaved float32, at `channels` and `sample_rate` (0 for the
 // file's own). The frames come from malloc: free them with jma_free.
 decode_memory :: (data: *void, size: u64, channels: u32, sample_rate: u32, frames: **float32, frame_count: *u64, out_channels: *u32, out_sample_rate: *u32) -> s32 #c_call #foreign miniaudio_lib "jma_decode_memory";
@@ -95,61 +95,33 @@ decode_file :: (path: *u8, channels: u32, sample_rate: u32, frames: **float32, f
 free :: (p: *void) -> void #c_call #foreign miniaudio_lib "jma_free";
 
 #scope_file
-#assert(size_of(device_id) == 256);
-#assert(align_of(device_id) == 1);
-#assert(offset_of(device_id, "bytes") == 0);
-#assert(size_of(native_format) == 16);
-#assert(align_of(native_format) == 4);
-#assert(offset_of(native_format, "format") == 0);
-#assert(offset_of(native_format, "channels") == 4);
-#assert(offset_of(native_format, "sample_rate") == 8);
-#assert(offset_of(native_format, "flags") == 12);
-#assert(size_of(device_info) == 1544);
-#assert(align_of(device_info) == 4);
-#assert(offset_of(device_info, "id") == 0);
-#assert(offset_of(device_info, "name") == 256);
-#assert(offset_of(device_info, "is_default") == 512);
-#assert(offset_of(device_info, "native_format_count") == 516);
-#assert(offset_of(device_info, "native_formats") == 520);
-#assert(size_of(device_config) == 96);
-#assert(align_of(device_config) == 8);
-#assert(offset_of(device_config, "kind") == 0);
-#assert(offset_of(device_config, "playback_format") == 4);
-#assert(offset_of(device_config, "capture_format") == 8);
-#assert(offset_of(device_config, "playback_channels") == 12);
-#assert(offset_of(device_config, "capture_channels") == 16);
-#assert(offset_of(device_config, "sample_rate") == 20);
-#assert(offset_of(device_config, "period_frames") == 24);
-#assert(offset_of(device_config, "period_ms") == 28);
-#assert(offset_of(device_config, "periods") == 32);
-#assert(offset_of(device_config, "performance_profile") == 36);
-#assert(offset_of(device_config, "playback_share_mode") == 40);
-#assert(offset_of(device_config, "capture_share_mode") == 44);
-#assert(offset_of(device_config, "playback_id") == 48);
-#assert(offset_of(device_config, "capture_id") == 56);
-#assert(offset_of(device_config, "no_pre_silenced_output") == 64);
-#assert(offset_of(device_config, "no_clip") == 68);
-#assert(offset_of(device_config, "no_fixed_sized_callback") == 72);
-#assert(offset_of(device_config, "no_disable_denormals") == 76);
-#assert(offset_of(device_config, "data") == 80);
-#assert(offset_of(device_config, "user") == 88);
-#assert(size_of(device_props) == 568);
-#assert(align_of(device_props) == 4);
-#assert(offset_of(device_props, "backend") == 0);
-#assert(offset_of(device_props, "sample_rate") == 4);
-#assert(offset_of(device_props, "playback_format") == 8);
-#assert(offset_of(device_props, "capture_format") == 12);
-#assert(offset_of(device_props, "playback_channels") == 16);
-#assert(offset_of(device_props, "capture_channels") == 20);
-#assert(offset_of(device_props, "playback_internal_sample_rate") == 24);
-#assert(offset_of(device_props, "capture_internal_sample_rate") == 28);
-#assert(offset_of(device_props, "playback_internal_channels") == 32);
-#assert(offset_of(device_props, "capture_internal_channels") == 36);
-#assert(offset_of(device_props, "playback_period_frames") == 40);
-#assert(offset_of(device_props, "capture_period_frames") == 44);
-#assert(offset_of(device_props, "playback_periods") == 48);
-#assert(offset_of(device_props, "capture_periods") == 52);
-#assert(offset_of(device_props, "playback_name") == 56);
-#assert(offset_of(device_props, "capture_name") == 312);
+#run check_layout(type_info(Layout_Of(device_id)), 256, 1, string.["bytes"], int.[0]);
+#run check_layout(type_info(Layout_Of(native_format)), 16, 4, string.["format", "channels", "sample_rate", "flags"], int.[0, 4, 8, 12]);
+#run check_layout(type_info(Layout_Of(device_info)), 1544, 4, string.["id", "name", "is_default", "native_format_count", "native_formats"], int.[0, 256, 512, 516, 520]);
+#run check_layout(type_info(Layout_Of(device_config)), 96, 8, string.["kind", "playback_format", "capture_format", "playback_channels", "capture_channels", "sample_rate", "period_frames", "period_ms", "periods", "performance_profile", "playback_share_mode", "capture_share_mode", "playback_id", "capture_id", "no_pre_silenced_output", "no_clip", "no_fixed_sized_callback", "no_disable_denormals", "data", "user"], int.[0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64, 68, 72, 76, 80, 88]);
+#run check_layout(type_info(Layout_Of(device_props)), 568, 4, string.["backend", "sample_rate", "playback_format", "capture_format", "playback_channels", "capture_channels", "playback_internal_sample_rate", "capture_internal_sample_rate", "playback_internal_channels", "capture_internal_channels", "playback_period_frames", "capture_period_frames", "playback_periods", "capture_periods", "playback_name", "capture_name"], int.[0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 312]);
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";

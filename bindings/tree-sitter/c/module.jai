@@ -23,16 +23,24 @@ TSDecodeFunction :: #type (bytes: *u8, length: u32, code_point: *s32) -> u32 #c_
 // Deprecated alias to be removed in ABI 16
 DecodeFunction :: TSDecodeFunction;
 TSInputEncoding :: enum u32 {
- TSInputEncodingUTF8 :: cast(u32) (0);
- TSInputEncodingUTF16LE :: cast(u32) (1);
- TSInputEncodingUTF16BE :: cast(u32) (2);
- TSInputEncodingCustom :: cast(u32) (3);
+ UTF8 :: cast(u32) (0);
+ TSInputEncodingUTF8 :: UTF8;
+ UTF16LE :: cast(u32) (1);
+ TSInputEncodingUTF16LE :: UTF16LE;
+ UTF16BE :: cast(u32) (2);
+ TSInputEncodingUTF16BE :: UTF16BE;
+ Custom :: cast(u32) (3);
+ TSInputEncodingCustom :: Custom;
 }
 TSSymbolType :: enum u32 {
- TSSymbolTypeRegular :: cast(u32) (0);
- TSSymbolTypeAnonymous :: cast(u32) (1);
- TSSymbolTypeSupertype :: cast(u32) (2);
- TSSymbolTypeAuxiliary :: cast(u32) (3);
+ Regular :: cast(u32) (0);
+ TSSymbolTypeRegular :: Regular;
+ Anonymous :: cast(u32) (1);
+ TSSymbolTypeAnonymous :: Anonymous;
+ Supertype :: cast(u32) (2);
+ TSSymbolTypeSupertype :: Supertype;
+ Auxiliary :: cast(u32) (3);
+ TSSymbolTypeAuxiliary :: Auxiliary;
 }
 TSPoint :: struct {
  row: u32 #align 4;
@@ -60,8 +68,10 @@ TSParseOptions :: struct {
  progress_callback: (state: *TSParseState) -> bool #c_call;
 }
 TSLogType :: enum u32 {
- TSLogTypeParse :: cast(u32) (0);
- TSLogTypeLex :: cast(u32) (1);
+ Parse :: cast(u32) (0);
+ TSLogTypeParse :: Parse;
+ Lex :: cast(u32) (1);
+ TSLogTypeLex :: Lex;
 }
 TSLogger :: struct {
  payload: *void #align 8;
@@ -95,11 +105,16 @@ TSQueryCapture :: struct {
  index: u32;
 }
 TSQuantifier :: enum u32 {
- TSQuantifierZero :: cast(u32) (0); // must match the array initialization value
- TSQuantifierZeroOrOne :: cast(u32) (1);
- TSQuantifierZeroOrMore :: cast(u32) (2);
- TSQuantifierOne :: cast(u32) (3);
- TSQuantifierOneOrMore :: cast(u32) (4);
+ Zero :: cast(u32) (0); // must match the array initialization value
+ TSQuantifierZero :: Zero;
+ ZeroOrOne :: cast(u32) (1);
+ TSQuantifierZeroOrOne :: ZeroOrOne;
+ ZeroOrMore :: cast(u32) (2);
+ TSQuantifierZeroOrMore :: ZeroOrMore;
+ One :: cast(u32) (3);
+ TSQuantifierOne :: One;
+ OneOrMore :: cast(u32) (4);
+ TSQuantifierOneOrMore :: OneOrMore;
 }
 TSQueryMatch :: struct {
  id: u32 #align 8;
@@ -108,22 +123,32 @@ TSQueryMatch :: struct {
  captures: *TSQueryCapture;
 }
 TSQueryPredicateStepType :: enum u32 {
- TSQueryPredicateStepTypeDone :: cast(u32) (0);
- TSQueryPredicateStepTypeCapture :: cast(u32) (1);
- TSQueryPredicateStepTypeString :: cast(u32) (2);
+ Done :: cast(u32) (0);
+ TSQueryPredicateStepTypeDone :: Done;
+ Capture :: cast(u32) (1);
+ TSQueryPredicateStepTypeCapture :: Capture;
+ String :: cast(u32) (2);
+ TSQueryPredicateStepTypeString :: String;
 }
 TSQueryPredicateStep :: struct {
  type: TSQueryPredicateStepType #align 4;
  value_id: u32;
 }
 TSQueryError :: enum u32 {
- TSQueryErrorNone :: cast(u32) (0);
- TSQueryErrorSyntax :: cast(u32) (1);
- TSQueryErrorNodeType :: cast(u32) (2);
- TSQueryErrorField :: cast(u32) (3);
- TSQueryErrorCapture :: cast(u32) (4);
- TSQueryErrorStructure :: cast(u32) (5);
- TSQueryErrorLanguage :: cast(u32) (6);
+ None :: cast(u32) (0);
+ TSQueryErrorNone :: None;
+ Syntax :: cast(u32) (1);
+ TSQueryErrorSyntax :: Syntax;
+ NodeType :: cast(u32) (2);
+ TSQueryErrorNodeType :: NodeType;
+ Field :: cast(u32) (3);
+ TSQueryErrorField :: Field;
+ Capture :: cast(u32) (4);
+ TSQueryErrorCapture :: Capture;
+ Structure :: cast(u32) (5);
+ TSQueryErrorStructure :: Structure;
+ Language :: cast(u32) (6);
+ TSQueryErrorLanguage :: Language;
 }
 TSQueryCursorState :: struct {
  payload: *void #align 8;
@@ -792,11 +817,16 @@ wasm_engine_t :: struct {} // Native incomplete type; pointers only.
 TSWasmEngine :: wasm_engine_t;
 TSWasmStore :: struct {} // Native incomplete type; pointers only.
 TSWasmErrorKind :: enum u32 {
- TSWasmErrorKindNone :: cast(u32) (0);
- TSWasmErrorKindParse :: cast(u32) (1);
- TSWasmErrorKindCompile :: cast(u32) (2);
- TSWasmErrorKindInstantiate :: cast(u32) (3);
- TSWasmErrorKindAllocate :: cast(u32) (4);
+ None :: cast(u32) (0);
+ TSWasmErrorKindNone :: None;
+ Parse :: cast(u32) (1);
+ TSWasmErrorKindParse :: Parse;
+ Compile :: cast(u32) (2);
+ TSWasmErrorKindCompile :: Compile;
+ Instantiate :: cast(u32) (3);
+ TSWasmErrorKindInstantiate :: Instantiate;
+ Allocate :: cast(u32) (4);
+ TSWasmErrorKindAllocate :: Allocate;
 }
 TSWasmError :: struct {
  kind: TSWasmErrorKind #align 8;
@@ -828,84 +858,22 @@ ts_parser_take_wasm_store :: (unknown0: *TSParser) -> *TSWasmStore #c_call #fore
 ts_set_allocator :: (new_malloc: (unknown0: u64) -> *void #c_call, new_calloc: (unknown0: u64, unknown1: u64) -> *void #c_call, new_realloc: (unknown0: *void, unknown1: u64) -> *void #c_call, new_free: (unknown0: *void) -> void #c_call) -> void #c_call #foreign tree_sitter_lib;
 
 #scope_file
-#assert(size_of(TSPoint) == 8);
-#assert(align_of(TSPoint) == 4);
-#assert(offset_of(TSPoint, "row") == 0);
-#assert(offset_of(TSPoint, "column") == 4);
-#assert(size_of(TSRange) == 24);
-#assert(align_of(TSRange) == 4);
-#assert(offset_of(TSRange, "start_point") == 0);
-#assert(offset_of(TSRange, "end_point") == 8);
-#assert(offset_of(TSRange, "start_byte") == 16);
-#assert(offset_of(TSRange, "end_byte") == 20);
-#assert(size_of(TSInput) == 32);
-#assert(align_of(TSInput) == 8);
-#assert(offset_of(TSInput, "payload") == 0);
-#assert(offset_of(TSInput, "read") == 8);
-#assert(offset_of(TSInput, "encoding") == 16);
-#assert(offset_of(TSInput, "decode") == 24);
-#assert(size_of(TSParseState) == 16);
-#assert(align_of(TSParseState) == 8);
-#assert(offset_of(TSParseState, "payload") == 0);
-#assert(offset_of(TSParseState, "current_byte_offset") == 8);
-#assert(offset_of(TSParseState, "has_error") == 12);
-#assert(size_of(TSParseOptions) == 16);
-#assert(align_of(TSParseOptions) == 8);
-#assert(offset_of(TSParseOptions, "payload") == 0);
-#assert(offset_of(TSParseOptions, "progress_callback") == 8);
-#assert(size_of(TSLogger) == 16);
-#assert(align_of(TSLogger) == 8);
-#assert(offset_of(TSLogger, "payload") == 0);
-#assert(offset_of(TSLogger, "log") == 8);
-#assert(size_of(TSInputEdit) == 36);
-#assert(align_of(TSInputEdit) == 4);
-#assert(offset_of(TSInputEdit, "start_byte") == 0);
-#assert(offset_of(TSInputEdit, "old_end_byte") == 4);
-#assert(offset_of(TSInputEdit, "new_end_byte") == 8);
-#assert(offset_of(TSInputEdit, "start_point") == 12);
-#assert(offset_of(TSInputEdit, "old_end_point") == 20);
-#assert(offset_of(TSInputEdit, "new_end_point") == 28);
-#assert(size_of(TSNode) == 32);
-#assert(align_of(TSNode) == 8);
-#assert(offset_of(TSNode, "_context") == 0);
-#assert(offset_of(TSNode, "id") == 16);
-#assert(offset_of(TSNode, "tree") == 24);
-#assert(size_of(TSTreeCursor) == 32);
-#assert(align_of(TSTreeCursor) == 8);
-#assert(offset_of(TSTreeCursor, "tree") == 0);
-#assert(offset_of(TSTreeCursor, "id") == 8);
-#assert(offset_of(TSTreeCursor, "_context") == 16);
-#assert(size_of(TSQueryCapture) == 40);
-#assert(align_of(TSQueryCapture) == 8);
-#assert(offset_of(TSQueryCapture, "node") == 0);
-#assert(offset_of(TSQueryCapture, "index") == 32);
-#assert(size_of(TSQueryMatch) == 16);
-#assert(align_of(TSQueryMatch) == 8);
-#assert(offset_of(TSQueryMatch, "id") == 0);
-#assert(offset_of(TSQueryMatch, "pattern_index") == 4);
-#assert(offset_of(TSQueryMatch, "capture_count") == 6);
-#assert(offset_of(TSQueryMatch, "captures") == 8);
-#assert(size_of(TSQueryPredicateStep) == 8);
-#assert(align_of(TSQueryPredicateStep) == 4);
-#assert(offset_of(TSQueryPredicateStep, "type") == 0);
-#assert(offset_of(TSQueryPredicateStep, "value_id") == 4);
-#assert(size_of(TSQueryCursorState) == 16);
-#assert(align_of(TSQueryCursorState) == 8);
-#assert(offset_of(TSQueryCursorState, "payload") == 0);
-#assert(offset_of(TSQueryCursorState, "current_byte_offset") == 8);
-#assert(size_of(TSQueryCursorOptions) == 16);
-#assert(align_of(TSQueryCursorOptions) == 8);
-#assert(offset_of(TSQueryCursorOptions, "payload") == 0);
-#assert(offset_of(TSQueryCursorOptions, "progress_callback") == 8);
-#assert(size_of(TSLanguageMetadata) == 3);
-#assert(align_of(TSLanguageMetadata) == 1);
-#assert(offset_of(TSLanguageMetadata, "major_version") == 0);
-#assert(offset_of(TSLanguageMetadata, "minor_version") == 1);
-#assert(offset_of(TSLanguageMetadata, "patch_version") == 2);
-#assert(size_of(TSWasmError) == 16);
-#assert(align_of(TSWasmError) == 8);
-#assert(offset_of(TSWasmError, "kind") == 0);
-#assert(offset_of(TSWasmError, "message") == 8);
+#run check_layout(type_info(Layout_Of(TSPoint)), 8, 4, string.["row", "column"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(TSRange)), 24, 4, string.["start_point", "end_point", "start_byte", "end_byte"], int.[0, 8, 16, 20]);
+#run check_layout(type_info(Layout_Of(TSInput)), 32, 8, string.["payload", "read", "encoding", "decode"], int.[0, 8, 16, 24]);
+#run check_layout(type_info(Layout_Of(TSParseState)), 16, 8, string.["payload", "current_byte_offset", "has_error"], int.[0, 8, 12]);
+#run check_layout(type_info(Layout_Of(TSParseOptions)), 16, 8, string.["payload", "progress_callback"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(TSLogger)), 16, 8, string.["payload", "log"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(TSInputEdit)), 36, 4, string.["start_byte", "old_end_byte", "new_end_byte", "start_point", "old_end_point", "new_end_point"], int.[0, 4, 8, 12, 20, 28]);
+#run check_layout(type_info(Layout_Of(TSNode)), 32, 8, string.["_context", "id", "tree"], int.[0, 16, 24]);
+#run check_layout(type_info(Layout_Of(TSTreeCursor)), 32, 8, string.["tree", "id", "_context"], int.[0, 8, 16]);
+#run check_layout(type_info(Layout_Of(TSQueryCapture)), 40, 8, string.["node", "index"], int.[0, 32]);
+#run check_layout(type_info(Layout_Of(TSQueryMatch)), 16, 8, string.["id", "pattern_index", "capture_count", "captures"], int.[0, 4, 6, 8]);
+#run check_layout(type_info(Layout_Of(TSQueryPredicateStep)), 8, 4, string.["type", "value_id"], int.[0, 4]);
+#run check_layout(type_info(Layout_Of(TSQueryCursorState)), 16, 8, string.["payload", "current_byte_offset"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(TSQueryCursorOptions)), 16, 8, string.["payload", "progress_callback"], int.[0, 8]);
+#run check_layout(type_info(Layout_Of(TSLanguageMetadata)), 3, 1, string.["major_version", "minor_version", "patch_version"], int.[0, 1, 2]);
+#run check_layout(type_info(Layout_Of(TSWasmError)), 16, 8, string.["kind", "message"], int.[0, 8]);
 
 #scope_export
 
@@ -921,3 +889,26 @@ ts_current_free: TSFreeFunction #elsewhere tree_sitter_lib;
 
 #scope_file
 #load "link.jai";
+
+// Checks a struct's layout as this file compiles, against what the C compiler says: its size, its alignment, and where each member starts (-1: not
+// checked). A name that isn't a member, or is there twice, fails as a wrong number does. In place of offset_of and align_of, which the official
+// compiler doesn't have: it's given the struct after a single byte, which puts it at its alignment.
+check_layout :: (after_a_byte: *Type_Info_Struct, size: int, alignment: int, names: [] string, offsets: [] int) {
+    value := after_a_byte.members[1];
+    Layout_Basic.assert(value.type.type == .STRUCT, "check_layout is for structs and unions");
+    info := cast(*Type_Info_Struct) value.type;
+    if size >= 0      Layout_Basic.assert(info.runtime_size == size, "% is % bytes, and % in C", info.name, info.runtime_size, size);
+    if alignment >= 0 Layout_Basic.assert(value.offset_in_bytes == alignment, "% is aligned to % bytes, and to % in C", info.name, value.offset_in_bytes, alignment);
+    Layout_Basic.assert(names.count == offsets.count, "%: % members and % offsets", info.name, names.count, offsets.count);
+    for name, index: names {
+        found := 0;
+        for member: info.members {
+            if member.name != name continue;
+            found += 1;
+            Layout_Basic.assert(member.offset_in_bytes == offsets[index], "%.% is at byte %, and at % in C", info.name, name, member.offset_in_bytes, offsets[index]);
+        }
+        Layout_Basic.assert(found == 1, "% has % members named %, not one", info.name, found, name);
+    }
+}
+Layout_Of :: struct (T: Type) { byte: u8; value: T; }
+Layout_Basic :: #import "Basic";
