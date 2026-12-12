@@ -69,17 +69,17 @@ AssertCallbackFcn :: #type (condition: *u8, fileName: *u8, lineNumber: s32) -> s
 LogCallbackFcn :: #type (message: *u8) -> void #c_call;
 // This allows the user to override the allocation functions. These should be set during application
 // startup.
-SetAllocator :: (allocFcn: *AllocCallbackFcn, freeFcn: *FreeCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetAllocator";
+SetAllocator :: (allocFcn: AllocCallbackFcn, freeFcn: FreeCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetAllocator";
 // Returns the total bytes allocated by Box2D
 GetByteCount :: () -> u64 #c_call #foreign box2d_lib "b2GetByteCount";
 // Override the default assert function
 //
 // - assertFcn: a non-null assert callback
-SetAssertCallback :: (assertFcn: *AssertCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetAssertCallback";
+SetAssertCallback :: (assertFcn: AssertCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetAssertCallback";
 // Override the default log function
 //
 // - logFcn: a non-null log callback
-SetLogCallback :: (logFcn: *LogCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetLogCallback";
+SetLogCallback :: (logFcn: LogCallbackFcn) -> void #c_call #foreign box2d_lib "b2SetLogCallback";
 // Version numbering scheme. See https://semver.org/
 Version :: struct {
 // Significant changes
@@ -626,12 +626,12 @@ TreeQueryCallbackFcn :: #type (proxyId: s32, userData: u64, _context: *void) -> 
 // supplied AABB.
 //
 // Returns performance data
-DynamicTree_OverlapAABB :: (tree: *DynamicTree, aabb: AABB, maskBits: u64, callback: *TreeQueryCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_OverlapAABB";
+DynamicTree_OverlapAABB :: (tree: *DynamicTree, aabb: AABB, maskBits: u64, callback: TreeQueryCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_OverlapAABB";
 // Query an AABB for overlapping proxies. The callback is called for each proxy that overlaps the
 // supplied AABB. No filtering is performed.
 //
 // Returns performance data
-DynamicTree_OverlapAABBAll :: (tree: *DynamicTree, aabb: AABB, callback: *TreeQueryCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_OverlapAABBAll";
+DynamicTree_OverlapAABBAll :: (tree: *DynamicTree, aabb: AABB, callback: TreeQueryCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_OverlapAABBAll";
 // This function receives clipped ray cast input for a proxy. The function returns the new ray
 // fraction.
 // - return a value of 0 to terminate the ray cast
@@ -652,7 +652,7 @@ TreeRayCastCallbackFcn :: #type (input: *RayCastInput, proxyId: s32, userData: u
 // - context: user context that is passed to the callback
 //
 // Returns performance data
-DynamicTree_CastRay :: (tree: *DynamicTree, input: *RayCastInput, maskBits: u64, callback: *TreeRayCastCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_CastRay";
+DynamicTree_CastRay :: (tree: *DynamicTree, input: *RayCastInput, maskBits: u64, callback: TreeRayCastCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_CastRay";
 // Input for casting an AABB through a dynamic tree
 BoxCastInput :: struct {
 // The AABB to cast, in the tree's frame.
@@ -679,7 +679,7 @@ TreeBoxCastCallbackFcn :: #type (input: *BoxCastInput, proxyId: s32, userData: u
 // - context: user context that is passed to the callback
 //
 // Returns performance data
-DynamicTree_CastBox :: (tree: *DynamicTree, input: *BoxCastInput, maskBits: u64, callback: *TreeBoxCastCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_CastBox";
+DynamicTree_CastBox :: (tree: *DynamicTree, input: *BoxCastInput, maskBits: u64, callback: TreeBoxCastCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2DynamicTree_CastBox";
 // Get the height of the binary tree.
 DynamicTree_GetHeight :: (tree: *DynamicTree) -> s32 #c_call #foreign box2d_lib "b2DynamicTree_GetHeight";
 // Get the ratio of the sum of the internal node areas to the root area.
@@ -832,7 +832,7 @@ TaskCallbackFcn :: #type (taskContext: *void) -> void #c_call;
 // within the callback and there is no need to call b2FinishTaskCallbackFcn.
 //
 // ingroup world
-EnqueueTaskCallbackFcn :: #type (task: *TaskCallbackFcn, taskContext: *void, userContext: *void) -> *void #c_call;
+EnqueueTaskCallbackFcn :: #type (task: TaskCallbackFcn, taskContext: *void, userContext: *void) -> *void #c_call;
 // Finishes a user task object that wraps a Box2D task.
 //
 // ingroup world
@@ -921,9 +921,9 @@ WorldDef :: struct {
 // Maximum linear speed. Usually meters per second.
  maximumLinearSpeed: float32;
 // Optional mixing callback for friction. The default uses sqrt(frictionA * frictionB).
- frictionCallback: *FrictionCallbackFcn;
+ frictionCallback: FrictionCallbackFcn;
 // Optional mixing callback for restitution. The default uses max(restitutionA, restitutionB).
- restitutionCallback: *RestitutionCallbackFcn;
+ restitutionCallback: RestitutionCallbackFcn;
 // Can bodies go to sleep to improve performance
  enableSleep: bool;
 // Enable continuous collision
@@ -936,9 +936,9 @@ WorldDef :: struct {
 // scheduler with a worker count greater than 1.
  workerCount: s32;
 // Function to spawn tasks
- enqueueTask: *EnqueueTaskCallbackFcn;
+ enqueueTask: EnqueueTaskCallbackFcn;
 // Function to finish a task
- finishTask: *FinishTaskCallbackFcn;
+ finishTask: FinishTaskCallbackFcn;
 // User context that is provided to enqueueTask and finishTask
  userTaskContext: *void;
 // User data
@@ -957,12 +957,19 @@ DefaultWorldDef :: () -> WorldDef #c_call #foreign box2d_lib "b2DefaultWorldDef"
 //
 // ingroup body
 BodyType :: enum u32 {
+// zero mass, zero velocity, may be manually moved
  staticBody :: cast(u32) (0);
  b2_staticBody :: staticBody;
+
+// zero mass, velocity set by user, moved by solver
  kinematicBody :: cast(u32) (1);
  b2_kinematicBody :: kinematicBody;
+
+// positive mass, velocity determined by forces, moved by solver
  dynamicBody :: cast(u32) (2);
  b2_dynamicBody :: dynamicBody;
+
+// number of body types
  bodyTypeCount :: cast(u32) (3);
  b2_bodyTypeCount :: bodyTypeCount;
 }
@@ -1110,16 +1117,27 @@ DefaultQueryFilter :: () -> QueryFilter #c_call #foreign box2d_lib "b2DefaultQue
 //
 // ingroup shape
 ShapeType :: enum u32 {
+// A circle with an offset
  circleShape :: cast(u32) (0);
  b2_circleShape :: circleShape;
+
+// A capsule is an extruded circle
  capsuleShape :: cast(u32) (1);
  b2_capsuleShape :: capsuleShape;
+
+// A line segment
  segmentShape :: cast(u32) (2);
  b2_segmentShape :: segmentShape;
+
+// A convex polygon
  polygonShape :: cast(u32) (3);
  b2_polygonShape :: polygonShape;
+
+// A line segment owned by a chain shape
  chainSegmentShape :: cast(u32) (4);
  b2_chainSegmentShape :: chainSegmentShape;
+
+// The number of shape types
  shapeTypeCount :: cast(u32) (5);
  b2_shapeTypeCount :: shapeTypeCount;
 }
@@ -2171,6 +2189,7 @@ HexColor :: enum u32 {
  b2_colorYellow :: colorYellow;
  colorYellowGreen :: cast(u32) (10145074);
  b2_colorYellowGreen :: colorYellowGreen;
+
  colorBox2DRed :: cast(u32) (14430514);
  b2_colorBox2DRed :: colorBox2DRed;
  colorBox2DBlue :: cast(u32) (3190463);
@@ -2345,10 +2364,10 @@ World_GetJointEvents :: (worldId: WorldId) -> JointEvents #c_call #foreign box2d
 // Overlap test for all shapes that *potentially* overlap the provided AABB. The AABB is relative to
 // the origin, which keeps the test precise far from the world origin in large world mode. Near the
 // origin pass b2Pos_zero and a world AABB.
-World_OverlapAABB :: (worldId: WorldId, origin: Pos, aabb: AABB, filter: QueryFilter, fcn: *OverlapResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_OverlapAABB";
+World_OverlapAABB :: (worldId: WorldId, origin: Pos, aabb: AABB, filter: QueryFilter, fcn: OverlapResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_OverlapAABB";
 // Overlap test for all shapes that overlap the provided shape proxy. The proxy points are relative
 // to the origin. Near the origin pass b2Pos_zero and world points.
-World_OverlapShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, filter: QueryFilter, fcn: *OverlapResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_OverlapShape";
+World_OverlapShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, filter: QueryFilter, fcn: OverlapResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_OverlapShape";
 // Cast a ray into the world to collect shapes in the path of the ray. Your callback function
 // controls whether you get the closest point, any point, or n-points.
 //
@@ -2362,7 +2381,7 @@ World_OverlapShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, filter
 // - context: A user context that is passed along to the callback function
 //
 // Returns traversal performance counters
-World_CastRay :: (worldId: WorldId, origin: Pos, translation: Vec2, filter: QueryFilter, fcn: *CastResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_CastRay";
+World_CastRay :: (worldId: WorldId, origin: Pos, translation: Vec2, filter: QueryFilter, fcn: CastResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_CastRay";
 // Cast a ray into the world to collect the closest hit. This is a convenience function. Ignores
 // initial overlap. This is less general than b2World_CastRay() and does not allow for custom
 // filtering.
@@ -2371,7 +2390,7 @@ World_CastRayClosest :: (worldId: WorldId, origin: Pos, translation: Vec2, filte
 // point. The proxy points are relative to the origin. Callback points are world positions.
 //
 // See also: b2World_CastRay
-World_CastShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, translation: Vec2, filter: QueryFilter, fcn: *CastResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_CastShape";
+World_CastShape :: (worldId: WorldId, origin: Pos, proxy: *ShapeProxy, translation: Vec2, filter: QueryFilter, fcn: CastResultCallbackFcn, _context: *void) -> TreeStats #c_call #foreign box2d_lib "b2World_CastShape";
 // Cast a capsule mover through the world. This is a special shape cast that handles sliding along
 // other shapes while reducing clipping. The mover capsule is relative to the origin. Near the
 // origin pass b2Pos_zero and a world capsule. Returns the translation fraction at the first hit.
@@ -2379,7 +2398,7 @@ World_CastMover :: (worldId: WorldId, origin: Pos, mover: *Capsule, translation:
 // Collide a capsule mover with the world, gathering collision planes that can be fed to
 // b2SolvePlanes. Useful for kinematic character movement. The mover capsule and the resulting
 // planes are relative to the origin.
-World_CollideMover :: (worldId: WorldId, origin: Pos, mover: *Capsule, filter: QueryFilter, fcn: *PlaneResultCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_CollideMover";
+World_CollideMover :: (worldId: WorldId, origin: Pos, mover: *Capsule, filter: QueryFilter, fcn: PlaneResultCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_CollideMover";
 // Enable/disable sleep. If your application does not need sleeping, you can gain some performance
 // by disabling sleep completely at the world level.
 //
@@ -2422,9 +2441,9 @@ World_SetHitEventThreshold :: (worldId: WorldId, value: float32) -> void #c_call
 // Get the hit event speed threshold. Usually in meters per second.
 World_GetHitEventThreshold :: (worldId: WorldId) -> float32 #c_call #foreign box2d_lib "b2World_GetHitEventThreshold";
 // Register the custom filter callback. This is optional.
-World_SetCustomFilterCallback :: (worldId: WorldId, fcn: *CustomFilterCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_SetCustomFilterCallback";
+World_SetCustomFilterCallback :: (worldId: WorldId, fcn: CustomFilterCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_SetCustomFilterCallback";
 // Register the pre-solve and pre-continuous callbacks. This is optional.
-World_SetPreSolveCallback :: (worldId: WorldId, preSolveFcn: *PreSolveCallbackFcn, preContinuousFcn: *PreContinuousCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_SetPreSolveCallback";
+World_SetPreSolveCallback :: (worldId: WorldId, preSolveFcn: PreSolveCallbackFcn, preContinuousFcn: PreContinuousCallbackFcn, _context: *void) -> void #c_call #foreign box2d_lib "b2World_SetPreSolveCallback";
 // Set the gravity vector for the entire world. Box2D has no concept of an up direction and this is
 // left as a decision for the application. Usually in m/s^2.
 //
@@ -2477,9 +2496,9 @@ World_SetUserData :: (worldId: WorldId, userData: *void) -> void #c_call #foreig
 // Get the user data pointer.
 World_GetUserData :: (worldId: WorldId) -> *void #c_call #foreign box2d_lib "b2World_GetUserData";
 // Set the friction callback. Passing NULL resets to default.
-World_SetFrictionCallback :: (worldId: WorldId, callback: *FrictionCallbackFcn) -> void #c_call #foreign box2d_lib "b2World_SetFrictionCallback";
+World_SetFrictionCallback :: (worldId: WorldId, callback: FrictionCallbackFcn) -> void #c_call #foreign box2d_lib "b2World_SetFrictionCallback";
 // Set the restitution callback. Passing NULL resets to default.
-World_SetRestitutionCallback :: (worldId: WorldId, callback: *RestitutionCallbackFcn) -> void #c_call #foreign box2d_lib "b2World_SetRestitutionCallback";
+World_SetRestitutionCallback :: (worldId: WorldId, callback: RestitutionCallbackFcn) -> void #c_call #foreign box2d_lib "b2World_SetRestitutionCallback";
 // Set the worker count. Must be in the range [1, B2_MAX_WORKERS]
 World_SetWorkerCount :: (worldId: WorldId, count: s32) -> void #c_call #foreign box2d_lib "b2World_SetWorkerCount";
 // Get the worker count.

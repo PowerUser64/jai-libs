@@ -92,6 +92,18 @@ Things worth knowing:
 - **Logging.** Neither kb_text_shape nor this module logs anything.
 - `for` over results needs nothing special: `runs` and `glyphs` are plain arrays.
 
+### The raw C API
+
+`C :: #import "kbtextshape/c";` has all of kb_text_shape.h, without the `kbts_` prefix. `shaper.handle` and `*font.raw` pass straight to it.
+
+**Changed after 2.33-1: allocators.** The raw module declared every `Allocator` parameter and field as `*C.allocator_function`, a pointer to a procedure variable, where C has a function pointer. They're now `C.allocator_function`. If you pass an allocator to `C`:
+
+- Variables, fields and parameters of yours declared as `*C.allocator_function` become `C.allocator_function`, or they no longer compile.
+- Code that passed `*my_allocator_variable` has to pass `my_allocator_variable`.
+- Code that passed `xx my_allocator` still compiles. Drop the `xx`, so that the compiler checks the procedure's type.
+
+The allocator procedure itself doesn't change: none of its parameters is a callback. Nor does code that passes `null`, or uses only this module's own procedures.
+
 ### Upstream's limits
 
 From kb_text_shape's own documentation: no hinting; no explicit bidi controls (U+202A to U+202E, U+2066 to U+2069 are ignored); no shaping for Zawgyi, the Syriac abbreviation mark, or (probably) Egyptian hieroglyphs; no dictionary-based word breaks for CJK; Indic fonts must use the v2 shaping model (`dev2`, not `deva`); no Windows 3.1 Arabic fonts or Thai/Lao PUA fonts; no `stch`. Vertical text isn't offered by its shaping API.
