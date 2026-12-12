@@ -422,7 +422,7 @@ open_media_memory :: (data: [] u8) -> Media_File, Ffmpeg_Error {
     media.memory = New(Memory_Source);
     media.memory.data = data;
     BUFFER_SIZE :: 16384;
-    buffer := C.av_malloc(BUFFER_SIZE);
+    buffer := C.av_malloc(cast(u64) BUFFER_SIZE);
     if buffer media.custom_io = C.avio_alloc_context(buffer, BUFFER_SIZE, 0, media.memory, memory_read, null, memory_seek);
     if buffer && !media.custom_io C.av_free(buffer);
     media.format = C.avformat_alloc_context();
@@ -485,7 +485,7 @@ open_media_stream :: (read: Media_Read_Proc, seek: Media_Seek_Proc = null, user_
     }
     media.stream_source = New(Stream_Callbacks);
     media.stream_source.* = .{ read = read, seek = seek, user_data = user_data, caller_context = context };
-    buffer := C.av_malloc(STREAM_BUFFER_SIZE);
+    buffer := C.av_malloc(cast(u64) STREAM_BUFFER_SIZE);
     if buffer media.custom_io = C.avio_alloc_context(buffer, STREAM_BUFFER_SIZE, 0, media.stream_source, stream_read, null, ifx seek then stream_seek else null);
     if buffer && !media.custom_io C.av_free(buffer);
     media.format = C.avformat_alloc_context();
@@ -1575,7 +1575,7 @@ create_media_stream :: (format_name: string, write: Media_Write_Proc, seek: Medi
     push_allocator(w.allocator);
     w.stream_sink = New(Stream_Callbacks);
     w.stream_sink.* = .{ write = write, seek = seek, user_data = user_data, caller_context = context };
-    buffer := C.av_malloc(STREAM_BUFFER_SIZE);
+    buffer := C.av_malloc(cast(u64) STREAM_BUFFER_SIZE);
     if buffer w.custom_io = C.avio_alloc_context(buffer, STREAM_BUFFER_SIZE, 1, w.stream_sink, null, stream_write, ifx seek then stream_seek else null);
     if buffer && !w.custom_io C.av_free(buffer);
     if !w.custom_io {
@@ -1721,7 +1721,7 @@ add_subtitle_stream :: (writer: *Media_Writer, codec: Ffmpeg_Codec_Id, language 
         C.avcodec_free_context(*encoder);
         return null, to_ffmpeg_error(AVERROR_ENOMEM, "add_subtitle_stream");
     }
-    encoder.subtitle_header_size = ASS_HEADER.count;
+    encoder.subtitle_header_size = cast(s32) ASS_HEADER.count;
     stream, stream_error := add_encoded_stream(writer, encoder, found, "");
     if stream_error.kind return null, stream_error;
     if language {
@@ -2203,7 +2203,7 @@ memory_read :: (opaque: *void, buffer: *u8, size: s32) -> s32 #c_call {
     source := cast(*Memory_Source) opaque;
     remaining := source.data.count - source.position;
     if remaining <= 0 return AVERROR_EOF;
-    count := ifx remaining < size then remaining else size;
+    count := ifx remaining < size then remaining else cast(s64) size;
     new_context: #Context;
     push_context new_context {
         memcpy(buffer, source.data.data + source.position, count);
