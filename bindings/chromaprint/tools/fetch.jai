@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs chromaprint` runs this. VERSION is the release tag's version: release chromaprint-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "1.6.2-1";
+VERSION :: "1.6.2-2";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
