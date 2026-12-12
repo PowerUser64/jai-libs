@@ -2,7 +2,7 @@
 // `jaic build.jai -interp -- libs box2d` runs this. VERSION is the release tag's version: release box2d-<VERSION>.
 #load "../../../tools/build_common.jai";
 
-VERSION :: "3.2.0-1";
+VERSION :: "3.2.0-2";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));

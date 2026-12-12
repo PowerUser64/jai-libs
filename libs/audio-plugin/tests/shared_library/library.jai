@@ -22,8 +22,19 @@ entry_value :: () -> s32 #c_call {
     return result;     // 5050
 }
 
-TEST_ENTRY_ASM :: #run exported_data_asm("test_entry", .[
-    exported_u32(1), exported_u32(2), exported_u32(7), exported_u32(0),
-    exported_pointer("test_entry_check"),
-    exported_pointer("test_entry_value"),
-]); @Module_Asm
+// The two forms that clap/export_clap.jai has, for the two compilers.
+#if #exists(BUILD_OS) {
+    TEST_ENTRY_ASM :: #run exported_data_asm("test_entry", .[
+        exported_u32(1), exported_u32(2), exported_u32(7), exported_u32(0),
+        exported_pointer("test_entry_check"),
+        exported_pointer("test_entry_value"),
+    ]); @Module_Asm
+} else {
+    Test_Entry :: struct {
+        major, minor, revision: u32;
+        check: (path: *u8) -> bool #c_call;
+        value: () -> s32 #c_call;
+    }
+    #program_export
+    test_entry := Test_Entry.{1, 2, 7, entry_check, entry_value};
+}

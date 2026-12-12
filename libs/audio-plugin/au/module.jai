@@ -73,12 +73,20 @@ au_codes :: (info: Plugin_Info) -> Au_Codes {
     return c;
 }
 
+// Where a plugin's own compile leaves files for build_plugin and the linker, or "" when it makes no library, as a type check does, or
+// was given no folder. Runs at compile time.
+compile_folder :: () -> string {
+    o := get_build_options();
+    if o.output_type != .DYNAMIC_LIBRARY return "";
+    return ifx o.intermediate_path then o.intermediate_path else o.output_path;
+}
+
 // Writes the plugin's entry for Info.plist's AudioComponents array to the build's intermediate folder, where
 // build_plugin finds it. Runs at compile time, from export_au.jai.
 write_component_entry :: (info: Plugin_Info) {
     c := au_codes(info);
-    o := get_build_options();
-    dir := ifx o.intermediate_path then o.intermediate_path else o.output_path;
+    dir := compile_folder();
+    if !dir return;
     text := tprint(#string XML
 		<dict>
 			<key>type</key>
@@ -346,7 +354,7 @@ schedule :: (p: *Au_Plugin, events: *C.AudioUnitParameterEvent, count: u32) -> C
             t := max(start, 0);
             while t <= start + duration && t < p.max_frames {
                 fraction := cast(float64) (t - start) / cast(float64) duration;
-                v := r.startValue + (r.endValue - r.startValue) * fraction;
+                v := ramp_value(class.params[index], r.startValue, r.endValue, fraction);
                 queue(p, .{kind = .PARAM, time = cast(s32) t, param_index = cast(s32) index, value = v});
                 if t == start + duration break;
                 t = min(t + RAMP_STEP, start + duration);
@@ -709,14 +717,14 @@ set_property :: (p: *Au_Plugin, id: C.AudioUnitPropertyID, scope: C.AudioUnitSco
                 else p.connection = .{};
             case C.kAudioUnitProperty_SampleRate;
                 rate := (cast(*float64) data).*;
-                if rate <= 0 return C.kAudioUnitErr_InvalidPropertyValue;
+                if !is_sample_rate(rate) return C.kAudioUnitErr_InvalidPropertyValue;
                 if p.initialized && rate != p.sample_rate return C.kAudioUnitErr_Initialized;
                 p.sample_rate = rate;
             case C.kAudioUnitProperty_StreamFormat;
                 f := cast(*C.AudioStreamBasicDescription) data;
                 channels := ifx scope == C.kAudioUnitScope_Input then p.in_channels else p.out_channels;
                 wanted := C.kAudioFormatFlagIsFloat | C.kAudioFormatFlagIsNonInterleaved;
-                if f.mFormatID != C.kAudioFormatLinearPCM || (f.mFormatFlags & wanted) != wanted || f.mBitsPerChannel != 32 || f.mChannelsPerFrame != channels || f.mSampleRate <= 0 {
+                if f.mFormatID != C.kAudioFormatLinearPCM || (f.mFormatFlags & wanted) != wanted || f.mBitsPerChannel != 32 || f.mChannelsPerFrame != channels || !is_sample_rate(f.mSampleRate) {
                     return C.kAudioUnitErr_FormatNotSupported;
                 }
                 if p.initialized && f.mSampleRate != p.sample_rate return C.kAudioUnitErr_Initialized;
