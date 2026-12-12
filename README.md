@@ -91,16 +91,16 @@ How each library did when it was last tried on the official Jai compiler. That w
 
 | Library | Result | Notes |
 |---|:---:|---|
-| [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with changes that aren't merged yet. One small test failed. No window was opened, and no real DAW tried it. |
+| [audio-plugin](libs/audio-plugin/) | ⚠️ | The gain example works as CLAP, VST3 and LV2, with changes that aren't merged yet. No window was opened, and no real DAW tried it. |
 | [audio-unit](bindings/audio-unit/) | ⚠️ | Only its declarations were checked, on Linux. It waits for a trial on a Mac. |
-| [blake3](bindings/blake3/) | ⚠️ | Everything passed, with an archive that isn't published yet. The published one doesn't link there. |
-| [box2d](bindings/box2d/) | ⚠️ | Everything passed, with an archive that isn't published yet. The published one doesn't link there. |
+| [blake3](bindings/blake3/) | ⚠️ | Everything passed, with the archive that is to be released next. The published one doesn't link there. |
+| [box2d](bindings/box2d/) | ⚠️ | Everything passed, with the archive that is to be released next. The published one doesn't link there. |
 | [chromaprint](bindings/chromaprint/) | ✅ | Fingerprints are exactly the reference program's. The published package is too old. |
 | [clap](bindings/clap/) | ✅ | Sizes and offsets are C's. The published package is too old. |
-| [dsp](libs/dsp/) | ⚠️ | Everything passed, with a small change that isn't merged yet. Without it one result is off by its last bit. |
+| [dsp](libs/dsp/) | ✅ | All examples and tests passed, with the CPU's mode for tiny numbers set in another way than here. |
 | [ebur128](bindings/ebur128/) | ✅ | The EBU's test cases pass. The published package is too old. |
-| [faust](bindings/faust/) | ⚠️ | Everything passed, with changes and an archive that aren't out yet. Without them most of it doesn't compile. |
-| [ffmpeg](bindings/ffmpeg/) | ⚠️ | Everything passed, with changes and an archive that aren't out yet. Without them nothing of it compiles. |
+| [faust](bindings/faust/) | ⚠️ | Everything passed, with an archive and one added line that aren't out yet. |
+| [ffmpeg](bindings/ffmpeg/) | ⚠️ | Everything passed, with an archive that isn't published yet. |
 | [font](libs/font/) | ✅ | Draws the same pixels as FreeType and the stored images. |
 | [ggml](bindings/ggml/) | ✅ | Matrix products are exactly right. |
 | [git2](bindings/git2/) | ⚠️ | What was tried passed, with an archive that isn't published yet. SSH, HTTPS, symbolic links and the latest fixes weren't tried. |
@@ -111,20 +111,20 @@ How each library did when it was last tried on the official Jai compiler. That w
 | [midi](libs/midi/) | ✅ | Messages and files are right byte for byte. The published package is too old. |
 | [miniaudio](bindings/miniaudio/) | ✅ | Plays and records on null devices. No real audio device was opened. The published package is too old. |
 | [onnxruntime](bindings/onnxruntime/) | ✅ | Runs ONNX's own operator tests, but for one that needs `float16`. |
-| [opus](bindings/opus/) | ✅ | Encodes and decodes. Two tests with ffmpeg passed, with ffmpeg's unmerged changes. |
+| [opus](bindings/opus/) | ✅ | Encodes and decodes. Two tests with ffmpeg passed, with an archive of ffmpeg's that isn't published yet. |
 | [realtime](libs/realtime/) | ✅ | Ten million numbers passed between threads in order. The published package is too old. |
 | [rnnoise](bindings/rnnoise/) | ✅ | Its output is upstream's, bit for bit. Real speech wasn't tried. |
-| [shell](libs/shell/) | ❔ | This version wasn't tried. Of its replacement, 53 tests passed and two ran into their time limit. |
+| [shell](libs/shell/) | ❔ | This version wasn't tried. Of its replacement, all 58 tests that were tried passed. |
 | [sherpa-onnx](bindings/sherpa-onnx/) | ✅ | Transcribes speech, also in pieces, and finds it. Text to speech, keywords and speaker identification compile, but weren't run. |
 | [sodium](bindings/sodium/) | ✅ | Matches published test vectors. |
 | [soloud](bindings/soloud/) | ✅ | Mixes to memory and files. No real audio device was opened. |
 | [soxr](bindings/soxr/) | ✅ | Resamples correctly between five pairs of rates. The published package is too old. |
-| [sqlite](bindings/sqlite/) | ⚠️ | SQLite and vector search passed, and most of the ORM, with changes that aren't merged yet. Without them nothing compiles. |
+| [sqlite](bindings/sqlite/) | ⚠️ | SQLite, vector search and nearly all of the ORM passed, with unmerged changes, without which nothing compiles. Constants below zero need a variable in some filters. |
 | [staffpad-timestretch](ports/staffpad-timestretch/) | ✅ | Its output is Audacity's, bit for bit. The published package is too old. |
 | [taglib](bindings/taglib/) | ✅ | Reads and writes tags in MP3, WAV and FLAC files. |
 | [testkit](libs/testkit/) | ⚠️ | Passed, with a stand-in for Jacket's test module, which it still needs. |
 | [tree-sitter](bindings/tree-sitter/) | ✅ | Parses as the grammars' own test files say. |
-| [uniform](libs/uniform/) | ⚠️ | Everything passed, with a small change that isn't merged yet. Without it, patterns take twice the memory. |
+| [uniform](libs/uniform/) | ✅ | Its answers are RE2's. |
 | [vst3](bindings/vst3/) | ✅ | Sizes, offsets and IDs are C's. The published package is too old. |
 | [whisper](bindings/whisper/) | ✅ | Transcribes as whisper-cli does. |
 | [zstd](bindings/zstd/) | ✅ | Its output is the zstd program's, byte for byte. The published package is too old. |
