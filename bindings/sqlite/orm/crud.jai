@@ -476,7 +476,13 @@ Each_Row :: struct(T: Type, where: Code, order_by: Code, descending: bool, call:
 }
 
 // See [each].
-for_expansion :: (e: Each_Row($T, $where, $order_by, $descending, $call), body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+for_expansion :: (e: *$E/Each_Row, body: Code, flags: For_Flags, iterators: Scope, body_scope: Scope) #expand {
+    // Under the names that the inserted code uses.
+    T          :: E.T;
+    where      :: E.where;
+    order_by   :: E.order_by;
+    descending :: E.descending;
+    call       :: E.call;
     #assert flags == 0 "sqlite/orm: each() goes forward, by value";
     conn := e.conn;
     limit := e.limit;
