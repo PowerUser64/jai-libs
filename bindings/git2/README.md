@@ -11,7 +11,7 @@ Git from Jai, through [libgit2](https://libgit2.org) 1.9.7: create, open and clo
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
 | **License** | GPL-2.0 **with an exception that lets any program link it**, and other parts: [details](#license) |
-| **At run time** | On Linux the C library, glibc 2.33 or newer, and a list of certificate authorities, on macOS and Windows only the system. **SSH needs the `ssh` program:** [details](#what-it-needs) |
+| **At run time** | On Linux the C library and a list of certificate authorities, on macOS and Windows only the system. **SSH needs the `ssh` program:** [details](#what-it-needs) |
 | **Is it ready?** | See [how far it is](https://github.com/PowerUser64/jai-libs#libraries), and [whether it works with the official Jai compiler](https://github.com/PowerUser64/jai-libs#official-compiler) |
 
 ## What can lose files
@@ -20,7 +20,7 @@ Git from Jai, through [libgit2](https://libgit2.org) 1.9.7: create, open and clo
 
 Still open:
 
-- **Don't run `git add` or the like while `stash_save` runs.** A file that another process stages meanwhile isn't in the stash, and the reset that follows also deletes it from the disk.
+- **Don't run `git add` or the like while `stash_save` runs.** A file that another process stages meanwhile isn't in the stash, and the reset that follows also deletes it from the disk. If another process marks a file with `git update-index --skip-worktree` meanwhile, `stash_save` can fail and leave its stash in the list. Nothing is lost then.
 - **`apply` can still replace or change something without an error** in two rare cases. With `.INDEX`, a patch that adds a file where one is staged, and then deletes it with other content, replaces what's staged. And where `core.ignorecase` is on, a patch for `F.txt` changes or deletes the staged `f.txt`. [APPLY.md](APPLY.md#the-differences) has all the differences.
 - **An edit made while one of these calls runs can be missed,** and then be lost: see [Edits right after a checkout](#edits-right-after-a-checkout).
 - **Files marked `--skip-worktree` or `--assume-unchanged`:** `reset(.HARD)` misses a mark that another process sets after this one has read the index, and writes over the file. A checkout with `.FORCE` that names such a file in `paths` writes over its edits. So do `reset(.HARD)` and every checkout with `.FORCE` if it's marked `--assume-unchanged`, as `git` does. `reset`, other than `.SOFT`, also takes the `--skip-worktree` marks away, and `stash_save`, `reset(.HARD)` and checkouts with `.FORCE` bring back marked files that aren't on disk, as in a sparse checkout.
