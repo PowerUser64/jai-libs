@@ -113,6 +113,31 @@ error_text_is_one_line :: (t: *Test) {
     expect_equal(error_text(exec(db, "nonsense")), "ERROR: near \"nonsense\": syntax error");
 } @test
 
+// Both kinds are a trigger to SQLite. A trigger of one's own stays one.
+restrict_is_a_foreign_key_and_no_trigger :: (t: *Test) {
+    db := open_sqlite(":memory:");
+    defer close(*db);
+    exec(db, "pragma foreign_keys = on");
+    err := exec(db, #string SQL
+        create table p(a int primary key);
+        create table on_delete(a int references p on delete restrict);
+        create table on_update(a int references p on update restrict on delete cascade);
+        create table no_action(a int references p);
+        insert into p values (1), (2), (3), (4);
+        insert into on_delete values (1);
+        insert into on_update values (2);
+        insert into no_action values (3);
+        create trigger guarded before delete on p when old.a = 4 begin select raise(abort, 'four stays'); end;
+        create trigger similar before insert on p when new.a = 5 begin select raise(abort, 'FOREIGN KEY constraint failed, or so'); end;
+SQL);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+    expect_equal(failed_constraint(exec(db, "delete from p where a = 1")), Sqlite_Constraint.FOREIGN_KEY);
+    expect_equal(failed_constraint(exec(db, "update p set a = 9 where a = 2")), Sqlite_Constraint.FOREIGN_KEY);
+    expect_equal(failed_constraint(exec(db, "delete from p where a = 3")), Sqlite_Constraint.FOREIGN_KEY);
+    expect_equal(failed_constraint(exec(db, "delete from p where a = 4")), Sqlite_Constraint.TRIGGER);
+    expect_equal(failed_constraint(exec(db, "insert into p values (5)")), Sqlite_Constraint.TRIGGER);
+} @test
+
 failed_constraint_names_each_one :: (t: *Test) {
     db := memory_db(); defer close(*db);
     exec(db, "pragma foreign_keys = on");

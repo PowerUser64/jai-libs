@@ -1,4 +1,5 @@
-// Doesn't compile, on purpose: a field that isn't a parameter. tests/presets.jai checks the message.
+// test: compile_fail("preset "State" sets sample_length, which isn't a parameter")
+// A field that isn't a parameter.
 #import "audio-plugin";
 Bad :: struct {
     INFO :: Plugin_Info.{id = "org.jai-libs.test.bad", name = "Bad", vendor = "jai-libs"};

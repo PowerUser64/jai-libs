@@ -67,7 +67,7 @@ jobs:
       - name: LV2's tools on macos-x64
         if: ${{ !cancelled() && matrix.plat == 'macos-x64' }}
         run: |
-          echo "::notice::lilv, lv2ls, lv2info, the C host and lv2apply not run on macos-x64: no Homebrew bottles for Intel; see libs/audio-plugin/README.md, LV2, \"How it was checked\""
+          echo "::notice::lilv, lv2ls, lv2info, the C host and lv2apply not run on macos-x64: no Homebrew bottles for Intel; see libs/audio-plugin/MAINTAINING.md, \"LV2\""
       - name: Install LV2's tools (Homebrew)
         if: ${{ !cancelled() && runner.os == 'macOS' && matrix.plat != 'macos-x64' }}
         run: brew install lilv
@@ -130,7 +130,7 @@ jobs:
     # lv2lint isn't packaged for Ubuntu 22.04 (or 24.04), so it's built from its 0.16.2 tag (Artistic-2.0, run as a separate
     # program, never linked). Whitelisted with -s: the entry points of the library's other formats (CLAP, VST3),
     # which the one library exports by design, and the Faust lowpass's generated DSP procedures. What's left are warnings,
-    # listed in the README.
+    # listed in MAINTAINING.md.
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     defaults:

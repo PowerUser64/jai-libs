@@ -270,39 +270,7 @@ presets_during_processing_arrive_whole :: (t: *Test) {
     expect_equal(s.a, 0.25);    // LOADS % 2 == 0, so the last was "Low"
     expect_equal(FC.param_value(instance, 1), 0.25);
 } @test
-#scope_file
 
-#scope_export
-a_bad_preset_stops_the_build :: (t: *Test) {
-    says :: (name: string, message: string, loc := #caller_location) {
-        root := tprint("%..", #filepath);
-        path := tprint("tests/features/presets/bad/%.jai", name);
-        result, out, err := run_command("jaic", path, "-import_dir", "..", "-import_dir", "../../bindings", working_directory = root, capture_and_return_output = true,, temp);
-        expect(result.exit_code != 0, tprint("% must not compile", path), loc = loc);
-        expect(contains(tprint("%1%2", out, err), message), tprint("% said:\n%\n%", path, out, err), loc = loc);
-    }
-    says("typo", "has no member `gain_dbb`");
-    says("wrong_type", "loud");
-    says("out_of_range", "preset \"Loud\" sets gain_db to 100, outside its range -60 to 24");
-    // One float past the end of a range whose end a float can't hold (tests/features/presets/names has a preset at it).
-    says("edge_of_range", "preset \"Over\" sets third to 0.333333373, outside its range 0 to 0.333333343");
-    // A default, by the same rule: a float parameter's ends are the floats its field can hold.
-    says("default_outside", "over starts at 1.30000007, outside its range 0.699999988 to 1.29999995");
-    // Ends no float can hold: infinite as floats, which no format can advertise.
-    says("huge_max", "x has max 1e+39, which a float can't hold");
-    says("huge_min", "x has min -1e+39, which a float can't hold");
-    says("infinite_default", "x starts at inf, which isn't a number a parameter can hold");
-    // Range messages give 9 significant digits: min=0.3 is 0.300000012 as a float.
-    says("skew_message", "centre= strictly between min 0.300000012 and max 1, and centre is 0.3");
-    says("tiny_range", "preset \"Under\" sets small to 1.23456772e-07, outside its range 1.23456786e-07 to 0.5");
-    says("readonly", "preset \"Meter\" sets meter, which is readonly");
-    says("bypass", "preset \"Off\" sets off, the bypass switch");
-    says("not_a_param", "preset \"State\" sets sample_length, which isn't a parameter");
-    says("nested_not_a_param", "preset \"State\" sets bands[1].note, which isn't a parameter");
-    says("same_name", "has two presets named \"Twin\"");
-    says("no_name", "preset 1 of Bad has no name");
-    says("other_plugin", "PRESETS must be a list of Plugin_Preset(T)");
-} @test
 #scope_file
 
 // ---- The generic editor, with no window
@@ -1422,18 +1390,6 @@ au_plugins_with_no_presets_have_no_list :: () {
 #scope_file
 
 #if OS == .MACOS {
-
-// Whether AudioComponentRegister worked in this process, or the test fell back to a copy installed in
-// ~/Library/Audio/Plug-Ins/Components: printed, and added to .build/au-registration.txt, which CI shows, since a passing
-// test's output isn't.
-say_how_the_unit_was_found :: (unit: Au_Instance, name: string) {
-    line := tprint("%: %\n", name, ifx unit.registered_here then "registered in this process (AudioComponentRegister)" else "AudioComponentRegister failed, so the installed copy was tested");
-    print("%", line);
-    make_directory_if_it_does_not_exist(plugin_path(".build"));
-    path := plugin_path(".build/au-registration.txt");
-    before := read_entire_file(path, log_errors = false,, temp);
-    write_entire_file(path, join(before, line,, temp));
-}
 
 au_checks :: () {
     au_lists_and_loads_presets();

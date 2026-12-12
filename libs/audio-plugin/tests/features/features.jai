@@ -110,4 +110,4 @@ Features :: struct {
     }
 }
 
-#insert #run export_plugin(Features, .{formats = .[.CLAP, .VST3, .LV2]});
+#insert #run export_plugin(Features, .{formats = .[.CLAP, .VST3, .LV2, .AU]});

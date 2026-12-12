@@ -225,7 +225,7 @@ is_option_line :: (comment: string) -> bool {
     }
     word := builder_to_string(*letters,, temp);
     if begins_with(word, "orm") word = slice(word, 3, word.count - 3);
-    for string.["foreignkeysoff", "foreignkeyoff", "foreignkeys", "noforeignkeys", "notransaction", "notransactions"] if word == it return true;
+    for string.["foreignkeysoff", "foreignkeyoff", "noforeignkeys", "notransaction", "notransactions"] if word == it return true;
     return false;
 }
 

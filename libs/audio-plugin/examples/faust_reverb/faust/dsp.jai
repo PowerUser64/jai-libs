@@ -24,6 +24,10 @@ else #if OS == .MACOS && CPU == .X64   faust_dsp_lib :: #library,no_dll "lib/mac
 else #if OS == .WINDOWS && CPU == .X64 faust_dsp_lib :: #library,no_dll "lib/windows-x64/reverb_faust";
 else #assert false "faust_reverb: no compiled DSP for this OS and CPU; run tools/faust_aot.jai";
 
+// The compiled code calls C's mathematics, such as tanf. Jacket links libm by itself. The official compiler links only what's named. macOS and
+// Windows have it in their C runtime.
+#if OS == .LINUX faust_dsp_m :: #system_library,link_always "libm";
+
 faust_class_init :: (sample_rate: s32) #foreign faust_dsp_lib "classInitreverb";
 faust_instance_constants :: (dsp: *void, sample_rate: s32) #foreign faust_dsp_lib "instanceConstantsreverb";
 faust_instance_clear :: (dsp: *void) #foreign faust_dsp_lib "instanceClearreverb";
