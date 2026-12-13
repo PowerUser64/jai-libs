@@ -207,6 +207,20 @@ jai build.jai && ./out/main
 
 Jacket takes the same file, with `jaic`. **With the official compiler, the commands and the file of this part, from "If your source file isn't beside" on, haven't run as they stand here.** They follow from what it did with others.
 
+### New build (build_new.jai)
+
+Beside `build.jai` is `build_new.jai`, a build that **never starts a compiler**: it does all of its compiling inside the one compiler run that is already going. That is what lets it work the same on the official compiler, which has no `-interp` and no `jacket test`. It is still being brought up to everything `build.jai` does, and it runs one library at a time.
+
+```sh
+jaic jai-libs/build_new.jai - list                 # or: jai  jai-libs/build_new.jai - list
+jaic jai-libs/build_new.jai - libs zstd            # get the compiled part of zstd
+jaic jai-libs/build_new.jai - imports zstd         # check its imports without writing
+jaic jai-libs/build_new.jai - examples dsp         # build the examples, run the ones that need no arguments
+jaic jai-libs/build_new.jai - test zstd            # run its tests, one at a time
+```
+
+It does the same `list`, `libs`, `examples` and `test` as `build.jai`, plus `imports`, `shared` (a shared library for `#run`, Linux) and `rejections`. The two builds differ in how they run: `build.jai` starts a child compiler for each thing, while `build_new.jai` compiles each inside its own run, and builds a library from source in a temporary copy that it swaps into your checkout only when the archive is verified. `build_new/README.md` has the full list of commands and what isn't done yet.
+
 ## Licenses
 
 What your program contains when you use a library. **LGPL** marks those that ask for their source, and for a way to link them again, when you distribute the program. Their source is in the same release as the package. Each library's page has the details. Where a row has libstdc++ or libgcc, a part of each can have terms of its own: see [NOTICE](NOTICE). This isn't legal advice.

@@ -70,28 +70,24 @@ names_in :: (folder: *Open_Folder) -> [..] string {
 
 // Writes a file with a new name, and gives the name. Never opens one that's there.
 write_new_in :: (folder: *Open_Folder, text: string) -> name: string, ok: bool {
-    name := "";
-    file: s32 = -1;
-    #if OS == .MACOS {
-        // openat takes the new file's permissions as a variable argument, which Apple's processors pass in another way than this declares. This takes none.
-        space := copy_string(tprint(".new-%-XXXXXXXXXX\0", Posix.getpid()));
-        file = c_mkstempsat_np(folder.descriptor, space.data, 0);
-        if file >= 0 c_fchmod(file, 0x1a4);   // 0644
-        name = cut(space, 0, space.count - 1);
-    } else {
-        for 1..100 {
-            new_files += 1;
-            name = copy_string(tprint(".new-%-%", Posix.getpid(), new_files));
-            file = c_openat(folder.descriptor, temp_c_string(name), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0x1b6);   // 0666, less the umask
-            if file >= 0 || Posix.errno() != THERE_ALREADY break;
-        }
-    }
+    file, name := create_new_in(folder);
     if file < 0 return "", false;
-    rest := text;
-    while rest.count {
-        count := c_write(file, rest.data, cast(u64) rest.count);
-        if count <= 0 { c_close(file); return name, false; }
-        rest = from(rest, cast(int) count);
+    if !write_all(file, text) { c_close(file); return name, false; }
+    return name, c_close(file) == 0;
+}
+
+// The same, with what's in another file. A piece at a time, as an archive can be larger than what a compiler likes to hold.
+copy_new_in :: (folder: *Open_Folder, source: string) -> name: string, ok: bool {
+    from_file := c_openat(AT_FDCWD, temp_c_string(source), O_CLOEXEC, 0);
+    if from_file < 0 return "", false;
+    defer c_close(from_file);
+    file, name := create_new_in(folder);
+    if file < 0 return "", false;
+    if !copy_space.count copy_space = NewArray(1 << 20, u8);
+    while true {
+        count := c_read(from_file, copy_space.data, cast(u64) copy_space.count);
+        if !count break;
+        if count < 0 || !write_all(file, to_string(copy_space.data, cast(int) count)) { c_close(file); return name, false; }
     }
     return name, c_close(file) == 0;
 }
@@ -160,6 +156,39 @@ random_bytes :: (bytes: [] u8) -> bool {
 
 #scope_file
 
+// A new file, open for writing, and its name.
+create_new_in :: (folder: *Open_Folder) -> file: s32, name: string {
+    name := "";
+    file: s32 = -1;
+    #if OS == .MACOS {
+        // openat takes the new file's permissions as a variable argument, which Apple's processors pass in another way than this declares. This takes none.
+        space := copy_string(tprint(".new-%-XXXXXXXXXX\0", Posix.getpid()));
+        file = c_mkstempsat_np(folder.descriptor, space.data, 0);
+        if file >= 0 c_fchmod(file, 0x1a4);   // 0644
+        name = cut(space, 0, space.count - 1);
+    } else {
+        for 1..100 {
+            new_files += 1;
+            name = copy_string(tprint(".new-%-%", Posix.getpid(), new_files));
+            file = c_openat(folder.descriptor, temp_c_string(name), O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0x1b6);   // 0666, less the umask
+            if file >= 0 || Posix.errno() != THERE_ALREADY break;
+        }
+    }
+    return file, name;
+}
+
+write_all :: (file: s32, text: string) -> bool {
+    rest := text;
+    while rest.count {
+        count := c_write(file, rest.data, cast(u64) rest.count);
+        if count <= 0 return false;
+        rest = from(rest, cast(int) count);
+    }
+    return true;
+}
+
+copy_space: [] u8;
+
 new_files := 0;
 
 NO_ENTRY          :: 2;    // ENOENT
@@ -199,6 +228,7 @@ c_readlinkat :: (folder: s32, path: *u8, target: *u8, size: u64) -> s64 #foreign
 c_mkdirat    :: (folder: s32, path: *u8, mode: u32) -> s32 #foreign libc_for_owned "mkdirat";
 c_renameat   :: (a: s32, a_path: *u8, b: s32, b_path: *u8) -> s32 #foreign libc_for_owned "renameat";
 c_unlinkat   :: (folder: s32, path: *u8, flags: s32) -> s32 #foreign libc_for_owned "unlinkat";
+c_read       :: (file: s32, data: *void, size: u64) -> s64 #foreign libc_for_owned "read";
 c_write      :: (file: s32, data: *void, size: u64) -> s64 #foreign libc_for_owned "write";
 c_close      :: (file: s32) -> s32 #foreign libc_for_owned "close";
 c_linkat     :: (a: s32, a_path: *u8, b: s32, b_path: *u8, flags: s32) -> s32 #foreign libc_for_owned "linkat";

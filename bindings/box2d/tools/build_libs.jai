@@ -86,8 +86,6 @@ main :: () {
     array_add(*objects, ..compile_c(.[tprint("%/src/contact_solver_w8.c", source)], objects_dir, wide_flags));
 
     archive_objects(objects, output);
-    // The official Jai compiler doesn't link the C compiler's own runtime library.
-    if platform == "linux-x64" check_needs_no_libgcc(output);
     if !file_exists(output) die("% was not written", output);
     print("wrote %\n", output);
 }

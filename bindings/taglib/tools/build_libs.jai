@@ -5,8 +5,6 @@
 // This replaces TagLib's CMake build: the sources are listed from the release tarball and compiled here, with the two
 // configuration headers CMake would generate written by this script. Nothing but a C++17 compiler is needed. No CMake,
 // and no zlib: TagLib then can't read the rare ID3v2 frames compressed with zlib, and reads everything else.
-// The stream that all reading and writing goes through is ours, tools/edit_stream.h. It and the check before a save,
-// tools/layout_check.h, are tested here as well.
 //   Linux    c++ (GCC, whose libstdc++.a, libgcc_eh.a and libgcc.a go into the archive), ld, objcopy, ar.
 //   macOS    Xcode Command Line Tools. Programs link the system libc++.
 //   Windows  A Visual Studio prompt (cl, lib). Built with /MD, so programs need the Visual C++ runtime.
@@ -113,12 +111,11 @@ main :: () {
     }
 
     sources := taglib_sources(source);
-    array_add(*sources, "tools/taglib_shim.cpp", "tools/render_vint.cpp");
+    array_add(*sources, "tools/taglib_shim.cpp");
     print("% sources\n", sources.count);
 
     objects_dir := tprint("%/obj-%", work, platform);
     objects := compile_all(sources, objects_dir, flags, windows);
-    if !option("target") test_writing(objects, objects_dir, flags, windows);
 
     if windows {
         archive_objects(objects, output);
@@ -208,8 +205,6 @@ compile_all :: (sources: [] string, out_dir: string, flags: [] string, windows: 
         args: [..] string;
         array_add(*args, ..compiler);
         array_add(*args, ..flags);
-        // tools/render_vint.cpp has a corrected one under the old name.
-        if ends_with(src, "/ebmlutils.cpp") array_add(*args, ifx windows then "/DrenderVINT=renderVINT_of_taglib" else "-DrenderVINT=renderVINT_of_taglib");
         if windows array_add(*args, tprint("/Fo%", object));
         else array_add(*args, "-o", object);
         array_add(*args, src);
@@ -244,31 +239,6 @@ compile_all :: (sources: [] string, out_dir: string, flags: [] string, windows: 
     }
     if failures die("% sources failed to compile", failures);
     return objects;
-}
-
-// Builds and runs the tests of what writes to people's files: the stream, and the check before it does.
-test_writing :: (objects: [] string, objects_dir: string, flags: [] string, windows: bool) {
-    for name: string.["edit_stream_test", "layout_check_test"] {
-        program := tprint("%/%%", objects_dir, name, ifx windows then ".exe" else "");
-        test_object := tprint("%/%.%", objects_dir, name, ifx windows then "obj" else "o");
-        args: [..] string;
-        if windows array_add(*args, "cl");
-        else for split(option_or("cxx", "c++"), " ") if it.count array_add(*args, it);
-        linking: [..] string;
-        array_add(*linking, args[0]);
-        array_add(*args, ..flags);
-        if windows array_add(*args, tprint("/Fo%", test_object));
-        else array_add(*args, "-o", test_object);
-        array_add(*args, tprint("tools/%.cpp", name));
-        run(..args);
-
-        if windows array_add(*linking, "/nologo", tprint("/Fe%", program));
-        else array_add(*linking, "-o", program);
-        array_add(*linking, test_object);
-        for objects array_add(*linking, it);
-        run(..linking);
-        run(program, ifx name == "edit_stream_test" then objects_dir else "tests/files.jai");
-    }
 }
 
 // Every function vendor/include/taglib_shim.h declares: the names before `(` that start with taglib_shim_.

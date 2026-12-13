@@ -16,6 +16,10 @@ Entry :: struct { name: string; is_folder: bool; }  // a link to a folder may be
     GetEnvironmentVariableW   :: (name: *u16, value: *u16, size: u32) -> u32 #foreign kernel32_for_disk;
     SetEnvironmentVariableW   :: (name: *u16, value: *u16) -> s32 #foreign kernel32_for_disk;
     GetCurrentProcessId       :: () -> u32 #foreign kernel32_for_disk;
+    CreateJobObjectW          :: (security: *void, name: *u16) -> *void #foreign kernel32_for_disk;
+    SetInformationJobObject   :: (job: *void, kind: s32, information: *void, size: u32) -> s32 #foreign kernel32_for_disk;
+    AssignProcessToJobObject  :: (job: *void, process: *void) -> s32 #foreign kernel32_for_disk;
+    GetCurrentProcess         :: () -> *void #foreign kernel32_for_disk;
 
     Wide_Text :: #import "Windows_Utf8";
 
@@ -123,6 +127,29 @@ folders_in :: (folder: string) -> [..] string {
     return names;
 }
 
+// Folders left out of a recursive walk, at the top only. The build rebuilds or ignores these, so a copy of a library needn't carry them.
+NOT_FOR_THE_BUILD :: string.["lib", ".build", "target", "tests", "examples", "benches"];
+
+// The files below `folder`, as paths in it, skipping what's in `left_out` at its top. "Problem" is a link to a folder: what it leads to isn't the build's.
+add_files_below :: (folder: string, below: string, files: *[..] string, left_out: [] string = .[]) -> problem: string {
+    for entries_in(ifx below.count then tprint("%/%", folder, below) else folder) {
+        if has(left_out, it.name) continue;   // at the top only: the call below gives none
+        name := copy_string(ifx below.count then tprint("%/%", below, it.name) else it.name);
+        if !it.is_folder { array_add(files, name); continue; }
+        if link_at(tprint("%/%", folder, name)) != .NOT_A_LINK return tprint("%/% is a link", folder, name);
+        problem := add_files_below(folder, name, files);
+        if problem.count return problem;
+    }
+    return "";
+}
+
+// The files in a library's folder, or in a copy of it, as paths in it. "Problem" is for a link to a folder.
+library_files :: (folder: string) -> files: [..] string, problem: string {
+    files: [..] string;
+    problem := add_files_below(folder, "", *files, NOT_FOR_THE_BUILD);
+    return files, problem;
+}
+
 this_process :: () -> int {
     #if OS == .WINDOWS return GetCurrentProcessId();
     else               return Posix.getpid();
@@ -142,6 +169,33 @@ environment :: (name: string) -> string {
         if !value return "";
         return copy_string(to_string(value));
     }
+}
+
+// On Windows, what the build starts ends when the build does, however that happens. Process starts a program suspended and only then puts it in a job of its own, so a build that was killed in between
+// left a program that never ran and never ended, with its file in use. With the build itself in a job, a program is in it from the moment that there is one. Elsewhere there's no such moment.
+end_children_with_this :: () {
+    #if OS == .WINDOWS {
+        job := CreateJobObjectW(null, null);
+        if !job return;
+        limits: [18] u64;   // JOBOBJECT_EXTENDED_LIMIT_INFORMATION, 144 bytes; LimitFlags is the 32 bits at byte 16
+        KILL_ON_JOB_CLOSE :: 0x2000;
+        limits[2] = KILL_ON_JOB_CLOSE;
+        EXTENDED_LIMITS :: 9;
+        // Never closed: it closes when this process ends.
+        if SetInformationJobObject(job, EXTENDED_LIMITS, limits.data, size_of(type_of(limits))) AssignProcessToJobObject(job, GetCurrentProcess());
+    }
+}
+
+// PATH can be longer than what environment() reads. "" when it can't be read.
+#if OS == .WINDOWS {
+whole_environment :: (name: string) -> string {
+    space := NewArray(PATH_SPACE, u16);
+    defer array_free(space);
+    length := GetEnvironmentVariableW(wide(name), space.data, PATH_SPACE);
+    if length == 0 || length >= PATH_SPACE return "";
+    text, ok := Wide_Text.wide_to_utf8(space.data);
+    return ifx ok then copy_string(text) else "";
+}
 }
 
 // For this process and what it starts.
