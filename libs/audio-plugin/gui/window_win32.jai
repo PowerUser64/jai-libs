@@ -59,6 +59,8 @@ poll_window :: (e: *Editor) {}
 
 #scope_module
 
+window_keys_from_host :: (e: *Editor) {}     // keys come to a window only with the focus, which it then doesn't take
+
 // Takes the keyboard for typing, or gives it back to the host's window.
 window_keyboard :: (e: *Editor, wanted: bool) {
     w := *e.window;

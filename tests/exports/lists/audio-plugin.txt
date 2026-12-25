@@ -531,6 +531,7 @@ user32 windows
 user_scale
 user_scale_path
 utf16_to_utf8
+utf8_to_latin1
 utf8_to_utf16
 values_changed
 view_size_after

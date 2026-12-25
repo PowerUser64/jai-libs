@@ -170,6 +170,20 @@ utf16_to_utf8 :: (units: [] u16) -> string {
     return .{n, out};
 }
 
+// UTF-8 as Latin-1, for X's STRING, in temporary storage; not ok if a character is past U+00FF.
+utf8_to_latin1 :: (text: string) -> string, ok: bool {
+    units := utf8_to_utf16(text);
+    out := cast(*u8) talloc(units.count);
+    n := 0;
+    for units {
+        if it == 0 break;
+        if it > 0xFF return "", false;
+        out[n] = cast(u8) it;
+        n += 1;
+    }
+    return .{n, out}, true;
+}
+
 // UTF-8 as UTF-16 with a 0 at the end, in temporary storage. Bytes that aren't UTF-8 are left out.
 utf8_to_utf16 :: (text: string) -> [] u16 {
     t := clean_utf8(text);

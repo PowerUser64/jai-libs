@@ -28,7 +28,11 @@ Native_Window :: struct {
     targets_atom: u64;
     paste_atom: u64;        // the property a paste arrives in
     last_time: u64;         // the latest event's time, for the selection calls
+    focus_before: u64;      // the window that had X's keyboard focus before the editor took it for typing
 }
+
+// What the editor's window asks X for, besides the keys, which it gives up once a host sends keys itself (VST3).
+WINDOW_EVENTS :: X_EXPOSURE_MASK | X_BUTTON_PRESS_MASK | X_BUTTON_RELEASE_MASK | X_POINTER_MOTION_MASK | X_LEAVE_WINDOW_MASK | X_FOCUS_CHANGE_MASK;
 
 // Opens the editor in `parent`, an X11 window id. False if there's no X server or library.
 open_window :: (e: *Editor, parent: *void) -> bool {
@@ -46,7 +50,7 @@ open_window :: (e: *Editor, parent: *void) -> bool {
     if !w.parent w.parent = x11.RootWindow(d, screen);
     pw, ph := physical_size(e);
     w.window = x11.CreateSimpleWindow(d, w.parent, 0, 0, cast(u32) pw, cast(u32) ph, 0, 0, e.ui.theme.background);
-    x11.SelectInput(d, w.window, X_EXPOSURE_MASK | X_BUTTON_PRESS_MASK | X_BUTTON_RELEASE_MASK | X_POINTER_MOTION_MASK | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK | X_LEAVE_WINDOW_MASK | X_FOCUS_CHANGE_MASK);
+    x11.SelectInput(d, w.window, WINDOW_EVENTS | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK);
     x11.MapWindow(d, w.window);
     watch_scale(w);
     // An input method for typed text (compose sequences, dead keys, IMEs), if there is one.
@@ -119,8 +123,13 @@ poll_window :: (e: *Editor) {
                 drew = true;
                 continue;
             case X_FOCUS_OUT;
-                // Not the focus moving with a grab (a window manager's shortcut): only a real change.
-                if (cast(*s32) ((cast(*u8) *xe) + 40)).* == 0 && e.has_keyboard {
+                // Only a real change: not the focus moving with a grab (mode, at 40, not NotifyNormal), and not the detail
+                // (at 44) NotifyInferior, NotifyPointer, NotifyPointerRoot or NotifyDetailNone, which X sends the window
+                // under the pointer when the focus comes to the editor itself.
+                mode := (cast(*s32) ((cast(*u8) *xe) + 40)).*;
+                detail := (cast(*s32) ((cast(*u8) *xe) + 44)).*;
+                real := detail == 0 || detail == 1 || detail == 3 || detail == 4;    // Ancestor, Virtual, Nonlinear, NonlinearVirtual
+                if mode == 0 && real && e.has_keyboard {
                     fe := Ui_Event.{kind = .FOCUS_OUT};
                     render(e, *fe);
                     drew = true;
@@ -181,18 +190,37 @@ window_keyboard :: (e: *Editor, wanted: bool) {
     w := *e.window;
     if !w.display return;
     old := x11.SetErrorHandler(cast(*void) ignore_x_error_window);
+    focus: u64;
+    revert: s32;
+    x11.GetInputFocus(w.display, *focus, *revert);
     if wanted {
+        // Remembered to give back: not None (0) or PointerRoot (1).
+        w.focus_before = ifx focus > 1 && focus != w.window then focus else cast(u64) 0;
         x11.SetInputFocus(w.display, w.window, X_REVERT_TO_PARENT, w.last_time);
         if w.ic x11.SetICFocus(w.ic);
     } else {
         if w.ic x11.UnsetICFocus(w.ic);
-        focus: u64;
-        revert: s32;
-        x11.GetInputFocus(w.display, *focus, *revert);
-        if focus == w.window x11.SetInputFocus(w.display, w.parent, X_REVERT_TO_PARENT, w.last_time);
+        if focus == w.window {
+            // Back to the window that had it, or, if that's gone, the host's window.
+            if w.focus_before {
+                x11.SetInputFocus(w.display, w.focus_before, X_REVERT_TO_PARENT, w.last_time);
+                x11.Sync(w.display, 0);
+                x11.GetInputFocus(w.display, *focus, *revert);
+            }
+            if focus == w.window x11.SetInputFocus(w.display, w.parent, X_REVERT_TO_PARENT, w.last_time);
+        }
+        w.focus_before = 0;
     }
     x11.Sync(w.display, 0);
     x11.SetErrorHandler(old);
+}
+
+// The host gives the keys now: the window stops asking X for them, so X gives those that reach it to the host's window.
+window_keys_from_host :: (e: *Editor) {
+    w := *e.window;
+    if !w.display return;
+    x11.SelectInput(w.display, w.window, WINDOW_EVENTS);
+    x11.Flush(w.display);
 }
 
 // Owns the CLIPBOARD selection, so other programs can paste what the editor copied, while it's open.
@@ -297,8 +325,10 @@ key_event :: (e: *Editor, xe: *X_Event) {
     modifiers := x_modifiers(x_event_state(xe));
     text := ifx n > 0 && !(modifiers & (.CONTROL | .SUPER)) then string.{n, buffer.data} else "";
     used := editor_key(e, down, x_key(keysym), modifiers, text, cast(s64) x_event_time(xe));
-    if !used && w.parent {
-        // The host's window has it, as if the editor weren't there.
+    // A key that X made is sent on to the host's window, as if the editor weren't there. One that another program sent
+    // (send_event, at 16) isn't, so a host that gives the editor keys that way can't have them come back to it for ever.
+    synthetic := (cast(*s32) ((cast(*u8) xe) + 16)).* != 0;
+    if !used && w.parent && !synthetic {
         copy := xe.*;
         set_x_event_long(*copy, 32, w.parent);
         old := x11.SetErrorHandler(cast(*void) ignore_x_error_window);
@@ -322,8 +352,13 @@ answer_selection_request :: (e: *Editor, xe: *X_Event) {
         targets: [3] u64;       // format 32 is an array of longs
         targets[0], targets[1], targets[2] = w.targets_atom, w.utf8_atom, X_XA_STRING;
         x11.ChangeProperty(w.display, requestor, property, X_XA_ATOM, 32, X_PROP_MODE_REPLACE, cast(*u8) targets.data, 3);
-    } else if target == w.utf8_atom || target == X_XA_STRING {
+    } else if target == w.utf8_atom {
         x11.ChangeProperty(w.display, requestor, property, target, 8, X_PROP_MODE_REPLACE, e.clipboard.data, cast(s32) e.clipboard.count);
+    } else if target == X_XA_STRING {
+        // STRING is Latin-1 (ICCCM): refused for text that has characters past U+00FF.
+        latin1, ok := utf8_to_latin1(e.clipboard);
+        if ok x11.ChangeProperty(w.display, requestor, property, target, 8, X_PROP_MODE_REPLACE, latin1.data, cast(s32) latin1.count);
+        else property = 0;
     } else {
         property = 0;
     }

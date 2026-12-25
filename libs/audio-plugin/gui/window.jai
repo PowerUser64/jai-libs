@@ -11,6 +11,7 @@ else {
     resize_window :: (e: *Editor) {}
     show_window :: (e: *Editor, show: bool) {}
     window_keyboard :: (e: *Editor, wanted: bool) {}
+    window_keys_from_host :: (e: *Editor) {}
     window_set_clipboard :: (e: *Editor) {}
     window_get_clipboard :: (e: *Editor) -> string, bool { return e.clipboard, true; }
 }

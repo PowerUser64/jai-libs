@@ -58,6 +58,7 @@ poll_window :: (e: *Editor) {}
 // No keyboard or clipboard of AppKit's yet: keys come only from a host that gives them (VST3's onKeyDown), and copy
 // and paste work within the editor.
 window_keyboard :: (e: *Editor, wanted: bool) {}
+window_keys_from_host :: (e: *Editor) {}
 window_set_clipboard :: (e: *Editor) {}
 window_get_clipboard :: (e: *Editor) -> string, bool { return e.clipboard, true; }
 

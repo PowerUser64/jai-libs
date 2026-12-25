@@ -129,6 +129,19 @@ broken_files_give_errors :: (t: *Test) {
         _, error = load_image(png_with(1, 1, 8, 0, bad));
         expect(contains(error, "check doesn't match"), error);
     }
+    // RGB with a tRNS key of (10, 20, 30): (10, 20, 31) differs from it in blue only, and stays opaque. 2 x 1, stored.
+    {
+        raw := u8.[0, 10, 20, 30, 10, 20, 31];
+        z: [..] u8;
+        z.allocator = temp;
+        array_add(*z, 0x78, 0x01, 0x01, 7, 0, 0xF8, 0xFF);
+        array_add(*z, ..raw);
+        a := adler_of(raw);
+        for 0..3 array_add(*z, cast(u8) ((a >> (24 - 8 * it)) & 0xFF));
+        image, error := load_image(png_with(2, 1, 8, 2, z, trns = u8.[0, 10, 0, 20, 0, 30]));
+        expect(error == "" && image.pixels.count == 2 && image.pixels[0] == 0 && image.pixels[1] == 0xFF0A141F, tprint("% %", error, image.pixels));
+        free_image(*image);
+    }
     // A header of 100000 x 100000 is refused before anything is read or allocated for it.
     _, error := load_image(png_with(100000, 100000, 8, 6, .[0x78, 0x01, 0x01, 0x00, 0x00, 0xFF, 0xFF, 0, 0, 0, 1]));
     expect(contains(error, "larger than this library reads"), error);
@@ -187,8 +200,14 @@ test_crc32 :: (data: [] u8) -> u32 {
     return c ^ 0xFFFFFFFF;
 }
 
-// A PNG of one IHDR and one IDAT holding `z`.
-png_with :: (w: int, h: int, depth: u8, colour: u8, z: [] u8) -> [] u8 {
+adler_of :: (data: [] u8) -> u32 {
+    a, b: u32 = 1, 0;
+    for data { a = (a + it) % 65521; b = (b + a) % 65521; }
+    return (b << 16) | a;
+}
+
+// A PNG of one IHDR, a tRNS if there's one, and one IDAT holding `z`.
+png_with :: (w: int, h: int, depth: u8, colour: u8, z: [] u8, trns: [] u8 = .[]) -> [] u8 {
     out: [..] u8;
     out.allocator = temp;
     put32 :: (v: u32) #expand { for 0..3 array_add(*out, cast(u8) ((v >> (24 - 8 * it)) & 0xFF)); }
@@ -205,6 +224,7 @@ png_with :: (w: int, h: int, depth: u8, colour: u8, z: [] u8) -> [] u8 {
     ihdr[8] = depth;
     ihdr[9] = colour;
     chunk("IHDR", ihdr);
+    if trns.count chunk("tRNS", trns);
     chunk("IDAT", z);
     chunk("IEND", .[]);
     return out;
@@ -249,6 +269,21 @@ alpha_blends_and_clips :: (t: *Test) {
     draw_image(*c, *image, 0, 0, 1, 1, 0, 0, 3, 1, .NEAREST);
     expect(c.pixels[0] == 0x803264 && c.pixels[1] == 0x0064C8 && c.pixels[2] == 0x112233, tprint("%", c.pixels));
     unclip(*c);
+} @test
+
+// A panel narrower than its borders: they share the room as their widths do. 4 x 1 art, its left border 3 red pixels
+// and its right 1 blue, drawn 2 pixels wide: the left border's share, 2 * 3 / 4 = 1.5, rounds to 2, so both are red.
+nine_slice_borders_share_what_room_there_is :: (t: *Test) {
+    pixels := u32.[0xFFFF0000, 0xFFFF0000, 0xFFFF0000, 0xFF0000FF];
+    art: Image;
+    art.width, art.height = 4, 1;
+    art.pixels = pixels;
+    canvas := make_canvas(2, 1);
+    defer free_canvas(*canvas);
+    ui: Ui;
+    ui.canvas = *canvas;
+    nine_slice(*ui, *art, 0, 0, 2, 1, 3, 0, 1, 0, .NEAREST);
+    expect(canvas.pixels[0] == 0xFF0000 && canvas.pixels[1] == 0xFF0000, tprint("%", canvas.pixels));
 } @test
 
 Image_Tester :: struct {

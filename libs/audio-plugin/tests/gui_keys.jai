@@ -107,6 +107,29 @@ arrow_keys_move_a_knob :: (t: *Test) {
     expect_equal(host.values[4], 1.0);
 } @test
 
+// The latest down of a key decides whether its up is used: a used down whose up went elsewhere, or a host's repeats,
+// don't make a later unused key's up the editor's.
+a_key_up_follows_its_latest_down :: (t: *Test) {
+    class := make_plugin_class(Gui_Tester);
+    host: Fake_Host;
+    e, instance := make_test_editor(*class, *host);
+    defer { destroy_editor(e); destroy_instance(instance); }
+    press_key(e, .TAB);
+    for 1..5 expect(editor_key(e, true, .UP, NO_MODIFIERS), "a repeated Up wasn't used");
+    press_key(e, .ESCAPE);                                   // the Up's release never came
+    expect(!editor_key(e, true, .UP, NO_MODIFIERS), "Up with nothing focused was used");
+    expect(!editor_key(e, false, .UP, NO_MODIFIERS), "the up of an unused Up was taken for a used one's");
+    expect(!editor_key(e, false, .UP, NO_MODIFIERS), "a second up was used");
+} @test
+
+// X's STRING target is Latin-1 (ICCCM).
+latin1_for_x_strings :: (t: *Test) {
+    text, ok := utf8_to_latin1("\xC3\xA9 x");
+    expect(ok && text == "\xE9 x", tprint("% %", ok, cast([] u8) text));
+    _, ok = utf8_to_latin1("\xE2\x82\xAC");
+    expect(!ok, "the euro sign became Latin-1");
+} @test
+
 // The ring shows on the control that Tab reached: the generic editor with Gain's.
 the_focus_ring_renders_the_golden_image :: (t: *Test) {
     class := make_plugin_class(Gui_Tester);
@@ -133,6 +156,20 @@ vst3_keys_are_read :: (t: *Test) {
     check(0, 1, 0, .BACKSPACE, NO_MODIFIERS, "");
     check(0, 6, 0, .ESCAPE, NO_MODIFIERS, "");
     check(0, 40, 0, .F1, NO_MODIFIERS, "");
+    check(0, 9, 0, .END, NO_MODIFIERS, "");
+    check(0, 10, 0, .HOME, NO_MODIFIERS, "");
+    check(0, 12, 0, .UP, NO_MODIFIERS, "");
+    check(0, 13, 0, .RIGHT, NO_MODIFIERS, "");
+    check(0, 14, 0, .DOWN, NO_MODIFIERS, "");
+    check(0, 15, 0, .PAGE_UP, NO_MODIFIERS, "");
+    check(0, 16, 0, .PAGE_DOWN, NO_MODIFIERS, "");
+    check(0, 21, 0, .INSERT, NO_MODIFIERS, "");
+    check(0, 51, 0, .F12, NO_MODIFIERS, "");
+    check(0, 37, 0, .OTHER, NO_MODIFIERS, "-");              // KEY_SUBTRACT, the keypad's minus
+    check(0, 35, 0, .OTHER, NO_MODIFIERS, "+");              // KEY_ADD
+    check(0, 38, 0, .OTHER, NO_MODIFIERS, ".");              // KEY_DECIMAL
+    check(#char ",", 38, 0, .OTHER, NO_MODIFIERS, ",");      // a host's own character for it wins (a comma keypad)
+    check(0, 36, 0, .OTHER, NO_MODIFIERS, "");               // KEY_SEPARATOR: only with the host's character
     check(0, 7, 0, .SPACE, NO_MODIFIERS, " ");                 // KEY_SPACE types a space
     check(#char " ", 0, 0, .SPACE, NO_MODIFIERS, " ");
     check(0, 26, 0, key_of(#char "2"), NO_MODIFIERS, "2");     // KEY_NUMPAD2

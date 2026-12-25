@@ -31,20 +31,30 @@ keyboard_editor_checks :: () {
         drain(d);
         gain :: () -> float64 #expand { v := param_value(plugin, GAIN_PARAM); return v; }
 
-        // Space with nothing that uses it goes back to the host's window, as do letters; Tab and the arrows are used.
+        // A key that another program sent (send_event) and the editor doesn't use isn't sent on: no loop with a host
+        // that forwards keys. Real keys are below, through XTest.
         send_key(plugin, 0x20);
         run_timers(plugin);
         presses, releases := drain(d);
-        expect(presses == 1 && releases == 1, tprint("the host's window got % presses and % releases of Space", presses, releases));
+        expect(presses == 0 && releases == 0, tprint("the host's window got % presses and % releases of a sent Space back", presses, releases));
+        real_input_checks(plugin);
+        drain(d);
+        before := gain();
         send_key(plugin, 0xFF09);       // Tab
         send_key(plugin, 0xFF52);       // Up
         run_timers(plugin);
         presses, releases = drain(d);
         expect(presses == 0 && releases == 0, tprint("the host's window got % presses and % releases of keys the editor used", presses, releases));
-        expect(below(abs(gain() - 0.84), 1.0e-6), tprint("after Tab and Up Gain is %, want 0.84", gain()));
+        expect(below(abs(gain() - (before + 0.84)), 1.0e-6), tprint("after Tab and Up Gain is %, want % + 0.84", gain(), before));
+        // Another window of the host's has X's focus, such as its main window.
+        other := H.x11.CreateSimpleWindow(d, H.x11.RootWindow(d, 0), 300, 0, 50, 50, 0, 0, 0);
+        H.x11.MapWindow(d, other);
+        H.x11.Sync(d, 0);
+        H.x11.SetInputFocus(d, other, H.X_REVERT_TO_PARENT, 0);
+        H.x11.Sync(d, 0);
 
         // Enter opens the box for typing Gain's value, with the keyboard: typed through X's input method or
-        // XLookupString, "-12" and Return set -12 dB and give the keyboard back to the host's window.
+        // XLookupString, "-12" and Return set -12 dB and give the keyboard back to the window that had it.
         send_key(plugin, 0xFF0D);
         run_timers(plugin);
         expect_equal(input_focus(d), w.child);
@@ -52,7 +62,18 @@ keyboard_editor_checks :: () {
         send_key(plugin, 0xFF0D);
         run_timers(plugin);
         expect(below(abs(gain() - -12), 1.0e-6), tprint("after typing -12 Gain is %", gain()));
+        expect_equal(input_focus(d), other);
+        // If that window is gone meanwhile, the host's window that holds the editor gets it.
+        send_key(plugin, 0xFF0D);
+        run_timers(plugin);
+        expect_equal(input_focus(d), w.child);
+        H.x11.DestroyWindow(d, other);
+        H.x11.Sync(d, 0);
+        send_key(plugin, 0xFF1B);       // Escape: no change
+        run_timers(plugin);
         expect_equal(input_focus(d), w.parent);
+        H.x11.SetInputFocus(d, w.parent, H.X_REVERT_TO_PARENT, 0);
+        H.x11.Sync(d, 0);
 
         // Control-click opens it too. Ctrl-A and Ctrl-C copy "-12.00 dB": the editor owns CLIPBOARD, and gives the
         // text to another program that asks for UTF8_STRING.
@@ -115,6 +136,105 @@ keyboard_editor_checks :: () {
     }
 }
 
+#if OS == .LINUX {
+    // Real input through XTest, as a user's: the host's window has X's focus and the pointer is over the editor, so X
+    // gives the editor the keys. Gain is left at -9 dB.
+    real_input_checks :: (plugin: Clap_Instance) {
+        H :: Key_Host;
+        w := plugin.editor;
+        d := w.display;
+        if !load_xtest() {
+            expect(!key_in_ci(), "no libXtst in CI");
+            print("keyboard_editor_checks: real input skipped, no libXtst\n");
+            return;
+        }
+        gain :: () -> float64 #expand { v := param_value(plugin, GAIN_PARAM); return v; }
+        H.x11.SetInputFocus(d, w.parent, H.X_REVERT_TO_PARENT, 0);
+        pointer_to(d, w.child, 60, 84);
+        run_timers(plugin);
+        drain(d);
+        // Space, unused, reaches the host's window once, down and up.
+        tap(plugin, 0x20);
+        presses, releases := drain(d);
+        expect(presses == 1 && releases == 1, tprint("the host's window got % presses and % releases of Space", presses, releases));
+        // A Ctrl-click over the knob takes X's focus with the pointer inside, which gives the editor's window a FocusOut
+        // of detail NotifyPointer: typing goes on through it.
+        ctrl := H.x11.KeysymToKeycode(d, 0xFFE3);
+        xtest.FakeKeyEvent(d, ctrl, 1, 0);
+        xtest.FakeButtonEvent(d, 1, 1, 0);
+        xtest.FakeButtonEvent(d, 1, 0, 0);
+        xtest.FakeKeyEvent(d, ctrl, 0, 0);
+        H.x11.Sync(d, 0);
+        run_timers(plugin, 2);
+        for u64.[0x2D, 0x39, 0xFF0D] tap(plugin, it);       // "-9" and Return
+        expect(below(abs(gain() - -9), 1.0e-6), tprint("after a Ctrl-click and typing -9 Gain is %", gain()));
+        expect_equal(input_focus(d), w.parent);
+        drain(d);
+        // A used key whose release went elsewhere: Tab and Up down over the editor, the pointer out, Up up (to the host's
+        // window), the pointer back, Escape. The next Up isn't used, and both its down and its up reach the host.
+        tap(plugin, 0xFF09);
+        up := H.x11.KeysymToKeycode(d, 0xFF52);
+        xtest.FakeKeyEvent(d, up, 1, 0);
+        H.x11.Sync(d, 0);
+        run_timers(plugin);
+        pointer_to(d, w.child, 500, 500);
+        xtest.FakeKeyEvent(d, up, 0, 0);
+        H.x11.Sync(d, 0);
+        run_timers(plugin);
+        pointer_to(d, w.child, 60, 84);
+        run_timers(plugin);
+        tap(plugin, 0xFF1B);
+        drain(d);
+        tap(plugin, 0xFF52);
+        presses, releases = drain(d);
+        expect(presses == 1 && releases == 1, tprint("the host's window got % presses and % releases of an unused Up after a lost release", presses, releases));
+        pointer_to(d, w.child, 500, 500);
+    }
+
+    // The pointer at (x, y) of `window`, through XTest.
+    pointer_to :: (d: *void, window: u64, x: s32, y: s32) {
+        H :: Key_Host;
+        root := H.x11.RootWindow(d, 0);
+        rx, ry: s32;
+        child: u64;
+        H.x11.TranslateCoordinates(d, window, root, x, y, *rx, *ry, *child);
+        xtest.FakeMotionEvent(d, -1, rx, ry, 0);
+        H.x11.Sync(d, 0);
+    }
+
+    // A key down and up through XTest, to whichever window X gives it, and the plugin's timers.
+    tap :: (plugin: Clap_Instance, keysym: u64) {
+        H :: Key_Host;
+        d := plugin.editor.display;
+        code := H.x11.KeysymToKeycode(d, keysym);
+        xtest.FakeKeyEvent(d, code, 1, 0);
+        xtest.FakeKeyEvent(d, code, 0, 0);
+        H.x11.Sync(d, 0);
+        run_timers(plugin);
+    }
+
+    Xtest :: struct {
+        tried, loaded: bool;
+        FakeKeyEvent: (d: *void, keycode: u32, is_press: s32, delay: u64) -> s32 #c_call;
+        FakeButtonEvent: (d: *void, button: u32, is_press: s32, delay: u64) -> s32 #c_call;
+        FakeMotionEvent: (d: *void, screen: s32, x: s32, y: s32, delay: u64) -> s32 #c_call;
+    }
+    xtest: Xtest;
+
+    load_xtest :: () -> bool {
+        if xtest.tried return xtest.loaded;
+        xtest.tried = true;
+        Posix :: #import "POSIX";
+        lib := Posix.dlopen("libXtst.so.6", Posix.RTLD_NOW | Posix.RTLD_LOCAL);
+        if !lib return false;
+        xtest.FakeKeyEvent = cast(type_of(xtest.FakeKeyEvent)) Posix.dlsym(lib, "XTestFakeKeyEvent");
+        xtest.FakeButtonEvent = cast(type_of(xtest.FakeButtonEvent)) Posix.dlsym(lib, "XTestFakeButtonEvent");
+        xtest.FakeMotionEvent = cast(type_of(xtest.FakeMotionEvent)) Posix.dlsym(lib, "XTestFakeMotionEvent");
+        xtest.loaded = xtest.FakeKeyEvent != null && xtest.FakeButtonEvent != null && xtest.FakeMotionEvent != null;
+        return xtest.loaded;
+    }
+}
+
 // VST3's onKeyDown: kResultTrue only for keys the editor used, and once the host has sent one, the window's own key
 // events are left alone, as the VST3 SDK asks.
 vst3_keyboard_checks :: () {
@@ -168,9 +288,34 @@ vst3_keyboard_checks :: () {
         H.x11.Sync(window.display, 0);
         timer: *Vst3.Linux_ITimerHandler;        // what a host's IRunLoop calls
         view.lpVtbl.queryInterface(view, *Vst3.Linux_ITimerHandler_iid, cast(**void) *timer);
-        if timer { for 1..3 timer.lpVtbl.onTimer(timer); timer.lpVtbl.release(timer); }
+        if timer for 1..3 timer.lpVtbl.onTimer(timer);
+        defer if timer timer.lpVtbl.release(timer);
         expect_equal(view.lpVtbl.onKeyDown(view, 0, 6, 0), Vst3.kResultTrue);       // KEY_ESCAPE: the focus was still there
         expect_equal(view.lpVtbl.onKeyDown(view, 0, 6, 0), Vst3.kResultFalse);      // and now it's gone: the host's
+        // A host repeating a down and losing the up: the latest down decides. Enter after Tab is used; five repeats; then,
+        // with nothing focused, Enter's down and up are the host's.
+        view.lpVtbl.onKeyDown(view, 0, 2, 0);
+        for 1..5 view.lpVtbl.onKeyDown(view, 0, 12, 0);
+        view.lpVtbl.onKeyDown(view, 0, 6, 0);
+        expect_equal(view.lpVtbl.onKeyDown(view, 0, 12, 0), Vst3.kResultFalse);
+        expect_equal(view.lpVtbl.onKeyUp(view, 0, 12, 0), Vst3.kResultFalse);
+        // Real keys with the pointer over the editor go to the host's window by X, now that the host gives the editor
+        // its keys: the window doesn't take them.
+        if load_xtest() {
+            d := window.display;
+            H.x11.SelectInput(d, window.parent, H.X_KEY_PRESS_MASK | H.X_KEY_RELEASE_MASK);
+            H.x11.SetInputFocus(d, window.parent, H.X_REVERT_TO_PARENT, 0);
+            pointer_to(d, child, 60, 84);
+            drain(d);
+            code := H.x11.KeysymToKeycode(d, 0x20);
+            xtest.FakeKeyEvent(d, code, 1, 0);
+            xtest.FakeKeyEvent(d, code, 0, 0);
+            H.x11.Sync(d, 0);
+            if timer for 1..3 timer.lpVtbl.onTimer(timer);
+            presses, releases := drain(d);
+            expect(presses == 1 && releases == 1, tprint("VST3: the host's window got % presses and % releases of Space over the editor", presses, releases));
+            pointer_to(d, child, 500, 500);
+        }
     }
 }
 

@@ -150,10 +150,14 @@ key_from_vst3 :: (key: u16, code: s16, modifiers: s16) -> Key, Key_Modifiers, te
         else if c k = .OTHER;
     }
     if !c && code >= 24 && code <= 33 c = cast(u32) (#char "0" + code - 24);
+    // The keypad's operators and point (KEY_MULTIPLY 34, ADD 35, SUBTRACT 37, DECIMAL 38, DIVIDE 39) type what's on them,
+    // or the character the host gives; KEY_SEPARATOR (36) only the host's.
+    keypad_sign := code >= 34 && code <= 39;
+    if !c && keypad_sign && code != 36 c = "*+?-./"[code - 34];
     if !c && k == .SPACE c = #char " ";
     text := "";
     shortcut := (m & (.CONTROL | .SUPER)) && !(m & .ALT);       // AltGr is Ctrl and Alt: it still types
-    if c >= 0x20 && c != 0x7F && !(c >= 0xD800 && c <= 0xDFFF) && !shortcut && (code == 0 || k == .SPACE || (code >= 24 && code <= 33)) {
+    if c >= 0x20 && c != 0x7F && !(c >= 0xD800 && c <= 0xDFFF) && !shortcut && (code == 0 || k == .SPACE || (code >= 24 && code <= 33) || keypad_sign) {
         buffer := cast(*u8) talloc(4);
         n := utf8_encode(c, buffer);
         text = .{n, buffer};
@@ -166,6 +170,7 @@ editor_keys_from_host :: (e: *Editor) {
     if e.keys_from_host return;
     e.keys_from_host = true;
     if e.has_keyboard window_keyboard(e, false);
+    window_keys_from_host(e);
 }
 
 // Whether the editor wants the platform's keyboard focus: something is being typed.
@@ -186,7 +191,8 @@ Keyboard_State :: struct {
     previous: u64;
     focus_seen: bool;       // the focused control was drawn in this pass
     again: bool;            // the focus moved in a way that needs another pass to draw
-    used_downs: [8] Key;    // keys whose down a widget used, so their up is used too
+    used_downs: [8] Key;    // keys whose latest down a widget used, so their up is used too
+    down_key: Key;          // this pass's key down, or NONE
 }
 
 #scope_module
@@ -199,10 +205,12 @@ begin_keyboard_pass :: (ui: *Ui, event: *Ui_Event) {
     k.tab = 0;
     k.tab_done, k.take_next, k.focus_seen, k.again = false;
     k.first, k.last, k.previous = 0;
+    k.down_key = .NONE;
     if !event return;
     ui.modifiers = event.modifiers;
     if event.kind == {
         case .KEY_DOWN;
+            k.down_key = event.key;
             ui.key = event.key;
             ui.typed = event.text;
             if event.key == .TAB && !(event.modifiers & (.CONTROL | .ALT | .SUPER)) {
@@ -244,11 +252,11 @@ end_keyboard_pass :: (ui: *Ui) {
         ui.key_used = true;
         k.again = true;
     }
-    if ui.key_used && ui.key != .NONE {
-        for * k.used_downs if it.* == .NONE { it.* = ui.key; break; }
-    }
-    if ui.key_used && k.tab != 0 {
-        for * k.used_downs if it.* == .NONE { it.* = .TAB; break; }
+    // Each key down decides its up: the latest down of a key counts, whatever came of one whose up went elsewhere (the
+    // pointer left, the focus moved) or of a host's repeats.
+    if k.down_key != .NONE {
+        for * k.used_downs if it.* == k.down_key it.* = .NONE;
+        if ui.key_used for * k.used_downs if it.* == .NONE { it.* = k.down_key; break; }
     }
     if k.again ui.redraw_again = true;
 }
