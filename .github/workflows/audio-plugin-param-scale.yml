@@ -63,8 +63,9 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test
       # The Faust reverb's ahead-of-time archives against libfaust's own JIT and interpreter, sample for sample
-      # (tests/faust_aot_check). bindings/faust's archive is fetched as audio-plugin-faust-jit.yml does; the reverb
-      # plugin doesn't link it.
+      # (tests/faust_aot.jai, which runs tests/faust_aot_check/check.jai). bindings/faust's archive is fetched as
+      # audio-plugin-faust-jit.yml does; the reverb plugin doesn't link it. The new build makes the program, with the
+      # plugins the tests need, so this step builds those again: it goes when the tests above run in the new build.
       - name: Restore bindings/faust's archive
         id: faust-cache
         uses: actions/cache@v4
@@ -76,7 +77,8 @@ jobs:
         working-directory: .
         run: jaic build.jai -interp -- libs faust prebuilt-only
       - name: Compare the Faust reverb with libfaust's JIT and interpreter
-        run: jaic tests/faust_aot_check/run.jai -interp
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin only=the_faust_reverb_is_what_libfaust_makes show
       # clap-validator at commit 1ca4c22f, built with cargo by tools/fetch_validator.jai (which says why not the 0.4.1
       # release) and cached per platform under the same key in every workflow. The program still calls itself 0.4.1, so
       # that step prints the commit, from the cache too.
