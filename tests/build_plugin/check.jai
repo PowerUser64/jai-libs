@@ -233,12 +233,13 @@ binaries :: (out: string, name: string) -> [3] string {
 // ---- The checks. ----
 
 #if OS == .LINUX {
-    Posix :: #import "POSIX";
+    // Under a name of its own: symbols.jai has a Posix, which the official compiler may see here and Jacket doesn't.
+    Posix_Here :: #import "POSIX";
 
     // On Linux a linker doesn't mind a procedure that no library has, and a host then can't load the plugin, or crashes. The build says
     // so, and writes nothing. The builds run in this process, so what's unset here is unset for them.
     a_plugin_that_calls_what_nobody_has_fails_its_build :: () {
-        Posix.unsetenv("LD_LIBRARY_PATH");
+        Posix_Here.unsetenv("LD_LIBRARY_PATH");
         out := write_plugin("Mine", level = "nowhere(0.5)");
         source := inside(tprint("%/a/b/c/mine.jai", root));
         script := inside(tprint("%/a/b/c/build.jai", root));
@@ -263,7 +264,7 @@ binaries :: (out: string, name: string) -> [3] string {
 
     // The system's libm under the C library's name stands for an old or a new library beside the right one. No compiler in this one.
     what_any_library_of_a_name_has_counts :: () {
-        Posix.unsetenv("LD_LIBRARY_PATH");
+        Posix_Here.unsetenv("LD_LIBRARY_PATH");
         dir := root;
         find :: (name: string) -> string { for SYSTEM_FOLDERS if file_exists(tprint("%/%", it, name)) return tprint("%/%", it, name); return ""; }
         loader_name := ifx CPU == .ARM64 then "ld-linux-aarch64.so.1" else "ld-linux-x86-64.so.2";
@@ -273,9 +274,9 @@ binaries :: (out: string, name: string) -> [3] string {
         write_entire_file(inside(tprint("%/%", dir, loader_name)), read_entire_file(loader,, temp));       // which both name
         expect(missing_symbols(libm).count == 0, tprint("libm.so.6 lacks %", missing_symbols(libm)));
         expect(missing_symbols(libm, .[dir], cache = "").count > 0, "the wrong library alone hasn't everything");
-        Posix.setenv("LD_LIBRARY_PATH", "/nowhere", 1);
+        Posix_Here.setenv("LD_LIBRARY_PATH", "/nowhere", 1);
         expect(missing_symbols(libm, .[dir], cache = "").count == 0, "it says nothing while LD_LIBRARY_PATH is set");
-        Posix.unsetenv("LD_LIBRARY_PATH");
+        Posix_Here.unsetenv("LD_LIBRARY_PATH");
         both: [..] string;
         both.allocator = temp;
         array_add(*both, dir);
@@ -358,14 +359,14 @@ a_name_cant_reach_outside_the_output_folder :: () {
 
 // Two builds of one plugin at once would write the same files. The old test started four compilers at once, and at least one had to finish
 // and the others say why not. Here they're compiled one after the other, as workspaces in one compiler are, so each must finish. Then one is
-// built while the lock that a build takes is held here, as another build would hold it: it must say why not, and change nothing.
+// built while this run holds the lock that a build takes, as another build would: it must say why not, and change nothing.
 builds_of_one_plugin_finish_or_say_why_not :: () {
     out := write_plugin("Mine");
     finished := 0;
     for 1..4 {
         ok, build := run_build();
+        expect(ok, tprint("build % of 4 finished, as nothing else held the lock", it), build);
         if ok finished += 1;
-        else expect_said(build, "another build of Mine is at work");
     }
     expect(finished > 0, "one of them finished");
     first: string;
@@ -420,7 +421,9 @@ JAI);
         out := write_plugin("Mine");
         make_directory_if_it_does_not_exist(inside(out));
 
-        if symlink(temp_c_string(theirs), temp_c_string(inside(tprint("%/.build", out)))) != 0 { expect(false, "made a link"); return; }
+        made := symlink(temp_c_string(theirs), temp_c_string(inside(tprint("%/.build", out)))) == 0;
+        expect(made, "made .build a link");
+        if !made return;
         ok, build := run_build();
         expect(!ok, "with .build a link, it fails", build);
         expect_said(build, "is a link");
@@ -428,7 +431,9 @@ JAI);
         file_delete(inside(tprint("%/.build", out)));
 
         make_directory_if_it_does_not_exist(inside(tprint("%/.build", out)));
-        if symlink(temp_c_string(theirs), temp_c_string(inside(tprint("%/.build/Mine", out)))) != 0 { expect(false, "made a link"); return; }
+        made = symlink(temp_c_string(theirs), temp_c_string(inside(tprint("%/.build/Mine", out)))) == 0;
+        expect(made, "made .build/Mine a link");
+        if !made return;
         ok, build = run_build();
         expect(!ok, "with .build/Mine a link, it fails", build);
         expect_said(build, "is a link");
@@ -440,7 +445,9 @@ JAI);
         for NAMES {
             path := temp_c_string(inside(tprint("%/.build/Mine/%", out, it)));
             target := temp_c_string(tprint("%/%", theirs, it));
-            if (ifx it_index & 1 then symlink(target, path) else hardlink(target, path)) != 0 { expect(false, "made a link"); return; }
+            made = (ifx it_index & 1 then symlink(target, path) else hardlink(target, path)) == 0;
+            expect(made, tprint("made .build/Mine/% a link", it));
+            if !made return;
         }
         ok, build = run_build();
         expect(ok, "with links to files in the work folder, it's built", build);
@@ -478,7 +485,9 @@ JAI);
         }
         // The view factory's class: the .component's copy has a name of its own, once, also the second time.
         name := bytes_of(tprint("%/.build/Mine/AUViewClass.txt", out));
-        if !begins_with(name, "JaiAUViewFactory_") { expect(false, tprint("AUViewClass.txt names a JaiAUViewFactory_: %", name)); return; }
+        named := begins_with(name, "JaiAUViewFactory_");
+        expect(named, tprint("AUViewClass.txt names a JaiAUViewFactory_: %", name));
+        if !named return;
         in_library := join(name, "\0",, temp);
         in_component := replace(in_library, "JaiAUViewFactory_", "JaiAUViewFactoryC",, temp);
         expect(count_of(bytes_of(tprint("%/Mine.component/Contents/MacOS/Mine", out)), in_component) == 1, "the component's class is in it once");

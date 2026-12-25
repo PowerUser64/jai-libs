@@ -31,7 +31,11 @@ main :: () {
     if lines.count && begins_with(lines[0], "RUN ") token = slice(lines[0], 4, lines[0].count - 4);
     if !token { print("FAIL the results don't start with the run's token\n"); wrong += 1; }
     if !lines.count || lines[lines.count-1] != "DONE" { print("FAIL the first step didn't get to its end\n"); wrong += 1; }
-    for lines if begins_with(it, "BUILDS ") builds = parse_int(*slice(it, 7, it.count - 7));
+    for lines if begins_with(it, "BUILDS ") {
+        rest := slice(it, 7, it.count - 7);
+        number, ok := parse_int(*rest);
+        if ok builds = number;
+    }
     if builds < 0 { print("FAIL the results don't say how many builds there were\n"); wrong += 1; builds = 0; }
 
     // The parts of the output, by number.
