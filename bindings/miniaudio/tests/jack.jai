@@ -20,6 +20,7 @@
 #import "Extensions/Environment";
 #import "Extensions/Testing";
 #import "miniaudio";
+Raw :: #import "miniaudio/c";
 
 #if OS == .LINUX {
 
@@ -747,14 +748,17 @@ jack_failed_open_leaves_nothing :: (t: *Test) {
 
 // ---- Memory that runs out ----------------------------------------------------------------------------------------------
 
-// This program's malloc and free, which come before the C library's for everyone in it: the archive's miniaudio and libjack too. They are
-// the C library's own, except while `scarce` is armed. Then the first allocation of `size` made on `thread` gets nothing, and what that thread
-// is given is written down until it's freed.
+// This program's malloc, calloc, realloc and free, which come before the C library's for everyone in it: the archive's miniaudio and libjack
+// too. They are the C library's own, except while `scarce` is armed. Then the first allocation of `size` that this program's own code asks
+// for on `thread` gets nothing: one of miniaudio's, as the test arms it only around a call into the archive. Libraries such as libjack may
+// ask for that size too, and get it. What that thread is given is written down until it's freed.
 Scarce :: struct {
     thread: u64;
     size: u64;
     armed: bool;
+    looking: bool;          // while the caller is found, which may allocate
     refused: s32;
+    passed_over: s32;       // allocations of `size` for a library
     given: [4096] *void;    // null once freed
     given_sizes: [4096] u64;
     count: s32;
@@ -762,27 +766,74 @@ Scarce :: struct {
 
 scarce: Scarce;
 
-libc :: #system_library "libc";
-libc_malloc :: (size: u64) -> *void #c_call #foreign libc "__libc_malloc";
-libc_free   :: (memory: *void) #c_call #foreign libc "__libc_free";
-this_thread :: () -> u64 #c_call #foreign libc "pthread_self";
+Dl_Info :: struct { file: *u8; base: *void; symbol: *u8; symbol_address: *void; }
 
-#program_export "malloc"
-scarce_malloc :: (size: u64) -> *void #c_call {
-    if !scarce.armed || this_thread() != scarce.thread return libc_malloc(size);
-    if size == scarce.size && !scarce.refused { scarce.refused += 1; return null; }
-    memory := libc_malloc(size);
+libc :: #system_library "libc";
+libc_malloc  :: (size: u64) -> *void #c_call #foreign libc "__libc_malloc";
+libc_calloc  :: (count: u64, size: u64) -> *void #c_call #foreign libc "__libc_calloc";
+libc_realloc :: (memory: *void, size: u64) -> *void #c_call #foreign libc "__libc_realloc";
+libc_free    :: (memory: *void) #c_call #foreign libc "__libc_free";
+this_thread  :: () -> u64 #c_call #foreign libc "pthread_self";
+backtrace    :: (addresses: **void, count: s32) -> s32 #c_call #foreign libc;
+dladdr       :: (address: *void, info: *Dl_Info) -> s32 #c_call #foreign libc;
+
+// Whether the code that called malloc is this program's (with the archive in it), not a library's.
+called_from_this_program :: () -> bool #c_call {
+    addresses: [3] *void;
+    // 0 is in here, 1 in scarce_malloc, 2 in its caller.
+    if backtrace(addresses.data, 3) < 3 return false;
+    caller, this: Dl_Info;
+    if !dladdr(addresses[2], *caller) || !dladdr(cast(*void) scarce_malloc, *this) return false;
+    return caller.base == this.base;
+}
+
+keep_track :: (memory: *void, size: u64) #c_call {
     if memory && scarce.count < scarce.given.count {
         scarce.given[scarce.count] = memory;
         scarce.given_sizes[scarce.count] = size;
         scarce.count += 1;
     }
+}
+
+forget :: (memory: *void) #c_call {
+    if memory for i: 0..scarce.count - 1 if scarce.given[i] == memory { scarce.given[i] = null; break; }
+}
+
+watched :: () -> bool #c_call { return scarce.armed && !scarce.looking && this_thread() == scarce.thread; }
+
+#program_export "malloc"
+scarce_malloc :: (size: u64) -> *void #c_call {
+    if !watched() return libc_malloc(size);
+    if size == scarce.size && !scarce.refused {
+        scarce.looking = true;
+        ours := called_from_this_program();
+        scarce.looking = false;
+        if ours { scarce.refused += 1; return null; }
+        scarce.passed_over += 1;
+    }
+    memory := libc_malloc(size);
+    keep_track(memory, size);
     return memory;
+}
+
+#program_export "calloc"
+scarce_calloc :: (count: u64, size: u64) -> *void #c_call {
+    memory := libc_calloc(count, size);
+    if watched() keep_track(memory, count * size);
+    return memory;
+}
+
+#program_export "realloc"
+scarce_realloc :: (memory: *void, size: u64) -> *void #c_call {
+    moved := libc_realloc(memory, size);
+    if moved || !size forget(memory);   // on failure the old block stays
+    if moved && watched() keep_track(moved, size);
+    return moved;
 }
 
 #program_export "free"
 scarce_free :: (memory: *void) #c_call {
-    if memory for i: 0..scarce.count - 1 if scarce.given[i] == memory { scarce.given[i] = null; break; }
+    forget(memory);
     libc_free(memory);
 }
 
@@ -794,29 +845,34 @@ jack_open_without_memory_leaves_nothing :: (t: *Test) {
     if reason skip(t, reason);
     server := start_server(t, 48000, 256);
     defer end_server(server);
-    // The lists are a pointer for each port, of sizes that libjack asks for at no other time here.
-    PLAYS_INTO :: 6;
+    // Lists of a pointer for each port. jackd2 asks for 24 bytes too, as it registers ports: for .DUPLEX, before miniaudio's list for playback.
+    PLAYS_INTO :: 3;
     RECORDS_FROM :: 5;
     card := open_card(t, "card", PLAYS_INTO, RECORDS_FROM, 48000);
     defer close_card(card);
     audio, error := open_miniaudio(.JACK);
     defer close(*audio);
     require(error.kind == .NONE, error_text(error));
-    program := Program.{channels = 2};
+    // Once before, as the first call loads what it needs.
+    addresses: [3] *void;
+    backtrace(addresses.data, 3);
     before := threads_of_this_process();
     for kind: Miniaudio_Device_Kind.[.CAPTURE, .PLAYBACK, .DUPLEX] {
         ports := ifx kind == .CAPTURE then RECORDS_FROM else PLAYS_INTO;
+        config := Raw.device_config.{kind = cast(s32) kind};
+        device: *Raw.device;
         scarce.count = 0;
         scarce.refused = 0;
+        scarce.passed_over = 0;
         scarce.size = xx (ports * size_of(*void));
         scarce.thread = this_thread();
         scarce.armed = true;
-        device: Miniaudio_Device;
-        device, error = open_device(*audio, .{kind = kind}, *program, program_callback);
+        code := Raw.device_open(audio.handle, *config, *device);
         scarce.armed = false;
-        expect_equal(scarce.refused, 1, tprint("%: no allocation of % bytes", kind, scarce.size));
-        expect_equal(error.kind, Miniaudio_Error_Kind.OUT_OF_MEMORY, tprint("%: %", kind, error_text(error)));
-        expect(device.handle == null);
+        log(t, "%: % bytes refused % time, given % times to a library", kind, scarce.size, scarce.refused, scarce.passed_over);
+        expect_equal(scarce.refused, 1, tprint("%: miniaudio asked for no % bytes", kind, scarce.size));
+        expect_equal(code, -4, tprint("%: not MA_OUT_OF_MEMORY", kind));   // MA_OUT_OF_MEMORY
+        if device Raw.device_close(device);
         left: [..] u64;
         left.allocator = temp;
         for i: 0..scarce.count - 1 if scarce.given[i] array_add(*left, scarce.given_sizes[i]);
