@@ -14,7 +14,7 @@
 //     times=<n>      compile each program n times
 //     only=<text>    only programs whose source contains the text
 // With "run", each test program also runs afterwards, and its last line of output is printed. "destroy" frees each
-// workspace when it's done. child.sh compiles the same programs with one compiler each, for comparison.
+// workspace when it's done.
 #import "Basic";
 #import "Compiler";
 #import "File";

@@ -152,7 +152,7 @@ The expected text must be our own message and not the compiler's wording or colu
 | `libs/audio-plugin/build/module.jai:285` (the LV2 helper) | 1 | A second workspace in the metaprogram that is already running. |
 | Expected compile errors: `features:432` (3 cases), `param_scale:217` (7), `presets:280` | 3 | `rejections`. `param_scale` generates its sources, which become committed files. Their messages are our own, so many can move to ordinary tests of the checking procedures. |
 | `bindings/faust/tests/faust_tests.jai:1271` | 1 | The case that must compile is an ordinary test; the ones that must not are `rejections`. |
-| Maintainer tools: `lv2_c_host/run.jai` (4 plugins), `faust_aot_check/run.jai`, `tools/faust_aot.jai` (2) | 7 | Build commands: `lv2-host` and `faust-aot` build the programs in workspaces and run them. |
+| Maintainer tools: `lv2_c_host/run.jai` (4 plugins), `faust_aot_check/run.jai`, `tools/faust_aot.jai` (2) | 7 | Done otherwise: the C host is a test (`tests/lv2_c_host.jai`) of the bundles in `tests_need`, the check a program in `tests_need` that a test runs (`tests/faust_aot.jai`), and `tools/faust_aot.jai` a metaprogram that compiles its two programs in workspaces. |
 | `tests/packages/check.jai` | 2 | Can be in-process: it compiles one program per unpacked package. A `packages` command. |
 | `tests/submodule/check.jai`, `tests/example_deps/check.jai` | 59 | These test the **user's own command line**: they kill builds half way, hold locks from another process and run with no network. That needs a real `jaic build.jai - ...` process. They are programs CI runs, not part of the build, with the compiler's path as an argument. Decision 2. |
 | `.github/official-forms/check.jai:770` | - | Not a call: the folder name `jacket`. |
@@ -160,8 +160,8 @@ The expected text must be our own message and not the compiler's wording or colu
 
 ### What is worse than a compiler per program
 
-Jacket 0.45.0 release, Linux x64, 2026-12-11, in the sandbox, on a machine others were using (load 8 to 18 on 32 cores). The tools are in
-[tests/build_inproc/](../tests/build_inproc/). 20 libraries, plus sqlite's two nested modules: blake3, zstd, sodium, sqlite, box2d, opus, miniaudio, ebur128, soxr, rnnoise, taglib, tree-sitter,
+Jacket 0.45.0 release, Linux x64, 2026-12-11, in the sandbox, on a machine others were using (load 8 to 18 on 32 cores). The in-process side is
+[tests/build_inproc/many.jai](../tests/build_inproc/many.jai); the other column was measured with `child.sh`, a compiler started per program, which was deleted once this was answered (git history has it). 20 libraries, plus sqlite's two nested modules: blake3, zstd, sodium, sqlite, box2d, opus, miniaudio, ebur128, soxr, rnnoise, taglib, tree-sitter,
 kbtextshape, soloud, chromaprint, midi, font, realtime, testkit, dsp. 22 test programs and 56 examples; their `@test`s were built with
 Jacket's own discovery plugin, in the workspace.
 
