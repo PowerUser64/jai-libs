@@ -720,6 +720,37 @@ the_plugins_note_end_is_by_id :: (t: *Test) {
     expect(ends[1] == 1 && ends[2] == 1, tprint("NOTE_ENDs: % for id 1, % for id 2", ends[1], ends[2]));
 } @test
 
+// Two voices of one key with no note id (VST3's -1, or MIDI), told apart here by their ports: a note off releases the
+// older, the plugin's NOTE_END with no id ends the older, and so the core's NOTE_END at the bypass is the newer's.
+a_note_end_with_no_id_ends_the_oldest_voice :: (t: *Test) {
+    class := Bc.make_plugin_class(W_Long_Again);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.activate(instance, 1000, 16);
+    sent: Sent;
+    sent.events.allocator = context.allocator;
+    defer array_free(sent.events);
+    output := Bc.Event_Output.{*sent, collect};
+    out: [16] float;
+    Bc.with_audio_context(instance, #code {
+        runner := Bc.begin_block(instance, 16, .[], *float.[out.data], *output);
+        older := Bc.Plugin_Event.{kind = .NOTE_ON, note = .{note_id = -1, port = 0, key = 60, velocity = 1}};
+        newer := Bc.Plugin_Event.{kind = .NOTE_ON, note = .{note_id = -1, port = 1, key = 60, velocity = 1}};
+        off := Bc.Plugin_Event.{kind = .NOTE_OFF, note = .{note_id = -1, port = 0, key = 60}};
+        Bc.advance(*runner, 2); Bc.deliver(*runner, *older);
+        Bc.advance(*runner, 4); Bc.deliver(*runner, *newer);
+        Bc.advance(*runner, 6); Bc.deliver(*runner, *off);       // the plugin answers with NOTE_END, no id
+        Bc.finish_block(*runner);
+    });
+    Bc.request_param(instance, 0, 1);
+    one_note(instance, *sent, .PARAM, 0);
+    ports: [..] s16;
+    ports.allocator = temp;
+    for sent.events if it.kind == .NOTE_END array_add(*ports, it.note.port);
+    // The plugin's own, for port 0, then the core's, which must be the newer voice's, on port 1.
+    expect(ports.count == 2 && ports[1] == 1, tprint("NOTE_END ports: %", ports));
+} @test
+
 // What the allocator allows follows the block, as `block.offline` does, not a change the main thread makes within it.
 the_allocator_follows_the_blocks_offline :: (t: *Test) {
     expect(Bc.audio_allocation_policy == .STOP, "the policy isn't STOP, so this shows nothing");
