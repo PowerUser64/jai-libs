@@ -35,7 +35,6 @@
 // How it went is in .build/results/<command>-<library>.txt too, whose last line starts with DONE if the run got to its end. Check for that as well
 // as the exit code: build_new/results.jai says why.
 //
-// Not here yet, and said plainly when asked for: tests that start a compiler (all of libs/audio-plugin's).
 #import "Basic";
 #import "Compiler";
 #import "File";

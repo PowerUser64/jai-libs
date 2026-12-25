@@ -15,6 +15,7 @@
 #import "audio-plugin";
 #import "audio-plugin/standalone";
 #load "../../tests/helper/near.jai";
+#load "../../tests/helper/built.jai";
 
 #if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";
 
@@ -35,6 +36,8 @@ standalone_programs :: (t: *Test) {
 // Builds a test plugin once per run, with the jaic on PATH, and gives its program's path.
 build :: (name: string, program: string) -> string {
     path := tprint("%/standalone/tests/%/%%", ROOT, name, program, EXE);
+    by_build, _, problem := find_built(tprint("standalone/tests/%/build", name), path);
+    if by_build { assert(problem == "", "%", problem); return path; }
     for built if it == path return path;
     result, out, err := run_command("jaic", tprint("standalone/tests/%/build.jai", name), "-import_dir", "..", working_directory = ROOT, capture_and_return_output = true,, temp);
     assert(result.type == .EXITED && result.exit_code == 0, "building % failed:\n%\n%", name, out, err);

@@ -334,7 +334,7 @@ which_ones :: () {
         check(names_of(it, "one") == "one", "% of one: %", it, names_of(it, "one"));
         check(begins(names_of(it), "refused: ") && holds(names_of(it), "needs the name"), "% of none: %", it, names_of(it));
         check(holds(names_of(it, "one", "two"), "refused: one library a run, and this names 2: one, two"), "% of two: %", it, names_of(it, "one", "two"));
-        check(holds(names_of(it, "audio-plugin"), "refused: ") && holds(names_of(it, "audio-plugin"), "can't run here yet"), "% of audio-plugin: %", it, names_of(it, "audio-plugin"));
+        check(names_of(it, "audio-plugin") == "audio-plugin", "% of audio-plugin, as of any other: %", it, names_of(it, "audio-plugin"));
     }
     check(holds(nothing_asked("/a b"), "-interp -- libs") && holds(nothing_asked("/a b"), "\"/a b/build_new.jai\" - libs <library>"), "an old command gets the new one: %", nothing_asked("/a b"));
     for string.["integration", "demo"] check(names_of(it) == "" && holds(names_of(it, "one"), "takes no name"), "% of none, and of one: %", it, names_of(it, "one"));

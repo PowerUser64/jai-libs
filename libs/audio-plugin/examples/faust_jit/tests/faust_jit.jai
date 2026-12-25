@@ -20,6 +20,7 @@
 #import "Extensions/Testing";
 #import "audio-plugin/host";
 #load "../../../tests/helper/near.jai";
+#load "../../../tests/helper/built.jai";
 
 ID :: "org.jai-libs.audio-plugin.faust-jit";
 SR :: 48000.0;
@@ -62,9 +63,11 @@ case_dir :: (name: string) -> string { return tprint("%/.build/cases/%", here(),
 
 build_plugin_and_cases :: () {
     push_allocator(temp);   // the file procedures' own lists
-    root := tprint("%/../..", here());      // libs/audio-plugin
-    result, out, err := run_command("jaic", "examples/faust_jit/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building the example failed:\n%\n%", out, err);
+    if !built_by_the_build("build", tprint("%/FaustJit", here())) {
+        root := tprint("%/../..", here());      // libs/audio-plugin
+        result, out, err := run_command("jaic", "examples/faust_jit/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
+        assert(result.exit_code == 0, "building the example failed:\n%\n%", out, err);
+    }
     for name: string.["comb", "comb_changed", "mono", "broken"] {
         dir := case_dir(name);
         if file_exists(dir) delete_directory_tree(dir);

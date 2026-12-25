@@ -1,6 +1,9 @@
-// build_plugin from the outside: small plugins and build scripts written in a folder of the test's own, built with the jaic on PATH as an
-// author does, and what the build says, leaves and refuses. Every path that a build could change is in that folder, also where the
-// build would be wrong: the output folder is four levels down.
+// libs/audio-plugin's build_plugin from the outside: small plugins and build scripts written in a folder of the test's own, built with the
+// jaic on PATH as an author does, and what the build says, leaves and refuses. Every path that a build could change is in that folder, also
+// where the build would be wrong: the output folder is four levels down.
+//
+// These tests start the compiler, which the tests of a library mustn't, so they're a project of their own. Run them with `jacket test` in
+// tests/build_plugin. They need the archives that audio-plugin imports. audio-plugin.yml runs them on every platform.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
@@ -9,7 +12,8 @@
 #import "Thread";
 #import "Extensions/Testing";
 #import "audio-plugin/host";
-#load "../build/symbols.jai";
+#load "../../../libs/audio-plugin/build/symbols.jai";
+#load "../../../libs/shell/tests/helper/scratch.jai";
 
 // A plugin that gives `level` for every sample, and a build script for it. Returns the output folder, with the script beside it.
 write_plugin :: (root: string, name: string, level := "0.5") -> string {
@@ -30,7 +34,7 @@ JAI, level));
 }
 
 run_build :: (root: string) -> code: int, said: string {
-    libs, _ := get_absolute_path(tprint("%../..", #filepath),, temp);
+    libs, _ := get_absolute_path(tprint("%../../../libs", #filepath),, temp);
     result, out, err := run_command("jaic", "build.jai", "-import_dir", libs, working_directory = tprint("%/a/b/c", root), capture_and_return_output = true,, temp);
     return cast(int) result.exit_code, tprint("%\n%", out, err);
 }
@@ -222,7 +226,7 @@ AU :: #import "audio-plugin/au";
 #assert #run AU.view_factory_object(.{id = "org.example.x", name = "x", vendor = "x"}, "a", "b") == "";
 main :: () {}
 JAI);
-    libs, _ := get_absolute_path(tprint("%../..", #filepath),, temp);
+    libs, _ := get_absolute_path(tprint("%../../../libs", #filepath),, temp);
     bindings, _ := get_absolute_path(tprint("%../../../bindings", #filepath),, temp);
     result, out, err := run_command("jaic", "check.jai", "-check", "-os", "macos", "-import_dir", libs, "-import_dir", bindings, working_directory = root, capture_and_return_output = true,, temp);
     expect(result.exit_code == 0, tprint("%\n%", out, err));
@@ -310,7 +314,7 @@ JAI);
         expect_equal(count_of(bytes_of(tprint("%/Mine.component/Contents/MacOS/Mine", out)), in_library), 0);
         expect_equal(count_of(bytes_of(tprint("%/Mine.clap/Contents/MacOS/Mine", out)), in_library), 1);
 
-        // Where codesign wants a program, in the bundle that's signed last. tests/bundle.jai has the other places, and asks codesign.
+        // Where codesign wants a program, in the bundle that's signed last. libs/audio-plugin/tests/bundle.jai has the other places, and asks codesign.
         before: [3] string;
         for bundles before[it_index] = bytes_of(tprint("%/%/Contents/MacOS/Mine", out, it));
         notes := tprint("%/Mine.component/Contents/notes.txt", out);

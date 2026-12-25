@@ -239,9 +239,6 @@ nothing_asked :: (here: string) -> string {
     return tprint("nothing was asked for. Did your instructions say `jaic build.jai -interp -- libs <library>`? It's started without -interp now, and with one dash:\n    jaic \"%/build_new.jai\" - libs <library>", here);
 }
 
-// Libraries whose own code starts a compiler, so this can't build them yet.
-BUILT_WITH_A_COMPILER :: string.["libs/audio-plugin"];
-
 // The libraries that a command is for, when these were named, or why it's refused. `libs` takes any number, and none means all of them. Everything else takes one.
 which_libraries :: (command: string, names: [] string) -> these: [..] Library, refusal: string {
     these: [..] Library;
@@ -256,8 +253,6 @@ which_libraries :: (command: string, names: [] string) -> these: [..] Library, r
     for names {
         l := find_library(it);
         if !l return these, tprint("no library is called %", it);
-        if has(BUILT_WITH_A_COMPILER, l.folder) && command != "libs"
-            return these, tprint("`% %` can't run here yet: its plugins are built by scripts that start the compiler. The old build does it", command, l.name);
         array_add(*these, l);
     }
     return these, "";

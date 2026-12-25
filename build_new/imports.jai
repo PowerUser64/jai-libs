@@ -13,6 +13,7 @@ TEST_HELPERS :: string.["testkit"];
 // Tests that use another library too, when its archive happens to be here: library, what it uses. The old build never looked at what tests import.
 TESTS_ALSO_USE :: string.[
     "opus", "ffmpeg",   // tests/with_ffmpeg.jai: each reads what the other wrote
+    "audio-plugin", "shell",   // tests/bundle.jai loads shell/tests/helper/scratch.jai, which keeps a test's writes in its own folder. It uses nothing else of shell
 ];
 
 Import_Rules :: struct {

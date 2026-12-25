@@ -12,6 +12,7 @@
 #import "audio-plugin/host";
 AP :: #import "audio-plugin";
 #load "helper/near.jai";
+#load "helper/built.jai";
 
 GAIN_ID :: "org.jai-libs.audio-plugin.gain";
 PROBE_ID :: "org.jai-libs.audio-plugin.probe";
@@ -83,6 +84,11 @@ probe_in_every_format :: (t: *Test) {
 // Builds a plugin with its build script, once per test, in every format, and gives the path to `plugin`, one of the files
 // it makes. Only the plugin's test in PLUGIN_OWNERS may.
 build :: (script: string, plugin: string) -> string {
+    made := tprint("%../%", #filepath, plugin);
+    by_build, _, problem := find_built(slice(script, 0, script.count - ".jai".count), made);
+    if by_build { assert(problem == "", "%", problem); return made; }
+
+    // `jacket test`: here the test builds it.
     owner: string;
     for PLUGIN_OWNERS if it.script == script owner = it.test;
     assert(owner != "", "% has no test in PLUGIN_OWNERS (tests/clap.jai)", script);
@@ -396,9 +402,16 @@ allocating_on_the_audio_thread_stops_the_plugin :: () {
     root := tprint("%..", #filepath);
     probe := probe_path();
     exe := tprint("%/tests/probe/allocates%", root, EXE);
-    result, out, err := run_command("jaic", "tests/probe/allocates.jai", "-import_dir", "..", "-import_dir", "../../bindings", "-exe", exe, working_directory = root, capture_and_return_output = true,, temp);
-    expect(result.exit_code == 0, tprint("building allocates.jai failed:\n%\n%", out, err));
-    if result.exit_code != 0 return;
+    by_build, program, problem := find_built("tests/probe/allocates");
+    if by_build {
+        expect(problem == "" && program != "", problem);
+        if problem || !program return;
+        exe = program;
+    } else {
+        result, out, err := run_command("jaic", "tests/probe/allocates.jai", "-import_dir", "..", "-import_dir", "../../bindings", "-exe", exe, working_directory = root, capture_and_return_output = true,, temp);
+        expect(result.exit_code == 0, tprint("building allocates.jai failed:\n%\n%", out, err));
+        if result.exit_code != 0 return;
+    }
     // Without allocating, it runs to the end.
     ran, ran_out, ran_err := run_command(exe, probe, "no", capture_and_return_output = true,, temp);
     expect(ran.type == .EXITED && ran.exit_code == 0, tprint("without allocating: % %\n%%", ran.type, ran.exit_code, ran_out, ran_err));

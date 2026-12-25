@@ -21,6 +21,7 @@
 #import "audio-plugin/host";
 #import "vst3";
 Stretch :: #import "staffpad-timestretch";
+#load "../../../../../libs/audio-plugin/tests/helper/built.jai";
 
 RATE :: cast(float64) 48000;
 LATENCY_48K :: 6649;
@@ -36,11 +37,11 @@ REDUCE_IMAGING :: 4;
 built := false;
 plugin_path :: (suffix: string) -> string {
     here := tprint("%..", #filepath);
-    if !built {
+    if !built && !built_by_the_build("build", tprint("%/PitchShift", here)) {
         result, out, err := run_command("jaic", "build.jai", "-import_dir", "../../../../libs", working_directory = here, capture_and_return_output = true,, temp);
         assert(result.exit_code == 0, "building the plugin failed:\n%\n%", out, err);
-        built = true;
     }
+    built = true;
     return tprint("%/PitchShift%", here, suffix);
 }
 

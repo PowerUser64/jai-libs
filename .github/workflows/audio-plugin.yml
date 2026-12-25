@@ -4,9 +4,9 @@ name: audio-plugin
 on:
   push:
     branches: [trunk, "ci/audio-plugin", "ci/au", "ci/vst3-adapter", "ci/plugin-examples", "ci/plugin-gui", "ci/demo-staffpad", "ci/demo-faust-llvm"]
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**", "!**.md"]
+    paths: ["libs/audio-plugin/**", "tests/build_plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**", "!**.md"]
+    paths: ["libs/audio-plugin/**", "tests/build_plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -62,6 +62,9 @@ jobs:
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test
+      - name: Build small plugins as an author does
+        working-directory: tests/build_plugin
+        run: jacket test
       # The Faust reverb's ahead-of-time archives against libfaust's own JIT and interpreter, sample for sample
       # (tests/faust_aot_check). bindings/faust's archive is fetched as audio-plugin-faust-jit.yml does; the reverb
       # plugin doesn't link it.
@@ -259,7 +262,9 @@ jobs:
         run: |
           jacket test --exact gain_in_every_format
           jacket test --exact presets_through_the_formats
-          jacket test --exact a_signed_bundle_can_be_built_again
+      - name: Build a signed bundle again
+        working-directory: tests/build_plugin
+        run: jacket test --exact a_signed_bundle_can_be_built_again
       - name: The tests built it that way too
         run: nm examples/gain/.build/Gain/au_view_factory.o | grep l_jai_class
       - name: Validate it with auval
