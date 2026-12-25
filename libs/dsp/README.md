@@ -1,6 +1,6 @@
 # dsp
 
-Signal processing for audio, written in Jai: filters and their design, FFTs, convolution, spectral analysis, mel features, oscillators, delay lines, dynamics and sample formats. Use it in audio plugins and players, or to prepare audio for a speech model. Everything that works on a stream allocates only when it's set up, so it can run on an audio thread.
+Signal processing for audio, written in Jai: filters and their design, FFTs, convolution, spectral analysis, mel features, oscillators, envelopes and voice allocation, delay lines, dynamics, modulation effects, mixing and sample formats. Use it in audio plugins and players, or to prepare audio for a speech model. Everything that works on a stream allocates only when it's set up, so it can run on an audio thread.
 
 | Platforms | Linux x64 and ARM64, macOS ARM64 and x64, Windows x64 |
 |---|---|
@@ -68,6 +68,8 @@ Types that take a sample type, such as `Biquad(T)`, work in `float32` and `float
 | A filter's response | `response_at`, `magnitude_db`, `freqz`, `pole_radius` |
 | Running a design | `Biquad` for one section, `Sos_Filter` for up to 16, `Fir_Filter` for any number of taps |
 | A cutoff that moves fast | `Svf`, with `set_cutoff`, `set_q`, `set_gain_db` and `set_parameters`, as often as every sample |
+| Splitting into bands that add back up | `Crossover`: Linkwitz-Riley of order 2 or 4, with `tick_allpass` for the bands that skip a split |
+| A Moog-style ladder | `Ladder`: lowpass and highpass of 12 or 24 dB an octave, and bandpass, with a resonance that self-oscillates at 1 |
 | The simplest lowpass, highpass and DC removal | `One_Pole`, `Dc_Blocker` |
 | A parameter without zipper noise | `Smoother`, exponential or linear over `time_ms` |
 | A whole signal at once, as SciPy does it | `lfilter`, `sosfilt`, `filtfilt` |
@@ -133,6 +135,8 @@ Names and results follow NumPy, SciPy and librosa. Plans, windows and mel filter
 | `Partitioned_Convolver` | Its block size, or nothing with `zero_latency = true`, which costs 2 more FFTs a call |
 | `Stft_Stream` | `stream_latency`, which is `n_fft - 1` |
 | `Oversampler` | `oversampler_latency`: 65 samples at 2x and 75.375 at 16x, with the defaults |
+| `Compressor` | `compressor_latency`: its lookahead, 0 by default |
+| `Limiter` | `limiter_latency`: its lookahead, 5 ms by default, and 6 samples more with `true_peak` |
 
 **On the official Jai compiler,** its own `Math` has a type called `Complex`. Code for both compilers should write `Dsp_Complex(T)`, `Complex32` or `Complex64`. `Complex(T)` works only on Jacket. The package 0.2.0 has no `Dsp_Complex` yet: there, write `Complex32` or `Complex64`.
 
@@ -155,10 +159,52 @@ y := read_cubic(*line, 1234.5);   // or read, read_linear, read_allpass
 | Oscillators | `Poly_Blep_Oscillator(T)`: a sine, and a saw, square and triangle with less aliasing |
 | Noise | `White_Noise(T)`, which gives the same samples for a seed on every platform, and `Pink_Noise(T)` |
 | Delay | `Delay_Line(T)`, with whole-sample, linear, cubic and allpass reads |
-| Dynamics | `Envelope_Follower(T)`, by peak or RMS |
+| Envelopes and voices | `Adsr(T)`, with linear or exponential segments, and `Voice_Allocator`, which steals the oldest or the quietest voice and keeps the sustain pedal |
+| Dynamics | `Envelope_Follower(T)`, by peak or RMS, and the processors below |
+| Modulation | `Chorus(T)`, also a flanger or vibrato, and `Phaser(T)` |
+| Mixing | `pan_gains` with five pan laws, `Panner(T)`, `stereo_width`, and `Dry_Wet(T)`, whose dry path waits for the effect's latency |
 | Sample formats | `float_to_int16`, `int16_to_float` and the same for 24 and 32 bits, `pack_int24`, `unpack_int24`, `interleave`, `deinterleave`, and dither with `Tpdf_Dither` |
 | Levels | `db_to_amplitude`, `amplitude_to_db` |
 | Denormals | `with_denormals_flushed`, `float_mode`, `set_float_mode` |
+
+## Effects and dynamics
+
+```jai,ignore
+comp: Compressor;
+init(*comp, sample_rate = 48000, attack_ms = 5, release_ms = 100, channels = 2, lookahead_ms = 2);
+defer close(*comp);
+comp.threshold_db = -24;
+comp.ratio = 4;
+process_channels(*comp, channels, sidechain);   // Linked; the sidechain is optional
+
+limiter: Limiter;
+init(*limiter, sample_rate = 48000, ceiling_db = -1, channels = 2, true_peak = true);
+defer close(*limiter);
+process_channels(*limiter, channels);           // No sample comes out above -1 dBFS
+
+mixer: Dry_Wet;                                 // Around an effect that works in place
+init(*mixer, 48000, channels = 2, max_latency = 256, max_block = 512);
+defer close(*mixer);
+set_latency(*mixer, compressor_latency(comp));
+push_dry(*mixer, channels);
+process_channels(*comp, channels);
+mix_wet(*mixer, channels);
+```
+
+| What | Use | Notes |
+|---|---|---|
+| Compressor | `Compressor(T)`, `compressor_gain_db` | Feed-forward, soft knee, attack and release from an `Envelope_Follower` (peak or RMS), make-up gain, sidechain, lookahead. `tick_gain` gives the gain alone |
+| Limiter | `Limiter(T)` | Brick-wall on samples, with a lookahead of at least one sample; optionally on the peaks between samples too (`true_peak`) |
+| Gate and expander | `Gate(T)` | Threshold with hysteresis and hold; a gate turns down by `range_db`, an expander by a ratio |
+| Envelope | `Adsr(T)` | Each segment takes its time from wherever it starts. `note_on` again starts the attack from the present level; with `legato`, a held note goes on |
+| Voices | `Voice_Allocator(N)` | Books only: which voice plays, which to release, which to steal. Needs no plugin. See [poly_synth](examples/poly_synth.jai) |
+| Chorus, flanger | `Chorus(T)` | A swept delay read by cubic interpolation, with feedback. Its comment has settings for each sound |
+| Phaser | `Phaser(T)` | Up to 12 allpass stages swept in octaves, with feedback |
+| Pan laws | `pan_gains`, `Panner(T)` | Constant power (-3 dB), -4.5 dB, -6 dB (sine or linear), and balance (0 dB) |
+| Width | `stereo_width` | Mid and side: 0 is mono, 1 leaves it, 2 doubles the side |
+| Dry and wet | `Dry_Wet(T)` | Linear or equal power, smoothed, with the dry path delayed by the effect's latency |
+
+The parameters are fields, which may be changed between any two samples, except times and rates, which have a `set_...`. `init` allocates for the processors that delay (`Compressor` with a lookahead, `Limiter`, `Chorus`, `Dry_Wet`): `close` them. Each `process_channels` wants the same channels every block: a channel left out keeps old samples in its delay.
 
 ## Good to know
 
@@ -179,6 +225,7 @@ y := read_cubic(*line, 1234.5);   // or read, read_linear, read_allpass
 | FFT speed | 2.7 to 3.8 times the time of PFFFT in `float32`, and 1.0 to 1.6 times that of pocketfft in `float64`. The code isn't vectorized |
 | A `Sos_Filter` | About 1.1 ns per sample and section |
 | A 5-second reverb at 48 kHz, in blocks of 64 | About 12% of one core |
+| Compressor, limiter, chorus, phaser, crossover and ladder | Within 2e-14 of SciPy and of references in Python, in `float64`. From 5 ns a sample for an ADSR to 200 ns for a phaser |
 
 ## Examples
 
@@ -189,7 +236,9 @@ Run them from this folder, such as `jaic examples/eq.jai -import_dir .. -exe .bu
 | [hello](examples/hello.jai) | The smallest program |
 | [eq](examples/eq.jai) | A three-band equalizer, measured against its design |
 | [filter_response](examples/filter_response.jai) | Four kinds of filter, as a table and a plot in text |
-| [compressor](examples/compressor.jai) | A compressor with a soft knee |
+| [compressor](examples/compressor.jai) | A compressor with a soft knee, and a limiter |
+| [poly_synth](examples/poly_synth.jai) | Voices, ADSR envelopes and a ladder filter, with the sustain pedal and a stolen voice |
+| [bus](examples/bus.jai) | A stereo bus: pan, crossover, chorus, phaser, width, parallel compression and a true-peak limiter |
 | [oversampled_drive](examples/oversampled_drive.jai) | Distortion with and without aliasing |
 | [delay](examples/delay.jai) | A modulated echo |
 | [tone](examples/tone.jai) | Oscillators and dither, written to `.build/tone.wav` |

@@ -112,7 +112,8 @@ dry_wet_lines_up_the_dry_path :: (t: *Test) {
             mix_wet(*m, channels);
             for block {
                 n := b * 64 + it_index;
-                want := ifx n < 10 then 0.0 else gain * input_at(n - 10);
+                want: float64 = 0;
+                if n >= 10 want = gain * input_at(n - 10);
                 worst = max_or_nan(worst, abs(it - want));
             }
         }
@@ -130,4 +131,14 @@ dry_wet_lines_up_the_dry_path :: (t: *Test) {
     for *block it.* = 0; // wet 0
     mix_wet(*m, channels);
     for block assert_that(abs(it - cast(float64) min(it_index + 1, 8) / 8), less_than(1.0e-12));
+    // Equal power: dry cos(mix π/2) and wet sin(mix π/2), told apart by a dry of 1 and a wet of 0.
+    e: Dry_Wet(float64);
+    init(*e, 1000, 1, 0, 16, .EQUAL_POWER, smoothing_ms = 0);
+    defer close(*e);
+    set_mix(*e, 0.25);
+    for *block it.* = 1;
+    push_dry(*e, channels);
+    for *block it.* = 0;
+    mix_wet(*e, channels);
+    assert_that(abs(block[0] - cos(PI64 / 8)), less_than(1.0e-15));
 } @test

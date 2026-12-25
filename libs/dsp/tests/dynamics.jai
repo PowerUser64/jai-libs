@@ -191,6 +191,17 @@ compressor_follows_its_curve_and_times :: (t: *Test) {
         if !assert_that(abs(20 * log(-y) / log(cast(float64) 10) - want), less_than(1.0e-9)) print("at % dB: %\n", level_db, y);
         assert_that(abs(c.gain_db - compressor_gain_db(level_db, -30, 3, 6)), less_than(1.0e-12));
     }
+    // The settings are read at every sample.
+    c.makeup_db = 0;
+    c.threshold_db = -10;
+    c.knee_db = 10;
+    assert_that(abs(20 * log(tick(*c, 0.5)) / log(cast(float64) 10) - (-6.0206 + compressor_gain_db(-6.0206, -10, 3, 10))), less_than(1.0e-4));
+    quiet := pow10(-2);
+    c.makeup_db = 6;
+    assert_that(abs(tick(*c, quiet) - quiet * pow10(0.3)), less_than(1.0e-12)); // Under the knee: the make-up only
+    c.makeup_db = 0;
+    c.threshold_db = -45; // The knee stays 10: now -40 dB is in it
+    assert_that(abs(tick(*c, quiet) - quiet * pow10(compressor_gain_db(-40, -45, 3, 10) / 20)), less_than(1.0e-12));
     // Attack 10 ms: after 480 samples of a step to 1, the level is 1 - 1/e, and the gain is the curve's for it.
     init(*c, 48000, 10, 200);
     c.threshold_db = -30;
@@ -214,12 +225,13 @@ compressor_lookahead_sidechain_and_channels :: (t: *Test) {
     c.knee_db = 0;
     // A quiet sidechain leaves loud audio alone, only late.
     x := NewArray(200, float64,, temp);
-    for *x it.* = ifx it_index == 10 then 1.0 else 0.0;
+    x[10] = 1;
     quiet := NewArray(200, float64,, temp);
     y := NewArray(200, float64,, temp);
     process(*c, x, y, quiet);
     for y {
-        want := ifx it_index == 58 then 1.0 else 0.0;
+        want: float64 = 0;
+        if it_index == 58 want = 1;
         if !assert_that(abs(it - want), less_than(1.0e-15)) print("sample %: %\n", it_index, it);
     }
     // A loud key turns it down to the threshold.
@@ -227,7 +239,7 @@ compressor_lookahead_sidechain_and_channels :: (t: *Test) {
     loud := NewArray(200, float64,, temp);
     for *loud it.* = 1;
     process(*c, x, y, loud);
-    assert_that(abs(y[58] - pow10(-6.0 / 20)), less_than(1.0e-9));
+    assert_that(abs(y[58] - pow10(-0.3)), less_than(1.0e-9));
     // Linked: the loud left channel turns the quiet right one down by as much.
     reset(*c);
     left := NewArray(100, float64,, temp);
@@ -239,16 +251,25 @@ compressor_lookahead_sidechain_and_channels :: (t: *Test) {
     channels := ([] float64).[left, right];
     process_channels(*c, channels);
     expect_equal(left[0], 0.0); // Late by the lookahead
-    assert_that(abs(left[99] - pow10(-6.0 / 20)), less_than(1.0e-9));
-    assert_that(abs(right[99] - 0.01 * pow10(-6.0 / 20)), less_than(1.0e-11));
+    assert_that(abs(left[99] - pow10(-0.3)), less_than(1.0e-9));
+    assert_that(abs(right[99] - 0.01 * pow10(-0.3)), less_than(1.0e-11));
+    // And the other way round: the key is the loudest channel, whichever it is.
+    reset(*c);
+    for 0..99 {
+        left[it] = 0.01;
+        right[it] = 1;
+    }
+    process_channels(*c, channels);
+    assert_that(abs(left[99] - 0.01 * pow10(-0.3)), less_than(1.0e-11));
+    assert_that(abs(right[99] - pow10(-0.3)), less_than(1.0e-9));
     // A NaN in the key doesn't stay.
     plain: Compressor(float64);
     init(*plain, 48000, 1, 10);
     nan := 0.0;
     nan = nan / nan;
     r := tick(*plain, 0.5, nan);
-    r = tick(*plain, 0.5);
-    assert_that(r, greater_than(0.0));
+    for 1..480 r = tick(*plain, 1); // 0 dB, 20 over the threshold: turned down by 15 once settled
+    assert_that(r, less_than(0.2));
 } @test
 
 // The brick wall: on loud noise, impulses and bursts, in float32 and float64, one or two channels, with and without
@@ -278,7 +299,9 @@ run_limiter_property :: ($T: Type, lookahead_ms: float64, true_peak: bool) {
     for round: 0..11 {
         process(*noise, left);
         process(*noise, right);
-        scale := cast(T) (ifx round % 3 == 0 then 0.5 else ifx round % 3 == 1 then 8.0 else 100.0);
+        scale: T = 0.5;
+        if round % 3 == 1 scale = 8;
+        if round % 3 == 2 scale = 100;
         for i: 0..left.count - 1 {
             left[i] *= scale;
             right[i] *= scale * 0.3;
@@ -309,13 +332,15 @@ limiter_gain_ramps_over_the_lookahead :: (t: *Test) {
     defer close(*l);
     expect_equal(limiter_latency(l), L);
     x := NewArray(400, float64,, temp);
-    for *x it.* = ifx it_index < 100 then 0.25 else 2.0;
+    for *x it.* = 2;
+    for i: 0..99 x[i] = 0.25;
     y := NewArray(400, float64,, temp);
     process(*l, x, y);
     for n: 0..399 {
         gain: float64 = 1;
         if n >= 100 gain = 1 - 0.5 * min(n - 100 + 1, L + 1) / cast(float64) (L + 1);
-        arrived := ifx n < L then 0.0 else x[n - L];
+        arrived: float64 = 0;
+        if n >= L arrived = x[n - L];
         if !assert_that(abs(y[n] - arrived * gain), less_than(1.0e-12)) print("sample %: % for %\n", n, y[n], arrived * gain);
     }
     expect_equal(y[100 + L], 1.0);
@@ -328,21 +353,25 @@ limiter_gain_ramps_over_the_lookahead :: (t: *Test) {
     expect(same);
 } @test
 
-// A sine that falls between its peaks: sampled at 12 kHz, a quarter of the rate, with the samples 45° off the
-// crests, every sample is 0.707 of the sine's size. Limited by sample peaks, the sine itself comes out 3 dB above the
-// ceiling; with true peak, at most `TRUE_PEAK_UNDER_READ` above it.
+// Sines that fall between their peaks: at a frequency that repeats every q samples, such as 12 kHz, a quarter of the
+// rate, the samples can miss the crests for ever, and at 12 kHz with the samples 45° off, every sample is 0.707 of the
+// sine's size. Limited by sample peaks, such a sine comes out up to 3 dB above the ceiling; with true peak, at most
+// what ACCURACY.md says. The size is measured by least squares once the gain has settled.
 limiter_true_peak_catches_peaks_between_samples :: (t: *Test) {
-    for true_peak: bool.[false, true] for frequency: float64.[997, 5000, 12000, 17000] {
+    worst_sample_db, worst_low_db, worst_high_db: float64 = -100, -100, -100;
+    for true_peak: bool.[false, true] for q: 2..10 for p: 1..q - 1 for phase_step: 0..4 {
+        if 2 * p >= q continue;
+        frequency := cast(float64) 48000 * p / q;
+        phase := phase_step * PI64 * p / q / 4; // Up to half the step between samples
         l: Limiter(float64);
-        init(*l, 48000, 0, 2, 50, true_peak = true_peak);
+        init(*l, 48000, 0, 2, 5000, true_peak = true_peak);
         defer close(*l);
-        x := NewArray(9600, float64,, temp);
-        for *x it.* = 4 * sin(TAU64 * frequency * it_index / 48000 + PI64 / 4);
+        x := NewArray(4800, float64,, temp);
+        for *x it.* = 4 * sin(TAU64 * frequency * it_index / 48000 + phase);
         y := NewArray(x.count, float64,, temp);
         process(*l, x, y);
-        // The size of the sine in the settled second half, by least squares on its sine and cosine.
         ss, cc, sc, ys, yc: float64;
-        for n: 4800..x.count - 1 {
+        for n: 2400..x.count - 1 {
             s := sin(TAU64 * frequency * n / 48000);
             c := cos(TAU64 * frequency * n / 48000);
             ss += s * s;
@@ -354,17 +383,19 @@ limiter_true_peak_catches_peaks_between_samples :: (t: *Test) {
         det := ss * cc - sc * sc;
         a := (ys * cc - yc * sc) / det;
         b := (yc * ss - ys * sc) / det;
-        size := sqrt(a * a + b * b);
-        name := tprint("% Hz, true peak %", frequency, true_peak);
-        if true_peak {
-            if !assert_that(size, at_most(pow10(TRUE_PEAK_UNDER_READ_DB / 20))) print("%: the sine is % dB\n", name, 20 * log(size) / log(cast(float64) 10));
-        } else if frequency == 12000 {
-            if !assert_that(size, at_least(1.4)) print("%: the sine is %\n", name, size);
-        }
+        db := 10 * log(a * a + b * b) / log(cast(float64) 10);
+        if !true_peak worst_sample_db = max_or_nan(worst_sample_db, db);
+        else if frequency <= 16000 worst_low_db = max_or_nan(worst_low_db, db);
+        else worst_high_db = max_or_nan(worst_high_db, db);
     }
+    if !assert_that(worst_sample_db, at_least(2.5)) print("by sample peaks, at most % dB over\n", worst_sample_db);
+    if !assert_that(worst_low_db, at_most(TRUE_PEAK_UNDER_READ_DB)) print("true peak, to 16 kHz: % dB over\n", worst_low_db);
+    if !assert_that(worst_high_db, at_most(TRUE_PEAK_UNDER_READ_HIGH_DB)) print("true peak, above 16 kHz: % dB over\n", worst_high_db);
 } @test
 
-TRUE_PEAK_UNDER_READ_DB :: 0.1; // What ACCURACY.md says
+// What ACCURACY.md says: how far above the ceiling a sine can come out, to 16 kHz and above, at 48 kHz.
+TRUE_PEAK_UNDER_READ_DB :: 0.1;
+TRUE_PEAK_UNDER_READ_HIGH_DB :: 0.25;
 
 // The gate's hysteresis and hold, sample by sample, with instant times: it opens at the threshold, stays open between
 // the two thresholds, closes only after `hold` samples under the lower one, and a level between the two doesn't open
@@ -392,7 +423,9 @@ gate_hysteresis_and_hold :: (t: *Test) {
     toggles := 0;
     was := g.open;
     for 0..999 {
-        is := step(*g, ifx it % 2 == 0 then -38.0 else -48.0);
+        level: float64 = -48;
+        if it % 2 == 0 level = -38;
+        is := step(*g, level);
         if is != was toggles += 1;
         was = is;
     }
@@ -407,7 +440,9 @@ gate_hysteresis_and_hold :: (t: *Test) {
     g.hold = 0;
     toggles = 0;
     for 0..999 {
-        is := step(*g, ifx it % 2 == 0 then -38.0 else -48.0);
+        level: float64 = -48;
+        if it % 2 == 0 level = -38;
+        is := step(*g, level);
         if is != was toggles += 1;
         was = is;
     }
@@ -422,20 +457,29 @@ gate_range_expander_and_times :: (t: *Test) {
     g.threshold_db = -30;
     g.range_db = -70;
     db_of :: (y: float64, x: float64) -> float64 { return 20 * log(y / x) / log(cast(float64) 10); }
-    x := pow10(-40.0 / 20);
+    x := pow10(-2);
     assert_that(abs(db_of(tick(*g, x), x) + 70), less_than(1.0e-9));
     g.ratio = 2;
     assert_that(abs(db_of(tick(*g, x), x) + 10), less_than(1.0e-9)); // 10 dB under, 2:1: 10 dB down
     g.ratio = 4;
     assert_that(abs(db_of(tick(*g, x), x) + 30), less_than(1.0e-9));
-    x = pow10(-60.0 / 20);
+    x = pow10(-3);
     assert_that(abs(db_of(tick(*g, x), x) + 70), less_than(1.0e-9)); // 90 dB asked for, 70 the most
+    // The settings are read at every sample: a lower threshold opens the gate at once, a lower range turns down more.
+    g.threshold_db = -70;
+    assert_that(abs(db_of(tick(*g, x), x)), less_than(1.0e-9));
+    g.threshold_db = -30;
+    g.hysteresis_db = 0;
+    g.hold = 0;
+    g.ratio = 0;
+    g.range_db = -90;
+    assert_that(abs(db_of(tick(*g, x), x) + 90), less_than(1.0e-9));
     // Times: attack 2 ms, release 20 ms, on the gain.
     init(*g, 48000, 2, 20, 0, 0);
     g.threshold_db = -30;
     g.range_db = -60;
     reset(*g); // To start from the new range
-    floor := pow10(-60.0 / 20);
+    floor := pow10(-3);
     gain: float64;
     for 1..96 gain = tick_gain(*g, 1);
     assert_that(abs(gain - (1 - (1 - floor) * exp(cast(float64) -1))), less_than(1.0e-9));

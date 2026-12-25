@@ -9,7 +9,7 @@ Run them from this folder.
 | Command | What it does | Needs |
 |---|---|---|
 | `jacket test` | Runs the tests | Jacket and a linker |
-| `jacket bench` | Measures the filters' speed | The same |
+| `jacket bench` | Measures the speed of the filters (`benches/filters.jai`) and of the effects (`benches/blocks.jai`) | The same |
 | `jaic tools/check_ebur128.jai -import_dir .. -import_dir ../../bindings -exe .build/check && .build/check` | Compares the K-weighting with libebur128. CI runs this too | The `ebur128` binding's archive |
 
 `tools/bench/` compares the FFTs with PFFFT and pocketfft.
@@ -31,6 +31,7 @@ Scripts in `tools/oracle/` write it, and print what goes into the other tests.
 | `fft_spectral.py` | `tests/golden/fft_spectral.txt` | NumPy, SciPy and librosa. The file in git is from NumPy 2.5, SciPy 1.18 and librosa 1.0 |
 | `filters.py` | `tests/golden/filters.jai` | NumPy and SciPy |
 | `oversample.py` | Prints the numbers in `tests/oversample.jai` and `tests/automation.jai` | NumPy and SciPy |
+| `blocks.py` | `tests/golden/blocks.jai`: the compressor, limiter, chorus, phaser, crossovers and ladder | NumPy and SciPy. The file in git is from NumPy 2.5.5 and SciPy 1.18.1 |
 | `atan2.py`, `pow.py` | `atan2.jai`, `pow.jai` and `svf.jai` in `tests/golden/` | Python |
 | `poly_blep_aliasing.py` | Prints the saw's aliasing, as a second measurement | Python |
 

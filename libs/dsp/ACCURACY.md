@@ -68,6 +68,54 @@ PolyBLEP over two samples is weakest near half the sample rate, where the aliase
 | 100 Hz | 10 ms | | 0.340 to 0.367 |
 | 997 Hz | None | 5 and 100 ms | 0.47: without a window, a fast attack reads too high |
 
+## Effects and dynamics
+
+The references are `tools/oracle/blocks.py`: SciPy's Butterworth sections for the crossovers, the transfer functions of the analog ladder and of the phaser evaluated directly at 32 frequencies from 20 Hz to 20 kHz, and versions of the compressor, limiter, chorus and swept phaser written in Python from their definitions. The tests check every figure here but the speeds.
+
+| What | Compared with | Largest difference, `float64` | `float32` |
+|---|---|---|---|
+| `Compressor`: peak detector, soft and hard knee, sidechain, lookahead | The reference, 1800 samples of loud and quiet noise | 1.7e-15 | 1.8e-6, relative |
+| `Limiter` | The reference | 0 | |
+| `Chorus`, with and without feedback | The reference | 0 | |
+| `Phaser`, swept | The reference | 0 | |
+| `Phaser`, stopped, 1 to 12 stages, with feedback | Its transfer function | 1.4e-14 of the peak | |
+| `Crossover`, LR2 and LR4, 80 Hz to 12 kHz | SciPy's `butter` sections, squared | 3e-15 | 2e-6 |
+| `Ladder`, all five modes, resonance 0 to 0.95, 500 Hz to 15 kHz | The analog ladder through the bilinear transform, prewarped | 9.5e-15 of the peak | 9.2e-7 of the peak |
+
+The Python references give exactly the same numbers as the library where they do the same operations in the same order. They only show that the code does what its comment says; the closed forms below test the comments themselves.
+
+| Property | Result |
+|---|---|
+| The compressor's curve | Eq. 4 of Giannoulis, Massberg and Reiss (2012) at every point tried, continuous in value and slope at the knee's edges |
+| A compressor with instant times | Every sample comes out at its level plus the curve plus the make-up, to 1e-9 dB |
+| `Limiter`, brick wall | No sample above the ceiling, on noise up to 40 dB over it, lone impulses of 60 dB and bursts, with lookaheads of 1 sample to 5 ms, linked channels, `float32` and `float64`. The final clamp took off nothing in `float32`, and at most one unit in the last place in `float64` |
+| `Limiter`, a step | The gain falls in a straight line over the lookahead and reaches exactly what the peak needs when it comes out |
+| `Limiter`, `true_peak` | Sines whose samples miss their crests (every frequency that repeats within 24 samples, each at 17 phases): at most 0.08 dB over the ceiling up to 16 kHz at 48 kHz, and 0.22 dB above. Without `true_peak`, up to 3.01 dB over. 4-times oversampling can't see a crest between its points: at 20 kHz that alone can hide 0.4 dB |
+| `Gate` | Opens at the threshold, stays open between it and the hysteresis, closes after exactly the hold; a level swinging across the threshold made no changes in 1000 samples, where it made one each sample without hysteresis |
+| `Adsr` | Each segment lands on its end after its time in whole samples; linear segments are straight to 1e-12, exponential ones follow their closed form to 1e-12 |
+| `Chorus` | Stopped, a flanger is the feedback comb, exactly; swept, on a ramp, it reads the swept delay to 1e-8 samples |
+| `Phaser` | Stopped, 4 stages cancel a sine at the two frequencies where the chain turns by 180° and 540°, to 1e-9 |
+| `Crossover` | The bands sum to a magnitude of 1 within 1e-9 at every frequency tried, each is -6.02 dB at the crossover, and the sum is `tick_allpass`'s to 1e-14 |
+| `Ladder` | At resonance 1 it oscillates at its cutoff, within 0.1%; a cutoff jumping anywhere between 20 Hz and 20 kHz every sample at resonance 0.95 stays bounded |
+| Pan laws | At the centre, -3.0103, -4.5154, -6.0206, -6.0206 and 0 dB, to 1e-12; exactly 1 and 0 at the ends, mirror images exactly |
+| `Dry_Wet` | With the latency set, a delaying effect mixed with its dry signal is the delayed signal, to 1e-12: no comb |
+
+**The ladder** is linear: it is exactly the bilinear transform of the analog four-pole ladder, prewarped at the cutoff, so its response at the cutoff, and the frequency it oscillates at, are the analog's, and away from the cutoff it is warped as any bilinear design is. It has no saturation, which an analog ladder has in each stage and in the feedback: with resonance and loud input an analog one softens and compresses, this one doesn't. At resonance r its passband is 1 / (1 + 4r) of the input, as the analog circuit's.
+
+**Speed,** per sample of one channel, `float32`, from `jacket bench` (`benches/blocks.jai`), on another machine than the figures above: an Intel Xeon at 2.6 GHz, with Jacket 0.44.0. The filters' `Biquad` took 3.7 ns a sample there, against 2.3 ns above:
+
+| Processor | Time |
+|---|---|
+| `Adsr` | 5.5 ns |
+| `Gate` | 7 ns |
+| `Crossover`, LR4, both bands | 13 ns |
+| `Limiter` | 22 ns, and 82 ns with `true_peak` |
+| `Panner` while it moves | 27 ns |
+| `Ladder` | 34 ns |
+| `Chorus` | 39 ns |
+| `Compressor` above its knee | 110 ns: a log and an exp each sample. Below the knee it takes neither |
+| `Phaser`, 6 stages | 200 ns: a sine, a log, an exp and a tangent each sample |
+
 ## Transforms and features
 
 | What | Compared with | Result |

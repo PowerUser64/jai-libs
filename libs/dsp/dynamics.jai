@@ -146,6 +146,12 @@ Compressor :: struct(T: Type = float32) {
     detector: Envelope_Follower(T);
     gain_db: float64; // What the curve took off at the last sample, 0 or below, without the make-up: for a meter
     lookahead: int; // In samples
+    // Private: the level under which the curve does nothing, and the make-up as a gain, with the settings they were
+    // worked out from, so that a quiet passage costs no log or exp.
+    quiet_level: float64;
+    quiet_for: [2] float64 = .[NOT_YET, NOT_YET]; // threshold_db and knee_db
+    makeup: float64 = 1;
+    makeup_for: float64;
     delays: [] Delay_Line(T); // One per channel, with a lookahead
     allocator: Allocator;
 }
@@ -200,8 +206,19 @@ tick_gain :: (c: *Compressor($T), key: T) -> T {
     k := key;
     if !(k == k) k = 0; // A NaN would stay in the follower for ever
     level := cast(float64) tick(*c.detector, k);
-    level_db: float64 = -200;
-    if level > 1.0e-10 level_db = 20 * log(level) / LN_10;
+    if !(c.quiet_for[0] == c.threshold_db && c.quiet_for[1] == c.knee_db) {
+        c.quiet_for[0], c.quiet_for[1] = c.threshold_db, c.knee_db;
+        c.quiet_level = exp((c.threshold_db - 0.5 * max(c.knee_db, 0.0)) * (LN_10 / 20));
+    }
+    if !(c.makeup_for == c.makeup_db) {
+        c.makeup_for = c.makeup_db;
+        c.makeup = exp(c.makeup_db * (LN_10 / 20));
+    }
+    if level <= c.quiet_level {
+        c.gain_db = 0;
+        return cast(T) c.makeup;
+    }
+    level_db := 20 * log(level) / LN_10;
     c.gain_db = compressor_gain_db(level_db, c.threshold_db, c.ratio, c.knee_db);
     return cast(T) exp((c.gain_db + c.makeup_db) * (LN_10 / 20));
 }
@@ -451,7 +468,7 @@ Gate :: struct(T: Type = float32) {
     #assert T == float32 || T == float64 "dsp.Gate: T is float32 or float64";
     threshold_db: float64 = -50; // Where it opens
     hysteresis_db: float64 = 6; // It closes this far under the threshold
-    range_db: float64 = -80; // The most it turns down
+    range_db: float64 = -80; // The most it turns down, 200 dB at most
     ratio: float64; // 0 for a gate; above 1 for an expander
     hold: int; // In samples: how long the level has to stay under the closing threshold
     open: bool; // Whether the gate is open now
@@ -459,8 +476,14 @@ Gate :: struct(T: Type = float32) {
     detector: Envelope_Follower(T);
     attack: float64; // The gain's coefficients
     release: float64;
-    gain: float64; // Linear, the gain applied to the last sample
-    gain_db: float64 = -80; // The same in dB, for a meter
+    gain: float64; // Linear, the gain applied to the last sample: amplitude_to_db of it for a meter
+    // Private: the thresholds and the range as amplitudes, with the settings they were worked out from, so that only
+    // an expander needs a log and an exp each sample.
+    open_level: float64;
+    close_level: float64;
+    levels_for: [2] float64 = .[NOT_YET, NOT_YET]; // threshold_db and hysteresis_db
+    floor: float64;
+    floor_for: float64 = NOT_YET; // range_db
 }
 
 // Sets the times and clears the state, with the gate closed. `hold_ms` is rounded to whole samples.
@@ -483,8 +506,7 @@ reset :: (g: *Gate) {
     reset(*g.detector);
     g.open = false;
     g.below = 0;
-    g.gain_db = g.range_db;
-    g.gain = db_to_amplitude(g.range_db);
+    g.gain = exp(max(g.range_db, -200.0) * (LN_10 / 20));
 }
 
 // Takes one sample of the key and returns the gain for it. For linking channels or a sidechain: give it the largest
@@ -493,12 +515,19 @@ tick_gain :: (g: *Gate($T), key: T) -> T {
     k := key;
     if !(k == k) k = 0;
     level := cast(float64) tick(*g.detector, k);
-    level_db: float64 = -200;
-    if level > 1.0e-10 level_db = 20 * log(level) / LN_10;
-    if level_db >= g.threshold_db {
+    if !(g.levels_for[0] == g.threshold_db && g.levels_for[1] == g.hysteresis_db) {
+        g.levels_for[0], g.levels_for[1] = g.threshold_db, g.hysteresis_db;
+        g.open_level = exp(g.threshold_db * (LN_10 / 20));
+        g.close_level = exp((g.threshold_db - max(g.hysteresis_db, 0.0)) * (LN_10 / 20));
+    }
+    if !(g.floor_for == g.range_db) {
+        g.floor_for = g.range_db;
+        g.floor = exp(max(g.range_db, -200.0) * (LN_10 / 20));
+    }
+    if level >= g.open_level {
         g.open = true;
         g.below = 0;
-    } else if g.open && level_db < g.threshold_db - g.hysteresis_db {
+    } else if g.open && level < g.close_level {
         g.below += 1;
         if g.below > g.hold {
             g.open = false;
@@ -507,15 +536,17 @@ tick_gain :: (g: *Gate($T), key: T) -> T {
     } else {
         g.below = 0;
     }
-    target_db: float64 = 0;
+    target: float64 = 1;
     if !g.open {
-        target_db = g.range_db;
-        if g.ratio > 1 target_db = max((level_db - g.threshold_db) * (g.ratio - 1), g.range_db);
+        target = g.floor;
+        if g.ratio > 1 && level > 1.0e-10 {
+            // An expander: the level's distance under the threshold, times ratio - 1, but not under the range.
+            target_db := (20 * log(level) / LN_10 - g.threshold_db) * (g.ratio - 1);
+            if target_db > g.range_db target = exp(target_db * (LN_10 / 20));
+        }
     }
-    target := exp(max(target_db, -200.0) * (LN_10 / 20));
     c := ifx target > g.gain then g.attack else g.release;
     g.gain = target + c * (g.gain - target);
-    g.gain_db = 20 * log(max(g.gain, 1.0e-10)) / LN_10;
     return cast(T) g.gain;
 }
 
@@ -557,9 +588,11 @@ process_channels :: (g: *Gate($T), channels: [] [] T, sidechain: [] [] T = .[]) 
 
 #scope_module
 
+NOT_YET :: 1.0e300; // A setting nobody gives: what the caches start from
+
 TRUE_PEAK_TAPS :: 12; // Taps per phase of the true-peak interpolator, which looks 6 samples ahead
 TRUE_PEAK_DELAY :: 6;
-TRUE_PEAK_BETA :: 5.0; // Its Kaiser window's
+TRUE_PEAK_BETA :: 3.0; // Its Kaiser window's: 3 read the peaks near 20 kHz better than 5 did (ACCURACY.md)
 
 // The interpolator's taps, for the points 1/4, 2/4 and 3/4 of the way from x[n-6] to x[n-5], tap j for x[n-j]: a
 // sinc under a Kaiser window 12 samples wide, each phase scaled to pass DC at 1. No d is whole, so none is 0.

@@ -66,9 +66,9 @@ Voice_Allocator :: struct(MAX_VOICES: int = 16) {
 
 // Sets the number of voices, up to `MAX_VOICES`, and the way to steal, and frees every voice.
 init :: (a: *Voice_Allocator, voices: int = -1, steal := Dsp_Voice_Steal.OLDEST) {
-    assert(voices <= a.MAX_VOICES, "dsp.init: % voices, but the Voice_Allocator holds %", voices, a.MAX_VOICES);
+    assert(voices <= a.voices.count, "dsp.init: % voices, but the Voice_Allocator holds %", voices, a.voices.count);
     reset(a);
-    a.count = ifx voices < 1 then a.MAX_VOICES else voices;
+    a.count = ifx voices < 1 then a.voices.count else voices;
     a.steal = steal;
 }
 

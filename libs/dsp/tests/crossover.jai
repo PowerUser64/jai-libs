@@ -82,7 +82,8 @@ ladder_stays_bounded_under_modulation :: (t: *Test) {
         init(*g, mode, 1000, 48000, 0.25);
         y: float64;
         for 1..48000 y = tick(*g, 1);
-        want := ifx mode == .LOWPASS_12 then 0.5 else 0.0;
+        want: float64 = 0;
+        if mode == .LOWPASS_12 want = 0.5;
         if !assert_that(abs(y - want), less_than(1.0e-9)) print("% at DC: %\n", mode, y);
     }
 } @test

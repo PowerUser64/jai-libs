@@ -71,7 +71,7 @@ tick :: (x: *Crossover($T), sample: T) -> low: T, high: T {
     }
     l1, b1, h1 := svf(*x.s[0], x, sample);
     low := svf(*x.s[1], x, l1);
-    _, _, high := svf(*x.s[2], x, h1);
+    l3, b3, high := svf(*x.s[2], x, h1);
     return low, high;
 }
 

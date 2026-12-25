@@ -26,7 +26,7 @@ Dsp_Ladder_Mode :: enum u8 {
 // init(*f, .LOWPASS_24, cutoff = 1000, rate = 48000, resonance = 0.5);
 // y: float64;
 // for 1..48000 y = tick(*f, 1);
-// assert(abs(y - 1.0 / 3) < 1.0e-9); // DC through resonance 0.5: 1 / (1 + 2)
+// assert(abs(y - 1 / cast(float64) 3) < 1.0e-9); // DC through resonance 0.5: 1 / (1 + 2)
 // ```
 Ladder :: struct(T: Type = float32) {
     #assert T == float32 || T == float64 "dsp.Ladder: T is float32 or float64";

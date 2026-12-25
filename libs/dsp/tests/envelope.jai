@@ -82,7 +82,7 @@ adsr_retrigger_legato_and_early_release :: (t: *Test) {
     assert_that(abs(e.level - 0.25), less_than(1.0e-12));
     note_on(*e);
     v := tick(*e);
-    assert_that(abs(v - (0.25 + 0.75 / 10)), less_than(1.0e-12)); // No jump
+    assert_that(abs(v - 0.325), less_than(1.0e-12)); // 0.25 + 0.75 / 10: no jump
     for 1..9 v = tick(*e);
     expect_equal(v, 1.0); // And on time
     // Legato: a note_on while held changes nothing.
