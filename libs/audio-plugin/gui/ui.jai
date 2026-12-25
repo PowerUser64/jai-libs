@@ -89,6 +89,7 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
     ui.preset_list.drawn = false;
     ui.on_control = false;
     ui.scale_menu.asked = false;
+    if ui.canvas unclip(ui.canvas);
     if !event return;
     ui.mouse_x = event.x;
     ui.mouse_y = event.y;
@@ -209,6 +210,18 @@ label :: (ui: *Ui, x: float64, y: float64, text: string, color: Color) {
     draw_label_text(ui, x, y, text, color);
 }
 
+// Limits drawing to a rectangle, in logical pixels, until [clear_clip] or the end of the pass: for a control that
+// scrolls, or art that mustn't spill over its neighbours.
+set_clip :: (ui: *Ui, x: float64, y: float64, w: float64, h: float64) {
+    s := ui.scale;
+    x0, y0 := cast(int) floor(x * s + 0.5), cast(int) floor(y * s + 0.5);
+    clip(ui.canvas, x0, y0, cast(int) floor((x + w) * s + 0.5) - x0, cast(int) floor((y + h) * s + 0.5) - y0);
+}
+
+clear_clip :: (ui: *Ui) {
+    unclip(ui.canvas);
+}
+
 // --- Widgets
 
 KNOB_SIZE :: 56.0;      // logical pixels across
@@ -301,6 +314,13 @@ slider :: (ui: *Ui, index: int, x: float64, y: float64, w: float64) -> bool {
 
 slider :: (ui: *Ui, field: string, x: float64, y: float64, w: float64) -> bool {
     return slider(ui, param_index(ui, field), x, y, w);
+}
+
+// The input of a control for parameter `index` whose moving part is the rectangle (x, y, w, h), for a control of the plugin's own that
+// works as [knob] (`vertical`) or [slider] do: drag, wheel, and a double click for the default. Returns whether it changed the value.
+param_control :: (ui: *Ui, index: int, inside: bool, x: float64, y: float64, w: float64, h: float64, vertical: bool) -> bool {
+    if index < 0 || index >= ui.params.count return false;
+    return interact(ui, index, inside, vertical, ifx vertical then DRAG_PIXELS else w);
 }
 
 #scope_file

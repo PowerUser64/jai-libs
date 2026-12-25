@@ -46,25 +46,55 @@ encode_qoi :: (c: Canvas) -> [] u8 {
     return out;
 }
 
-// A QOI file as a canvas, from `context.allocator`; an error for anything else.
+// A QOI file as a canvas, from `context.allocator`; an error for anything else. Alpha is dropped.
 decode_qoi :: (bytes: [] u8) -> Canvas, error: string {
-    if bytes.count < 22 || bytes[0] != #char "q" || bytes[1] != #char "o" || bytes[2] != #char "i" || bytes[3] != #char "f" return .{}, "not a QOI file";
+    pixels, w, h, error := decode_qoi_pixels(bytes);
+    if error return .{}, error;
+    c: Canvas;
+    c.width = w;
+    c.height = h;
+    c.pixels = pixels;
+    for * c.pixels it.* &= 0xFFFFFF;
+    return c, "";
+}
+
+// A QOI file as an image, with its alpha, from `context.allocator`; an error for anything else. See [load_image].
+decode_qoi_image :: (bytes: [] u8) -> Image, error: string {
+    pixels, w, h, error := decode_qoi_pixels(bytes);
+    if error return .{}, error;
+    result: Image;
+    result.width = w;
+    result.height = h;
+    result.pixels = pixels;
+    for * result.pixels it.* = premultiply(it.*);
+    return result, "";
+}
+
+#scope_file
+
+// The pixels as 0xAARRGGBB, not premultiplied.
+decode_qoi_pixels :: (bytes: [] u8) -> [] u32, width: int, height: int, error: string {
+    if bytes.count < 22 || bytes[0] != #char "q" || bytes[1] != #char "o" || bytes[2] != #char "i" || bytes[3] != #char "f" return .[], 0, 0, "not a QOI file";
     get_u32_be :: (b: [] u8, at: int) -> u32 { v: u32; for 0..3 v = (v << 8) | b[at + it]; return v; }
     w := cast(int) get_u32_be(bytes, 4);
     h := cast(int) get_u32_be(bytes, 8);
-    if w <= 0 || h <= 0 || w * h > 1 << 26 return .{}, "a QOI file of a strange size";
-    c := make_canvas(w, h);
+    // Each side first: two of up to 2^32 would overflow the product.
+    if w <= 0 || h <= 0 || w > MAX_IMAGE_PIXELS || h > MAX_IMAGE_PIXELS || w * h > MAX_IMAGE_PIXELS return .[], 0, 0, "a QOI file of a strange size";
+    // At most 62 pixels a byte: a file too short for its size is refused before anything is allocated for it.
+    if (w * h + 61) / 62 > bytes.count - 22 return .[], 0, 0, "a QOI file that ends early";
+    c: Canvas;
+    c.pixels = NewArray(w * h, u32);
     index: [64] u32;
     px: u32 = 0xFF000000;
     at := 14;
     n := 0;
     while n < w * h {
-        if at >= bytes.count - 8 { free_canvas(*c); return .{}, "a QOI file that ends early"; }
+        if at >= bytes.count - 8 { array_free(c.pixels); return .[], 0, 0, "a QOI file that ends early"; }
         b := bytes[at];
         at += 1;
         run := 1;
         if b == 0xFE {
-            px = 0xFF000000 | ((cast(u32) bytes[at]) << 16) | ((cast(u32) bytes[at + 1]) << 8) | bytes[at + 2];
+            px = (px & 0xFF000000) | ((cast(u32) bytes[at]) << 16) | ((cast(u32) bytes[at + 1]) << 8) | bytes[at + 2];     // QOI_OP_RGB keeps the alpha
             at += 3;
         } else if b == 0xFF {
             px = ((cast(u32) bytes[at + 3]) << 24) | ((cast(u32) bytes[at]) << 16) | ((cast(u32) bytes[at + 1]) << 8) | bytes[at + 2];
@@ -83,14 +113,12 @@ decode_qoi :: (bytes: [] u8) -> Canvas, error: string {
         }
         index[qoi_hash(px)] = px;
         for 1..run {
-            if n < w * h c.pixels[n] = px & 0xFFFFFF;
+            if n < w * h c.pixels[n] = px;
             n += 1;
         }
     }
-    return c, "";
+    return c.pixels, w, h, "";
 }
-
-#scope_file
 
 qoi_hash :: (px: u32) -> u32 {
     r := (px >> 16) & 0xFF;

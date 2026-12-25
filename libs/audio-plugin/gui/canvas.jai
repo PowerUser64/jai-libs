@@ -16,6 +16,22 @@ Canvas :: struct {
     width: int;
     height: int;
     pixels: [] Color;    // width * height, rows top to bottom
+    // While `clipped`, drawing changes only the pixels from (clip_x0, clip_y0) up to, not including, (clip_x1, clip_y1). [clear] ignores it.
+    clipped: bool;
+    clip_x0: int;
+    clip_y0: int;
+    clip_x1: int;
+    clip_y1: int;
+}
+
+// Limits drawing to a rectangle, in physical pixels, until [unclip].
+clip :: (c: *Canvas, x: int, y: int, w: int, h: int) {
+    c.clipped = true;
+    c.clip_x0, c.clip_y0, c.clip_x1, c.clip_y1 = x, y, x + w, y + h;
+}
+
+unclip :: (c: *Canvas) {
+    c.clipped = false;
 }
 
 make_canvas :: (width: int, height: int) -> Canvas {
@@ -38,6 +54,7 @@ clear :: (c: *Canvas, color: Color) {
 // Blends `color` over the pixel at (x, y) with coverage 0 to 1. Outside the canvas, nothing.
 blend :: (c: *Canvas, x: int, y: int, color: Color, coverage: float64) #no_context {
     if x < 0 || y < 0 || x >= c.width || y >= c.height || coverage <= 0 return;
+    if c.clipped && (x < c.clip_x0 || y < c.clip_y0 || x >= c.clip_x1 || y >= c.clip_y1) return;
     a := cast(u32) (coverage * 255 + 0.5);
     if a >= 255 { c.pixels[y * c.width + x] = color; return; }
     d := c.pixels[y * c.width + x];
@@ -53,6 +70,9 @@ fill_rect :: (c: *Canvas, x: int, y: int, w: int, h: int, color: Color) {
     y0 := max(y, 0);
     x1 := min(x + w, c.width);
     y1 := min(y + h, c.height);
+    if c.clipped {
+        x0, y0, x1, y1 = max(x0, c.clip_x0), max(y0, c.clip_y0), min(x1, c.clip_x1), min(y1, c.clip_y1);
+    }
     for py: y0..y1 - 1 for px: x0..x1 - 1 c.pixels[py * c.width + px] = color;
 }
 
@@ -74,6 +94,27 @@ fill_rounded_rect :: (c: *Canvas, x: float64, y: float64, w: float64, h: float64
         oy := max(qy, 0.0);
         d := sqrt(ox * ox + oy * oy) + min(max(qx, qy), 0.0) - r;
         blend(c, px, py, color, clamp(0.5 - d, 0.0, 1.0));
+    }
+}
+
+// The outline of a rounded rectangle, `thickness` wide inside its edge, anti-aliased, in physical pixels.
+stroke_rounded_rect :: (c: *Canvas, x: float64, y: float64, w: float64, h: float64, r: float64, thickness: float64, color: Color) {
+    x0 := cast(int) floor(x);
+    y0 := cast(int) floor(y);
+    x1 := cast(int) ceil(x + w);
+    y1 := cast(int) ceil(y + h);
+    cx := x + w / 2;
+    cy := y + h / 2;
+    hx := w / 2 - r;
+    hy := h / 2 - r;
+    t := thickness / 2;
+    for py: y0..y1 - 1 for px: x0..x1 - 1 {
+        qx := abs(px + 0.5 - cx) - hx;
+        qy := abs(py + 0.5 - cy) - hy;
+        ox := max(qx, 0.0);
+        oy := max(qy, 0.0);
+        d := sqrt(ox * ox + oy * oy) + min(max(qx, qy), 0.0) - r;
+        blend(c, px, py, color, clamp(t + 0.5 - abs(d + t), 0.0, 1.0));
     }
 }
 

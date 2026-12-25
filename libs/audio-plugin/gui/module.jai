@@ -33,6 +33,8 @@
 #load "text.jai";
 #load "qoi.jai";
 #load "png.jai";
+#load "inflate.jai";
+#load "image.jai";
 #load "window.jai";
 #load "scale.jai";
 #load "user_scale.jai";
