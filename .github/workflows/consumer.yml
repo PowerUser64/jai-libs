@@ -9,32 +9,26 @@
 # A branch can prove those two without the long job, by dispatching with `-f platforms=no-macos`, or `-f submodule_only=true`
 # for all five.
 #
-# A trunk push runs everything on Linux and Windows. Once a day the long job runs on the two Macs, if trunk has changed something in `paths` below since they ran
-# last, other than those two jobs' own tests: see .github/macs-daily/decide.py. A release starts this with `-f platforms=no-macos -f long=true`, as its own push of the checksums starts nothing.
+# A trunk push runs everything on Linux and Windows. The two Macs run only when somebody starts this by hand: see docs/MAKING_BINDINGS.md, CI platforms.
+# A release starts this with `-f platforms=no-macos -f long=true`, as its own push of the checksums starts nothing.
 name: consumer
 on:
   push:
     branches: [trunk]
     paths: ["tests/submodule/**", "tests/example_deps/**", "*/*/examples/*/jai-libs.toml", "bindings/*/tools/build_libs.jai", "libs/*/tools/build_*.jai", "bindings/*/tools/prebuilts.sha256", "bindings/*/tools/fetch.jai", "libs/*/tools/prebuilts.sha256", "libs/*/tools/fetch.jai", "tools/build_common.jai", "build.jai", ".github/workflows/consumer.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!**.md"]
-  schedule:
-    - cron: "47 11 * * *"   # UTC
   workflow_dispatch:
     inputs:
       platforms: {description: "all, no-macos or linux. Anything but all leaves out the long job, unless `long` is set", default: all}
       submodule_only: {description: "Skip the long consumer job", type: boolean, default: false}
       long: {description: "Run the long consumer job too, on the platforms chosen, when they aren't all", type: boolean, default: false}
 concurrency:
-  # The daily run isn't cancelled by a push: what was cancelled after it began counts as red.
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   plan:
-    permissions: {contents: read, actions: read}   # to look at the daily runs before
     uses: ./.github/workflows/_platforms.yml
-    with: {daily: consumer.yml}
   submodule:
     needs: plan
-    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +49,6 @@ jobs:
         run: jaic tests/submodule/check.jai -exe .build/submodule_check.exe && ./.build/submodule_check.exe "${{ runner.temp }}/submodule"
   example-deps:
     needs: plan
-    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -72,7 +65,7 @@ jobs:
         run: jaic tests/example_deps/check.jai -exe .build/example_deps_check.exe && ./.build/example_deps_check.exe "${{ runner.temp }}/example-deps"
   consumer:
     needs: plan
-    if: needs.plan.outputs.any == 'true' && (github.event_name != 'workflow_dispatch' || (!inputs.submodule_only && (inputs.platforms == 'all' || inputs.long)))
+    if: github.event_name != 'workflow_dispatch' || (!inputs.submodule_only && (inputs.platforms == 'all' || inputs.long))
     strategy:
       fail-fast: false
       matrix:
