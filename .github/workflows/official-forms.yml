@@ -1,4 +1,4 @@
-# Code forms that Jacket accepts and the official Jai compiler rejects (probed on it): see .github/official-forms/check.jai.
+# Code forms that Jacket accepts and the official Jai compiler rejects (probed on it): see .github/official-forms/check.jai. And code that starts a compiler: tests/build/no_compiler.py.
 name: official-forms
 on:
   push:
@@ -17,3 +17,7 @@ jobs:
           ./.build/official_forms self-test
       - name: No such form in the repository
         run: ./.build/official_forms check
+      # A library's tests, examples and tools need no compiler but the one that runs the build, so that it can be the official one.
+      - name: No code in bindings/, libs/ or ports/ starts a compiler
+        if: ${{ !cancelled() }}
+        run: python3 -I tests/build/no_compiler.py
