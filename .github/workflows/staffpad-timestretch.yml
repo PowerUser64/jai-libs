@@ -40,7 +40,8 @@ jobs:
       - name: Run an example in the interpreter
         run: jaic examples/hello.jai -import_dir .. -interp
       - name: Run the tests
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test staffpad-timestretch
 
   plan:
     uses: ./.github/workflows/_platforms.yml
@@ -69,8 +70,10 @@ jobs:
           mkdir -p ~/Library/Audio/Plug-Ins/Components
           cp -R PitchShift.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
+      # The build makes the plugin for the tests first (tests_need in examples/plugin/jai-libs.toml), and provides the archives that the example needs.
       - name: Run the plugin's tests, with the test host
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jacket test
+        working-directory: .
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}jaic build_new.jai - test staffpad-timestretch in=plugin
       # The validators, fetched or built into libs/audio-plugin/.build by its tools, as audio-plugin.yml does.
       # clap-validator at commit 1ca4c22f, built with cargo by libs/audio-plugin/tools/fetch_validator.jai (which says why
       # not the 0.4.1 release) and cached per platform under the same key in every workflow. The program still calls itself 0.4.1, so

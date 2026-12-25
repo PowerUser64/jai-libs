@@ -56,12 +56,15 @@ jobs:
           cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component tests/latency/Delay.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
       # On Linux the editor tests need an X server: Xvfb, which the Ubuntu runners have.
+      # The new build makes the plugins and programs that the tests need first (tests_need in jai-libs.toml), and runs standalone/'s tests too.
       - name: Run the tests, with the test host
         if: runner.os != 'Linux'
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
-        run: xvfb-run -a jacket test
+        working-directory: .
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin
       # The Faust reverb's ahead-of-time archives against libfaust's own JIT and interpreter, sample for sample
       # (tests/faust_aot_check). bindings/faust's archive is fetched as audio-plugin-faust-jit.yml does; the reverb
       # plugin doesn't link it.
@@ -234,19 +237,21 @@ jobs:
           killall -9 AudioComponentRegistrar || true
       - name: Run the example's tests, with the test host
         if: runner.os != 'Linux'
-        working-directory: libs/audio-plugin/examples/faust_jit
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin in=faust_jit
       - name: Run the example's tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
-        working-directory: libs/audio-plugin/examples/faust_jit
-        run: xvfb-run -a jacket test
+        working-directory: .
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin in=faust_jit
       # The core's own tests, which include the run-time parameter list (tests/runtime_params.jai).
       - name: Run the framework's tests
         if: runner.os != 'Linux'
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin
       - name: Run the framework's tests, under Xvfb
         if: runner.os == 'Linux'
-        run: xvfb-run -a jacket test
+        working-directory: .
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin
       # clap-validator at commit 1ca4c22f, built with cargo by tools/fetch_validator.jai (which says why not the 0.4.1
       # release) and cached per platform under the same key in every workflow. The program still calls itself 0.4.1, so
       # that step prints the commit, from the cache too.
@@ -338,7 +343,8 @@ jobs:
           jaic examples/hello.jai -import_dir .. -exe examples/hello.exe
           ./examples/hello.exe
       - name: Run the tests
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-unit
       # The flag scale=log sets, by name from Apple's own header: what it says, then the compiler's comparison.
       - name: Compare kAudioUnitParameterFlag_DisplayLogarithmic with AudioToolbox's header
         if: runner.os == 'macOS'
@@ -354,11 +360,12 @@ jobs:
           END
           cc .build/display_logarithmic.c -o .build/display_logarithmic -framework AudioToolbox
           ./.build/display_logarithmic
-      # c/module.jai is written by hand; this measures it against the SDK's real headers and fails on any difference.
+      # c/module.jai is written by hand; this measures it against the SDK's real headers and fails on any difference. Not yet run on macOS with
+      # build_new.jai instead of jacket test.
       - name: Check the declarations against the macOS SDK
         if: runner.os == 'macOS'
         run: |
           jaic tools/layout.jai -interp
           git status --porcelain -- tests/layout_values.jai
           if [ -n "$(git status --porcelain -- tests/layout_values.jai)" ]; then git diff -- tests/layout_values.jai; cat tests/layout_values.jai; exit 1; fi
-          jacket test
+          jaic ../../build_new.jai - test audio-unit

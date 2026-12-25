@@ -55,11 +55,10 @@ jobs:
         continue-on-error: true
         working-directory: libs/audio-plugin/standalone/tests/gain
         run: ./Gain --list
+      # Its one test, of audio-plugin's: the build makes the standalone programs first (tests_need in libs/audio-plugin/jai-libs.toml).
       - name: Run the standalone tests
         if: runner.os != 'Linux'
-        working-directory: libs/audio-plugin/standalone
-        run: jacket test
+        run: jaic build_new.jai - test audio-plugin only=standalone_programs
       - name: Run the standalone tests, under Xvfb
         if: runner.os == 'Linux'
-        working-directory: libs/audio-plugin/standalone
-        run: xvfb-run -a jacket test
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin only=standalone_programs
