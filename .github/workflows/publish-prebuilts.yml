@@ -15,7 +15,7 @@
 # archive's source, build script and flags are unchanged since that release is for a person to check first: nothing here does.
 #
 # Only mode=release publishes. mode=build, the default, is for trying it before that: it builds, tests and packs the same way, publishes nothing, and no job
-# in it can write to the repository. The files stay with the run for 7 days.
+# in it can write to the repository. The packed files stay with the run for 7 days (packed-<lib>), the unpacked ones for a day.
 #
 # Linux builds on the oldest runners there are, which sets the glibc floor. Windows steps use pwsh: see _binding.yml.
 name: publish-prebuilts
@@ -263,12 +263,14 @@ jobs:
         run: |
           jaic examples/clone_https.jai -import_dir .. -exe examples/clone_https.exe
           python3 tests/tls/serve.py ./examples/clone_https.exe local
+      # For the jobs after this one in the same run. mode=build's pack job keeps the same files, packed, for 7 days, so a day is enough there. A release keeps them
+      # for 7 days, so that its fit and publish jobs can be run again without building again (macOS jobs).
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.lib }}-${{ matrix.plat }}
           path: bindings/${{ inputs.lib }}/lib/${{ matrix.plat }}
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ inputs.mode == 'build' && 1 || 7 }}
           compression-level: 1
 
   # mode=build: packs what was built as a release would, checks the packing, and keeps it with its checksums for 7 days.

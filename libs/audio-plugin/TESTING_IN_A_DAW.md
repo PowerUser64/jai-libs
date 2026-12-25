@@ -6,7 +6,7 @@ What to try in a real host, and what's known from one. [An issue](https://github
 
 To try one:
 
-1. Build it: `jaic examples/gain/build.jai -import_dir ..` from this folder, on the platform you'll test.
+1. Build it: `jaic examples/gain/build.jai -import_dir ..` from this folder, on the platform you'll test. Or let CI build it: `gh workflow run audio-plugin.yml -R PowerUser64/jai-libs --ref <branch> -f keep_plugins=true` keeps the examples and four test plugins, with their licenses, in an artifact for each platform for 7 days (`gh run download <run> -R PowerUser64/jai-libs -n plugins-linux-x64`, then `tar -xzf plugins.tar.gz`). `audio-plugin-faust-jit.yml` and `audio-plugin-denoise.yml` take the same input, for FaustJit and Denoise.
 2. Copy `examples/gain/Gain.clap` (a folder on macOS) to the CLAP folder: `~/.clap` on Linux, `~/Library/Audio/Plug-Ins/CLAP` on macOS, `C:\Program Files\Common Files\CLAP` on Windows.
 3. In a CLAP host (Bitwig Studio, REAPER, FL Studio 2024 or later, Studio One 6.5 or later), rescan plugins and add "Jai Gain" from "jai-libs" to an audio track.
 4. Check: the level drops by 6 dB at Gain -6.02; automating Gain moves the level smoothly and at the right place; saving and reopening the project restores the value; the host's plugin scanner reports no errors.
