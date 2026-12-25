@@ -9,6 +9,8 @@
 //
 // On Windows it's run_command, and the test puts itself in a job: testing/jai_libs_testing/process.jai.
 //
+// run_in_this_group is the other way, for a build script (source.jai): it stays in the build's group, so Ctrl-C stops it with the build, and prints where the build does, as it goes.
+//
 // Everything here can be used from several threads at once. What's started gets this program's working folder.
 //
 // Whoever loads this also loads signals.jai and test_jobs.jai, and imports Basic, File, File_Utilities, Process and POSIX, as Posix.
@@ -56,6 +58,26 @@ run_test_program :: (job: Job) -> Ended {
 }
 
 #if OS != .WINDOWS {
+
+// Starts a program in this program's process group, with what this program has as standard output and error, and nothing to read, and waits for it. No time limit, and nothing is ended here:
+// a signal to the group, such as Ctrl-C, reaches both. `command[0]` is an absolute path.
+run_in_this_group :: (command: [] string) -> Ended {
+    ended: Ended;
+    job: Job;
+    array_add(*job.command, ..command);
+    defer array_free(job.command);
+    started := start_in_own_group(job, own_group = false);
+    if !started.id return ended;
+    status: s32;
+    INTERRUPTED :: 4;
+    while c_waitpid(cast(s32) started.id, *status, 0) < 0 {
+        if Posix.errno() != INTERRUPTED { ended.how = .LOST; return ended; }   // somebody else reaped it
+    }
+    signal := status & 0x7f;
+    ended.how = ifx signal then .SIGNALED else .EXITED;
+    ended.code = ifx signal then signal else (status >> 8) & 0xff;
+    return ended;
+}
 
 #scope_file
 
@@ -128,8 +150,8 @@ text_in :: (file: s32) -> string {
     return builder_to_string(*b);
 }
 
-// It gets what's in this program's environment, and nothing to read.
-start_in_own_group :: (job: Job) -> Started {
+// It gets what's in this program's environment, and nothing to read. With `own_group` false it stays in this program's group, and prints where this program does.
+start_in_own_group :: (job: Job, own_group := true) -> Started {
     started: Started;
     actions, attributes: [64] u64;   // glibc's are 80 and 336 bytes, macOS's a pointer each
     signals: [16] u64;               // a sigset_t: 128 bytes on Linux, 4 on macOS
@@ -143,10 +165,12 @@ start_in_own_group :: (job: Job) -> Started {
     else             AT_THE_END :: 0x400;   // O_APPEND
     problems: s32;
     problems |= c_posix_spawn_file_actions_addopen(actions.data, 0, temp_c_string("/dev/null"), 0, 0);
-    if job.output_descriptor problems |= c_posix_spawn_file_actions_adddup2(actions.data, job.output_descriptor, 1);
-    else                     problems |= c_posix_spawn_file_actions_addopen(actions.data, 1, temp_c_string(job.output_file), WRITE_ONLY | AT_THE_END, 0);
-    if job.error_descriptor  problems |= c_posix_spawn_file_actions_adddup2(actions.data, job.error_descriptor, 2);
-    else                     problems |= c_posix_spawn_file_actions_addopen(actions.data, 2, temp_c_string(job.error_file), WRITE_ONLY | AT_THE_END, 0);
+    if own_group {   // otherwise they're this program's
+        if job.output_descriptor problems |= c_posix_spawn_file_actions_adddup2(actions.data, job.output_descriptor, 1);
+        else                     problems |= c_posix_spawn_file_actions_addopen(actions.data, 1, temp_c_string(job.output_file), WRITE_ONLY | AT_THE_END, 0);
+        if job.error_descriptor  problems |= c_posix_spawn_file_actions_adddup2(actions.data, job.error_descriptor, 2);
+        else                     problems |= c_posix_spawn_file_actions_addopen(actions.data, 2, temp_c_string(job.error_file), WRITE_ONLY | AT_THE_END, 0);
+    }
 
     // A compiler may ignore SIGPIPE or block signals, and what it starts would too.
     NEW_GROUP :: 2;
@@ -160,8 +184,12 @@ start_in_own_group :: (job: Job) -> Started {
     problems |= c_sigaddset(signals.data, BROKEN_PIPE);
     problems |= c_sigaddset(signals.data, CHILD_ENDED);     // the runner signals only if it has the default: see signals.jai
     problems |= c_posix_spawnattr_setsigdefault(attributes.data, signals.data);
-    problems |= c_posix_spawnattr_setpgroup(attributes.data, 0);   // its own ID
-    problems |= c_posix_spawnattr_setflags(attributes.data, NEW_GROUP | USUAL_SIGNALS | SIGNAL_MASK | NOTHING_ELSE_OPEN);
+    flags: s16 = USUAL_SIGNALS | SIGNAL_MASK | NOTHING_ELSE_OPEN;
+    if own_group {
+        problems |= c_posix_spawnattr_setpgroup(attributes.data, 0);   // its own ID
+        flags |= NEW_GROUP;
+    }
+    problems |= c_posix_spawnattr_setflags(attributes.data, flags);
     if problems return started;
 
     arguments: [..] *u8;
@@ -169,7 +197,7 @@ start_in_own_group :: (job: Job) -> Started {
     array_add(*arguments, null);
     defer array_free(arguments);
 
-    #if OS == .LINUX no_core_dumps();
+    #if OS == .LINUX if own_group no_core_dumps();
     id: s32;
     // A name without a slash, such as git, is looked for in PATH. Nothing else goes that way: on macOS posix_spawnp gives a file that isn't a program to /bin/sh, which ends with 0 if it's empty, and otherwise
     // runs what's in it as commands.
@@ -178,7 +206,7 @@ start_in_own_group :: (job: Job) -> Started {
     else                                         error = c_posix_spawnp(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment());
     if error return started;
     started.id = id;
-    started.leads_group = true;   // it was asked for, and the process wouldn't have started without
+    started.leads_group = own_group;   // it was asked for, and the process wouldn't have started without
     return started;
 }
 

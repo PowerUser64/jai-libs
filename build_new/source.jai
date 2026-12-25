@@ -200,14 +200,15 @@ run_script :: (l: Library, copy: string, script: string, words: [] string) -> pr
     array_add(*command, ..words);
     keep_results_so_far(tprint("running %", r.label));
     print("---- % ----\n", r.label);
-    // Not start.jai's way, which keeps what it prints and starts it in a group of its own, away from Ctrl-C: a build from source prints as it goes and is stopped with the build.
-    // So this has run_command's risk in #run on Jacket that start.jai describes: the build can hang before the script has begun, and then has to be stopped by hand.
-    result := run_command(..command, working_directory = r.run_in);
+    // Not start_and_wait, which keeps what it prints and starts it in a group of its own, away from Ctrl-C: a build from source prints as it goes and is stopped with the build. Nor run_command, which can
+    // hang in #run on Jacket: start.jai says why.
+    ended := start_showing_and_wait(r.run_in, ..command);
     print("---- the end of % ----\n", r.label);
-    if result.type == .EXITED && result.exit_code == 0 return "";
-    if result.type == .FAILED_TO_LAUNCH return tprint("% was compiled, and couldn't be started", script);
-    if result.type != .EXITED return tprint("% was ended by signal %: see what it printed above", script, result.signal);
-    return tprint("% ended with exit code %: see what it printed above", script, result.exit_code);
+    if ended.how == .EXITED && ended.code == 0 return "";
+    if ended.how == .NOT_STARTED return tprint("% was compiled, and couldn't be started", script);
+    if ended.how == .LOST return tprint("% was started, and somebody else took its exit code", script);
+    if ended.how == .SIGNALED return tprint("% was ended by signal %: see what it printed above", script, ended.code);
+    return tprint("% ended with exit code %: see what it printed above", script, ended.code);
 }
 
 // After a build that failed too, as its downloads are as good. A script deletes one that isn't what it should be, so what's there has been checked, or hasn't been looked at yet and will be.

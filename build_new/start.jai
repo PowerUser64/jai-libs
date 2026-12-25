@@ -1,5 +1,5 @@
-// The only way in which the build starts a program from #run. There are two that it starts so: the test runner, which starts everything else with a time limit, and the archive tool. Both end when the build
-// does (watch_parent.jai).
+// The only ways in which the build starts a program from #run. start_and_wait is for the test runner, which starts everything else with a time limit, and the archive tool. Both end when the build
+// does (watch_parent.jai). start_showing_and_wait is for a build script (source.jai).
 //
 // On Linux and macOS it's posix_spawn (test_process.jai) and not run_command. In Jacket 0.45.0 that one copies the whole compiler with fork(), and the copy goes on running Jai code. The compiler has several
 // threads, and a lock that another one held at that moment is never let go in the copy, so the build waits for ever, before any time limit has begun. Measured on 2026-12-12 with ten starts one after another in
@@ -37,6 +37,20 @@ start_and_wait :: (folder: string, command: ..string) -> Ended, problem: string 
         ended.error  = error;
     }
     return ended, "";
+}
+
+// Runs a program, the first of `command` by its absolute path, in `folder`, and waits for it. What it prints goes where the build's output goes, as it prints it, and it's in the build's process group, so
+// Ctrl-C stops both. No time limit: a build from source can take hours.
+start_showing_and_wait :: (folder: string, command: ..string) -> Ended {
+    #if BY_POSIX_SPAWN {
+        before := copy_string(get_working_directory());
+        set_working_directory(folder);
+        ended := run_in_this_group(command);
+        set_working_directory(before);
+        return ended;
+    } else {
+        return ended_of(run_command(..command, working_directory = folder));
+    }
 }
 
 ended_of :: (result: Process_Result) -> Ended {
