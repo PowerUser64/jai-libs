@@ -9,6 +9,8 @@
 //                          and check it. Words: `offline`, `prebuilt-only` (fail on an archive that isn't the published one), `base=<url>` (download from there)
 //                          One that's here without a record of where it's from, as after unpacking a package by hand, is compared with the published one, and refused if it's another.
 //                          `libs <library> keep` says that it's yours on purpose
+//                          `force` builds one library from source instead, and then `jobs=<n>` and other words with a "=" are for its script: build_new/source.jai
+//     shared <library>     make its shared library for `#run` from the archive that's here. Linux, and maintainers only. Words for its script: `local`, `all`
 //     examples <library>   build its examples, and run those that need no arguments. Words: as for libs, for what an example folder needs
 //     imports <library>    check that its examples and tests import only what's declared, compiling them and writing nothing
 //     test <library> [jobs=<n>] [only=<part of a name>[,<another>...]] [show] [optimized]
@@ -33,7 +35,7 @@
 // How it went is in .build/results/<command>-<library>.txt too, whose last line starts with DONE if the run got to its end. Check for that as well
 // as the exit code: build_new/results.jai says why.
 //
-// Not here yet, and said plainly when asked for: building archives from source, and tests that start a compiler (all of libs/audio-plugin's).
+// Not here yet, and said plainly when asked for: tests that start a compiler (all of libs/audio-plugin's).
 #import "Basic";
 #import "Compiler";
 #import "File";
@@ -53,6 +55,7 @@ else               #load "build_new/owned_posix.jai";
 #load "build_new/compile.jai";
 #load "build_new/imports.jai";
 #load "build_new/archives.jai";
+#load "build_new/source.jai";
 #load "build_new/examples.jai";
 #load "build_new/test_notes.jai";
 #load "build_new/test_jobs.jai";
@@ -72,7 +75,7 @@ else               #load "build_new/owned_posix.jai";
 
 #run,stallable build();
 
-COMMANDS :: string.["list", "libs", "examples", "imports", "test", "rejections", "generate", "integration", "demo"];
+COMMANDS :: string.["list", "libs", "shared", "examples", "imports", "test", "rejections", "generate", "integration", "demo"];
 
 build :: () {
     set_build_options_dc(.{do_output = false});
@@ -90,7 +93,7 @@ build :: () {
 
     options: Provide_Options;
     options.offline = environment("JAI_LIBS_OFFLINE").count > 0;
-    chosen: [..] string;
+    chosen, for_script: [..] string;
     part, parts: int;
     only_check := false;
     in_example := "";
@@ -116,7 +119,9 @@ build :: () {
             for texts add_once(*chosen_tests, it);     // a second `only=` adds to the first
             if !texts.count { refuse("`only=` needs a part of a test's name, such as only=round_trip"); return; }
         }
-        else if it == "force"         { refuse("`force` builds from source, which isn't in this build yet. The old one does it: build.jai, at its top"); return; }
+        else if it == "force" && command == "libs" options.from_source = true;
+        else if command == "shared" && (it == "local" || it == "all") array_add(*for_script, it);
+        else if command == "libs" && is_script_option(it) array_add(*for_script, it);
         else if find_library(it)      add_once(*chosen, it);
         else if command == "rejections" && find_byte(it, #char "/") >= 0 {
             ok: bool;
@@ -125,6 +130,9 @@ build :: () {
         }
         else                          { refuse(tprint("no library, and no word that `%` takes, is called %", command, it)); return; }
     }
+    if command == "libs" && for_script.count && !options.from_source { refuse(tprint("`%` is for building from source, so it goes with `force`", for_script[0])); return; }
+    if options.from_source && options.prebuilt_only { refuse("`force` builds from source, and `prebuilt-only` says not to"); return; }
+    options.script_options = for_script;
     // For what's started from here too. Anything in the repository that can reach the network looks at it.
     if options.offline set_environment("JAI_LIBS_OFFLINE", "1");
 
@@ -136,6 +144,8 @@ build :: () {
     these, refusal := which_libraries(command, chosen);
     if refusal.count { refuse(refusal); return; }
     if options.keep && chosen.count != 1 { refuse("`keep` needs the name of one library, whose archive is yours on purpose"); return; }
+    if options.from_source && chosen.count != 1 { refuse("`force` needs the name of one library, whose archive is built from source"); return; }
+    if options.from_source && options.keep { refuse("`force` builds the archive, and `keep` keeps the one that's here: ask for one of them"); return; }
     l: Library;
     if these.count l = these[0];
 
@@ -155,6 +165,7 @@ build :: () {
     print("% % on %\n", command, ifx these.count > 1 then tprint("% libraries", these.count) else ifx these.count then l.name else "every library", HOST);
     if command == {
         case "libs";     for these provide_archive(it, options);
+        case "shared";   make_shared_library(l, for_script);
         case "examples"; build_examples(l, options);
         case "imports";  check_imports(l);
         case "test";     if example test_example_folder(l, example.*, options); else test_library(l);
@@ -172,8 +183,8 @@ build :: () {
 // Says why nothing was done, and makes the compiler exit with an error.
 refuse :: (why: string) {
     print("build_new.jai: %\n\nusage: <your Jai compiler> build_new.jai - <command> [library] [word...]\n", why);
-    print("  list | libs [library...] | examples <library> | imports <library> | test <library> [jobs=<n>] [only=<text>,...] [in=<example>] [show] [optimized] | rejections <library> [<part>/<parts>] | generate <library> [check] | integration | demo\n");
-    print("  words: offline, prebuilt-only, keep, base=<url>. The top of build_new.jai explains them\n");
+    print("  list | libs [library...] | libs <library> force [jobs=<n>] | shared <library> | examples <library> | imports <library> | test <library> [jobs=<n>] [only=<text>,...] [in=<example>] [show] [optimized] | rejections <library> [<part>/<parts>] | generate <library> [check] | integration | demo\n");
+    print("  words: offline, prebuilt-only, keep, base=<url>, force. The top of build_new.jai explains them\n");
     compiler_report(why);
 }
 

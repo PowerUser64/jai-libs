@@ -42,6 +42,11 @@ on:
         description: "Published packages that this one breaks, and that are published again next, such as tree-sitter. Exactly these must not fit: see docs/MAKING_BINDINGS.md"
         type: string
         default: ""
+      build:
+        description: "Which build makes the archive: build.jai's way, or build_new.jai. new is only for mode=build until the repository has switched to it"
+        type: choice
+        options: [old, new]
+        default: old
       test:
         description: "With mode=release, a trial: marks the release a prerelease and commits nothing. Name the version so it's clearly one, such as 1.2.3-test1"
         type: boolean
@@ -69,6 +74,7 @@ jobs:
           REUSE: ${{ inputs.reuse }}
           UNFIT: ${{ inputs.unfit }}
           GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
         run: |
           # Every other job needs this one, so nothing else sees an input that isn't a plain name. bash's ^ and $ are the ends of the whole text, where
           # grep's are those of each line, so a line break doesn't get through.
@@ -78,6 +84,10 @@ jobs:
           [[ -z "$REUSE" || "$REUSE" =~ $plain ]] || { echo "::error::reuse may have only letters, digits, dots, dashes and underscores."; exit 1; }
           [[ -z "$UNFIT" || "$UNFIT" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$ ]] || { echo "::error::unfit must be names of libraries, with commas between."; exit 1; }
           [[ ",$UNFIT," != *",$LIB,"* ]] || { echo "::error::unfit can't name $LIB itself: what's published must fit what it needs."; exit 1; }
+          case "$MODE/$BUILD" in
+            release/old|release/|build/old|build/|build/new) ;;
+            *) echo "::error::No such combination: mode '$MODE', build '$BUILD'. The new build doesn't make releases yet."; exit 1 ;;
+          esac
           # Before anything is built. The publish job looks again, and sees drafts too, which this token can't.
           if [ "$MODE" = release ] && gh release view "$LIB-$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::error::$LIB-$VERSION is published already, and a published version can't change or be used again: raise the version first."
@@ -166,7 +176,7 @@ jobs:
           sleep 2
       - name: Build the archive
         if: ${{ !inputs.reuse }}
-        working-directory: bindings/${{ inputs.lib }}
+        working-directory: ${{ inputs.build == 'new' && '.' || format('bindings/{0}', inputs.lib) }}
         env:
           JAI_LIBS_CCACHE: ${{ runner.os != 'Windows' && '1' || '' }}
           CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -175,7 +185,7 @@ jobs:
           CMAKE_C_COMPILER_LAUNCHER: ${{ runner.os != 'Windows' && 'ccache' || '' }}
           CMAKE_CXX_COMPILER_LAUNCHER: ${{ runner.os != 'Windows' && 'ccache' || '' }}
         run: |
-          jaic tools/build_libs.jai -interp -- force
+          ${{ inputs.build == 'new' && format('jaic build_new.jai - libs {0} force', inputs.lib) || 'jaic tools/build_libs.jai -interp -- force' }}
           ${{ runner.os != 'Windows' && 'ccache --show-stats || true' || '' }}
       - name: Save the compiler cache
         if: ${{ always() && !inputs.reuse && runner.os != 'Windows' }}
@@ -222,8 +232,8 @@ jobs:
         with: {version: 0.14.1}
       - name: Build the shared library
         if: ${{ !inputs.reuse && steps.shared.outputs.wanted == 'true' }}
-        working-directory: bindings/${{ inputs.lib }}
-        run: jaic tools/make_shared.jai -interp
+        working-directory: ${{ inputs.build == 'new' && '.' || format('bindings/{0}', inputs.lib) }}
+        run: ${{ inputs.build == 'new' && format('jaic build_new.jai - shared {0}', inputs.lib) || 'jaic tools/make_shared.jai -interp' }}
       # A reused release has one if it was published with one.
       - name: Check that a reused archive came with its shared library
         if: ${{ inputs.reuse && steps.shared.outputs.wanted == 'true' }}

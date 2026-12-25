@@ -5,6 +5,7 @@
 //     archive_tool verify-built <folder>                the same for its .built-here
 //     archive_tool fetch <library> <process> [base=<url>]  install this platform's archive for the process that holds the library's lock. If one is here that has no record, it's compared with that,
 //                                                       and it has to be the same
+//     archive_tool whole <file>                         is it an archive of objects, from its beginning to its end?
 //     archive_tool keep <library> <process>             write .built-here for the archive that's here
 //
 // The system's curl downloads and its tar unpacks, with none of the user's settings for them. What either did is checked:
@@ -47,9 +48,10 @@ main :: () {
     if words.count == 3 && words[1] == "verify"            verify(words[2], STAMP);
     else if words.count == 3 && words[1] == "verify-built" verify(words[2], BUILT_RECORD);
     else if words.count == 4 && words[1] == "keep"         keep_what_is_here(words[2], whole_number(words[3]));
+    else if words.count == 3 && words[1] == "whole"        whole(words[2]);
     else if (words.count == 4 || (words.count == 5 && begins(words[4], "base="))) && words[1] == "fetch"
         fetch(words[2], whole_number(words[3]), ifx words.count == 5 then from(words[4], 5) else "");
-    else die("usage: archive_tool verify <folder> | verify-built <folder> | keep <library> <process> | fetch <library> <process> [base=<url>]");
+    else die("usage: archive_tool verify <folder> | verify-built <folder> | whole <file> | keep <library> <process> | fetch <library> <process> [base=<url>]");
 }
 
 die :: (format: string, args: ..Any) {
@@ -86,6 +88,26 @@ verify :: (folder: string, record: string) {
     }
     if !listed die("%/% lists no files, from an older fetch", folder, record);
     if bad exit(1);
+}
+
+// Goes from member to member, so an archive that was cut off is found. A thin one, which only names its objects, begins in another way.
+whole :: (path: string) {
+    bytes, ok := read_entire_file(path);
+    if !ok die("can't read %", path);
+    START :: "!<arch>\n";
+    HEADER :: 60;
+    if !begins(bytes, START) die("% isn't an archive of objects", path);
+    at := START.count;
+    members := 0;
+    while at < bytes.count {
+        size := -1;
+        if at + HEADER <= bytes.count && bytes[at + 58] == #char "`" && bytes[at + 59] == #char "\n" size = whole_number(trimmed(cut(bytes, at + 48, 10)));
+        if size < 0 || at + HEADER + size > bytes.count die("% is broken, or cut off, at byte %", path, at);
+        at += HEADER + size + (size & 1);
+        members += 1;
+    }
+    if members < 2 die("% holds no objects", path);   // the first is the list of names
+    print("% members\n", members);
 }
 
 checksum_of :: (path: string) -> string {
@@ -255,23 +277,26 @@ NOT_FOUND :: 127;
 // Waits between tries when a download may be tried again, so three tries in all.
 RETRY_WAITS_S :: int.[2, 8];
 
-// Downloads to one side, so that being stopped can't leave part of a file under the name that's used. A connection that fails or breaks
-// off is tried again, since one can be lost on the way, and so is an answer of 502, 503 or 504. Any other answer isn't, and neither is a certificate that doesn't check out.
+// Downloads to one side, so that being stopped can't leave part of a file under the name that's used.
 download :: (url: string, unpacking: Owned, aside: string, name: string, only_https: bool) {
-    print("GET %\n", url);
     part := copy_string(tprint("%.part", name));
+    get_with_curl(url, tprint("%/%", aside, part), only_https);
+    if kind_of(unpacking, part) != .FILE die("GET %: nothing was written", url);
+    problem := move_file(unpacking, part, unpacking, name);
+    if problem.count die("%", problem);
+}
+
+// Returns only if it's all there, as far as curl can say. A connection that fails or breaks off is tried again, since one can be lost on the way, and so is an answer of 502, 503 or 504. Any
+// other answer isn't, and neither is a certificate that doesn't check out. tools/build_common_new.jai downloads with this too.
+get_with_curl :: (url: string, path: string, only_https: bool) {
+    print("GET %\n", url);
     command := start_with("curl");
-    array_add(*command, ..curl_arguments(url, tprint("%/%", aside, part), only_https));
+    array_add(*command, ..curl_arguments(url, path, only_https));
     for attempt: 0..RETRY_WAITS_S.count {
         result, output, error := run_command(..command, capture_and_return_output = true);
         if result.type == .FAILED_TO_LAUNCH || (result.type == .EXITED && result.exit_code == NOT_FOUND) die("can't start curl, which downloads the archives. Is it installed, and on PATH?");
         status := whole_number(trimmed(output));   // 0 if no answer came, and -1 if curl didn't say
-        if result.type == .EXITED && result.exit_code == 0 && status < 400 {
-            if kind_of(unpacking, part) != .FILE die("GET %: nothing was written", url);
-            problem := move_file(unpacking, part, unpacking, name);
-            if problem.count die("%", problem);
-            return;
-        }
+        if result.type == .EXITED && result.exit_code == 0 && status < 400 return;
         why := one_line(error);
         if result.type != .EXITED die("GET %: curl was stopped: %", url, why);
         if !why.count why = tprint("HTTP %", status);
@@ -284,7 +309,7 @@ download :: (url: string, unpacking: Owned, aside: string, name: string, only_ht
 }
 
 // -q must come first: it ignores the user's own settings, which could turn checks off. A redirect may only lead to https, and not for ever.
-// The file goes to --output, so all that curl prints to its standard output is the last answer's status, which `download` reads.
+// The file goes to --output, so all that curl prints to its standard output is the last answer's status, which get_with_curl reads.
 curl_arguments :: (url: string, to: string, only_https: bool) -> [..] string {
     a: [..] string;
     array_add(*a, "-q", "--fail", "--location", "--max-redirs", "10", "--silent", "--show-error", "--connect-timeout", "30", "--speed-limit", "1", "--speed-time", "300", "--write-out", "%{http_code}");

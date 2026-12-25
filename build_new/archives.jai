@@ -1,5 +1,5 @@
 // `libs`: provides a library's archive, and those of the libraries it needs. It keeps what's here and good, and otherwise downloads the published
-// one. Building from source isn't here yet, and it says so; until it is, the old build.jai does that.
+// one. With `force` it builds from source instead: source.jai. It never does that by itself, as it can take hours and needs a C compiler and more.
 //
 // What can't be had again isn't deleted:
 //   - an archive that its user has said to keep stays, whatever is published (`libs <library> keep`);
@@ -9,7 +9,7 @@
 //     the old one goes back (archive_tool.jai). If the build is killed in the middle of that, the next run puts it back;
 //   - offline, nothing that a network would be needed to get back goes.
 //
-// A build from source, which only the old build.jai does, moves lib/<platform> to lib/<platform>.before-build first. If it was killed, the next
+// A build from source has lib/<platform> in lib/<platform>.before-build until it's done: the old build.jai from its beginning, and this one while it moves the new files in. If it was killed, the next
 // `libs` of either build looks at what's there: with no archive, what was there before comes back; with one that matches its checksums,
 // as after a fetch, that stays, and what the build left beside it goes; with any other, nothing says if it's what the build left or one
 // made since, so `libs` fails, naming the two choices and deleting nothing. Killed after it finished, while deleting what was there before, the next
@@ -19,6 +19,8 @@ Provide_Options :: struct {
     prebuilt_only: bool;   // fail on an archive that wasn't fetched
     offline: bool;
     keep: bool;            // write down that what's here is the user's own
+    from_source: bool;     // build it from source, whatever is here
+    script_options: [] string;  // and what to tell its script
     base: string;          // where to download from instead of the releases. What comes is checked all the same
 }
 
@@ -29,6 +31,7 @@ provide_archive :: (l: Library, options: Provide_Options) -> bool {
     ok := true;
     for_needed := options;
     for_needed.keep = false;      // only the one that was named
+    for_needed.from_source = false;
     for l.needs if ok ok = provide_needed(l, it, for_needed);
     #if OS == .WINDOWS for l.windows_needs if ok ok = provide_needed(l, it, for_needed);
     if ok {
@@ -47,12 +50,41 @@ how_to_get_archive :: (l: Library) -> string {
     return tprint("Run: <your Jai compiler> \"%/build_new.jai\" - libs %", repository, l.name);
 }
 
+// ---- The compiled tool ----
+
+tool_path: string;
+tool_tried: bool;
+
+// Compiled the first time it's wanted, and then kept for the run.
+run_archive_tool :: (l: Library, args: ..string) -> ok: bool, output: string {
+    if !tool_tried {
+        tool_tried = true;
+        r: Compile_Request;
+        r.label  = "archive tool";
+        r.files  = string.[copy_string(from_anywhere("build_new/archive_tool.jai"))];
+        r.run_in = copy_string(from_anywhere("build_new"));
+        r.name   = "archive_tool";
+        tool := compile(r);
+        if tool.ok tool_path = tool.path;
+    }
+    if !tool_path.count return false, "the tool that checks and fetches archives didn't compile";
+    command: [..] string;
+    array_add(*command, tool_path);
+    for args if it.count array_add(*command, it);
+    ended, problem := start_and_wait(repository, ..command);
+    if problem.count            return false, problem;
+    if ended.how == .NOT_STARTED return false, "the tool that checks and fetches archives couldn't be started";
+    return ended.how == .EXITED && ended.code == 0, tprint("%1%2", ended.output, ended.error);
+}
+
 #scope_file
 
 Provided :: struct { name: string; ok: bool; }
 provided: [..] Provided;
 
-NO_SOURCE_BUILDS :: "build_new.jai can't build from source yet; the old build.jai can";
+how_to_build :: (l: Library) -> string {
+    return tprint("To build it from source, with a C compiler and what its README lists: <your Jai compiler> \"%/build_new.jai\" - libs % force", repository, l.name);
+}
 
 provide_needed :: (l: Library, name: string, options: Provide_Options) -> bool {
     needed := find_library(name);
@@ -76,6 +108,13 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     if l.archive.count {
         problem := tidy_after_old_builds(l, held);
         if problem.count return "", problem;
+    }
+
+    if options.from_source {
+        if !l.archive.count return "", "it's pure Jai, with no archive to build";
+        if !held return "", tprint("% can't be written: %", from_anywhere(tprint("%/lib", l.folder)), lock_problem);
+        good, problem := build_from_source(l, options);
+        return good, problem;
     }
 
     folder := from_anywhere(p.folder);
@@ -115,7 +154,7 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
         }
     }
     if options.offline return "", tprint("%, and offline nothing can be downloaded. What's here has been left as it was. With a network, %", why, how_to_get_archive(l));
-    if !want.count return "", tprint("%, and tools/prebuilts.sha256 has none for %. %", why, HOST, NO_SOURCE_BUILDS);
+    if !want.count return "", tprint("%, and tools/prebuilts.sha256 has none for %. %", why, HOST, how_to_build(l));
     if !held return "", tprint("%, and % can't be written: %", why, from_anywhere(tprint("%/lib", l.folder)), lock_problem);
     if here print("note  %: %: %\n", l.name, why, ifx unknown then "comparing it with the published one" else "getting it again");
 
@@ -125,7 +164,7 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
     ok, output := run_archive_tool(l, "fetch", l.name, process, base);
     if !ok {
         print("%", output);
-        return "", ifx unknown then last_line(output) else tprint("%. %", last_line(output), NO_SOURCE_BUILDS);
+        return "", ifx unknown then last_line(output) else tprint("%. %", last_line(output), how_to_build(l));
     }
     // Looked at again as the next run will, rather than taken on trust.
     matches, details := fetched_files_match(l, folder);
@@ -202,33 +241,6 @@ tidy_after_old_builds :: (l: Library, held: bool) -> problem: string {
 
 two_choices :: (here: string, before: string, lib: string) -> string {
     return tprint("a build from source was stopped, and %1. Keep it: delete the folder %2 . Or go back to what was there before it: delete the folder %3 and rename %2 to that", here, before, lib);
-}
-
-// ---- The compiled tool ----
-
-tool_path: string;
-tool_tried: bool;
-
-// Compiled the first time it's wanted, and then kept for the run.
-run_archive_tool :: (l: Library, args: ..string) -> ok: bool, output: string {
-    if !tool_tried {
-        tool_tried = true;
-        r: Compile_Request;
-        r.label  = "archive tool";
-        r.files  = string.[copy_string(from_anywhere("build_new/archive_tool.jai"))];
-        r.run_in = copy_string(from_anywhere("build_new"));
-        r.name   = "archive_tool";
-        tool := compile(r);
-        if tool.ok tool_path = tool.path;
-    }
-    if !tool_path.count return false, "the tool that checks and fetches archives didn't compile";
-    command: [..] string;
-    array_add(*command, tool_path);
-    for args if it.count array_add(*command, it);
-    ended, problem := start_and_wait(repository, ..command);
-    if problem.count            return false, problem;
-    if ended.how == .NOT_STARTED return false, "the tool that checks and fetches archives couldn't be started";
-    return ended.how == .EXITED && ended.code == 0, tprint("%1%2", ended.output, ended.error);
 }
 
 fetched_files_match :: (l: Library, folder: string) -> ok: bool, details: string {

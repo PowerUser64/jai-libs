@@ -9,7 +9,6 @@
 //   macOS  `ld -r` with an exported-symbols list, which makes every other symbol local. The system libc++ is underneath.
 // Windows has neither (COFF archives can't hide symbols); there the objects go into a `.lib` over the /MD runtime.
 #import "Sort";
-Environment :: #import "Extensions/Environment";
 
 // `name=value` from the command line, or "".
 option :: (name: string) -> string {
@@ -68,7 +67,7 @@ compile_job :: (source: string, object: string, windows: bool, common: [] string
         array_add(*args, "cl");
     } else {
         // CI's publish workflow sets JAI_LIBS_CCACHE=1 to reuse objects from its last run (see publish-prebuilts.yml).
-        if Environment.environment_variable("JAI_LIBS_CCACHE") == "1" array_add(*args, "ccache");
+        if environment_variable("JAI_LIBS_CCACHE") == "1" array_add(*args, "ccache");
         array_add(*args, ..tool_words(ifx is_cpp then "cxx" else "cc", ifx is_cpp then default_cxx else "cc"));
     }
     array_add(*args, ..common);

@@ -120,9 +120,7 @@ check_no_onnxruntime :: (path: string) {
 }
 
 // `bindings/onnxruntime`'s archive, which programs link on Windows: kept if there, else downloaded, else built.
-provide_onnxruntime :: () {
-    run("jaic", "build.jai", "-interp", "--", "libs", "onnxruntime", cwd = "../..");
-}
+provide_onnxruntime :: () { provide_library("onnxruntime"); }
 
 // `name=value` from the command line, or "".
 option :: (name: string) -> string {
@@ -150,8 +148,7 @@ verify :: (path: string, sha256: string) {
 untar :: (work: string, file_name: string) {
     #if OS == .WINDOWS {
         // Prefer the bsdtar that ships with Windows, which needs no separate bzip2.
-        Environment :: #import "Extensions/Environment";
-        system_root := Environment.environment_variable("SystemRoot");
+        system_root := environment_variable("SystemRoot");
         tool := ifx system_root then tprint("%\\System32\\tar.exe", system_root) else "tar";
         run(tool, "-xjf", file_name, cwd = work);
     } else {

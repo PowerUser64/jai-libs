@@ -37,7 +37,7 @@ POSIX = {"errno", "ESRCH", "getpid"}
 SIGNALS, SPAWNS, RUNNER = "build_new/signals.jai", "build_new/test_process.jai", {"build_new/test_runner.jai", "build_new/test_threads.jai", "build_new/watch_parent.jai"}
 ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid sigaction".split()),
            SPAWNS: {"getrlimit", "setrlimit", "lseek", "read", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", "posix_spawnp", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen _file_actions_adddup2 attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
-STARTS_PROGRAMS = {"build_new/archive_tool.jai", SPAWNS, "build_new/start.jai"}   # run_command in #run can hang for ever on Jacket: see start.jai, the only one of these that's in the build itself
+STARTS_PROGRAMS = {"build_new/archive_tool.jai", SPAWNS, "build_new/start.jai", "build_new/source.jai"}   # run_command in #run can hang for ever on Jacket: see start.jai. source.jai runs a build script with it, which prints as it goes and stops with the build
 # What the test runner does with its threads. It's a program of its own.
 IN_RUNNER = set("write_string init lock unlock thread_init thread_start thread_is_done get_number_of_processors reset_temporary_storage Thread".split())
 WORDS = {"if", "for", "while", "return", "case", "then", "else", "ifx", "defer", "push_context"}

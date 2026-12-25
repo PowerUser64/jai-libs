@@ -3,6 +3,9 @@
 //
 // Covers: naming the host platform, running tools with logging, downloading and verifying pinned source
 // archives, and compiling plus archiving C sources with the host's compiler.
+//
+// build_new.jai gives the same scripts tools/build_common_new.jai in place of this file. A change to one belongs in the other
+// too: tests/source/helpers.py checks that both offer the same names with the same parameters.
 #import "Extensions/Environment";
 #import "Basic";
 #import "File";
@@ -420,4 +423,22 @@ check_needs_no_libgcc :: (archive: string) {
         die("% needs % from libgcc, which the official Jai compiler doesn't link", archive, missing);
     }
     print("nothing needed from libgcc\n");
+}
+
+// ---- Paths in what's compiled ----------------------------------------------------------------------------------
+
+// A flag for a build that gives its compiler absolute paths, as CMake does, or "": build_new.jai's copy needs one. See the other file.
+path_map_flag :: () -> string { return ""; }
+
+// ---- Other libraries ------------------------------------------------------------------------------------------
+
+// The archive of another library of this repository: kept if it's here, else downloaded, else built. A script's working folder is its library's.
+provide_library :: (name: string) { run("jaic", "build.jai", "-interp", "--", "libs", name, cwd = "../.."); }
+
+// The same, only ever built: by that library's own script, which does nothing when the archive is here.
+build_library :: (name: string, options: ..string) {
+    args: [..] string;
+    array_add(*args, "jaic", "tools/build_libs.jai", "-interp", "--");
+    array_add(*args, ..options);
+    run(..args, cwd = tprint("../%", name));
 }

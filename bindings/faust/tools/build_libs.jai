@@ -21,6 +21,9 @@
 //   gcc11=<dir>       Linux, maintainer convenience: compile with `zig c++` for glibc 2.32 against the libstdc++ 11
 //                     headers under <dir>/usr/include (an unpacked libstdc++-11-dev). Works on any Linux host.
 //   platform=<plat>   with gcc11=: cross-build another Linux platform. Needs llvm-objcopy.
+//
+// The next line is for build_new.jai:
+// Built first: llvm-faust
 #load "../../../tools/build_common.jai";
 #import "Hash_Table";
 
@@ -80,10 +83,10 @@ main :: () {
 
     // Its own script decides whether there is anything to do.
     llvm_args: [..] string;
-    array_add(*llvm_args, "jaic", "tools/build_libs.jai", "-interp", "--", tprint("work=%", work), tprint("platform=%", platform));
+    array_add(*llvm_args, tprint("work=%", work), tprint("platform=%", platform));
     libstdcxx := option("libstdcxx=", "");
     if libstdcxx array_add(*llvm_args, tprint("libstdcxx=%", absolute(libstdcxx)));
-    run(..llvm_args, cwd = llvm_binding);
+    build_library("llvm-faust", ..llvm_args);
     llvm_archive := tprint("%/lib/%/%", llvm_binding, platform, ifx is_windows then "llvm-faust.lib" else "libllvm-faust.a");
     if !file_exists(llvm_archive) die("% did not appear", llvm_archive);
 
@@ -281,6 +284,10 @@ configure_and_build :: (source: string, build: string, llvm_tree: string, platfo
     // Faust's Windows code picks narrow or wide calls by _MBCS. Visual Studio's generator defines it, but Ninja and NMake
     // don't, and the wide path doesn't compile. The rest is CMake's default, which this setting replaces.
     #if OS == .WINDOWS array_add(*args, "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /GR /EHsc /D_MBCS");
+
+    // Faust's assertions have __FILE__ in them.
+    map := path_map_flag();
+    if map array_add(*args, tprint("-DCMAKE_C_FLAGS=%", map), tprint("-DCMAKE_CXX_FLAGS=%", map));
 
     if gcc11 {
         triple := ifx platform == "linux-arm64" then "aarch64-linux-gnu" else "x86_64-linux-gnu";
