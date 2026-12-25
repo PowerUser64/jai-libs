@@ -195,6 +195,7 @@ These forms are rejected there, or come out wrong, and no rule finds them. Each 
   a file isn't compiled for this.
 - `.{}` for a fixed array as a global, a constant or a default, or inside another literal.
 - A member, a local variable or a result with the name of its type. For parameters it's reported.
+- A word of the language other than `continue` and `case` as a name after a dot, as `p.interface`: nobody has tried one there. As a member it's reported as not tried.
 - A name that one of our modules shares with a standard one: `Complex`, with `#import "Math"` beside `#import "dsp"` (round 9).
 - What stopped realtime and staffpad-timestretch in round 9. In realtime, a name declared under `#if #exists(BUILD_OS) && ...` couldn't be resolved, and then `Allocator` wasn't found either. In staffpad-timestretch, a float64 was
   given where a float32 is wanted.

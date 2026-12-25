@@ -27,6 +27,8 @@ Member :: struct {
     type: int;
     method :: () { while true { break; } for 1..2 { continue; } }
 }
+// Round 18: the published zstd 1.6.0-1's module.jai:311, `stream(c, data, out, .continue)`. `interface` after a dot wasn't tried.
+uses :: (m: Member) -> bool { r := Reserved.continue; return r == .continue || r == Reserved.case || m.interface == 0; }   // problem: REJECTED RESERVED_NAME and REJECTED RESERVED_NAME and REJECTED RESERVED_NAME
 // miniaudio/c/module.jai:76
 hasher :: struct { x: int; hasher_2: *hasher; }
 close_it :: (hasher: *hasher) #c_call { }                             // problem: REJECTED NAMED_LIKE_TYPE
@@ -45,7 +47,7 @@ list :: () { a: [4] int = .{}; b: [2] int = .[0, 1]; c: [2] int; }   // problem:
 // onnxruntime/module.jai:760
 is_half :: (T: Type) -> bool { return T == float16; }                 // problem: MISSING JACKET_ONLY
 #if #exists(float16) { is_half_2 :: (T: Type) -> bool { return T == float16; } }
-main :: () { p: Picky(float32); e: Easy(int); id(); view(); }
+main :: () { p: Picky(float32); e: Easy(int); id(); view(); m: Member; uses(m); }
 ---- after ----
 // Round 9: chromaprint/module.jai:30
 #import "Basic";
@@ -76,6 +78,8 @@ Member :: struct {
     type: int;
     method :: () { while true { break; } for 1..2 { continue; } }
 }
+// Round 18: the published zstd 1.6.0-1's module.jai:311, `stream(c, data, out, .continue)`. `interface` after a dot wasn't tried.
+uses :: (m: Member) -> bool { r := Reserved.continue; return r == .continue || r == Reserved.case || m.interface == 0; }   // problem: REJECTED RESERVED_NAME and REJECTED RESERVED_NAME and REJECTED RESERVED_NAME
 // miniaudio/c/module.jai:76
 hasher :: struct { x: int; hasher_2: *hasher; }
 close_it :: (hasher: *hasher) #c_call { }                             // problem: REJECTED NAMED_LIKE_TYPE
@@ -94,4 +98,4 @@ list :: () { a: [4] int = .{}; b: [2] int = .[0, 1]; c: [2] int; }   // problem:
 // onnxruntime/module.jai:760
 is_half :: (T: Type) -> bool { return T == float16; }                 // problem: MISSING JACKET_ONLY
 #if #exists(float16) { is_half_2 :: (T: Type) -> bool { return T == float16; } }
-main :: () { p: Picky(float32); e: Easy(int); id(); view(); }
+main :: () { p: Picky(float32); e: Easy(int); id(); view(); m: Member; uses(m); }

@@ -6,7 +6,7 @@ it. This page records which patterns we may use, which we must not because the o
 behaves differently, and which are still unknown. The plan for a build system that works on both compilers is in
 [BUILD_PLAN.md](BUILD_PLAN.md).
 
-Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 17 (see
+Status of this page: first draft, 2026-12-10, updated with the official compiler's reports up to round 18 (see
 "Official compiler probes" under Sources). Much of the repository has been changed to follow it.
 
 ## How to read an entry
@@ -108,6 +108,9 @@ Round 16 had sqlite's ORM and the new shell, and the same probe, which passed. T
 In rounds 15 and 16, one test file of the ORM, `tests/agree.jai`, was refused with "Undeclared identifier 'n'", in text that a macro inserts with `#insert,scope(call)`. `n` is a variable of the caller's. **Inferred (round 16):** the call is `count_dynamic(db, Plain, sql_condition(Plain, "n = ? or n = ?", n, 5))`, a macro call as an argument of a polymorphic procedure's call. As an argument of a procedure that isn't polymorphic, and on a line of its own, `sql_condition` with variables works there. What exactly is refused isn't shown.
 
 Round 17 was a user's own project with jai-libs as a git submodule, 6 programs and 2 audio plugins, and the same probe, which passed. The integrity check passed, and there's no version. It's cited as **official compiler library trial report, round 17, 2026-12-12, linux-x64**. 8 of its 16 steps passed: the README's first program (zstd), blake3 with absolute paths, Faust with its LLVM from a build file, and a plugin built with `build_plugin`, which is right as CLAP and VST3. The other 8 have three causes, in entries 6 and 60.
+
+Round 18 was round 17's project again, with absolute paths, jai-libs' folders first in its build file, a plugin that names libm, and a third plugin that uses blake3. Beside it: the one download with all libraries, as a folder `modules/` beside a program, with blake3 and zstd as they are in it, and the question which of our 37 names the compiler finds without jai-libs. The probe was the same, and passed. The integrity check passed, and there's no version. It's cited as **official compiler library trial report, round 18, 2026-12-12, linux-x64**.
+23 of its 26 steps passed: every program of the project and the README's commands (entry 6), the three plugins, built with `build_plugin`, loaded and right (Trim as CLAP, VST3 and LV2, the other two as CLAP; entry 60), and blake3 from `modules/`. The 3 that failed are the one download's program with zstd, in the three ways of finding `modules/`. Its zstd is the published package 1.6.0-1, which has `.continue` (entry 103). Trunk's zstd has `._continue`, and has compiled there and passed its tests (round 11).
 
 ### What works there
 
@@ -220,6 +223,7 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 | 100 | `.NAME` as `Code` | A unary operator with an identifier in it (probe) | sqlite/orm |
 | 101 | `member: Distinct = "literal"` | AVOID (trial) | a test of sqlite/orm |
 | 102 | The name of an enum without a name; "inf" as a number | Differ (trial, probe) | tests of sqlite/orm and audio-plugin |
+| 103 | `continue` or `case` as a name: an enum member, an enum literal `.continue`, `E.case` | AVOID (trials, rounds 9 and 18) | the raw modules of zstd and kbtextshape: `_continue`, `_case`. The published zstd 1.6.0-1 has `.continue` |
 
 ## The command line
 
@@ -317,7 +321,13 @@ sherpa-onnx and ebur128: 192 PASS, 1 FAIL (entry 49), 11 SKIP. That is the whole
 
 - **The folders given with `-import_dir` are searched first, then `modules` beside the source file, then the compiler's own, verified** (the same report, by the list in the messages).
   **A module of ours can have the name of one that's found there.** With an empty folder as import path, `#import "blake3"` isn't refused: what comes is "Undeclared identifier 'to_hex'", for a procedure of our blake3. So something else by that name was found. **Inferred (round 17):** it's one of the compiler's own modules.
-  A build file that appended our folders to `Build_Options.import_path` got that other module, and `-import_dir` got ours. **Instead:** put your own folders in front of those that are already in `import_path`. Whether more of our names are taken isn't known.
+  A build file that appended our folders to `Build_Options.import_path` got that other module, and `-import_dir` got ours. **Instead:** put your own folders in front of those that are already in `import_path`.
+- **What round 18 showed, verified (official compiler library trial report, round 18, 2026-12-12, linux-x64):**
+  - With absolute paths, a source file in a subfolder works: `jai src/main.jai -import_dir "$PWD/jai-libs/bindings" -exe main`, and the program is `src/main`. So does a library's example from the library's folder, `jai examples/hello.jai -import_dir "$PWD/.." -exe hello`, which writes `examples/hello`.
+  - `-output_path` with an absolute folder and `-exe checksum` writes the program into that folder.
+  - A build file that puts our folders in front of `import_path` gets our modules: the README's `build.jai`, one of the project's own for five programs, and `build_plugin` for a plugin with blake3, whose hash is right.
+  - `modules/` beside the source file is searched: blake3 there is found with no import path, with the folder as `-import_dir`, and with the compiler started in another folder.
+  - **Taken names:** of our 37, `blake3` and `ffmpeg` are found with only an empty folder as import path (a program of three lines that imports one compiles). The other 35 are "not found". **Inferred (round 18):** they're among the compiler's own modules. What's in them wasn't asked.
 
 ### 7. `-o`, `-check`, `-os`, `-cpu`: AVOID
 
@@ -915,6 +925,9 @@ and pass their tests. dsp (55 to 57) compiles but for what's in 69 and one line 
 - **59.** With `sodium_lib :: C.sodium_lib;`, data declared `#elsewhere sodium_lib "symbol"`: "Internal compiler error: library_ident on this procedure did not resolve to a library!" **The cause isn't known.** It isn't the second name alone, nor an `#if` or `ifx` around the library:
   five probes with those, one shaped like sodium's test, compile and read the data (verified, official compiler probe report round 12, 2026-12-12, linux-x64; probes `library_data_*`). sodium's test was changed to declare the library in the same file, and passes.
 - **60. libgcc isn't linked.** GCC calls `__popcountdi2` for `__builtin_popcountll`, so programs with blake3 or box2d don't link. With our own definition added to the archive they do. `libm` isn't linked either, unless it's named. **In a shared library nothing complains while it's built:** a plugin with code that Faust had compiled ahead of time was built, and then couldn't be loaded, with "undefined symbol: tanf" (official compiler library trial report, round 17, 2026-12-12, linux-x64). **Inferred (round 17):** that code needs libm, and nothing named it (entry 18 has the form).
+  **Verified (official compiler library trial report, round 18, 2026-12-12, linux-x64):** with libm named (entry 18), the same plugin was built, names `libm.so.6`, loads, and gives what the formula gives (0 of 512 samples differ).
+  With round 17's file, which doesn't name libm, the compiler ended with 0 and `build_plugin` wrote the plugin without a word about `tanf`. Every plugin built there names `$ORIGIN` as its RUNPATH (three of them).
+  **Inferred (round 18):** `build_plugin`'s check (`libs/audio-plugin/build/symbols.jai`) says nothing when a library names folders of its own, so it didn't look. Whether that plugin loads wasn't asked.
 
 ### 61. Module assembly: AVOID
 
@@ -1086,6 +1099,17 @@ All **verified (official compiler library trial report, round 13, 2026-12-12, li
 | A `float32` constant made a `float64` (67) | the tree should show it, by the constant's type. That wasn't tried |
 | An `enum` without a type (98) | the text. `official-forms` finds it (P14) |
 | `x == y` alone as a condition, for floats (49) | the tree: the types of both sides, and the condition of an `if` |
+
+### 103. What round 18 showed
+
+- **103. A word of the language as a name.** Jacket takes `continue` and `case` as the names of enum members, and after a dot. The official compiler doesn't.
+  - **The member, verified (official compiler library trial report, round 9, 2026-12-12, linux-x64):** `continue :: cast(u32) (0);` in zstd's `ZSTD_EndDirective`: "This looks like you are trying to declare a variable using :, but the text to the left of the : is a reserved word that cannot be used for a variable name."
+    `case :: cast(u32) (1702060387);` in kbtextshape's feature tags: "Saw a 'case' statement inside a block not belonging to 'if == {...}'".
+  - **The enum literal, verified (official compiler library trial report, round 18, 2026-12-12, linux-x64):** `return stream(c, data, out, .continue);` in the published zstd 1.6.0-1 (`module.jai:311`): "Error in unary expression.", with the mark under the dot. It was the only message, in three steps. The declaration in that package's raw module is the one of round 9.
+  - **Inferred (round 18):** `.case`, `E.continue`, and `d == .continue` (the same package's `module.jai:671`) are refused too. Only `.continue` as an argument was shown. Other words of the language (`interface`, `context` and so on) haven't been tried as names: audio-plugin's `au/module.jai`, which is compiled only for macOS, has a member `interface`.
+  - **Instead:** another name. The raw modules have `_continue` and `_case` (`tools/reserved_names.jai`, used by the generators; `tools/check_generated.jai` refuses such a name in a raw module), and C's own names, `.ZSTD_e_continue` and `.KBTS_FEATURE_TAG_case`, are there as well. zstd's `._continue` compiled there and its tests passed (official compiler library trial report, round 11, 2026-12-12, linux-x64: its `module.jai` is trunk's).
+  - **Packages:** zstd 1.6.0-1, and the one download made with it, have `.continue` and don't compile there. kbtextshape 2.33-2 has `_case`.
+  - `official-forms` refuses `continue` and `case` after a dot or declared as a name (P15). `tools/translate` reports the members, and the uses after a dot (`RESERVED_NAME`).
 
 ## A list of claimed differences, checked
 

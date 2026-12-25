@@ -108,7 +108,9 @@ Rule :: enum u8 {
     ENUM_VALUE;
 
     // A member of an enum or a struct with the name of a keyword: reported, because whoever uses it has to change too. Round 9: `continue ::` in zstd/c/module.jai:1046, "the text to the left
-    // of the : is a reserved word that cannot be used for a variable name", and `case ::` in kbtextshape/c/module.jai:3702. The other keywords are reported as not tried. By tokens.
+    // of the : is a reserved word that cannot be used for a variable name", and `case ::` in kbtextshape/c/module.jai:3702. The other keywords are reported as not tried.
+    // Where one of the two is used after a dot, `.continue` or `E.case`, that's reported too: round 18, `stream(c, data, out, .continue)` in the published zstd 1.6.0-1's
+    // module.jai:311, "Error in unary expression". The member is often in another file, so the use is found by itself. By tokens.
     RESERVED_NAME;
 
     // A parameter named like its type, `(_context: *_context)`: reported. Round 9, miniaudio/c/module.jai:76: "Attempt to use a value inside its own declaration." Another name
@@ -337,6 +339,7 @@ apply_rules :: (t: *Translator) {
                     if frame.in_statement_if { end_statement_if(frame); chain_depth = depth; chain_surely = frame.statement_surely; chain_unsure = frame.statement_unsure; }
                     starts = true;
                 case "-"; rule_integer_to_float(t, i);
+                case "."; check_reserved_use(t, i);
                 case "(";
                     if may_be_parameters(s, i) { rule_named_like_type(t, i); read_procedure(t, i); }
                 case "!="; rule_nan(t, i);
@@ -1656,6 +1659,16 @@ check_reserved :: (t: *Translator, at: int) {
     name := t.syntax.tokens[at].text;
     for RESERVED_PROBED if it == name problem(t, .REJECTED, .RESERVED_NAME, at, tprint("a member named %, which is a reserved word: give it another name, here and where it's used", name));
     for RESERVED if it == name problem(t, .UNPROBED, .RESERVED_NAME, at, tprint("a member named %, which is a keyword: the official compiler rejects `continue` and `case` here, and no probe has tried this one", name));
+}
+
+// `.continue` and `E.case`: the use of a member that the official compiler doesn't take. Other keywords after a dot aren't reported: `p.interface` is a member
+// that nobody has tried there.
+check_reserved_use :: (t: *Translator, dot: int) {
+    s := t.syntax;
+    at := dot + 1;
+    if at >= s.tokens.count || kind_of(s, at) != .WORD return;
+    name := s.tokens[at].text;
+    for RESERVED_PROBED if it == name problem(t, .REJECTED, .RESERVED_NAME, at, tprint(".% names a member with a reserved word: give the member another name, or use another name of it (C's, as .ZSTD_e_continue)", name));
 }
 
 rule_named_like_type :: (t: *Translator, open: int) {

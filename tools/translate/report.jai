@@ -33,6 +33,7 @@ NEVER_LOOKED_AT :: string.[
     ".{} for a fixed array as a global, a constant or a default, or inside another literal",
     "a member, a local or a result with the name of its type (round 9 shows it for a parameter)",
     "names that a module of ours and a standard one both have, as Complex beside Math (round 9, dsp)",
+    "words of the language other than continue and case after a dot, as p.interface, which nobody has tried there",
     "why realtime and staffpad-timestretch fail (round 9): a name behind #if #exists that stops others from being found, and a float64 where a float32 is wanted",
     "whether types agree by the official compiler's rules, beyond the forms that the rules name",
     "code in strings, which some tools and macros write",

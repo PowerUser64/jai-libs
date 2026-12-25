@@ -25,6 +25,10 @@
 //   P14 enum_flags without a type, and an enum without one in a folder `c`, where the raw modules are. It compiles on both, with
 //       other sizes: without a type, enum_flags has 4 bytes on Jacket 0.45.0 and 8 on the official compiler, and an enum has 8 on both
 //       (round 13, probe enum_sizes). A struct shared with C would have other offsets, with no message.
+//   P15 `continue` or `case` as a name: after a dot (`.continue`, `E.case`), or declared with `:`, `::` or `:=` at the start of a statement
+//       (`continue :: 0;` in an enum). Jacket takes them there. The official compiler refuses `.continue` as an argument with "Error in unary
+//       expression" (round 18, the published zstd 1.6.0-1), and the enum members `continue ::` and `case ::` (round 9). Other words of the language
+//       weren't tried. Give it another name, as tools/reserved_names.jai does for the raw modules (`_continue`), or use C's name (`.ZSTD_e_continue`).
 //
 // Two more differences need types, so only tools/translate finds them: `x | (ifx c then 2 else 0)` beside anything but an s64, and a cast to Type
 // from a *Type_Info.
@@ -251,9 +255,14 @@ PATTERN_NAMES :: string.[
     "a backticked return: write  return,invoker",
     "a format string with more % than arguments (%% is two of them)",
     "an enum without a type, whose size may differ on the official compiler: name it, as in  enum_flags u32",
+    "a word of the language as a name (a member, an enum literal): give it another name, as _continue",
 ];
 
-PATTERN_COUNT :: 14;
+PATTERN_COUNT :: 15;
+
+// Words of the language that the official compiler has refused as names (P15). Jacket takes both. tools/reserved_names.jai keeps a longer list
+// out of the raw modules; the others weren't tried there, and hand-written code has one of them (`interface`, a member in audio-plugin's au/module.jai).
+REFUSED_WORDS :: string.["continue", "case"];
 
 JACKET_NAMES :: string.["BUILD_OS", "BUILD_CPU", "black_box"];
 JACKET_NOTES :: string.["Interpolates", "Module_Asm"];
@@ -647,6 +656,11 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
             if tok.text == "return" && i > 0 && t[i-1].kind == .PUNCT && t[i-1].text == "`" add(tok.line, 12);
             if too_few_arguments(t, i) add(tok.line, 13);
             if (tok.text == "enum_flags" || (tok.text == "enum" && is_raw_module(path))) && enum_has_no_type(t, i) add(tok.line, 14);
+            if is_one_of(tok.text, REFUSED_WORDS) {
+                after_dot := i > 0 && t[i-1].kind == .PUNCT && t[i-1].text == ".";
+                declared := starts && i + 1 < t.count && t[i+1].kind == .PUNCT && (t[i+1].text == "::" || t[i+1].text == ":" || t[i+1].text == ":=");
+                if after_dot || declared add(tok.line, 15, tprint("%: a word of the language as a name (a member, an enum literal): give it another name, as _%", tok.text, tok.text));
+            }
             if tok.text == "return" {
                 proc := nearest_proc();
                 if proc.kind == .PROC && proc.nret >= 2 {
@@ -1071,7 +1085,7 @@ read_allowed :: () -> [..] Allowed, ok: bool {
         if l.count == 0 || begins_with(l, "#") continue;
         fields := split(l, "\t");
         if fields.count != 3 || !begins_with(fields[1], "P") {
-            print("%:%: expected three fields separated by tabs: path, pattern (P1-P14), source line\n", file, n + 1);
+            print("%:%: expected three fields separated by tabs: path, pattern (P1-P15), source line\n", file, n + 1);
             good = false;
             continue;
         }
@@ -1165,8 +1179,8 @@ run_self_test :: () -> int {
 
     per: [PATTERN_COUNT + 1] int;
     for expected per[it.pattern] += 1;
-    print("self-test: % files, % expected findings (P1 % P2 % P3 % P4 % P5 % P6 % P7 % P8 % P9 % P10 % P11 % P12 % P13 % P14 %), % findings, % failures\n",
-        files.count, expected.count, per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], per[10], per[11], per[12], per[13], per[14], findings.count, failures);
+    print("self-test: % files, % expected findings (P1 % P2 % P3 % P4 % P5 % P6 % P7 % P8 % P9 % P10 % P11 % P12 % P13 % P14 % P15 %), % findings, % failures\n",
+        files.count, expected.count, per[1], per[2], per[3], per[4], per[5], per[6], per[7], per[8], per[9], per[10], per[11], per[12], per[13], per[14], per[15], findings.count, failures);
     for p: 1..PATTERN_COUNT if per[p] == 0 { print("self-test: the fixtures have no case of P%\n", p); failures += 1; }
     if failures > 0 { print("self-test: FAILED\n"); return 1; }
     print("self-test: OK\n");
