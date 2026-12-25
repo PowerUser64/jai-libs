@@ -16,4 +16,4 @@ Resizing_Plugin :: struct {
         knob(ui, "gain", (ui.width - KNOB_SIZE) / 2, (ui.height - KNOB_SIZE) / 2);
     }
 }
-#insert #run export_plugin(Resizing_Plugin, .{formats = .[.CLAP, .VST3]});
+#insert #run export_plugin(Resizing_Plugin, .{formats = .[.CLAP, .VST3, .AU]});

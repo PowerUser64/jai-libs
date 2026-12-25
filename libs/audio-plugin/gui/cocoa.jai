@@ -9,6 +9,9 @@ NS_Point :: struct { x: float64; y: float64; }
 NS_Size :: struct { width: float64; height: float64; }
 NS_Rect :: struct { origin: NS_Point; size: NS_Size; }
 
+// NSViewWidthSizable and NSViewHeightSizable: a view that grows and shrinks with the one it's in.
+VIEW_SIZABLE :: 2 | 16;
+
 objc_getClass :: (name: *u8) -> *void #foreign objc_lib;
 objc_lookUpClass :: (name: *u8) -> *void #foreign objc_lib;
 objc_allocateClassPair :: (superclass: *void, name: *u8, extra: u64) -> *void #foreign objc_lib;
@@ -55,6 +58,19 @@ send_rect :: (receiver: *void, selector: string, r: NS_Rect) -> *void {
     f := cast(#type (r: *void, s: *void, a: NS_Rect) -> *void #c_call) cast(*void) objc_msgSend;
     return f(receiver, sel(selector), r);
 }
+// A message that gives back an NSRect, such as "frame". On x64 a struct of 32 bytes comes back through memory, from a call of its own.
+send_for_rect :: (receiver: *void, selector: string) -> NS_Rect {
+    #if CPU == .X64 {
+        f := cast(#type (out: *NS_Rect, r: *void, s: *void) #c_call) cast(*void) objc_msgSend_stret;
+        rect: NS_Rect;
+        f(*rect, receiver, sel(selector));
+        return rect;
+    } else {
+        f := cast(#type (r: *void, s: *void) -> NS_Rect #c_call) cast(*void) objc_msgSend;
+        return f(receiver, sel(selector));
+    }
+}
+objc_msgSend_stret :: () #foreign objc_lib;     // not there on arm64
 send_bool :: (receiver: *void, selector: string, b: bool) {
     f := cast(#type (r: *void, s: *void, a: s8) #c_call) cast(*void) objc_msgSend;
     f(receiver, sel(selector), xx b);

@@ -3123,7 +3123,7 @@ a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
         c := link_case(t, tprint("stash-own-tree-%", ignore_case));
         defer close(*c.repo);
         if !c.links_work skip(t, no_links(t));
-        // With core.ignorecase on, as on Windows and macOS by default, libgit2 stashes this differently: see below.
+        // With core.ignorecase on, as on Windows and macOS by default, there's no such stash: see below.
         // core.symlinks is on, where links work, so that it's the only difference. The index reads these when it's
         // opened, so the repository is opened again.
         {
@@ -3142,6 +3142,14 @@ a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
         expect_equal(write(*index).code, Git_Error_Code.OK);
         write_file(t, c.repo, "a.txt", "work in progress\n");
         stash_id, stash_error := stash_save(c.repo, ADA);
+        if ignore_case {
+            // libgit2 1.9.7 would leave a.txt out of the stash here, and its text would be gone (seen on Windows in run 48491225134,
+            // and on Linux with core.ignorecase on). It's refused: see stash_losses.jai.
+            expect_equal(stash_error.code, Git_Error_Code.CONFLICT);
+            expect_equal(read_file(t, tprint("%/a.txt", c.path)), "work in progress\n");
+            expect_outside_untouched(t, c);
+            continue;
+        }
         expect(stash_error.code == .OK, error_text(stash_error));
         stash_commit := lookup_commit(c.repo, stash_id);
         defer close(*stash_commit);
@@ -3149,27 +3157,15 @@ a_stash_of_a_file_over_a_staged_link_cant_write_through_one :: (t: *Test) {
         defer close(*own_tree);
         own_entry, own_error := entry_by_path(own_tree, "a.txt");
         replace_with_link(t, c, "a.txt", c.outside_file);
-        if !ignore_case {
-            // The file is in the stash's own tree, to be written where the link is.
-            expect(own_error.code == .OK, error_text(own_error));
-            expect_equal(own_entry.mode, Git_File_Mode.BLOB);
-            for 0..1 {
-                options: Git_Stash_Apply_Options;
-                if it == 1 options.checkout.strategy = .FORCE;
-                error := stash_apply(c.repo, 0, options);
-                expect_equal(error.code, Git_Error_Code.CONFLICT);
-                expect(contains(error.message, "symbolic link 'a.txt'"), error.message);
-                expect_outside_untouched(t, c);
-            }
-        } else {
-            // libgit2 1.9.7 leaves a.txt out of the stash's own tree here, losing the file's text (seen on Windows in run
-            // 48491225134, and on Linux with core.ignorecase on). HEAD has it as a file, so it's refused all the same.
-            expect_equal(own_error.code, Git_Error_Code.NOT_FOUND);
-            for 0..1 {
-                options: Git_Stash_Apply_Options;
-                if it == 1 options.checkout.strategy = .FORCE;
-                expect_equal(stash_apply(c.repo, 0, options).code, Git_Error_Code.CONFLICT);
-            }
+        // The file is in the stash's own tree, to be written where the link is.
+        expect(own_error.code == .OK, error_text(own_error));
+        expect_equal(own_entry.mode, Git_File_Mode.BLOB);
+        for 0..1 {
+            options: Git_Stash_Apply_Options;
+            if it == 1 options.checkout.strategy = .FORCE;
+            error := stash_apply(c.repo, 0, options);
+            expect_equal(error.code, Git_Error_Code.CONFLICT);
+            expect(contains(error.message, "symbolic link 'a.txt'"), error.message);
             expect_outside_untouched(t, c);
         }
     }

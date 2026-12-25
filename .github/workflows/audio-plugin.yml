@@ -50,8 +50,10 @@ jobs:
         run: |
           jaic tests/probe/build.jai -import_dir ..
           jaic tests/latency/build.jai -import_dir ..
+          jaic tests/features/build.jai -import_dir ..
+          jaic tests/features/resizing/build.jai -import_dir ..
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component tests/latency/Delay.component ~/Library/Audio/Plug-Ins/Components/
+          cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component tests/latency/Delay.component tests/features/Features.component tests/features/resizing/Resizing.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
       # On Linux the editor tests need an X server: Xvfb, which the Ubuntu runners have.
       - name: Run the tests, with the test host
@@ -105,7 +107,7 @@ jobs:
       - name: Validate Delay.clap, which reports latency, with clap-validator
         run: ./.build/clap-validator/clap-validator validate tests/latency/Delay.clap
       # A measurement, not a check: Null.clap writes silence and never reads its input, so the ratio this test reports
-      # for it is clap-validator's own work (see the README). Three times, since it's a timing.
+      # for it is clap-validator's own work (see MAINTAINING.md). Three times, since it's a timing.
       - name: Measure clap-validator's denormals test with a plugin that does nothing
         run: |
           jaic tests/null/build.jai -import_dir ..

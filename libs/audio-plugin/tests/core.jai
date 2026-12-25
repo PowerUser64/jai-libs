@@ -102,10 +102,23 @@ values_are_clamped_rounded_and_printed :: (t: *Test) {
     v, ok = text_to_param(PARAMS[4], "Off");
     expect(ok && v == 0);
     for string.["nan", "-nan", "NaN", "nan x"] { _, ok = text_to_param(drive, it); expect(!ok, it); }
-    v, ok = text_to_param(drive, "inf");
-    expect(ok && v == drive.max, "an infinity is the range's end");
-    v, ok = text_to_param(drive, "-inf");
-    expect(ok && v == drive.min, "an infinity is the range's end");
+    // An infinity is the range's end, as a number and as text.
+    infinity := 1 / zero;
+    expect_equal(clamp_param(drive, infinity), drive.max);
+    expect_equal(clamp_param(drive, -infinity), drive.min);
+    for string.["inf", "+inf", "Inf", "INFINITY", "inf x", " inf "] {
+        v, ok = text_to_param(drive, it);
+        expect(ok && v == drive.max, tprint("\"%\" gives % %", it, v, ok));
+    }
+    for string.["-inf", "-Infinity", "-inf x"] {
+        v, ok = text_to_param(drive, it);
+        expect(ok && v == drive.min, tprint("\"%\" gives % %", it, v, ok));
+    }
+    for string.["", "-", "+", "--inf", "- inf", "infinit", "info", "x", "-x"] { _, ok = text_to_param(drive, it); expect(!ok, tprint("\"%\" was read", it)); }
+    // What's left to the standard library.
+    for string.["1.5", "1.5 x", " 1.5x"] { v, ok = text_to_param(drive, it); expect(ok && v == 1.5, tprint("\"%\" gives % %", it, v, ok)); }
+    v, ok = text_to_param(drive, "-1");
+    expect(ok && v == drive.min, tprint("\"-1\" gives % %", v, ok));
     _, ok = text_to_param(drive, "1.5 x and more");
     expect(!ok);
 } @test

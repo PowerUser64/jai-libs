@@ -29,6 +29,7 @@ standalone_programs :: (t: *Test) {
     run(t, "bad_input_is_refused", bad_input_is_refused);
     run(t, "notes_from_a_midi_file_land_on_their_samples", notes_from_a_midi_file_land_on_their_samples);
     run(t, "editor_opens_in_a_window", editor_opens_in_a_window);
+    run(t, "the_window_follows_the_users_scale", the_window_follows_the_users_scale);
 } @test
 
 // Builds a test plugin once per run, with the jaic on PATH, and gives its program's path.
@@ -257,10 +258,120 @@ editor_opens_in_a_window :: (t: *Test) {
         if !get_environment_variable("DISPLAY") { skip(t, "no X display: run under xvfb-run"); }
     }
     gain := build("gain", "Gain");
+    use_configuration(scratch(t, "no-scale"));
     ran := run_program(gain, "--backend", "null", "--seconds", "1");
     log(t, "%", ran.out);
     expect_equal(ran.code, 0);
     expect(contains(ran.out, "editor open, 120 x 152"), ran.out);
+}
+
+// The user's choice of a scale, from its file and from the menu: the window around the editor has the editor's size. With real windows on
+// Linux. On Windows only the scale that the program says is looked at, and macOS has no such choice.
+the_window_follows_the_users_scale :: (t: *Test) {
+    #if OS == .MACOS return;
+    gain := build("gain", "Gain");
+    conf := scratch(t, "scale");
+    use_configuration(conf);
+    #if OS == .WINDOWS {
+        make_directory_if_it_does_not_exist(tprint("%/jai-audio-plugins", conf));
+        write_entire_file(tprint("%/jai-audio-plugins/scale", conf), "2");
+        ran := run_program(gain, "--backend", "null", "--seconds", "1");
+        expect(contains(ran.out, tprint("editor open, 120 x 152, at 200%1", "%")), ran.out);
+    }
+    #if OS == .LINUX {
+        if !get_environment_variable("DISPLAY") { skip(t, "no X display: run under xvfb-run"); }
+        require(load_x11(), "no libX11");
+        d := x11.OpenDisplay(null);
+        require(d != null, "no X display");
+        defer x11.CloseDisplay(d);
+        for round: 0..1 {
+            p: Process;
+            require(create_process(*p, gain, "--backend", "null", "--seconds", "4"), "the program didn't start");
+            defer deinit(*p);
+            want_w, want_h := 120, 152;
+            if round == 1 { want_w, want_h = 180, 228; }       // started again: the choice from the file
+            top, editor := wait_for_windows(d, want_w, want_h);
+            expect(editor != 0, tprint("start %: no window of % x % with an editor of that size in it: %", round + 1, want_w, want_h, sizes(d, top, editor)));
+            if round == 0 && editor {
+                press :: (d: *void, w: u64, x: int, y: int, button: u32) {
+                    down := make_x_event(X_BUTTON_PRESS, w, x, y, button, 1000);
+                    up := make_x_event(X_BUTTON_RELEASE, w, x, y, button, 1010);
+                    x11.SendEvent(d, w, 0, X_BUTTON_PRESS_MASK, *down);
+                    x11.SendEvent(d, w, 0, X_BUTTON_RELEASE_MASK, *up);
+                    x11.Sync(d, 0);
+                }
+                press(d, editor, 3, 3, 3);
+                press(d, editor, 60, 76, 1);        // 150%, in the fifth of nine rows
+                top, editor = wait_for_windows(d, 180, 228);
+                expect(editor != 0, tprint("after 150 in the menu: %", sizes(d, top, editor)));
+            }
+            _, result := get_process_result(*p, 20_000);
+            expect(result.type == .EXITED && result.exit_code == 0, tprint("%", result));
+        }
+    }
+}
+
+// The person's own choice of a scale stays out of these tests, and nothing else says one.
+use_configuration :: (dir: string) {
+    #if OS == .WINDOWS { set("APPDATA", dir); set("JAI_PLUGIN_SCALE", ""); }
+    else { set("XDG_CONFIG_HOME", dir); for string.["JAI_PLUGIN_SCALE", "GDK_SCALE", "GDK_DPI_SCALE", "QT_SCALE_FACTOR"] set(it, ""); }
+}
+
+set :: (name: string, value: string) {
+    #if OS == .WINDOWS {
+        kernel32 :: #system_library "kernel32";
+        SetEnvironmentVariableA :: (name: *u8, value: *u8) -> s32 #c_call #foreign kernel32;
+        SetEnvironmentVariableA(temp_c_string(name), ifx value then temp_c_string(value) else null);
+    } else {
+        Posix :: #import "POSIX";
+        if value Posix.setenv(temp_c_string(name), temp_c_string(value), 1);
+        else     Posix.unsetenv(temp_c_string(name));
+    }
+}
+
+#if OS == .LINUX {
+    #load "../../gui/x11.jai";
+
+    window_size :: (d: *void, w: u64) -> int, int {
+        root: u64;
+        x, y: s32;
+        width, height, border, depth: u32;
+        if !w || !x11.GetGeometry(d, w, *root, *x, *y, *width, *height, *border, *depth) return 0, 0;
+        return width, height;
+    }
+
+    sizes :: (d: *void, top: u64, editor: u64) -> string {
+        a, b := window_size(d, top);
+        c, e := window_size(d, editor);
+        return tprint("a window of % x %, and % x % in it", a, b, c, e);
+    }
+
+    first_child :: (d: *void, w: u64) -> u64 {
+        root, up: u64;
+        children: *u64;
+        count: u32;
+        x11.QueryTree(d, w, *root, *up, *children, *count);
+        child := ifx count >= 1 then children[count - 1] else 0;
+        if children x11.Free(children);
+        return child;
+    }
+
+    // The program's window and the editor in it, when both have this size, within about two seconds. Otherwise the window, and 0.
+    wait_for_windows :: (d: *void, want_w: int, want_h: int) -> top: u64, editor: u64 {
+        top: u64;
+        for 1..40 {
+            x11.Sync(d, 0);
+            top = first_child(d, x11.RootWindow(d, x11.DefaultScreen(d)));
+            editor := ifx top then first_child(d, top) else 0;
+            if editor {
+                w, h := window_size(d, top);
+                ew, eh := window_size(d, editor);
+                if w == want_w && h == want_h && ew == want_w && eh == want_h return top, editor;
+            }
+            sleep_milliseconds(50);
+        }
+        return top, 0;
+    }
 }
 
 #scope_file

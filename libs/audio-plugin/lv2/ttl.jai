@@ -122,7 +122,8 @@ lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool, 
     if LV2_UI_CLASS {
         print_to_builder(*b, "\n<%>\n    a ui:% ;\n", ttl_iri(lv2_ui_uri(info)), LV2_UI_CLASS);
         append(*b, "    lv2:requiredFeature ui:idleInterface ;\n");
-        append(*b, "    lv2:optionalFeature ui:parent, ui:resize, ui:touch ;\n");
+        append(*b, "    lv2:optionalFeature ui:parent, ui:resize, ui:touch, opts:options, urid:map ;\n");
+        append(*b, "    opts:supportedOption ui:scaleFactor ;\n");
         append(*b, "    lv2:extensionData ui:idleInterface ;\n");
         append(*b, "    ui:portNotification");
         for port: ports {
