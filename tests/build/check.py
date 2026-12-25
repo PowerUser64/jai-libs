@@ -89,7 +89,7 @@ class Ran:
 def build(command, library, *words, env={}, cwd=None, before=()):
     args = [*before, compiler, str(repo / "build_new.jai"), "-", command, library, *words]
     p = subprocess.run(args, env=environment(**env), cwd=cwd or scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=600)
-    example = next((f"-in-{w[3:]}" for w in words if w.startswith("in=")), "")   # its results have a name of their own
+    example = next((f"-in-{w[3:]}" for w in words if w.startswith("in=") and w[3:]), "")   # its results have a name of their own
     return Ran(p.returncode, p.stdout.decode(errors="replace"), command, library + example)
 
 BASE = "base=" + releases.as_uri()
@@ -678,7 +678,7 @@ def locks():
         time.sleep(0.02)
     check(bool(text) and text.startswith(f"{p.pid}\n"), "a run holds a lock with its process in it", text)
     refuses("a second run meanwhile", libs(), "another run of this build is working in")
-    kill(p)
+    check(kill(p), "it was still at work when it was killed")
     passes("a run after that one is killed", libs(), "taking it over", "fetched")
     check(nothing_left() and snapshot(lib) == good, "it's all in place, and nothing else is", list((tiny / "lib").rglob("*")))
     me = text.splitlines()[1]
@@ -714,14 +714,19 @@ def own_group():
     return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if WINDOWS else {"start_new_session": True}
 
 def kill(p):
-    """All of it at once, as a closed terminal or a cancelled job does."""
+    """All of it at once, as a closed terminal or a cancelled job does. Says whether that ended it: it can have ended by itself just before."""
     if WINDOWS: subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         # Not waited for yet, so its ID is its own, and started as the leader of a session: see own_group.
         own = {0, 1, os.getpid(), os.getppid(), os.getpgrp(), os.getpgid(os.getppid())}
-        if p.returncode is None and p.pid not in own and os.getpgid(p.pid) == p.pid: os.killpg(p.pid, signal.SIGKILL)
-        else: check(False, f"nothing was signalled: {p.pid} doesn't lead a group that this script made")
-    p.wait()
+        ours = p.returncode is None and p.pid not in own
+        try:
+            if ours and os.getpgid(p.pid) == p.pid: os.killpg(p.pid, signal.SIGKILL)
+            else: check(False, f"nothing was signalled: {p.pid} doesn't lead a group that this script made")
+        except (ProcessLookupError, PermissionError): pass   # macOS, for one that has ended and isn't waited for yet. It has to have: see the limit below
+    try: p.wait(timeout=10)
+    except subprocess.TimeoutExpired: sys.exit(f"{p.pid} goes on after it was to be killed")
+    return p.returncode != 0 if WINDOWS else p.returncode == -signal.SIGKILL
 
 def program_of(process):
     """Windows: the path of a process's program. PowerShell has none for one that never ran."""
@@ -759,23 +764,32 @@ def stop_suspended():
 
 def killed_at_any_moment():
     release(USUAL)
-    clear()
-    start = time.time()
-    libs()
-    usual = time.time() - start
+    took = []
+    for _ in range(3):
+        clear()
+        start = time.time()
+        libs()
+        took.append(time.time() - start)
+    usual = min(took)   # with a slow first run most builds would have ended by themselves before the kill
     good = snapshot(lib)
     chance = random.Random(7)
     ended = {"whole": 0, "older": 0, "none": 0}
-    by_hand = 0
-    for i in range(40):
+    by_hand = killed = 0
+    for i in range(120):
         clear()
         # From nothing every other time: an archive left with no record would pass as one that was built here.
         if i % 2:
             write(lib / ARCHIVE, b"older")
             write(lib / ".prebuilt.sha256", "1" * 64 + "\n" + hashlib.sha256(b"older").hexdigest() + "  " + ARCHIVE + "\n")
         p = subprocess.Popen([compiler, str(repo / "build_new.jai"), "-", "libs", "tiny", BASE], env=environment(), cwd=scratch, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **own_group())
-        time.sleep(chance.uniform(0.3, 1.05) * usual)
-        kill(p)
+        slept = chance.uniform(0.3, 1.05) * usual
+        time.sleep(slept)
+        if not kill(p):
+            # It ended by itself, so it has to have done all of its work. And it took no longer than this slept.
+            if p.returncode or snapshot(lib) != good or not nothing_left(): check(False, f"a build that ended by itself before the kill ({i}), with {p.returncode}", list((tiny / "lib").rglob("*"))); return
+            usual = min(usual, slept)
+            continue
+        killed += 1
         there = (lib / ARCHIVE).read_bytes() if (lib / ARCHIVE).exists() else None
         if there not in (None, b"older", GOOD): check(False, "killed, it left an archive that's neither the old one nor the new", there[:100])
         ended["none" if there is None else "older" if there == b"older" else "whole"] += 1
@@ -792,7 +806,9 @@ def killed_at_any_moment():
         if not (ran.code == 0 and ran.done and snapshot(lib) == good and nothing_left()):
             check(False, f"the run after a kill ({i})", ran.out + str(list((tiny / "lib").rglob("*"))))
             return
-    check(True, f"killed 40 times, it left the old archive, the new one or none, and the next run put it right: {ended}. Locks to delete by hand first: {by_hand}")
+        if killed == 40: break
+    check(killed == 40, f"40 builds were killed before they ended by themselves: {killed} of {i + 1}")
+    check(True, f"killed {killed} times, it left the old archive, the new one or none, and the next run put it right: {ended}. Locks to delete by hand first: {by_hand}")
     if WINDOWS:
         left = tiny / ".build" / "r-0123456789abcdef" / "p1-0123456789abcdef" / "archive_tool.exe"
         left.parent.mkdir(parents=True)
@@ -1317,7 +1333,7 @@ def tests():
         spinning = int(in_this.read_text()) if in_this.exists() else 0
         check(spinning > 0 and is_running(spinning), "a test that spins is running")
         # The build and its group, as a closed terminal does. The test has a group of its own.
-        kill(p)
+        check(kill(p), "the build was still at work when it was killed")
         waited = time.time()
         while is_running(spinning) and time.time() - waited < 5: time.sleep(0.05)
         check(not is_running(spinning), "and ends with the build when that's killed")
@@ -1336,6 +1352,7 @@ WRONG_NUMBERS = r'''
 #import "File";
 #import "File_Utilities";
 #import "Process";
+#import "String";
 #import "jai_libs_testing";
 libc :: #system_library "libc";
 getpid  :: () -> s32 #foreign libc;
@@ -1346,7 +1363,10 @@ TOLD :: "@TOLD@";
 spoil :: (t: *Test, number: s64) {
     write_entire_file(tprint("%/%", TOLD, t.name), tprint("% % %", getpid(), getpgid(0), getppid()));
     count := 0;
-    for file_list(tprint("%/../..", temp_dir(t)), recursive = true,, temp) if write_entire_file(it, tprint("%\\n", number)) count += 1;
+    // But for the tests' own program and the runner. macOS lets a test write to those while they run, as Linux doesn't, and then no other test can be started.
+    arguments := get_command_line_arguments(,, temp);
+    program := path_filename(arguments[0]);
+    for file_list(tprint("%/../..", temp_dir(t)), recursive = true,, temp) if path_filename(it) != program && path_filename(it) != "test_runner" && write_entire_file(it, tprint("%\\n", number)) count += 1;
     // And files with the names that a build might look for.
     for string.["process", "pid", "group"] for string.["", ".txt"] {
         write_entire_file(tprint("%-%1%2", temp_dir(t), it, it), tprint("%\\n", number));
@@ -1625,6 +1645,8 @@ def imports():
     write(more / "made.jai", 'main :: () {}\n')
     write(more / "tests" / "t.jai", '#import "jai_libs_testing";\n#import "File_Utilities";\n#import "base";\nworks :: () { expect(BASE == 1); } @test\nruns_in_its_own_folder :: () { expect(file_exists("made.jai")); } @test\n')
     passes("the tests of an example folder", build("test", "middle", "in=tested"), "PASS needed by the tests: libs/middle/examples/tested/made", "PASS test middle/tested.works", "PASS test middle/tested.runs_in_its_own_folder", "DONE test middle-in-tested: 4 passed")
+    # A workflow's empty variable mustn't run other tests than were meant.
+    for word in ("in=", "only="): refuses(f"`{word}` with nothing after it", build("test", "middle", word), f"`{word}` needs", never=["PASS test"])
     shutil.rmtree(more)
     # An archive that isn't here, on purpose: comparing real libraries can't show this where every archive is. `absent` is what an example's folder needs, and the library doesn't.
     absent = repo / "libs" / "absent"
@@ -1696,6 +1718,11 @@ def generating():
     good = ""
     was = fresh(raw_text="OLD :: 1;\n")
     ran = build("generate", "made", "check")
+    if os.environ.get("NO_GENERATOR_HERE"):   # by xcodes.sh, on a Mac whose Xcodes all have a libclang that's too old. When it works one day, this fails
+        refuses("no generator can run with this Xcode", ran, "FAIL generated files of made: no generator can run with this Xcode: its libclang has no ", "1 failed")
+        untouched("a generator that can't run", was)
+        shutil.rmtree(made)
+        return
     if comparable:
         refuses("what's in git isn't what comes out", ran, "new: ", "MADE_SIZE", "made_point", "1 gone: OLD", "it isn't what the generator writes", "without `check`")
         untouched("a check", was)

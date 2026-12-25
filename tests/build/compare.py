@@ -1,9 +1,10 @@
 """Runs build_new.jai on real libraries, and compares the tests it runs with those that `jacket test` runs.
 
-    python3 -I tests/build/compare.py <library>...
+    python3 -I tests/build/compare.py [generators] <library>...
 
 For each library: `libs` (which downloads), `examples`, `imports` and `test`, each in a run of its own that must exit with 0 and end its results file with a DONE line.
-A binding with a generator also does `generate <library> check`.
+A binding with a generator also does `generate <library> check`. With the word `generators` that's all, after `libs`.
+On a Mac whose Xcodes all have a libclang that's too old, xcodes.sh sets NO_GENERATOR_HERE. Each `generate` must fail then, and for that reason alone. So when it works one day, this fails.
 `rejections` follows for a library with programs that must not compile, in parts, each part's reasons checked by check_rejections.
 Then `jacket test`, as the old build runs it. Every @test procedure and every such program must be in both, with the same result, but for those the new
 build says it can't run yet (LATER). Examples in doc comments are compared by file and line. The new build also runs those
@@ -26,12 +27,28 @@ for name in ("jaic", "jacket"):
         (shims / name).write_text(f'#!/bin/sh\necho {name} >> "{started}"\nexit 99\n')
         (shims / name).chmod(0o755)
 
-def new_build(command, library, *words):
+TOO_OLD = "no generator can run with this Xcode: its libclang has no "
+
+def without_compilers():
     folders = [f for f in os.environ["PATH"].split(os.pathsep) if not (os.name == "nt" and any((Path(f) / f"{n}.exe").exists() for n in ("jaic", "jacket")))]
-    env = dict(os.environ, PATH=os.pathsep.join([str(shims), *folders]))
+    return dict(os.environ, PATH=os.pathsep.join([str(shims), *folders]))
+
+def generators_work(library):
+    """`generate <library> check`, or that it can't work here."""
+    if not os.environ.get("NO_GENERATOR_HERE"): new_build("generate", library, "check"); return
+    results = REPO / ".build" / "results" / f"generate-{library}.txt"
+    results.unlink(missing_ok=True)
+    p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", "generate", library, "check"], env=without_compilers(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    lines = results.read_text().splitlines() if results.exists() else []
+    failed = [line for line in lines if line.startswith("FAIL")]
+    ok = p.returncode != 0 and len(failed) == 1 and failed[0].startswith(f"FAIL generated files of {library}: {TOO_OLD}") and lines[-1].startswith("DONE ")
+    print(f"{'ok  ' if ok else 'FAIL'}  generate {library}: it can't work here, and says so", flush=True)
+    if not ok: wrong.append(f"generate {library}"); print(p.stdout.decode(errors="replace"), flush=True)
+
+def new_build(command, library, *words):
     results = REPO / ".build" / "results" / f"{command}-{library}.txt"
     start = time.time()
-    code, printed, peak = run_measured([compiler, str(REPO / "build_new.jai"), "-", command, library, *words], env)
+    code, printed, peak = run_measured([compiler, str(REPO / "build_new.jai"), "-", command, library, *words], without_compilers())
     took = time.time() - start
     lines = results.read_text().splitlines() if results.exists() else [""]
     ok = code == 0 and lines[-1].startswith("DONE ")
@@ -119,7 +136,7 @@ def compare(library):
         if m: new["doc", m[2]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
     new.update(rejections(library, folder))
     # On linux-x64 what comes out has to be what's in git. Elsewhere, it has to compile.
-    if (folder / "tools" / "generate.jai").exists(): new_build("generate", library, "check")
+    if (folder / "tools" / "generate.jai").exists(): generators_work(library)
     start = time.time()
     p = subprocess.run([jacket, "test", "--format", "json"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     old_took = time.time() - start
@@ -146,8 +163,13 @@ def compare(library):
         for name, text in told.items(): print(f"======== the old build's {name}\n{text[-8000:]}", flush=True)
         if any(v == "failed" for v in new.values()) and f"test {library}" not in wrong: print(f"======== the new build\n{printed[-20000:]}", flush=True)
 
-for library in sys.argv[1:]: compare(library)
+libraries = sys.argv[1:]
+if libraries[:1] == ["generators"]:
+    libraries = [l for l in libraries[1:] if list(REPO.glob(f"*/{l}/tools/generate.jai"))]
+    for library in libraries: new_build("libs", library); generators_work(library)
+else:
+    for library in libraries: compare(library)
 if started.exists(): wrong.append("a compiler was started: " + started.read_text())
 shutil.rmtree(shims)
-print(f"DONE compare: {len(sys.argv) - 1} libraries, {len(wrong)} wrong {wrong}")
-sys.exit(1 if wrong or len(sys.argv) < 2 else 0)
+print(f"DONE compare: {len(libraries)} libraries, {len(wrong)} wrong {wrong}")
+sys.exit(1 if wrong or not libraries else 0)

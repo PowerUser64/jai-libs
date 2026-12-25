@@ -102,7 +102,10 @@ build :: () {
             tests_at_once = whole_number(from(it, 5));
             if tests_at_once < 1 { refuse(tprint("`%` isn't a number of tests to run at once, such as jobs=4", it)); return; }
         }
-        else if begins(it, "in=") && command == "test"     in_example = from(it, 3);
+        else if begins(it, "in=") && command == "test" {
+            in_example = from(it, 3);
+            if !in_example.count { refuse("`in=` needs the name of a folder in the library's examples, such as in=denoise"); return; }
+        }
         else if it == "optimized" && command == "test" optimized_tests = true;
         else if it == "show" && command == "test"      show_passed = true;
         else if begins(it, "only=") && command == "test" {

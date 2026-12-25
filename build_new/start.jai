@@ -1,13 +1,14 @@
 // The only way in which the build starts a program from #run. There are two that it starts so: the test runner, which starts everything else with a time limit, and the archive tool. Both end when the build
 // does (watch_parent.jai).
 //
-// On Jacket 0.45.0, on Linux and macOS, it's posix_spawn (test_process.jai) and not run_command. That one copies the whole compiler with fork(), and the copy goes on running Jai code. The compiler has several
+// On Linux and macOS it's posix_spawn (test_process.jai) and not run_command. In Jacket 0.45.0 that one copies the whole compiler with fork(), and the copy goes on running Jai code. The compiler has several
 // threads, and a lock that another one held at that moment is never let go in the copy, so the build waits for ever, before any time limit has begun. Measured on 2026-12-12 with ten starts one after another in
 // #run: 2 of 1618 compiles hung with run_command, and 0 of 2333 with posix_spawn, whose copy only runs the system's own code.
 //
-// On the official compiler it's run_command, which is known to work in #run there. posix_spawn hasn't been tried in #run on it, nor `environ` by #elsewhere, so it isn't even given that code.
+// On the official compiler test_process.jai works in #run too. That was tried on linux-x64 (round 13), with the code as it was at ad75e723: before the files without a name below, and before signals.jai looked at
+// SIGCHLD. On macOS it hasn't been tried there.
 
-BY_POSIX_SPAWN :: #run OS != .WINDOWS && #exists(BUILD_OS);    // BUILD_OS is Jacket's
+BY_POSIX_SPAWN :: OS != .WINDOWS;
 #if BY_POSIX_SPAWN #load "test_process.jai";
 
 // Runs a program, the first of `command` by its absolute path, in `folder`, and waits for it. It has no time limit: both kinds have their own inside.

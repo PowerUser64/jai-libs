@@ -76,14 +76,18 @@ jobs:
       - name: The same on macOS, from Xcode
         if: ${{ !cancelled() && runner.os == 'macOS' }}
         run: command -v llvm-nm || { sudo mkdir -p /usr/local/bin && sudo ln -s "$(xcrun -f llvm-nm)" /usr/local/bin/llvm-nm; }
+      # Jacket's Bindings_Generator needs a newer libclang than some Xcodes have. This selects one that has what it needs, or tells the next steps that there's none.
+      - name: An Xcode that generators can run with
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        run: tests/build/xcodes.sh
       - name: Downloads, locks, old builds, and every way a test can end
         if: ${{ !cancelled() }}
         run: ${{ matrix.python }} tests/build/check.py "$(${{ matrix.python }} -c "import shutil; print(shutil.which('jaic'))")" "${{ runner.temp }}/check" --net
       - name: Several libraries in one run of libs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !matrix.part }}
         run: jaic build_new.jai - libs blake3 midi zstd prebuilt-only
       - name: Every archive, for the programs that use all libraries
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !matrix.part }}
         id: archives
         run: jaic build_new.jai - libs prebuilt-only
       # Without models, so what needs them is skipped. integration.yml has them.
@@ -94,5 +98,8 @@ jobs:
         if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
         run: jaic build_new.jai - demo
       - name: Libraries of different kinds, compared with the old build
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && !matrix.part }}
         run: ${{ matrix.python }} tests/build/compare.py midi rnnoise clap ebur128 zstd sherpa-onnx dsp blake3 taglib testkit realtime sqlite
+      - name: Only the generators, when the commit's message asks for no more on macOS
+        if: ${{ !cancelled() && matrix.part == 'generators' }}
+        run: ${{ matrix.python }} tests/build/compare.py generators rnnoise clap ebur128 zstd sherpa-onnx blake3 taglib sqlite

@@ -27,7 +27,7 @@ Running :: #import "System";
 text_is_comparable :: () -> bool { return on_jacket() && HOST == "linux-x64"; }
 
 // Jacket's module calls libclang, which Jacket has beside its compiler, and a program that it has built doesn't look there. On Linux it looks for a file with the name that's inside the library, such as
-// libclang.so.23.1, and Jacket's is called libclang.so, so a link in this run's folder has that name. On macOS it's Xcode's, and it hasn't been tried whether a program finds it.
+// libclang.so.23.1, and Jacket's is called libclang.so, so a link in this run's folder has that name. On macOS it's Xcode's. By Jacket's source a program is linked so that it finds that one, which hasn't been tried.
 // Returns which environment variable it has changed, and what that was.
 let_it_find_libclang :: (program: string) -> variable: string, before: string, problem: string {
     folder := environment("JAIC_NATIVE_LIBS");
@@ -57,7 +57,28 @@ let_it_find_libclang :: (program: string) -> variable: string, before: string, p
     } else return "", "", "";
 }
 
-#if OS == .LINUX {
+// Jacket takes libclang from the selected Xcode on macOS. Its module asks for a procedure that came late to libclang, and with an Xcode that hasn't got it no generator links.
+// "" if that isn't why, or if it can't be told.
+why_no_generator_here :: () -> string {
+    #if OS == .MACOS {
+        // In the order in which Jacket 0.45.0 looks: what the user says, what xcode-select has chosen, and the usual places.
+        developer := environment("DEVELOPER_DIR");
+        if !developer.count for string.["/var/db/xcode_select_link", "/Applications/Xcode.app/Contents/Developer", "/Library/Developer/CommandLineTools"] {
+            there, found := resolved_path(it);
+            if found { developer = copy_string(there); break; }
+        }
+        if !developer.count return "";
+        for string.["Toolchains/XcodeDefault.xctoolchain/usr/lib/libclang.dylib", "usr/lib/libclang.dylib"] {     // in an Xcode, and in the command line tools
+            path := copy_string(tprint("%/%", developer, it));
+            text, read := read_entire_file(path, log_errors = false);
+            if read return libclang_is_too_old(path, has_text(text, IN_EVERY_LIBCLANG), has_text(text, NOT_IN_EVERY_LIBCLANG));
+        }
+    }
+    return "";
+}
+
+#if OS != .WINDOWS {
+    has_text :: (text: string, part: string) -> bool { return c_memmem(text.data, cast(u64) text.count, part.data, cast(u64) part.count) != null; }
     libc_for_generator :: #system_library "libc";
     c_memmem :: (text: *u8, count: u64, part: *u8, part_count: u64) -> *u8 #foreign libc_for_generator "memmem";   // a program has millions of bytes, too many to look through in #run
 }
@@ -75,7 +96,10 @@ run_generator :: (library: string, beside: string) -> problem: string {
         r.files = string.[script];
         r.name  = "generate";
         program := compile(r);
-        if !program.ok return "its tools/generate.jai doesn't compile: see the compiler's messages above";
+        if !program.ok {
+            why := why_no_generator_here();
+            return ifx why.count then why else "its tools/generate.jai doesn't compile: see the compiler's messages above";
+        }
         variable, before, problem := let_it_find_libclang(program.path);
         if problem.count return problem;
         defer if variable.count set_environment(variable, before);

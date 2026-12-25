@@ -169,3 +169,13 @@ add_files_below :: (folder: string, below: string, files: *[..] string, left_out
     }
     return "";
 }
+
+// Jacket's Bindings_Generator needs the second of these. The first shows that names can be found in that file at all, so that a missing one means something.
+IN_EVERY_LIBCLANG     :: "clang_createIndex";
+NOT_IN_EVERY_LIBCLANG :: "clang_getFullyQualifiedName";
+
+// Why no generator links with the libclang at `path`, or "" if it isn't for that. tests/build/compare.py and check.py know this text.
+libclang_is_too_old :: (path: string, has_usual: bool, has_needed: bool) -> string {
+    if !has_usual || has_needed return "";
+    return tprint("no generator can run with this Xcode: its libclang has no %, which Jacket's Bindings_Generator needs (%). Select an Xcode that has it, or generate on Linux", NOT_IN_EVERY_LIBCLANG, path);
+}

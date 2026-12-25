@@ -135,6 +135,11 @@ with_git :: () {
     these := for_this_generator(all, "bindings/a", string.["bindings/a", "bindings/b"]);
     check(joined(these, " ") == "bindings/a/vendor/new.h bindings/a/c/module.jai bindings/a/README.md bindings/b/vendor/b.h tools/generator.jai tools/translate/module.jai", "what a's generator gets, which needs b: %", these);
 
+    // On macOS it depends on the selected Xcode whether a generator links.
+    old := libclang_is_too_old("/X/libclang.dylib", has_usual = true, has_needed = false);
+    check(begins(old, "no generator can run with this Xcode: its libclang has no clang_getFullyQualifiedName") && holds(old, "/X/libclang.dylib"), "a libclang that's too old: %", old);
+    check(!libclang_is_too_old("/X", true, true).count && !libclang_is_too_old("/X", false, false).count && !libclang_is_too_old("/X", false, true).count, "one that isn't, or in which no name can be found, isn't why");
+
     NONE :: string.[];
     H :: string.["bindings/a/vendor/new.h"];
     said :: (why_not: string, untracked: [] string, changed: [] string, only_check: bool) -> string { text, problem := what_was_compared(why_not, untracked, changed, only_check); return ifx problem.count then tprint("problem: %", problem) else text; }

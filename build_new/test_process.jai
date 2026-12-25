@@ -171,7 +171,12 @@ start_in_own_group :: (job: Job) -> Started {
 
     #if OS == .LINUX no_core_dumps();
     id: s32;
-    if c_posix_spawnp(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment()) return started;
+    // A name without a slash, such as git, is looked for in PATH. Nothing else goes that way: on macOS posix_spawnp gives a file that isn't a program to /bin/sh, which ends with 0 if it's empty, and otherwise
+    // runs what's in it as commands.
+    error: s32;
+    if find_byte(job.command[0], #char "/") >= 0 error = c_posix_spawn(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment());
+    else                                         error = c_posix_spawnp(*id, arguments[0], actions.data, attributes.data, arguments.data, this_environment());
+    if error return started;
     started.id = id;
     started.leads_group = true;   // it was asked for, and the process wouldn't have started without
     return started;
@@ -190,7 +195,8 @@ else             environ: **u8 #elsewhere libc_for_tests;
     c_getrlimit       :: (what: s32, limits: *u64) -> s32 #foreign libc_for_tests "getrlimit";
     c_setrlimit       :: (what: s32, limits: *u64) -> s32 #foreign libc_for_tests "setrlimit";
 }
-c_posix_spawnp                     :: (id: *s32, path: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawnp";   // which looks for a name without a slash, such as git, in PATH
+c_posix_spawn                      :: (id: *s32, path: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawn";
+c_posix_spawnp                     :: (id: *s32, name: *u8, actions: *void, attributes: *void, arguments: **u8, environment: **u8) -> s32 #foreign libc_for_tests "posix_spawnp";
 c_posix_spawn_file_actions_init    :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_init";
 c_posix_spawn_file_actions_destroy :: (actions: *void) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_destroy";
 c_posix_spawn_file_actions_addopen :: (actions: *void, descriptor: s32, path: *u8, flags: s32, mode: u32) -> s32 #foreign libc_for_tests "posix_spawn_file_actions_addopen";
