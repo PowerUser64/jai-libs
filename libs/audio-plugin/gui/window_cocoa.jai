@@ -53,6 +53,16 @@ resize_window :: (e: *Editor) {
 // Nothing to poll: AppKit calls the view.
 poll_window :: (e: *Editor) {}
 
+#scope_module
+
+// No keyboard or clipboard of AppKit's yet: keys come only from a host that gives them (VST3's onKeyDown), and copy
+// and paste work within the editor.
+window_keyboard :: (e: *Editor, wanted: bool) {}
+window_set_clipboard :: (e: *Editor) {}
+window_get_clipboard :: (e: *Editor) -> string, bool { return e.clipboard, true; }
+
+#scope_export
+
 // The view of an open editor, for formats that hand the host a view rather than adding it to theirs (AU).
 make_detached_view :: (e: *Editor) -> *void {
     if e.window.view return e.window.view;

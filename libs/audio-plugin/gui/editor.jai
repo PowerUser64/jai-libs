@@ -239,6 +239,10 @@ Editor :: struct {
     preset_loads: int;      // the instance's count when last drawn, to tell when a host loaded a preset
     window: Native_Window;
     dirty: bool;
+    clipboard: string;              // what was copied last, from plugin_heap: the window gives it to other programs while it's open
+    clock: () -> s64;               // optional: milliseconds, for tooltips; a monotonic clock if null (tests set their own)
+    keys_from_host: bool;           // the host gives keys itself (VST3's onKeyDown): the window doesn't take the keyboard
+    has_keyboard: bool;             // the window asked the platform for the keyboard, for typing
 }
 
 // A new editor at `scale` (1 for a normal screen, 2 for HiDPI). Release it with [destroy_editor].
@@ -255,6 +259,7 @@ create_editor :: (instance: *Plugin_Instance, host: Editor_Host, scale: float64 
     e.shown_modulated = NewArray(e.class.params.count, float64,, plugin_heap());
     e.ui.glyphs = make_glyph_cache(font_noto_sans());
     e.ui.glyphs.allocator = plugin_heap();
+    e.ui.editor = e;
     set_editor_scale(e, scale);
     return e;
 }
@@ -265,6 +270,7 @@ destroy_editor :: (e: *Editor) {
     push_allocator(plugin_heap());
     free_canvas(*e.canvas);
     free_glyph_cache(*e.ui.glyphs);
+    free(e.clipboard);
     array_free(e.shown);
     array_free(e.shown_modulated);
     free(e);
@@ -318,14 +324,46 @@ render :: (e: *Editor, event: *Ui_Event = null) {
         e.ui.preset_list.open = false;
         end_drag(*e.ui);
     }
+    e.ui.now_ms = ifx e.clock then e.clock() else to_milliseconds(current_time_monotonic());
     begin_pass(*e.ui, event);
     if e.class.editor e.class.editor(e.instance.user, *e.ui);
     else generic_editor(*e.ui, e.class);
     end_pass(*e.ui);
+    // The keyboard's focus moved, or typing ended, in a way that the widgets drawn before it didn't see: once more with no input, so it
+    // shows and the field hears how it ended. What this pass's key did stands.
+    for 1..2 {
+        if !e.ui.keyboard.again break;
+        used := e.ui.key_used;
+        begin_pass(*e.ui, null);
+        if e.class.editor e.class.editor(e.instance.user, *e.ui);
+        else generic_editor(*e.ui, e.class);
+        end_pass(*e.ui);
+        e.ui.key_used = used;
+    }
+    e.ui.keyboard.again = false;
+    if editor_wants_keyboard(e) != e.has_keyboard {
+        e.has_keyboard = !e.has_keyboard;
+        if !e.keys_from_host window_keyboard(e, e.has_keyboard);
+    }
     #if OS != .MACOS if scale_menu_pass(e) return;      // a scale was chosen, and the editor drawn at it
     for * e.shown { it.* = e.ui.host.value(e.ui.host.data, it_index); e.shown_modulated[it_index] = modulated_value(*e.ui, it_index); }
     e.dirty = e.ui.redraw_again;
     if e.rendered e.rendered(e.ui.host.data);
+}
+
+// Copies `text` to the clipboard: the editor keeps it, and its window offers it to other programs (X11's CLIPBOARD
+// selection while the editor is open; Windows' clipboard).
+set_clipboard :: (e: *Editor, text: string) {
+    free(e.clipboard,, plugin_heap());
+    e.clipboard = copy_string(text,, plugin_heap());
+    window_set_clipboard(e);
+}
+
+// The clipboard's text, if it can be had at once (Windows, the editor's own copy, or no window). Otherwise it's asked
+// for, and comes later as a TEXT event.
+get_clipboard :: (e: *Editor) -> string, now: bool {
+    text, now := window_get_clipboard(e);
+    return text, now;
 }
 
 // Whether a value changed since the last pass, from automation or the host, so the editor should redraw.

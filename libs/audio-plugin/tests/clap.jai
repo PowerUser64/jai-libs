@@ -57,6 +57,8 @@ gain_in_every_format :: (t: *Test) {
     vst3_gain_checks();                     // tests/vst3.jai
     #if OS == .MACOS au_gain_checks();      // tests/au.jai
     clap_editor_checks();                   // tests/gui_clap.jai
+    keyboard_editor_checks();               // tests/gui_keys_x11.jai
+    vst3_keyboard_checks();                 // tests/gui_keys_x11.jai
     format_editor_checks();                 // tests/gui_clap.jai
     scale_editor_checks();                  // tests/gui_scale.jai
     gain_reports_no_latency();              // tests/latency.jai

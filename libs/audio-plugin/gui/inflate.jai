@@ -3,6 +3,8 @@
 // check. Every read is bounds-checked and the output can't grow past `limit`, so a broken or hostile file gives an
 // error, not a crash or a huge allocation.
 
+#scope_module
+
 // The data of the zlib stream `bytes`, from `context.allocator`, or an error. At most `limit` bytes come out; a stream
 // that holds more is an error. The Adler-32 at the end is checked.
 zlib_inflate :: (bytes: [] u8, limit: int) -> [] u8, error: string {

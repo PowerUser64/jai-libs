@@ -20,6 +20,14 @@ Native_Window :: struct {
     settings_window: u64;
     resource_atom: u64;
     settings_atom: u64;
+    // The keyboard and the clipboard.
+    im: *void;              // the input method, if the X server's locale has one
+    ic: *void;
+    clipboard_atom: u64;
+    utf8_atom: u64;
+    targets_atom: u64;
+    paste_atom: u64;        // the property a paste arrives in
+    last_time: u64;         // the latest event's time, for the selection calls
 }
 
 // Opens the editor in `parent`, an X11 window id. False if there's no X server or library.
@@ -38,9 +46,20 @@ open_window :: (e: *Editor, parent: *void) -> bool {
     if !w.parent w.parent = x11.RootWindow(d, screen);
     pw, ph := physical_size(e);
     w.window = x11.CreateSimpleWindow(d, w.parent, 0, 0, cast(u32) pw, cast(u32) ph, 0, 0, e.ui.theme.background);
-    x11.SelectInput(d, w.window, X_EXPOSURE_MASK | X_BUTTON_PRESS_MASK | X_BUTTON_RELEASE_MASK | X_POINTER_MOTION_MASK);
+    x11.SelectInput(d, w.window, X_EXPOSURE_MASK | X_BUTTON_PRESS_MASK | X_BUTTON_RELEASE_MASK | X_POINTER_MOTION_MASK | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK | X_LEAVE_WINDOW_MASK | X_FOCUS_CHANGE_MASK);
     x11.MapWindow(d, w.window);
     watch_scale(w);
+    // An input method for typed text (compose sequences, dead keys, IMEs), if there is one.
+    w.im = x11.OpenIM(d, null, null, null);
+    if w.im {
+        XIM_PREEDIT_NOTHING :: 0x0008;
+        XIM_STATUS_NOTHING :: 0x0400;
+        w.ic = x11.CreateIC(w.im, "inputStyle".data, XIM_PREEDIT_NOTHING | XIM_STATUS_NOTHING, "clientWindow".data, w.window, "focusWindow".data, w.window, null);
+    }
+    w.clipboard_atom = x11.InternAtom(d, "CLIPBOARD", 0);
+    w.utf8_atom = x11.InternAtom(d, "UTF8_STRING", 0);
+    w.targets_atom = x11.InternAtom(d, "TARGETS", 0);
+    w.paste_atom = x11.InternAtom(d, "JAI_AUDIO_PLUGIN_PASTE", 0);
     render(e);
     blit(e);
     return true;
@@ -50,6 +69,8 @@ close_window :: (e: *Editor) {
     w := *e.window;
     if !w.display return;
     drop_image(w);
+    if w.ic x11.DestroyIC(w.ic);
+    if w.im x11.CloseIM(w.im);
     x11.DestroyWindow(w.display, w.window);
     x11.CloseDisplay(w.display);
     w.* = .{};
@@ -88,13 +109,40 @@ poll_window :: (e: *Editor) {
             if (window == w.root && atom == w.resource_atom) || (window == w.settings_window && atom == w.settings_atom) scale_changed = true;
             continue;
         }
+        if w.ic && x11.FilterEvent(*xe, 0) continue;     // the input method's
         if x_event_window(*xe) != w.window continue;
+        if xe.type == {
+            case X_KEY_PRESS; #through;
+            case X_KEY_RELEASE;
+                w.last_time = x_event_time(*xe);
+                if !e.keys_from_host key_event(e, *xe);
+                drew = true;
+                continue;
+            case X_FOCUS_OUT;
+                // Not the focus moving with a grab (a window manager's shortcut): only a real change.
+                if (cast(*s32) ((cast(*u8) *xe) + 40)).* == 0 && e.has_keyboard {
+                    fe := Ui_Event.{kind = .FOCUS_OUT};
+                    render(e, *fe);
+                    drew = true;
+                }
+                continue;
+            case X_SELECTION_REQUEST;
+                answer_selection_request(e, *xe);
+                continue;
+            case X_SELECTION_NOTIFY;
+                if pasted(e, *xe) drew = true;
+                continue;
+            case X_SELECTION_CLEAR;
+                continue;
+        }
         ev: Ui_Event;
         ev.x = x_event_x(*xe) / e.scale;
         ev.y = x_event_y(*xe) / e.scale;
         ev.time_ms = cast(s64) x_event_time(*xe);
         if xe.type == {
             case X_BUTTON_PRESS;
+                w.last_time = x_event_time(*xe);
+                ev.modifiers = x_modifiers(x_event_state(*xe));
                 b := x_event_button(*xe);
                 if b == 1      ev.kind = .PRESS;
                 else if b == 3 ev.kind = .MENU;
@@ -106,6 +154,8 @@ poll_window :: (e: *Editor) {
                 ev.kind = .RELEASE;
             case X_MOTION_NOTIFY;
                 ev.kind = .MOVE;
+            case X_LEAVE_NOTIFY;
+                ev.kind = .LEAVE;
             case X_EXPOSE;
                 e.dirty = true;
                 continue;
@@ -123,7 +173,195 @@ poll_window :: (e: *Editor) {
     if drew || !w.image blit(e);
 }
 
+#scope_module
+
+// Takes the keyboard for typing, or gives it back to the host's window. X reports an error for a window that isn't
+// showing, which is ignored.
+window_keyboard :: (e: *Editor, wanted: bool) {
+    w := *e.window;
+    if !w.display return;
+    old := x11.SetErrorHandler(cast(*void) ignore_x_error_window);
+    if wanted {
+        x11.SetInputFocus(w.display, w.window, X_REVERT_TO_PARENT, w.last_time);
+        if w.ic x11.SetICFocus(w.ic);
+    } else {
+        if w.ic x11.UnsetICFocus(w.ic);
+        focus: u64;
+        revert: s32;
+        x11.GetInputFocus(w.display, *focus, *revert);
+        if focus == w.window x11.SetInputFocus(w.display, w.parent, X_REVERT_TO_PARENT, w.last_time);
+    }
+    x11.Sync(w.display, 0);
+    x11.SetErrorHandler(old);
+}
+
+// Owns the CLIPBOARD selection, so other programs can paste what the editor copied, while it's open.
+window_set_clipboard :: (e: *Editor) {
+    w := *e.window;
+    if !w.display return;
+    x11.SetSelectionOwner(w.display, w.clipboard_atom, w.window, w.last_time);
+    x11.Flush(w.display);
+}
+
+// The editor's own copy if it owns the selection; otherwise asks the owner for it, which comes as a SelectionNotify.
+window_get_clipboard :: (e: *Editor) -> string, bool {
+    w := *e.window;
+    if !w.display return e.clipboard, true;
+    owner := x11.GetSelectionOwner(w.display, w.clipboard_atom);
+    if owner == w.window return e.clipboard, true;
+    if !owner return "", true;
+    x11.ConvertSelection(w.display, w.clipboard_atom, w.utf8_atom, w.paste_atom, w.window, w.last_time);
+    x11.Flush(w.display);
+    return "", false;
+}
+
+#scope_export
+
+// The keysym's Key, and the X modifier state's modifiers.
+x_key :: (keysym: u64) -> Key {
+    if keysym == 0x20 return .SPACE;
+    if (keysym >= 0x30 && keysym <= 0x39) || (keysym >= 0x41 && keysym <= 0x5A) return cast(Key) keysym;
+    if keysym >= 0x61 && keysym <= 0x7A return cast(Key) (keysym - 32);
+    if keysym >= 0xFFBE && keysym <= 0xFFC9 return cast(Key) (cast(u64) Key.F1 + keysym - 0xFFBE);
+    if keysym == {
+        case 0xFF08; return .BACKSPACE;
+        case 0xFF09; #through;
+        case 0xFE20; return .TAB;                           // ISO_Left_Tab: Shift-Tab
+        case 0xFF0D; #through;
+        case 0xFF8D; return .ENTER;                         // and the keypad's
+        case 0xFF1B; return .ESCAPE;
+        case 0xFFFF; #through;
+        case 0xFF9F; return .DELETE;
+        case 0xFF51; #through;
+        case 0xFF96; return .LEFT;
+        case 0xFF52; #through;
+        case 0xFF97; return .UP;
+        case 0xFF53; #through;
+        case 0xFF98; return .RIGHT;
+        case 0xFF54; #through;
+        case 0xFF99; return .DOWN;
+        case 0xFF50; #through;
+        case 0xFF95; return .HOME;
+        case 0xFF57; #through;
+        case 0xFF9C; return .END;
+        case 0xFF55; #through;
+        case 0xFF9A; return .PAGE_UP;
+        case 0xFF56; #through;
+        case 0xFF9B; return .PAGE_DOWN;
+        case 0xFF63; #through;
+        case 0xFF9E; return .INSERT;
+    }
+    return .OTHER;
+}
+
+x_modifiers :: (state: u32) -> Key_Modifiers {
+    m: Key_Modifiers;
+    if state & 1    m |= .SHIFT;
+    if state & 4    m |= .CONTROL;
+    if state & 8    m |= .ALT;          // Mod1
+    if state & 0x40 m |= .SUPER;        // Mod4
+    return m;
+}
+
+// The character a keysym types, for when there's no input method: Latin-1 is its own code, and keysyms from
+// 0x1000000 are Unicode plus that. Others, 0.
+keysym_character :: (keysym: u64) -> u32 {
+    if (keysym >= 0x20 && keysym <= 0x7E) || (keysym >= 0xA0 && keysym <= 0xFF) return cast(u32) keysym;
+    if keysym >= 0x1000100 && keysym <= 0x110FFFF return cast(u32) (keysym - 0x1000000);
+    return 0;
+}
+
 #scope_file
+
+// A key down or up: to the widgets, and back to the host's window if they don't use it.
+key_event :: (e: *Editor, xe: *X_Event) {
+    w := *e.window;
+    down := xe.type == X_KEY_PRESS;
+    buffer: [64] u8;
+    keysym: u64;
+    n: s32;
+    if down && w.ic {
+        XLOOKUP_CHARS :: 2;
+        XLOOKUP_BOTH :: 4;
+        status: s32;
+        n = x11.utf8LookupString(w.ic, xe, buffer.data, buffer.count, *keysym, *status);
+        if status != XLOOKUP_CHARS && status != XLOOKUP_BOTH n = 0;
+    } else {
+        x11.LookupString(xe, buffer.data, buffer.count, *keysym, null);
+        n = 0;
+        if down {
+            c := keysym_character(keysym);
+            if c n = cast(s32) utf8_encode(c, buffer.data);
+        }
+    }
+    modifiers := x_modifiers(x_event_state(xe));
+    text := ifx n > 0 && !(modifiers & (.CONTROL | .SUPER)) then string.{n, buffer.data} else "";
+    used := editor_key(e, down, x_key(keysym), modifiers, text, cast(s64) x_event_time(xe));
+    if !used && w.parent {
+        // The host's window has it, as if the editor weren't there.
+        copy := xe.*;
+        set_x_event_long(*copy, 32, w.parent);
+        old := x11.SetErrorHandler(cast(*void) ignore_x_error_window);
+        x11.SendEvent(w.display, w.parent, 1, ifx down then X_KEY_PRESS_MASK else X_KEY_RELEASE_MASK, *copy);
+        x11.Sync(w.display, 0);
+        x11.SetErrorHandler(old);
+    }
+}
+
+// Another program asks for what the editor copied: UTF8_STRING or STRING, or the list of those (TARGETS).
+answer_selection_request :: (e: *Editor, xe: *X_Event) {
+    w := *e.window;
+    requestor := x_event_long(xe, 40);
+    selection := x_event_long(xe, 48);
+    target := x_event_long(xe, 56);
+    property := x_event_long(xe, 64);
+    time := x_event_long(xe, 72);
+    if !property property = target;     // an old client
+    if selection != w.clipboard_atom property = 0;
+    else if target == w.targets_atom {
+        targets: [3] u64;       // format 32 is an array of longs
+        targets[0], targets[1], targets[2] = w.targets_atom, w.utf8_atom, X_XA_STRING;
+        x11.ChangeProperty(w.display, requestor, property, X_XA_ATOM, 32, X_PROP_MODE_REPLACE, cast(*u8) targets.data, 3);
+    } else if target == w.utf8_atom || target == X_XA_STRING {
+        x11.ChangeProperty(w.display, requestor, property, target, 8, X_PROP_MODE_REPLACE, e.clipboard.data, cast(s32) e.clipboard.count);
+    } else {
+        property = 0;
+    }
+    reply: X_Event;
+    reply.type = X_SELECTION_NOTIFY;
+    set_x_event_long(*reply, 32, requestor);
+    set_x_event_long(*reply, 40, selection);
+    set_x_event_long(*reply, 48, target);
+    set_x_event_long(*reply, 56, property);
+    set_x_event_long(*reply, 64, time);
+    old := x11.SetErrorHandler(cast(*void) ignore_x_error_window);
+    x11.SendEvent(w.display, requestor, 0, 0, *reply);
+    x11.Sync(w.display, 0);
+    x11.SetErrorHandler(old);
+}
+
+// What a paste asked for has come: typed into the field being typed into. Whether it did anything.
+pasted :: (e: *Editor, xe: *X_Event) -> bool {
+    w := *e.window;
+    if x_event_long(xe, 56) != w.paste_atom return false;     // refused: the property is None
+    type: u64;
+    format: s32;
+    count, after: u64;
+    data: *u8;
+    if x11.GetWindowProperty(w.display, w.window, w.paste_atom, 0, TEXT_FIELD_CAPACITY, 1, 0, *type, *format, *count, *after, *data) != 0 return false;
+    defer if data x11.Free(data);
+    if !data || format != 8 || (type != w.utf8_atom && type != X_XA_STRING) return false;
+    text := string.{cast(s64) count, data};
+    if type == X_XA_STRING {
+        // Latin-1, as ICCCM says: to UTF-8.
+        out := cast(*u8) talloc(2 * text.count);
+        n := 0;
+        for text n += utf8_encode(it, out + n);
+        text = .{n, out};
+    }
+    editor_text(e, text);
+    return true;
+}
 
 // Asks X for PropertyNotify on the root window (xrdb changing Xft.dpi) and on the XSETTINGS manager's window, so
 // poll_window sees the scale change. A manager that starts later isn't watched.

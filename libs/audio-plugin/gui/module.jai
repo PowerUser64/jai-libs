@@ -22,12 +22,16 @@
 
 #import "Basic";
 #import "Math";
+#import "File";
 #import "audio-plugin";
 #import "font";
 
 #load "font.jai";
 #load "canvas.jai";
 #load "ui.jai";
+#load "keys.jai";
+#load "text_field.jai";
+#load "tooltip.jai";
 #load "presets.jai";
 #load "editor.jai";
 #load "text.jai";

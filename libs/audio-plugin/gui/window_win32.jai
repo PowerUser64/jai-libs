@@ -9,6 +9,8 @@ Native_Window :: struct {
     capturing: bool;
     parent: HWND;
     dpi: u32;           // the parent's DPI when last looked at, to see it change
+    high_surrogate: u16;    // the first half of a character that WM_CHAR gives in two
+    tracking: bool;         // TrackMouseEvent was asked for WM_MOUSELEAVE
 }
 
 // Opens the editor in `parent`, an HWND.
@@ -55,6 +57,77 @@ resize_window :: (e: *Editor) {
 // Nothing to poll: Windows sends the window its messages.
 poll_window :: (e: *Editor) {}
 
+#scope_module
+
+// Takes the keyboard for typing, or gives it back to the host's window.
+window_keyboard :: (e: *Editor, wanted: bool) {
+    w := *e.window;
+    if !w.hwnd return;
+    if wanted SetFocus(w.hwnd);
+    else if GetFocus() == w.hwnd SetFocus(w.parent);
+}
+
+window_set_clipboard :: (e: *Editor) {
+    w := *e.window;
+    if !w.hwnd || !OpenClipboard(w.hwnd) return;
+    EmptyClipboard();
+    units := utf8_to_utf16(e.clipboard);
+    memory := GlobalAlloc(GMEM_MOVEABLE, cast(u64) (units.count * 2));
+    if memory {
+        p := GlobalLock(memory);
+        if p { memcpy(p, units.data, units.count * 2); GlobalUnlock(memory); }
+        if !p || !SetClipboardData(CF_UNICODETEXT, memory) GlobalFree(memory);     // once set, the clipboard owns it
+    }
+    CloseClipboard();
+}
+
+window_get_clipboard :: (e: *Editor) -> string, bool {
+    w := *e.window;
+    if !w.hwnd return e.clipboard, true;
+    if !OpenClipboard(w.hwnd) return "", true;
+    defer CloseClipboard();
+    memory := GetClipboardData(CF_UNICODETEXT);
+    if !memory return "", true;
+    p := cast(*u16) GlobalLock(memory);
+    if !p return "", true;
+    text := utf16_to_utf8(.{cast(s64) (GlobalSize(memory) / 2), p});
+    GlobalUnlock(memory);
+    return text, true;
+}
+
+// A virtual-key code's Key, and the modifiers held now.
+windows_key :: (vk: u64) -> Key {
+    if (vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5A) return cast(Key) vk;
+    if vk >= 0x70 && vk <= 0x7B return cast(Key) (cast(u64) Key.F1 + vk - 0x70);
+    if vk == {
+        case 0x08; return .BACKSPACE;
+        case 0x09; return .TAB;
+        case 0x0D; return .ENTER;
+        case 0x1B; return .ESCAPE;
+        case 0x20; return .SPACE;
+        case 0x21; return .PAGE_UP;
+        case 0x22; return .PAGE_DOWN;
+        case 0x23; return .END;
+        case 0x24; return .HOME;
+        case 0x25; return .LEFT;
+        case 0x26; return .UP;
+        case 0x27; return .RIGHT;
+        case 0x28; return .DOWN;
+        case 0x2D; return .INSERT;
+        case 0x2E; return .DELETE;
+    }
+    return .OTHER;
+}
+
+windows_modifiers :: () -> Key_Modifiers {
+    m: Key_Modifiers;
+    if GetKeyState(VK_SHIFT) < 0   m |= .SHIFT;
+    if GetKeyState(VK_CONTROL) < 0 m |= .CONTROL;
+    if GetKeyState(VK_MENU) < 0    m |= .ALT;
+    if GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0 m |= .SUPER;
+    return m;
+}
+
 #scope_file
 
 check_dpi :: (e: *Editor) {
@@ -99,6 +172,7 @@ window_proc :: (hwnd: HWND, message: u32, wparam: u64, lparam: s64) -> s64 #c_ca
                 SetCapture(hwnd);
                 e.window.capturing = true;
                 ev.kind = .PRESS;
+                ev.modifiers = windows_modifiers();
                 render(e, *ev);
                 InvalidateRect(hwnd, null, 0);
             case WM_LBUTTONUP;
@@ -111,6 +185,10 @@ window_proc :: (hwnd: HWND, message: u32, wparam: u64, lparam: s64) -> s64 #c_ca
                 render(e, *ev);
                 InvalidateRect(hwnd, null, 0);
             case WM_MOUSEMOVE;
+                if !e.window.tracking {
+                    track := W_TRACKMOUSEEVENT.{cast(u32) size_of(W_TRACKMOUSEEVENT), TME_LEAVE, hwnd, 0};
+                    e.window.tracking = TrackMouseEvent(*track) != 0;
+                }
                 ev.kind = .MOVE;
                 render(e, *ev);
                 InvalidateRect(hwnd, null, 0);
@@ -124,6 +202,49 @@ window_proc :: (hwnd: HWND, message: u32, wparam: u64, lparam: s64) -> s64 #c_ca
                 ev.wheel = cast,no_check(s16) ((wparam >> 16) & 0xFFFF) / 120.0;
                 render(e, *ev);
                 InvalidateRect(hwnd, null, 0);
+            case WM_MOUSELEAVE;
+                e.window.tracking = false;
+                ev.kind = .LEAVE;
+                render(e, *ev);
+                InvalidateRect(hwnd, null, 0);
+            case WM_KEYDOWN; #through;
+            case WM_SYSKEYDOWN; #through;
+            case WM_KEYUP; #through;
+            case WM_SYSKEYUP;
+                if e.keys_from_host { handled = false; }
+                else {
+                    down := message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
+                    used := editor_key(e, down, windows_key(wparam), windows_modifiers(), "", ev.time_ms);
+                    InvalidateRect(hwnd, null, 0);
+                    if !used {
+                        // The host's window has it, as if the editor weren't there; Alt's system keys go on as usual.
+                        if message == WM_SYSKEYDOWN || message == WM_SYSKEYUP handled = false;
+                        else if e.window.parent PostMessageW(e.window.parent, message, wparam, lparam);
+                    }
+                }
+            case WM_CHAR;
+                if e.keys_from_host { handled = false; }
+                else {
+                    unit := cast(u32) (wparam & 0xFFFF);
+                    c: u32;
+                    if unit >= 0xD800 && unit <= 0xDBFF { e.window.high_surrogate = cast(u16) unit; }
+                    else if unit >= 0xDC00 && unit <= 0xDFFF {
+                        if e.window.high_surrogate c = 0x10000 + (((cast(u32) e.window.high_surrogate) - 0xD800) << 10) + (unit - 0xDC00);
+                        e.window.high_surrogate = 0;
+                    } else c = unit;
+                    if c >= 0x20 && c != 0x7F {
+                        buffer: [4] u8;
+                        n := utf8_encode(c, buffer.data);
+                        if n editor_text(e, .{n, buffer.data});
+                        InvalidateRect(hwnd, null, 0);
+                    }
+                }
+            case WM_KILLFOCUS;
+                if e.has_keyboard {
+                    ev.kind = .FOCUS_OUT;
+                    render(e, *ev);
+                    InvalidateRect(hwnd, null, 0);
+                }
             case WM_DPICHANGED; #through;
             case WM_DPICHANGED_AFTERPARENT;
                 check_dpi(e);

@@ -157,8 +157,14 @@ view_methods :: () -> Vst3_Methods(Vst3.IPlugViewVtbl, Vst3.IPlugView) {
         return Vst3.kResultOk;
     };
     m.onWheel = (this: *Vst3.IPlugView, distance: float32) -> Vst3.tresult #c_call { return Vst3.kResultFalse; };
-    m.onKeyDown = (this: *Vst3.IPlugView, key: u16, code: s16, modifiers: s16) -> Vst3.tresult #c_call { return Vst3.kResultFalse; };
-    m.onKeyUp = (this: *Vst3.IPlugView, key: u16, code: s16, modifiers: s16) -> Vst3.tresult #c_call { return Vst3.kResultFalse; };
+    // Keys from the host, which VST3 prefers to the platform's: kResultTrue only for a key a widget used, so the host's
+    // shortcuts keep working (gui/keys.jai). From the first, the editor's window leaves the keyboard to the host.
+    m.onKeyDown = (this: *Vst3.IPlugView, key: u16, code: s16, modifiers: s16) -> Vst3.tresult #c_call {
+        return view_key(owner_of(this, Vst3_View, "view"), true, key, code, modifiers);
+    };
+    m.onKeyUp = (this: *Vst3.IPlugView, key: u16, code: s16, modifiers: s16) -> Vst3.tresult #c_call {
+        return view_key(owner_of(this, Vst3_View, "view"), false, key, code, modifiers);
+    };
     m.getSize = (this: *Vst3.IPlugView, size: *Vst3.ViewRect) -> Vst3.tresult #c_call {
         v := owner_of(this, Vst3_View, "view");
         if !size return Vst3.kInvalidArgument;
@@ -245,6 +251,17 @@ timer_methods :: () -> Vst3_Methods(Vst3.Linux_ITimerHandlerVtbl, Vst3.Linux_ITi
         if v.plugin tell_host_of_latency(v.plugin);
     };
     return m;
+}
+
+view_key :: (v: *Vst3_View, down: bool, key: u16, code: s16, modifiers: s16) -> Vst3.tresult #c_call {
+    if !v.editor return Vst3.kResultFalse;
+    used := false;
+    with_main_context(#code {
+        k, m, text := key_from_vst3(key, code, modifiers);
+        editor_keys_from_host(v.editor);
+        used = editor_key(v.editor, down, k, m, text);
+    });
+    return ifx used then Vst3.kResultTrue else Vst3.kResultFalse;
 }
 
 // The editor's size changed with the scale: ask the frame for it.

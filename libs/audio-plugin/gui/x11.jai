@@ -37,6 +37,24 @@ X11 :: struct {
     SetErrorHandler: (handler: *void) -> *void #c_call;
     TranslateCoordinates: (d: *void, from: u64, to: u64, x: s32, y: s32, to_x: *s32, to_y: *s32, child: *u64) -> s32 #c_call;
     GetGeometry: (d: *void, drawable: u64, root: *u64, x: *s32, y: *s32, w: *u32, h: *u32, border: *u32, depth: *u32) -> s32 #c_call;
+    // The keyboard: an input method (XIM) for typed text, with XLookupString where there's none, and the focus.
+    OpenIM: (d: *void, db: *void, res_name: *u8, res_class: *u8) -> *void #c_call;
+    CloseIM: (im: *void) -> s32 #c_call;
+    // XCreateIC is variadic: declared here with the arguments the editor passes, three name and value pairs and the
+    // null at the end, which x64 and arm64 Linux pass as they would to a function with these fixed arguments (and no
+    // floating-point ones, so x64's %al count doesn't matter).
+    CreateIC: (im: *void, n1: *u8, v1: s64, n2: *u8, v2: u64, n3: *u8, v3: u64, end: *void) -> *void #c_call;
+    DestroyIC: (ic: *void) #c_call;
+    SetICFocus: (ic: *void) #c_call;
+    UnsetICFocus: (ic: *void) #c_call;
+    FilterEvent: (event: *X_Event, w: u64) -> s32 #c_call;
+    utf8LookupString: (ic: *void, event: *X_Event, buffer: *u8, bytes: s32, keysym: *u64, status: *s32) -> s32 #c_call;
+    LookupString: (event: *X_Event, buffer: *u8, bytes: s32, keysym: *u64, compose: *void) -> s32 #c_call;
+    SetInputFocus: (d: *void, w: u64, revert_to: s32, time: u64) -> s32 #c_call;
+    GetInputFocus: (d: *void, w: *u64, revert_to: *s32) -> s32 #c_call;
+    KeysymToKeycode: (d: *void, keysym: u64) -> u8 #c_call;
+    // The clipboard (the CLIPBOARD selection).
+    ConvertSelection: (d: *void, selection: u64, target: u64, property: u64, requestor: u64, time: u64) -> s32 #c_call;
 }
 
 x11: X11;
@@ -49,6 +67,18 @@ X_Event :: struct {
 }
 
 X_KEY_PRESS :: 2;
+X_KEY_RELEASE :: 3;
+X_LEAVE_NOTIFY :: 8;
+X_FOCUS_OUT :: 10;
+X_SELECTION_CLEAR :: 29;
+X_SELECTION_REQUEST :: 30;
+X_SELECTION_NOTIFY :: 31;
+X_KEY_PRESS_MASK :: 1 << 0;
+X_KEY_RELEASE_MASK :: 1 << 1;
+X_LEAVE_WINDOW_MASK :: 1 << 5;
+X_FOCUS_CHANGE_MASK :: 1 << 21;
+X_XA_ATOM :: 4;
+X_REVERT_TO_PARENT :: 2;
 X_BUTTON_PRESS :: 4;
 X_BUTTON_RELEASE :: 5;
 X_MOTION_NOTIFY :: 6;
@@ -72,6 +102,21 @@ x_event_time :: (e: *X_Event) -> u64 { return (cast(*u64) ((cast(*u8) e) + 56)).
 x_event_x :: (e: *X_Event) -> s32 { return (cast(*s32) ((cast(*u8) e) + 64)).*; }
 x_event_y :: (e: *X_Event) -> s32 { return (cast(*s32) ((cast(*u8) e) + 68)).*; }
 x_event_button :: (e: *X_Event) -> u32 { return (cast(*u32) ((cast(*u8) e) + 84)).*; }
+// A key or button event's modifier state (80) and a key event's keycode (84, where a button event has its button).
+x_event_state :: (e: *X_Event) -> u32 { return (cast(*u32) ((cast(*u8) e) + 80)).*; }
+// A long of an event at a byte offset, for the selection events' fields.
+x_event_long :: (e: *X_Event, offset: int) -> u64 { return (cast(*u64) ((cast(*u8) e) + offset)).*; }
+set_x_event_long :: (e: *X_Event, offset: int, v: u64) { (cast(*u64) ((cast(*u8) e) + offset)).* = v; }
+
+// A key event as Xlib lays it out, for sending: what a test uses to stand in for a keyboard.
+make_x_key_event :: (type: s32, window: u64, keycode: u32, state: u32, time: u64 = 0) -> X_Event {
+    e := make_x_event(type, window, 0, 0, 0, time);
+    b := cast(*u8) *e;
+    (cast(*u32) (b + 80)).* = state;
+    (cast(*u32) (b + 84)).* = keycode;
+    (cast(*s32) (b + 88)).* = 1;                    // same_screen
+    return e;
+}
 
 // A button or motion event as Xlib lays it out, for sending: what a test uses to stand in for a mouse.
 make_x_event :: (type: s32, window: u64, x: int, y: int, button: u32 = 0, time: u64 = 0) -> X_Event {

@@ -66,6 +66,23 @@ W_MSG :: struct {
 }
 
 WM_DESTROY :: 0x0002;
+WM_KILLFOCUS :: 0x0008;
+WM_KEYDOWN :: 0x0100;
+WM_KEYUP :: 0x0101;
+WM_CHAR :: 0x0102;
+WM_SYSKEYDOWN :: 0x0104;
+WM_SYSKEYUP :: 0x0105;
+WM_MOUSELEAVE :: 0x02A3;
+TME_LEAVE :: 2;
+MK_SHIFT :: 4;
+MK_CONTROL :: 8;
+CF_UNICODETEXT :: 13;
+GMEM_MOVEABLE :: 2;
+VK_SHIFT :: 0x10;
+VK_CONTROL :: 0x11;
+VK_MENU :: 0x12;
+VK_LWIN :: 0x5B;
+VK_RWIN :: 0x5C;
 WM_PAINT :: 0x000F;
 WM_ERASEBKGND :: 0x0014;
 WM_TIMER :: 0x0113;
@@ -126,6 +143,28 @@ GetModuleHandleW :: (name: *u16) -> HINSTANCE #foreign kernel32;
 GetProcAddress :: (module: HINSTANCE, name: *u8) -> *void #foreign kernel32;
 GetParent :: (hwnd: HWND) -> HWND #foreign user32;
 GetClientRect :: (hwnd: HWND, rect: *W_RECT) -> s32 #foreign user32;
+SetFocus :: (hwnd: HWND) -> HWND #foreign user32;
+GetFocus :: () -> HWND #foreign user32;
+GetKeyState :: (key: s32) -> s16 #foreign user32;
+PostMessageW :: (hwnd: HWND, message: u32, wparam: u64, lparam: s64) -> s32 #foreign user32;
+TrackMouseEvent :: (track: *W_TRACKMOUSEEVENT) -> s32 #foreign user32;
+OpenClipboard :: (owner: HWND) -> s32 #foreign user32;
+CloseClipboard :: () -> s32 #foreign user32;
+EmptyClipboard :: () -> s32 #foreign user32;
+SetClipboardData :: (format: u32, data: *void) -> *void #foreign user32;
+GetClipboardData :: (format: u32) -> *void #foreign user32;
+GlobalAlloc :: (flags: u32, bytes: u64) -> *void #foreign kernel32;
+GlobalFree :: (memory: *void) -> *void #foreign kernel32;
+GlobalLock :: (memory: *void) -> *void #foreign kernel32;
+GlobalUnlock :: (memory: *void) -> s32 #foreign kernel32;
+GlobalSize :: (memory: *void) -> u64 #foreign kernel32;
+
+W_TRACKMOUSEEVENT :: struct {
+    cbSize: u32;
+    dwFlags: u32;
+    hwndTrack: HWND;
+    dwHoverTime: u32;
+}
 
 // lParam's packed client coordinates, signed.
 lparam_x :: (l: s64) -> int { return cast(int) cast,no_check(s16) (l & 0xFFFF); }

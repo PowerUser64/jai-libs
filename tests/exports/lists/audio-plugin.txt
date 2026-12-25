@@ -172,6 +172,7 @@ BeginPaint windows
 CANVAS_BITMAP_INFO macos
 CELL_H
 CELL_W
+CF_UNICODETEXT windows
 CGColorSpaceCreateDeviceRGB macos
 CGColorSpaceRelease macos
 CGContextDrawImage macos
@@ -181,6 +182,7 @@ CGImageCreate macos
 CGImageRelease macos
 Canvas
 ClientToScreen windows
+CloseClipboard windows
 Color
 CreateWindowExW windows
 DIB_RGB_COLORS windows
@@ -191,6 +193,7 @@ DestroyWindow windows
 DispatchMessageW windows
 Editor
 Editor_Host
+EmptyClipboard windows
 EndPaint windows
 FONT8X8
 FONT_FIRST
@@ -198,10 +201,14 @@ FONT_LAST
 FONT_SIZE
 GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS windows
 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT windows
+GMEM_MOVEABLE windows
 GROUP_H
 GWLP_USERDATA windows
 GW_CHILD windows
 GetClientRect windows
+GetClipboardData windows
+GetFocus windows
+GetKeyState windows
 GetMessageTime windows
 GetModuleHandleExW windows
 GetModuleHandleW windows
@@ -209,23 +216,37 @@ GetParent windows
 GetProcAddress windows
 GetWindow windows
 GetWindowLongPtrW windows
+GlobalAlloc windows
+GlobalFree windows
+GlobalLock windows
+GlobalSize windows
+GlobalUnlock windows
 HDC windows
 HEADER_H
 HINSTANCE windows
 HWND windows
 IDC_ARROW windows
+Image
+Image_Filter
 InvalidateRect windows
 KNOB_SIZE
+Key
+Key_Modifiers
+Keyboard_State
 KillTimer windows
 LoadCursorW windows
 MAX_COLUMNS
 MAX_EDITOR_SCALE
+MAX_IMAGE_PIXELS
 MIN_EDITOR_SCALE
+MK_CONTROL windows
 MK_LBUTTON windows
+MK_SHIFT windows
 NS_Point macos
 NS_Rect macos
 NS_Size macos
 Native_Window
+OpenClipboard windows
 PADDING
 PM_REMOVE windows
 PRESET_BAR_H
@@ -234,9 +255,11 @@ PRESET_CONTROL_H
 PRESET_EDITOR_MIN_W
 PRESET_ROW_H
 PeekMessageW windows
+PostMessageW windows
 Preset_List
 RegisterClassExW windows
 ReleaseCapture windows
+SHORTCUT_MODIFIER
 SRCCOPY windows
 SWP_NOMOVE windows
 SWP_NOZORDER windows
@@ -247,14 +270,25 @@ Scale_Source
 ScreenToClient windows
 SendMessageW windows
 SetCapture windows
+SetClipboardData windows
+SetFocus windows
 SetTimer windows
 SetWindowLongPtrW windows
 SetWindowPos windows
 ShowWindow windows
 StretchDIBits windows
+TEXT_FIELD_CAPACITY
+TEXT_FIELD_H
+TME_LEAVE windows
 TOGGLE_H
 TOGGLE_W
+TOOLTIP_DELAY_MS
+Text_Edit
+Text_Field
+Text_Field_Result
 Theme
+Tooltip_State
+TrackMouseEvent windows
 TranslateMessage windows
 UI_TEXT_BASELINE
 UI_TEXT_SIZE
@@ -264,18 +298,33 @@ Ui_Event_Kind
 Ui_Text_Style
 UnregisterClassW windows
 UpdateWindow windows
+VALUE_ENTRY_H
+VALUE_ENTRY_ID
 VIEW_SIZABLE macos
+VK_CONTROL windows
+VK_LWIN windows
+VK_MENU windows
+VK_RWIN windows
+VK_SHIFT windows
+Value_Entry
 WHEEL_STEP
+WM_CHAR windows
 WM_DESTROY windows
 WM_DPICHANGED windows
 WM_DPICHANGED_AFTERPARENT windows
 WM_ERASEBKGND windows
+WM_KEYDOWN windows
+WM_KEYUP windows
+WM_KILLFOCUS windows
 WM_LBUTTONDOWN windows
 WM_LBUTTONUP windows
+WM_MOUSELEAVE windows
 WM_MOUSEMOVE windows
 WM_MOUSEWHEEL windows
 WM_PAINT windows
 WM_RBUTTONDOWN windows
+WM_SYSKEYDOWN windows
+WM_SYSKEYUP windows
 WM_TIMER windows
 WS_CHILD windows
 WS_CLIPSIBLINGS windows
@@ -287,6 +336,7 @@ W_MSG windows
 W_PAINTSTRUCT windows
 W_POINT windows
 W_RECT windows
+W_TRACKMOUSEEVENT windows
 W_WNDCLASSEXW windows
 X11 linux
 X11_Monitor
@@ -298,12 +348,24 @@ X_BUTTON_RELEASE_MASK linux
 X_EXPOSE linux
 X_EXPOSURE_MASK linux
 X_Event linux
+X_FOCUS_CHANGE_MASK linux
+X_FOCUS_OUT linux
 X_KEY_PRESS linux
+X_KEY_PRESS_MASK linux
+X_KEY_RELEASE linux
+X_KEY_RELEASE_MASK linux
+X_LEAVE_NOTIFY linux
+X_LEAVE_WINDOW_MASK linux
 X_MOTION_NOTIFY linux
 X_POINTER_MOTION_MASK linux
 X_PROPERTY_CHANGE_MASK linux
 X_PROPERTY_NOTIFY linux
 X_PROP_MODE_REPLACE linux
+X_REVERT_TO_PARENT linux
+X_SELECTION_CLEAR linux
+X_SELECTION_NOTIFY linux
+X_SELECTION_REQUEST linux
+X_XA_ATOM linux
 X_XA_STRING linux
 X_ZPIXMAP linux
 appkit macos
@@ -318,13 +380,17 @@ class_addProtocol macos
 class_conformsToProtocol macos
 class_getInstanceVariable macos
 clear
+clear_clip
+clip
 close_window
 cls macos
 core_graphics macos
 create_editor
 current_preset
 decide_scale
+decode_png
 decode_qoi
+decode_qoi_image
 destroy_editor
 det_atan2
 det_cos
@@ -332,12 +398,18 @@ det_sin
 detect_system_scale
 detect_x11_scale
 draw_arc
+draw_focus_ring
 draw_font_text
+draw_image
 draw_line
 draw_text
 editor_can_resize
+editor_key
+editor_keys_from_host
 editor_logical_size
 editor_scales_with_window
+editor_text
+editor_wants_keyboard
 encode_png
 encode_qoi
 end_drag
@@ -346,20 +418,34 @@ fill_circle
 fill_rect
 fill_rect_l
 fill_rounded_rect
+filmstrip
+filmstrip_frame_size
 fit_editor_size
 fit_window_size
+focus_ring_shown
+focusable
 free_canvas
+free_image
 gdi32 windows
 generic_editor
 generic_group_height
 generic_group_layout
+get_clipboard
 has_groups
+image
+image_knob
+image_part
 instance_editor_size
 kernel32 windows
+key_from_vst3
+key_of
+keysym_character linux
 knob
 label
 label_centered
 label_width
+load_image
+load_image_file
 load_x11 linux
 lparam_x windows
 lparam_y windows
@@ -368,8 +454,10 @@ make_detached_view macos
 make_editor_canvas
 make_lparam windows
 make_x_event linux
+make_x_key_event linux
 modulated_value
 mouse_in
+nine_slice
 normalized
 objc_allocateClassPair macos
 objc_allocateProtocol macos
@@ -384,11 +472,17 @@ objc_registerProtocol macos
 object_getClass macos
 object_getIvar macos
 object_setIvar macos
+open_value_entry
 open_window
+param_control
+param_control_overlay
+param_focus_id
 param_index
+param_tooltip
 physical_size
 plain
 poll_window
+premultiply
 preset_selector
 protocol_addMethodDescription macos
 render
@@ -410,22 +504,34 @@ send_point macos
 send_rect macos
 send_s8 macos
 send_size macos
+set_clip
+set_clipboard
 set_editor_scale
 set_editor_size
+set_focus
 set_host_scale
 set_param
+set_text
+set_x_event_long linux
 show_window
 slider
+stroke_rounded_rect
 system_scale_changed
 take_view_size
 take_window_size
+text_field
+text_of
 text_scale
 text_width
 toggle
+tooltip
+unclip
 use_system_scale
 user32 windows
 user_scale
 user_scale_path
+utf16_to_utf8
+utf8_to_utf16
 values_changed
 view_size_after
 visible_params
@@ -433,10 +539,14 @@ wide windows
 x11 (a variable) linux
 x_event_atom linux
 x_event_button linux
+x_event_long linux
+x_event_state linux
 x_event_time linux
 x_event_window linux
 x_event_x linux
 x_event_y linux
+x_key linux
+x_modifiers linux
 xft_dpi_from_resources
 xft_dpi_from_xsettings
 == audio-plugin/host
@@ -449,6 +559,7 @@ Au_Instance_State macos
 BeginPaint windows
 C (a module)
 CANVAS_BITMAP_INFO macos
+CF_UNICODETEXT windows
 CGColorSpaceCreateDeviceRGB macos
 CGColorSpaceRelease macos
 CGContextDrawImage macos
@@ -463,17 +574,23 @@ Clap_Listed_Preset
 Clap_Plugin_Description
 Clap_Preset_Listing
 ClientToScreen windows
+CloseClipboard windows
 CreateWindowExW windows
 DIB_RGB_COLORS windows
 DefWindowProcW windows
 DestroyWindow windows
 DispatchMessageW windows
+EmptyClipboard windows
 EndPaint windows
 GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS windows
 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT windows
+GMEM_MOVEABLE windows
 GWLP_USERDATA windows
 GW_CHILD windows
 GetClientRect windows
+GetClipboardData windows
+GetFocus windows
+GetKeyState windows
 GetMessageTime windows
 GetModuleHandleExW windows
 GetModuleHandleW windows
@@ -481,6 +598,11 @@ GetParent windows
 GetProcAddress windows
 GetWindow windows
 GetWindowLongPtrW windows
+GlobalAlloc windows
+GlobalFree windows
+GlobalLock windows
+GlobalSize windows
+GlobalUnlock windows
 HDC windows
 HINSTANCE windows
 HWND windows
@@ -496,13 +618,17 @@ Lv2_Host_Port
 Lv2_Host_State
 Lv2_Library
 Lv2_Midi
+MK_CONTROL windows
 MK_LBUTTON windows
+MK_SHIFT windows
 Mouse
 NS_Point macos
 NS_Rect macos
 NS_Size macos
+OpenClipboard windows
 PM_REMOVE windows
 PeekMessageW windows
+PostMessageW windows
 Queued_Event
 Queued_Point
 Received_Event
@@ -516,31 +642,47 @@ SW_SHOW windows
 ScreenToClient windows
 SendMessageW windows
 SetCapture windows
+SetClipboardData windows
+SetFocus windows
 SetTimer windows
 SetWindowLongPtrW windows
 SetWindowPos windows
 Shared_Library
 ShowWindow windows
 StretchDIBits windows
+TME_LEAVE windows
+TrackMouseEvent windows
 TranslateMessage windows
 UnregisterClassW windows
 UpdateWindow windows
 VIEW_SIZABLE macos
+VK_CONTROL windows
+VK_LWIN windows
+VK_MENU windows
+VK_RWIN windows
+VK_SHIFT windows
 Vst3_Class_Description
 Vst3_Instance
 Vst3_Instance_State
 Vst3_Library
 Vst3_Param
+WM_CHAR windows
 WM_DESTROY windows
 WM_DPICHANGED windows
 WM_DPICHANGED_AFTERPARENT windows
 WM_ERASEBKGND windows
+WM_KEYDOWN windows
+WM_KEYUP windows
+WM_KILLFOCUS windows
 WM_LBUTTONDOWN windows
 WM_LBUTTONUP windows
+WM_MOUSELEAVE windows
 WM_MOUSEMOVE windows
 WM_MOUSEWHEEL windows
 WM_PAINT windows
 WM_RBUTTONDOWN windows
+WM_SYSKEYDOWN windows
+WM_SYSKEYUP windows
 WM_TIMER windows
 WS_CHILD windows
 WS_CLIPSIBLINGS windows
@@ -552,6 +694,7 @@ W_MSG windows
 W_PAINTSTRUCT windows
 W_POINT windows
 W_RECT windows
+W_TRACKMOUSEEVENT windows
 W_WNDCLASSEXW windows
 X11 linux
 X_BUTTON_PRESS linux
@@ -561,12 +704,24 @@ X_BUTTON_RELEASE_MASK linux
 X_EXPOSE linux
 X_EXPOSURE_MASK linux
 X_Event linux
+X_FOCUS_CHANGE_MASK linux
+X_FOCUS_OUT linux
 X_KEY_PRESS linux
+X_KEY_PRESS_MASK linux
+X_KEY_RELEASE linux
+X_KEY_RELEASE_MASK linux
+X_LEAVE_NOTIFY linux
+X_LEAVE_WINDOW_MASK linux
 X_MOTION_NOTIFY linux
 X_POINTER_MOTION_MASK linux
 X_PROPERTY_CHANGE_MASK linux
 X_PROPERTY_NOTIFY linux
 X_PROP_MODE_REPLACE linux
+X_REVERT_TO_PARENT linux
+X_SELECTION_CLEAR linux
+X_SELECTION_NOTIFY linux
+X_SELECTION_REQUEST linux
+X_XA_ATOM linux
 X_XA_STRING linux
 X_ZPIXMAP linux
 Xsettings_Manager linux
@@ -625,6 +780,7 @@ lparam_y windows
 make_lparam windows
 make_ns_mouse_event macos
 make_x_event linux
+make_x_key_event linux
 midi_assignment
 normalized_to_plain
 objc_allocateClassPair macos
@@ -673,6 +829,7 @@ send_convert_point macos
 send_f64 macos
 send_for_rect macos
 send_frame_height macos
+send_key linux
 send_lv2_midi
 send_midi
 send_modulation
@@ -690,6 +847,7 @@ set_param_now macos
 set_present_preset macos
 set_transport
 set_view_size macos
+set_x_event_long linux
 set_x_resources linux
 set_xsettings linux
 start_xsettings_manager linux
@@ -706,6 +864,8 @@ wide windows
 x11 (a variable) linux
 x_event_atom linux
 x_event_button linux
+x_event_long linux
+x_event_state linux
 x_event_time linux
 x_event_window linux
 x_event_x linux

@@ -284,7 +284,7 @@ make_test_strip :: () -> Image {
     strip.pixels = NewArray(8 * 32, u32);
     for y: 0..31 for x: 0..7 {
         g := cast(u32) (60 * (y / 8) + 40);
-        strip.pixels[y * 8 + x] = ifx x == 0 && y % 8 == 0 then 0 else 0xFF000000 | (g << 16) | (g << 8) | g;
+        strip.pixels[y * 8 + x] = ifx x == 0 && y % 8 == 0 then cast(u32) 0 else 0xFF000000 | (g << 16) | (g << 8) | g;
     }
     return strip;
 }
@@ -316,7 +316,7 @@ images_render_the_golden_image :: (t: *Test) {
         press(e, 34, 74);
         move(e, 34, -26);
         release(e, 34, -26);
-        expect(abs(host.values[0] - 0.8) < 1.0e-6, tprint("%", host.values[0]));
+        expect(below(abs(host.values[0] - 0.8), 1.0e-6), tprint("%", host.values[0]));
         expect_equal(px(32 * s, 72 * s), 0xA0A0A0);
     }
 } @test

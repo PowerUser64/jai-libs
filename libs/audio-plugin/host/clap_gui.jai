@@ -202,7 +202,8 @@ run_timers :: (instance: Clap_Instance, times := 1, ms := 5) {
 // Mouse input to the editor, at (x, y) in its pixels: as a window system delivers it. `button` 1 is the left button.
 Mouse :: enum u8 { PRESS; MOVE; RELEASE; WHEEL_UP; WHEEL_DOWN; }
 
-send_mouse :: (instance: Clap_Instance, what: Mouse, x: int, y: int, time_ms: u64 = 0) {
+// `state` is X's modifier state (Shift 1, Control 4, Mod1 8), on Linux only.
+send_mouse :: (instance: Clap_Instance, what: Mouse, x: int, y: int, time_ms: u64 = 0, state: u32 = 0) {
     #if OS == .LINUX {
         w := instance.editor;
         if !w.display return;
@@ -214,6 +215,7 @@ send_mouse :: (instance: Clap_Instance, what: Mouse, x: int, y: int, time_ms: u6
             case .WHEEL_UP;   e = make_x_event(X_BUTTON_PRESS, w.child, x, y, 4, time_ms);
             case .WHEEL_DOWN; e = make_x_event(X_BUTTON_PRESS, w.child, x, y, 5, time_ms);
         }
+        (cast(*u32) ((cast(*u8) *e) + 80)).* = state;
         mask := ifx what == .MOVE then X_POINTER_MOTION_MASK else ifx what == .RELEASE then X_BUTTON_RELEASE_MASK else X_BUTTON_PRESS_MASK;
         x11.SendEvent(w.display, w.child, 0, mask, *e);
         x11.Sync(w.display, 0);
@@ -254,6 +256,25 @@ send_mouse :: (instance: Clap_Instance, what: Mouse, x: int, y: int, time_ms: u6
 
 // Calls params.flush with no input, collecting what the plugin sends into `received`, as a host does when the
 // plugin asks while it isn't processing. With `queued`, it gets the queued events as well, and they're used up.
+#if OS == .LINUX {
+    // A key going down and up in the editor's window, as X would send it with the keyboard's focus there: `keysym`
+    // such as 0xFF09 for Tab or 0x61 for a, `state` X's modifier state (Shift 1, Control 4).
+    send_key :: (instance: Clap_Instance, keysym: u64, state: u32 = 0, time_ms: u64 = 0, down := true, up := true) {
+        w := instance.editor;
+        if !w.display return;
+        code := x11.KeysymToKeycode(w.display, keysym);
+        if down {
+            e := make_x_key_event(X_KEY_PRESS, w.child, code, state, time_ms);
+            x11.SendEvent(w.display, w.child, 0, X_KEY_PRESS_MASK, *e);
+        }
+        if up {
+            e := make_x_key_event(X_KEY_RELEASE, w.child, code, state, time_ms);
+            x11.SendEvent(w.display, w.child, 0, X_KEY_RELEASE_MASK, *e);
+        }
+        x11.Sync(w.display, 0);
+    }
+}
+
 flush_params :: (instance: Clap_Instance, queued := false) {
     if !instance.params_extension return;
     in := C.clap_input_events.{

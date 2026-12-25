@@ -37,8 +37,27 @@ load_image :: (bytes: [] u8, density: float64 = 1) -> Image, error: string {
         result, error = decode_png(bytes);
     }
     if error return .{}, error;
-    if is_number(density) && density > 0 result.density = density;
+    if is_number(density) { if density > 0 result.density = density; }     // a NaN's comparisons differ between compilers beside &&
     return result, "";
+}
+
+// Reads and decodes an image file, for `#run` in a plugin's struct, so the art is decoded when the plugin is built and
+// is part of it: no file to ship with it, nothing to decode when an editor opens, and nothing to free. A file that
+// isn't there, or isn't an image this reads, stops the build with the reason.
+//
+// ```jai,ignore
+// KNOB_ART :: #run load_image_file(tprint("%art/knob.png", #filepath), density = 2);
+// ...
+// art := KNOB_ART;      // in `editor`: a copy of the constant, to point at
+// image_knob(ui, "cutoff", *art, 48, x, y);
+// ```
+load_image_file :: (path: string, density: float64 = 1) -> Image {
+    bytes, ok := read_entire_file(path);
+    assert(ok, "audio-plugin: can't read the image %", path);
+    result, error := load_image(cast([] u8) bytes, density);
+    assert(!error, "audio-plugin: %: %", path, error);
+    free(bytes);
+    return result;
 }
 
 free_image :: (img: *Image) {
@@ -169,8 +188,9 @@ filmstrip :: (ui: *Ui, img: *Image, frames: int, frame: int, x: float64, y: floa
 }
 
 // A knob drawn from a filmstrip: the frame for the parameter's position (the first at its minimum, the last at its
-// maximum), at the frame's own size or w by h. It moves as [knob] does, by drag, wheel and a double click for the
-// default. Draw its name and value around it yourself if you want them.
+// maximum), at the frame's own size or w by h. It moves as [knob] does, by drag, wheel and keys, and shows the same
+// tooltip. Draw its name and value around it yourself, the value with [param_control_overlay] first, which shows the
+// box for a typed value there when it's open (a Ctrl-click or Enter opens it): see the synth example.
 image_knob :: (ui: *Ui, index: int, img: *Image, frames: int, x: float64, y: float64, w: float64 = -1, h: float64 = -1) -> bool {
     if index < 0 || index >= ui.params.count return false;
     fw, fh := filmstrip_frame_size(img, frames);

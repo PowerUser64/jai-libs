@@ -13,7 +13,18 @@ Editor_Host :: struct {
     value: (data: *void, index: int) -> float64;
 }
 
-Ui_Event_Kind :: enum u8 { MOVE; PRESS; RELEASE; WHEEL; MENU; }      // MENU: the right button went down
+Ui_Event_Kind :: enum u8 {
+    MOVE;
+    PRESS;
+    RELEASE;
+    WHEEL;
+    MENU;       // the right button went down
+    KEY_DOWN;   // `key`, with `text` if it types something
+    KEY_UP;
+    TEXT;       // `text` typed with no key of its own: an input method's result, a Windows WM_CHAR, or a paste
+    LEAVE;      // the pointer left the editor
+    FOCUS_OUT;  // the editor's window lost the keyboard
+}
 
 // One input event, in logical pixels. `time_ms` is the platform's clock, for telling a double click.
 Ui_Event :: struct {
@@ -22,6 +33,9 @@ Ui_Event :: struct {
     y: float64;
     wheel: float64;     // WHEEL: notches, positive away from the user
     time_ms: s64;
+    modifiers: Key_Modifiers;   // held at the time, for keys and presses
+    key: Key;
+    text: string;       // UTF-8, valid during the pass
 }
 
 Theme :: struct {
@@ -33,6 +47,10 @@ Theme :: struct {
     dim_text := #run rgb(0x9A, 0xA0, 0xAA);
     knob := #run rgb(0x2F, 0x33, 0x3C);
     modulation := #run rgb(0xF2, 0xA5, 0x4A);   // how far a host's modulation moves a parameter from its value
+    field := #run rgb(0x16, 0x18, 0x1D);        // a text field's inside
+    selection := #run rgb(0x2E, 0x5E, 0x86);    // selected text's background
+    tooltip := #run rgb(0xF0, 0xF1, 0xF4);      // a tooltip's box, with `tooltip_text` on it
+    tooltip_text := #run rgb(0x18, 0x1A, 0x1F);
 }
 
 DRAG_PIXELS :: 200.0;           // logical pixels of vertical drag for a knob's whole range
@@ -77,6 +95,19 @@ Ui :: struct {
     preset_list: Preset_List;
     scale_menu: Scale_Menu;     // see user_scale.jai
     on_control: bool;           // the pointer is on a widget, or on something that [mouse_in] was asked about, in this pass
+
+    // The keyboard: see keys.jai.
+    modifiers: Key_Modifiers;   // this pass's, for keys and presses
+    key: Key;                   // a key that went down in this pass, or NONE
+    typed: string;              // text typed in this pass
+    key_used: bool;             // a widget used this pass's key or text: the host doesn't get it
+    keyboard: Keyboard_State;
+    edit: Text_Edit;            // the text field being typed into: see text_field.jai
+    value_entry: Value_Entry;   // a parameter's value being typed
+    tips: Tooltip_State;        // see tooltip.jai
+    tooltips := true;           // false: no tooltips in this editor
+    now_ms: s64;                // a monotonic clock, for tooltips
+    editor: *Editor;            // for the clipboard
 }
 
 // Sets up a pass for `event`, or for no input with `event = null`.
@@ -90,10 +121,15 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
     ui.on_control = false;
     ui.scale_menu.asked = false;
     if ui.canvas unclip(ui.canvas);
+    begin_keyboard_pass(ui, event);
+    begin_tooltip_pass(ui, event);
     if !event return;
+    if event.kind == .KEY_DOWN || event.kind == .KEY_UP || event.kind == .TEXT || event.kind == .FOCUS_OUT return;
     ui.mouse_x = event.x;
     ui.mouse_y = event.y;
     if event.kind == {
+        case .LEAVE;
+            ui.mouse_x, ui.mouse_y = -1, -1;
         case .PRESS;
             ui.pressed = true;
             ui.mouse_down = true;
@@ -121,7 +157,10 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
 // Ends a pass: a release outside every widget still ends a drag. An open preset list goes on top of the rest.
 end_pass :: (ui: *Ui) {
     if ui.released end_drag(ui);
+    end_text_pass(ui);
+    end_keyboard_pass(ui);
     preset_list_pass(ui);
+    tooltip_pass(ui);
 }
 
 // Ends the drag going on, if any, as a release would. The widget lets go until the next press.
@@ -236,7 +275,8 @@ knob :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
     cy := y + 14 + KNOB_SIZE / 2;
     mouse_in(ui, x, y, KNOB_SIZE, KNOB_SIZE + 28);      // its name and value belong to it
     inside := mouse_in(ui, x, y + 14, KNOB_SIZE, KNOB_SIZE);
-    changed := interact(ui, index, inside, vertical = true);
+    on_value := mouse_in(ui, x - 14, y + 14 + KNOB_SIZE, KNOB_SIZE + 28, 14);
+    changed := param_control(ui, index, inside, x, y + 14, KNOB_SIZE, KNOB_SIZE, vertical = true, on_value = on_value);
 
     value := ui.host.value(ui.host.data, index);
     n := normalized(p, value);
@@ -255,7 +295,9 @@ knob :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
         b := A0 + m * (A1 - A0);
         draw_arc(ui.canvas, cx * s, cy * s, r + 4 * s, 2 * s, min(a, b), max(a, b), ui.theme.modulation);
     }
-    label_centered(ui, cx, y + 14 + KNOB_SIZE + 4, param_to_text(p, value), ui.theme.dim_text);
+    if focus_ring_shown(ui, param_focus_id(index)) draw_focus_ring(ui, x - 2, y + 12, KNOB_SIZE + 4, KNOB_SIZE + 4);
+    if !param_control_overlay(ui, index, x - 14, y + 14 + KNOB_SIZE + 1, KNOB_SIZE + 28)
+        label_centered(ui, cx, y + 14 + KNOB_SIZE + 4, param_to_text(p, value), ui.theme.dim_text);
     return changed;
 }
 
@@ -273,7 +315,12 @@ toggle :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
     mouse_in(ui, x, y, TOGGLE_W, TOGGLE_H + 14);
     inside := mouse_in(ui, x, y + 14, TOGGLE_W, TOGGLE_H);
     changed := false;
-    if ui.pressed && inside && !(p.flags & .READ_ONLY) {
+    id := param_focus_id(index);
+    focused := focusable(ui, id, !(p.flags & .READ_ONLY));
+    flip_key := focused && (ui.key == .SPACE || ui.key == .ENTER) && !ui.key_used;
+    if flip_key ui.key_used = true;
+    tooltip(ui, inside, id, param_tooltip(ui, index));
+    if ((ui.pressed && inside) || flip_key) && !(p.flags & .READ_ONLY) {
         v := ui.host.value(ui.host.data, index);
         ui.host.begin_edit(ui.host.data, index);
         ui.host.perform_edit(ui.host.data, index, ifx v >= 0.5 * (p.min + p.max) then p.min else p.max);
@@ -286,6 +333,7 @@ toggle :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
     fill_rounded_rect(ui.canvas, x * s, (y + 14) * s, TOGGLE_W * s, TOGGLE_H * s, TOGGLE_H / 2 * s, ifx on then ui.theme.accent else ui.theme.track);
     knob_x := ifx on then x + TOGGLE_W - TOGGLE_H / 2 else x + TOGGLE_H / 2;
     fill_circle(ui.canvas, knob_x * s, (y + 14 + TOGGLE_H / 2) * s, (TOGGLE_H / 2 - 3) * s, ui.theme.text);
+    if focus_ring_shown(ui, id) draw_focus_ring(ui, x - 2, y + 12, TOGGLE_W + 4, TOGGLE_H + 4);
     return changed;
 }
 
@@ -299,7 +347,9 @@ slider :: (ui: *Ui, index: int, x: float64, y: float64, w: float64) -> bool {
     p := ui.params[index];
     mouse_in(ui, x, y, w, 30);
     inside := mouse_in(ui, x, y + 12, w, 18);
-    changed := interact(ui, index, inside, vertical = false, length = w);
+    value_w := max(label_width(ui, param_to_text(p, ui.host.value(ui.host.data, index))), 40.0);
+    on_value := mouse_in(ui, x + w + 6, y + 12, value_w + 8, 18);
+    changed := param_control(ui, index, inside, x, y + 12, w, 18, vertical = false, on_value = on_value);
     n := normalized(p, ui.host.value(ui.host.data, index));
     s := ui.scale;
     label(ui, x, y, p.name, ui.theme.text);
@@ -308,7 +358,9 @@ slider :: (ui: *Ui, index: int, x: float64, y: float64, w: float64) -> bool {
     fill_circle(ui.canvas, (x + n * w) * s, (y + 21) * s, 7 * s, ui.theme.text);
     m := normalized(p, modulated_value(ui, index));
     if abs(m - n) > 0.001 fill_rect_l(ui, x + min(m, n) * w, y + 26, abs(m - n) * w, 2, ui.theme.modulation);
-    label(ui, x + w + 10, y + 17, param_to_text(p, ui.host.value(ui.host.data, index)), ui.theme.dim_text);
+    if focus_ring_shown(ui, param_focus_id(index)) draw_focus_ring(ui, x - 9, y + 11, w + 18, 20);
+    if !param_control_overlay(ui, index, x + w + 6, y + 12, max(value_w + 8, 64))
+        label(ui, x + w + 10, y + 17, param_to_text(p, ui.host.value(ui.host.data, index)), ui.theme.dim_text);
     return changed;
 }
 
@@ -317,9 +369,21 @@ slider :: (ui: *Ui, field: string, x: float64, y: float64, w: float64) -> bool {
 }
 
 // The input of a control for parameter `index` whose moving part is the rectangle (x, y, w, h), for a control of the plugin's own that
-// works as [knob] (`vertical`) or [slider] do: drag, wheel, and a double click for the default. Returns whether it changed the value.
-param_control :: (ui: *Ui, index: int, inside: bool, x: float64, y: float64, w: float64, h: float64, vertical: bool) -> bool {
+// works as [knob] (`vertical`) or [slider] do: drag, wheel, a double click for the default, and the keys and a typed value once it has the
+// keyboard; a Ctrl-click (Command on macOS) or a double click on its value (where `on_value`) opens the box to type one. It shows the
+// parameter's tooltip. Draw the control after it, and then [param_control_overlay] where its value goes. Returns whether it changed the value.
+param_control :: (ui: *Ui, index: int, inside: bool, x: float64, y: float64, w: float64, h: float64, vertical: bool, on_value := false) -> bool {
     if index < 0 || index >= ui.params.count return false;
+    p := ui.params[index];
+    id := param_focus_id(index);
+    writable := !(p.flags & .READ_ONLY);
+    focused := focusable(ui, id, writable);
+    tooltip(ui, inside || on_value, id, param_tooltip(ui, index));
+    if writable && ui.pressed && ((inside && ui.modifiers & SHORTCUT_MODIFIER) || (on_value && ui.double_clicked)) {
+        open_value_entry(ui, index);
+        return false;
+    }
+    if focused && param_keys(ui, index) return true;
     return interact(ui, index, inside, vertical, ifx vertical then DRAG_PIXELS else w);
 }
 

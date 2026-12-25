@@ -104,7 +104,7 @@ decode_png :: (bytes: [] u8) -> Image, error: string {
     result: Image;
     result.width = width;
     result.height = height;
-    result.pixels = NewArray(width * height, u32, initialized = false);
+    result.pixels = NewArray(width * height, u32, false);      // each pixel is written below
     bpp := max(1, bits / 8);        // bytes to the same sample of the pixel before, for the filters
     at = 0;
     for pass: passes {
