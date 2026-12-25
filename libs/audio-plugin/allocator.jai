@@ -11,7 +11,8 @@ Audio_Allocation_Policy :: enum u8 {
 }
 
 // The policy for every plugin in this library. Set it before the host creates an instance, such as from the plugin's
-// `init` hook, or from a test.
+// `init` hook, or from a test. While a host renders offline (see set_offline in instance.jai), it's ALLOW, as nobody
+// waits for the sound then; the allocations are still counted.
 audio_allocation_policy := Audio_Allocation_Policy.STOP;
 
 #scope_module
@@ -25,9 +26,12 @@ audio_allocator_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_mem
     state := cast(*Audio_Allocator_State) allocator_data;
     heap := Allocator.{default_allocator_proc, null};
     counts := mode == .ALLOCATE || mode == .RESIZE || mode == .FREE;
+    // Offline, nobody waits for the block, so it isn't wrong: see set_offline.
+    offline := state && state.instance && atomic_load(*state.instance.offline) != 0;
     if counts {
         if state && state.instance atomic_add(*state.instance.audio_allocations, 1);
-        if #complete audio_allocation_policy == {
+        policy := ifx offline then Audio_Allocation_Policy.ALLOW else audio_allocation_policy;
+        if #complete policy == {
             case .STOP;
                 print_audio_allocation(mode, size, state);
                 stop_for_audio_allocation();

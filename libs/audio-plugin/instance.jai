@@ -23,6 +23,7 @@ Plugin_Class :: struct {
     reset: (user: *void);                                       // null unless the author has one
     latency: (user: *void, sample_rate: float64) -> int;        // null unless the author has one: then it's 0
     voice_count: (user: *void) -> count: int, capacity: int;    // null unless the author has one: see modulation.jai
+    handles_bypass: bool;       // from the author's `HANDLES_BYPASS :: true;`: the core doesn't bypass it (see [Bypass_State])
 
     // A custom editor, drawn with audio-plugin/gui's widgets into `ui` (a *Ui), `editor_width` by `editor_height`
     // logical pixels; null for the generic editor. From the author's `editor` procedure and `EDITOR_SIZE`.
@@ -68,7 +69,30 @@ Plugin_Instance :: struct {
 
     zeros: [] float;                // max_frames of silence, for an input the host doesn't give
     scratch: [] float;              // max_frames to write to, for an output the host doesn't take
+
+    offline: u32;                   // 1 while the host renders offline: see [set_offline]; atomic
+    host_disabled: bool;            // an LV2 host's lv2:enabled port is off, which bypasses as the parameter does; audio thread
+    bypass: Bypass_State;           // audio thread, from activation
+    host: Plugin_Host;              // see [set_host]
 }
+
+// The core's own bypass, for a plugin with a `@Param(bypass)` and without `HANDLES_BYPASS :: true;`: while bypassed,
+// `process` isn't called, and each output channel is the input of the same number (a mono input goes to every output),
+// as late as the plugin's latency, so that what a host compensates for stays in step. Switching fades between the two
+// over BYPASS_FADE_SECONDS. When the fade to the input has ended, the plugin is reset, so that it starts again from
+// silence; notes and MIDI aren't given to it meanwhile, and go straight out if it sends any.
+Bypass_State :: struct {
+    param := -1;            // the bypass parameter's index, or -1
+    by_core: bool;          // there's one, and no HANDLES_BYPASS: the core bypasses the plugin
+    fade: int;              // where the fade is, from 0 (processing) to fade_length (the input alone)
+    fade_length: int;
+    delay: [] float;        // the input's last samples, `length` of them for each input channel after one another
+    length: int;            // latency at activation + max_frames, so a stretch and its delay always fit
+    at: int;                // where the next input sample goes
+}
+
+// How long the core's bypass takes to fade from the plugin's sound to its input and back.
+BYPASS_FADE_SECONDS :: 0.01;
 
 // --- Main thread
 
@@ -85,6 +109,8 @@ create_instance :: (class: *Plugin_Class) -> *Plugin_Instance {
         publish(*instance.values[it_index], instance.values[it_index].base);
     }
     for class.params if it.flags & .READ_ONLY instance.has_read_only = true;
+    for class.params if it.flags & .BYPASS && it.kind == .BOOL { instance.bypass.param = it_index; break; }
+    instance.bypass.by_core = instance.bypass.param >= 0 && !class.handles_bypass;
     instance.allocator_state.instance = instance;
     if class.setup class.setup(instance.user);
     return instance;
@@ -97,6 +123,7 @@ destroy_instance :: (instance: *Plugin_Instance) {
     instance.class.destroy(instance.user);
     push_allocator(heap());
     array_free(instance.values);
+    free_host(*instance.host);
     free(instance);
 }
 
@@ -115,6 +142,15 @@ activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) 
     instance.latency = 0;
     instance.latency = plugin_latency(instance, sample_rate);
     atomic_store(*instance.pending_latency, -1);
+    bypass := *instance.bypass;
+    if bypass.by_core {
+        // A plugin that's bypassed when it starts is so from its first sample, with no fade.
+        bypass.fade_length = max(cast(int) (sample_rate * BYPASS_FADE_SECONDS + 0.5), 1);
+        bypass.fade = ifx wants_bypass(instance) then bypass.fade_length else 0;
+        bypass.length = instance.latency + max_frames;
+        bypass.at = 0;
+        bypass.delay = NewArray(bypass.length * instance.class.info.audio_inputs, float,, heap());
+    }
     instance.active = true;
 }
 
@@ -135,8 +171,23 @@ deactivate :: (instance: *Plugin_Instance) {
     push_allocator(heap());
     array_free(instance.zeros);
     array_free(instance.scratch);
+    array_free(instance.bypass.delay);
     instance.zeros = .[];
     instance.scratch = .[];
+    instance.bypass.delay = .[];
+}
+
+// Tells the core whether the host renders offline, from any thread: a block says so from its start (see
+// [Process_Block.offline]), and the audio thread's allocator doesn't stop the plugin meanwhile, since nobody waits.
+set_offline :: (instance: *Plugin_Instance, offline: bool) #no_context {
+    atomic_store(*instance.offline, cast(u32) ifx offline then 1 else 0);
+}
+
+// What the format says of its host, copied: see [Plugin_Host]. On the main thread, before processing or between.
+set_host :: (instance: *Plugin_Instance, format: string, name := "", version := "", vendor := "", url := "") {
+    free_host(*instance.host);
+    push_allocator(heap());
+    instance.host = .{copy_string(format), copy_string(name), copy_string(version), copy_string(vendor), copy_string(url)};
 }
 
 // Asks for parameter `index` to become `value`. The audio thread applies it at its next block, or at once if the
@@ -252,6 +303,8 @@ begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outp
     runner.block.output = output;
     runner.block.steady_time = steady_time;
     runner.block.instance = instance;
+    runner.block.host = *instance.host;
+    runner.block.offline = atomic_load(*instance.offline) != 0;
     runner.sidechain = sidechain;
     runner.transport = transport;
     runner.block.transport = transport;
@@ -272,7 +325,9 @@ advance :: (runner: *Block_Runner, time: int) {
     b.outputs = view_channels(runner.output_views, info.audio_outputs, runner.outputs, runner.instance.scratch, runner.done, b.frames);
     if info.sidechain_inputs > 0 b.sidechain = view_channels(runner.sidechain_views, info.sidechain_inputs, runner.sidechain, runner.instance.zeros, runner.done, b.frames);
     b.transport = transport_at_position(runner);
-    runner.instance.class.process(runner.instance.user, b);
+    b.bypassed = wants_bypass(runner.instance);
+    if runner.instance.bypass.by_core bypass_stretch(runner.instance, b);
+    else runner.instance.class.process(runner.instance.user, b);
     if runner.block.steady_time >= 0 runner.block.steady_time += b.frames;
     runner.done = end;
 }
@@ -287,6 +342,13 @@ deliver :: (runner: *Block_Runner, event: *Plugin_Event) {
     b.outputs = .[];
     b.sidechain = .[];
     b.transport = transport_at_position(runner);
+    b.bypassed = wants_bypass(runner.instance);
+    bypass := *runner.instance.bypass;
+    if bypass.by_core && bypass.fade == bypass.fade_length && is_note_or_midi(event.kind) {
+        // Bypassed: the plugin doesn't hear it, and one that sends notes passes it on, as its input passes to its output.
+        if sends_notes_info(runner.instance.class.info) send_event(b, event.*);
+        return;
+    }
     deliver_event(runner.instance, event, b);
 }
 
@@ -355,6 +417,9 @@ deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Proc
         none: Process_Block;
         none.sample_rate = instance.sample_rate;
         none.instance = instance;
+        none.host = *instance.host;
+        none.offline = atomic_load(*instance.offline) != 0;
+        none.bypassed = wants_bypass(instance);
         instance.class.handle_event(instance.user, *e, ifx block then block else *none);
     }
 }
@@ -362,6 +427,8 @@ deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Proc
 // Clears the plugin's sound, such as delay lines and voices, as if processing started again. Values and the host's modulation stay.
 reset :: (instance: *Plugin_Instance) {
     if instance.class.reset instance.class.reset(instance.user);
+    bypass := *instance.bypass;
+    if bypass.delay.count memset(bypass.delay.data, 0, bypass.delay.count * size_of(float));
 }
 
 // --- Contexts, for adapters
@@ -441,3 +508,77 @@ view_channels :: (views: [] [] float, wanted: s32, pointers: [] *float, fallback
     result: [] [] float = .{count, views.data};
     return result;
 }
+
+free_host :: (host: *Plugin_Host) {
+    push_allocator(heap());
+    free(host.format);
+    free(host.name);
+    free(host.version);
+    free(host.vendor);
+    free(host.url);
+    host.* = .{};
+}
+
+is_note_or_midi :: (kind: Plugin_Event_Kind) -> bool #no_context {
+    return kind == .NOTE_ON || kind == .NOTE_OFF || kind == .NOTE_CHOKE || kind == .NOTE_EXPRESSION || kind == .MIDI;
+}
+
+sends_notes_info :: (info: Plugin_Info) -> bool #no_context {
+    return info.note_output || info.kind == .NOTE_EFFECT;
+}
+
+// One stretch of a plugin that the core bypasses: see [Bypass_State]. The input is kept first, since an output may be
+// the same memory.
+bypass_stretch :: (instance: *Plugin_Instance, b: *Process_Block) {
+    bypass := *instance.bypass;
+    inputs := b.inputs.count;
+    start := bypass.at;
+    for ch: 0..inputs - 1 {
+        line := bypass.delay.data + ch * bypass.length;
+        at := start;
+        for i: 0..b.frames - 1 {
+            line[at] = b.inputs[ch][i];
+            at += 1;
+            if at == bypass.length at = 0;
+        }
+    }
+    bypass.at = (start + b.frames) % bypass.length;
+    // As late as the latency that the host now compensates for, within what the line holds.
+    lag := clamp(current_latency(instance), 0, bypass.length - instance.max_frames);
+
+    target := ifx b.bypassed then bypass.fade_length else 0;
+    if bypass.fade == 0 && target == 0 {
+        instance.class.process(instance.user, b);
+        return;
+    }
+    processed := bypass.fade != bypass.fade_length || target != bypass.fade_length;
+    if processed instance.class.process(instance.user, b);
+    for ch: 0..b.outputs.count - 1 {
+        source := ifx ch < inputs then ch else ifx inputs == 1 then 0 else -1;
+        line := ifx source >= 0 then bypass.delay.data + source * bypass.length else null;
+        at := (start - lag + bypass.length) % bypass.length;
+        fade := bypass.fade;
+        out := b.outputs[ch];
+        for i: 0..b.frames - 1 {
+            dry: float = ifx line then line[at] else 0;
+            at += 1;
+            if at == bypass.length at = 0;
+            if fade < target fade += 1;
+            else if fade > target fade -= 1;
+            if !processed { out[i] = dry; continue; }
+            mix := cast(float) fade / cast(float) bypass.fade_length;
+            out[i] = out[i] * (1 - mix) + dry * mix;
+        }
+        if ch == b.outputs.count - 1 bypass.fade = fade;
+    }
+    if !b.outputs.count bypass.fade = target;      // nothing to fade
+    // Now all input: the plugin starts again from silence when it comes back. The line goes on.
+    if processed && bypass.fade == bypass.fade_length && instance.class.reset instance.class.reset(instance.user);
+}
+
+// Whether the host or the user asks for the plugin to be bypassed: its bypass parameter, or an LV2 host's lv2:enabled.
+wants_bypass :: (instance: *Plugin_Instance) -> bool #no_context {
+    if instance.host_disabled return true;
+    index := instance.bypass.param;
+    return index >= 0 && instance.values[index].base >= 0.5;
+} @UseResult

@@ -346,6 +346,13 @@ send_modulation :: (instance: Clap_Instance, id: u32, amount: float64, time := 0
 // Gives the plugin the main thread, as a host does after host.request_callback.
 run_callback :: (instance: Clap_Instance) { instance.plugin.on_main_thread(instance.plugin); }
 
+// Asks the plugin to render offline or in real time, by its render extension. False if it has none, or refused.
+set_render_mode :: (instance: Clap_Instance, offline: bool) -> bool {
+    e := cast(*C.clap_plugin_render) instance.plugin.get_extension(instance.plugin, C.CLAP_EXT_RENDER.data);
+    if !e || !e.set return false;
+    return e.set(instance.plugin, cast(C.clap_plugin_render_mode) ifx offline then C.CLAP_RENDER.OFFLINE else .REALTIME);
+}
+
 // How many voices the plugin uses and could use, by its voice-info extension. False if it has none.
 voice_info :: (instance: Clap_Instance) -> count: int, capacity: int, ok: bool {
     e := cast(*C.clap_plugin_voice_info) instance.plugin.get_extension(instance.plugin, C.CLAP_EXT_VOICE_INFO.data);

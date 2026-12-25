@@ -442,9 +442,23 @@ unknown_methods :: (m: *Vst3_Methods($V, $Face), $field: string) {
     m.release = (this: *Face) -> u32 #c_call { return release_plugin(owner_of(this, Vst3_Plugin, field)); };
 }
 
-plugin_initialize :: (p: *Vst3_Plugin) -> Vst3.tresult #no_context {
+plugin_initialize :: (p: *Vst3_Plugin, host_context: *Vst3.FUnknown) -> Vst3.tresult #c_call {
     // The host may initialize the component and then the controller it got from it: the same object, so count.
     add_s32(*p.initialized, 1);
+    // The host's name, from its IHostApplication, if the context has one: the instance's Plugin_Host.
+    if host_context && host_context.lpVtbl && p.instance.host.name == "" {
+        with_main_context(#code {
+            application: *Vst3.IHostApplication;
+            iid := Vst3.IHostApplication_iid;
+            if host_context.lpVtbl.queryInterface(host_context, *iid, cast(**void) *application) == Vst3.kResultOk && application {
+                name: Vst3.String128;
+                got := application.lpVtbl.getName(application, *name) == Vst3.kResultOk;
+                set_host(p.instance, "VST3", ifx got then read_utf16(name,, temp) else "");
+                application.lpVtbl.release(application);
+            }
+        });
+    }
+    if p.instance.host.format == "" with_main_context(#code { set_host(p.instance, "VST3"); });
     return Vst3.kResultOk;
 }
 
@@ -464,7 +478,7 @@ plugin_terminate :: (p: *Vst3_Plugin) -> Vst3.tresult #c_call {
 component_methods :: () -> Vst3_Methods(Vst3.IComponentVtbl, Vst3.IComponent) {
     m: Vst3_Methods(Vst3.IComponentVtbl, Vst3.IComponent);
     unknown_methods(*m, "component");
-    m.initialize = (this: *Vst3.IComponent, context_: *Vst3.FUnknown) -> Vst3.tresult #c_call { return plugin_initialize(owner_of(this, Vst3_Plugin, "component")); };
+    m.initialize = (this: *Vst3.IComponent, context_: *Vst3.FUnknown) -> Vst3.tresult #c_call { return plugin_initialize(owner_of(this, Vst3_Plugin, "component"), context_); };
     m.terminate = (this: *Vst3.IComponent) -> Vst3.tresult #c_call { return plugin_terminate(owner_of(this, Vst3_Plugin, "component")); };
     // No separate controller class: this object is its own controller.
     m.getControllerClassId = (this: *Vst3.IComponent, class_id: *Tuid) -> Vst3.tresult #c_call { return Vst3.kNotImplemented; };
@@ -658,6 +672,7 @@ processor_methods :: () -> Vst3_Methods(Vst3.IAudioProcessorVtbl, Vst3.IAudioPro
         if setup.symbolicSampleSize != cast(s32) Vst3.SymbolicSampleSizes.kSample32 return Vst3.kResultFalse;
         p.sample_rate = setup.sampleRate;
         p.max_frames = setup.maxSamplesPerBlock;
+        set_offline(p.instance, setup.processMode == cast(s32) Vst3.ProcessModes.kOffline);
         return Vst3.kResultOk;
     };
     m.setProcessing = (this: *Vst3.IAudioProcessor, state: Vst3.TBool) -> Vst3.tresult #c_call {
@@ -680,6 +695,8 @@ plugin_process :: (this: *Vst3.IAudioProcessor, data: *Vst3.ProcessData) -> Vst3
     if !data return Vst3.kInvalidArgument;
     if !instance.active || !p.pending.count return Vst3.kNotInitialized;
     if data.numSamples > 0 && data.symbolicSampleSize != cast(s32) Vst3.SymbolicSampleSizes.kSample32 return Vst3.kInvalidArgument;
+    // Each call says its mode. kPrefetch counts as real time, as JUCE has it: what's fetched ahead is still played.
+    set_offline(instance, data.processMode == cast(s32) Vst3.ProcessModes.kOffline);
     with_audio_context(instance, #code {
         inputs: [MAX_CHANNELS] *float;
         outputs: [MAX_CHANNELS] *float;
@@ -906,7 +923,7 @@ push_event :: (data: *void, event: *Plugin_Event) -> bool {
 controller_methods :: () -> Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditController) {
     m: Vst3_Methods(Vst3.IEditControllerVtbl, Vst3.IEditController);
     unknown_methods(*m, "controller");
-    m.initialize = (this: *Vst3.IEditController, context_: *Vst3.FUnknown) -> Vst3.tresult #c_call { return plugin_initialize(owner_of(this, Vst3_Plugin, "controller")); };
+    m.initialize = (this: *Vst3.IEditController, context_: *Vst3.FUnknown) -> Vst3.tresult #c_call { return plugin_initialize(owner_of(this, Vst3_Plugin, "controller"), context_); };
     m.terminate = (this: *Vst3.IEditController) -> Vst3.tresult #c_call { return plugin_terminate(owner_of(this, Vst3_Plugin, "controller")); };
     // The component's state, which hosts give the controller to show: here they're one, so loading again changes nothing.
     m.setComponentState = (this: *Vst3.IEditController, state: *Vst3.IBStream) -> Vst3.tresult #c_call {

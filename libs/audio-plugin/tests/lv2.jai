@@ -75,8 +75,8 @@ lv2_bundle_has_the_files :: () {
 lv2_gain_ports_come_from_the_params :: () {
     library := open_lv2_or_fail(gain_lv2());
     defer close(*library);
-    expect_equal(library.ports.count, 5);
-    symbols := string.["in_1", "in_2", "out_1", "out_2", "gain_db"];
+    expect_equal(library.ports.count, 6);
+    symbols := string.["in_1", "in_2", "out_1", "out_2", "gain_db", "freewheel"];
     for library.ports {
         expect_equal(it.index, it_index);
         if it_index < symbols.count expect_equal(it.symbol, symbols[it_index]);
@@ -94,7 +94,7 @@ lv2_gain_ports_come_from_the_params :: () {
 lv2_probe_ports_come_from_the_params :: () {
     probe := open_lv2_or_fail(probe_lv2());
     defer close(*probe);
-    expect_equal(probe.ports.count, 9);   // 2 audio outs, MIDI in and out, 5 parameters
+    expect_equal(probe.ports.count, 10);   // 2 audio outs, MIDI in and out, 5 parameters, freewheeling
     expect(contains(probe.ttl, "lv2:requiredFeature urid:map"), "the probe takes MIDI, which needs urid:map");
     mode := find_port(*probe, "mode");
     if mode {
@@ -280,7 +280,7 @@ lv2_runtime_params_are_ports :: () {
     build("tests/lv2_runtime/build.jai", "tests/lv2_runtime/Runtime.lv2");
     library := open_lv2_or_fail(tprint("%../tests/lv2_runtime/Runtime.lv2", #filepath));
     defer close(*library);
-    expect_equal(library.ports.count, 4);   // in, out, gain, and the run-time Level
+    expect_equal(library.ports.count, 5);   // in, out, gain, the run-time Level, and freewheeling
     level := find_port(*library, "param_10");
     expect(level != null, "no port for the run-time parameter");
     if !level return;

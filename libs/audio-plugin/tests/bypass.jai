@@ -1,0 +1,519 @@
+// The core's bypass, offline rendering and the host's name: in the core alone, and through the test host's CLAP, VST3
+// and LV2 sides on tests/bypass/bypass.jai.
+//
+// What the outputs must be is worked out here from the rule in GUIDE.md, not from the core's code: bypassed, each output
+// is its input as late as the latency; switching, the two are mixed linearly, the input's share k/N at the k-th sample
+// after the switch (k from 1), with N = round(rate * 0.01) (480 at 48 kHz, 10 at 1 kHz); the plugin is reset when the
+// mix has reached all input, and isn't called while it stays there.
+#import "Basic";
+#import "Math";
+#import "Extensions/Testing";
+#import "vst3";
+#import "audio-plugin/host";
+Bc :: #import "audio-plugin";
+
+// ---- The core alone
+
+// Half the input, LAG samples late, which it reports. Counts its calls and resets.
+Halver :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.halver", name = "Halver", vendor = "jai-libs"};
+    LAG :: 5;
+
+    bypass := false;    @Param(bypass)
+
+    line: [2][LAG] float;
+    at: int;
+    calls: int;
+    resets: int;
+
+    latency :: (h: *Halver, sample_rate: float64) -> int { return LAG; }
+    reset :: (using h: *Halver) {
+        memset(line.data, 0, size_of(type_of(line)));
+        at = 0;
+        resets += 1;
+    }
+    process :: (using h: *Halver, block: *Bc.Process_Block) {
+        calls += 1;
+        for i: 0..block.frames - 1 {
+            for ch: 0..1 {
+                x := block.inputs[ch][i];
+                block.outputs[ch][i] = 0.5 * line[ch][at];
+                line[ch][at] = x;
+            }
+            at = (at + 1) % LAG;
+        }
+    }
+}
+
+// The input at sample n of the whole run: n + 1 on the left, and -(n + 1) on the right, so neither is ever 0 or the other.
+input_at :: (n: int, ch: int) -> float { return cast(float) ifx ch == 0 then n + 1 else -(n + 1); }
+
+// Runs one block of `frames` samples from sample `first` of the whole run, with a bypass event at `switch_at` of it
+// (-1 for none). In place when `in_place`.
+run_halver_block :: (instance: *Bc.Plugin_Instance, first: int, frames: int, switch_at := -1, value := 0.0, in_place := false) -> [2] [] float {
+    inputs, outputs: [2] [] float;
+    for ch: 0..1 {
+        inputs[ch] = NewArray(frames, float,, temp);
+        for i: 0..frames - 1 inputs[ch][i] = input_at(first + i, ch);
+        outputs[ch] = ifx in_place then inputs[ch] else NewArray(frames, float,, temp);
+    }
+    ins := *float.[inputs[0].data, inputs[1].data];
+    outs := *float.[outputs[0].data, outputs[1].data];
+    Bc.with_audio_context(instance, #code {
+        runner := Bc.begin_block(instance, frames, ins, outs);
+        if switch_at >= 0 {
+            e := Bc.Plugin_Event.{kind = .PARAM, param_index = 0, value = value};
+            Bc.advance(*runner, switch_at);
+            Bc.deliver(*runner, *e);
+        }
+        Bc.finish_block(*runner);
+    });
+    return outputs;
+}
+
+// The fade's share of the input at sample n, for a switch at `on` (to the input) and, if `off` >= 0, back at `off`.
+input_share :: (n: int, on: int, off: int, fade: int) -> float {
+    if n < on return 0;
+    up := min(n - on + 1, fade);
+    if off < 0 || n < off return cast(float) up / cast(float) fade;
+    // Back down from where it had got to at the switch back.
+    at_off := min(off - on, fade);
+    return cast(float) max(at_off - (n - off + 1), 0) / cast(float) fade;
+}
+
+near :: (got: float, want: float) -> bool {
+    return abs(got - want) <= 1.0e-5 * max(1.0, abs(want));
+}
+
+the_core_bypasses_late_by_the_latency_with_a_fade :: (t: *Test) {
+    class := Bc.make_plugin_class(Halver);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.activate(instance, 1000, 64);      // a fade of 10 samples
+    h := cast(*Halver) instance.user;
+    LAG :: Halver.LAG;
+    FADE :: 10;
+    ON :: 20;           // in the first block
+    OFF :: 138;         // sample 10 of the third
+
+    // What each sample must be. The plugin's own sound before it's reset is half the input, LAG late; after it comes
+    // back at OFF, it starts from silence, as the reset left it.
+    wet :: (n: int, ch: int) -> float {
+        start := ifx n >= OFF then OFF else 0;
+        if n - start < LAG return 0;
+        return 0.5 * input_at(n - LAG, ch);
+    }
+    dry :: (n: int, ch: int) -> float { return ifx n < LAG then 0.0 else input_at(n - LAG, ch); }
+
+    wrong :: (outputs: [2] [] float, first: int) -> int {
+        failures := 0;
+        for ch: 0..1 for i: 0..outputs[ch].count - 1 {
+            n := first + i;
+            share := input_share(n, ON, OFF, FADE);
+            want := wet(n, ch) * (1 - share) + dry(n, ch) * share;
+            if !near(outputs[ch][i], want) {
+                if failures < 5 print("sample % of channel %: % and not %\n", n, ch, outputs[ch][i], want);
+                failures += 1;
+            }
+        }
+        return failures;
+    }
+    expect_equal(wrong(run_halver_block(instance, 0, 64, ON, 1), 0), 0);
+    expect_equal(h.calls, 2);           // before the switch and after it, to the block's end
+    expect_equal(h.resets, 1);          // once the fade had reached the input
+    expect_equal(wrong(run_halver_block(instance, 64, 64), 64), 0);
+    expect_equal(h.calls, 2);           // bypassed: not called
+    expect_equal(wrong(run_halver_block(instance, 128, 64, OFF - 128, 0), 128), 0);
+    expect_equal(h.calls, 3);
+    expect_equal(h.resets, 1);
+} @test
+
+// In place, with no latency, mono to stereo, bypassed from the start: the input as it is, on both outputs, and the
+// plugin never called.
+Mono :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.mono", name = "Mono", vendor = "jai-libs", audio_inputs = 1, audio_outputs = 2};
+    bypass := false;    @Param(bypass)
+    calls: int;
+    process :: (m: *Mono, block: *Bc.Process_Block) {
+        m.calls += 1;
+        for out: block.outputs for * out it.* = 9;
+    }
+}
+
+// An instrument: nothing to pass, so bypassed it's silent.
+Silent :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.silent", name = "Silent", vendor = "jai-libs", kind = .INSTRUMENT, audio_inputs = 0};
+    bypass := false;    @Param(bypass)
+    process :: (s: *Silent, block: *Bc.Process_Block) { for out: block.outputs for * out it.* = 9; }
+}
+
+a_bypassed_start_passes_the_input_at_once :: (t: *Test) {
+    class := Bc.make_plugin_class(Mono);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.request_param(instance, 0, 1);       // inactive: at once
+    Bc.activate(instance, 48000, 32);
+    m := cast(*Mono) instance.user;
+    buffer, right: [32] float;
+    for * buffer it.* = cast(float) it_index * 0.25 - 3;
+    want := buffer;
+    Bc.with_audio_context(instance, #code {
+        runner := Bc.begin_block(instance, 32, *float.[buffer.data], *float.[buffer.data, right.data]);
+        Bc.finish_block(*runner);
+    });
+    expect_equal(m.calls, 0);
+    for 0..31 expect(buffer[it] == want[it] && right[it] == want[it], tprint("sample %: % and %, not %", it, buffer[it], right[it], want[it]));
+
+    s_class := Bc.make_plugin_class(Silent);
+    silent := Bc.create_instance(*s_class);
+    defer Bc.destroy_instance(silent);
+    Bc.request_param(silent, 0, 1);
+    Bc.activate(silent, 48000, 32);
+    left: [32] float;
+    for * left it.* = 5;
+    Bc.with_audio_context(silent, #code {
+        runner := Bc.begin_block(silent, 32, .[], *float.[left.data, right.data]);
+        Bc.finish_block(*runner);
+    });
+    for 0..31 expect(left[it] == 0 && right[it] == 0);
+} @test
+
+// A plugin that bypasses itself: called as always, told by the block, and what it writes is what comes out.
+Own :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.own", name = "Own", vendor = "jai-libs", audio_inputs = 1, audio_outputs = 1};
+    HANDLES_BYPASS :: true;
+    bypass := false;    @Param(bypass)
+    process :: (o: *Own, block: *Bc.Process_Block) {
+        for * block.outputs[0] it.* = ifx block.bypassed then 7.0 else 3.0;
+    }
+}
+
+handles_bypass_leaves_it_to_the_plugin :: (t: *Test) {
+    class := Bc.make_plugin_class(Own);
+    expect(class.handles_bypass);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.activate(instance, 48000, 16);
+    input, output: [16] float;
+    Bc.with_audio_context(instance, #code {
+        runner := Bc.begin_block(instance, 16, *float.[input.data], *float.[output.data]);
+        e := Bc.Plugin_Event.{kind = .PARAM, param_index = 0, value = 1};
+        Bc.advance(*runner, 4);
+        Bc.deliver(*runner, *e);
+        Bc.finish_block(*runner);
+    });
+    for 0..15 expect_equal(output[it], ifx it < 4 then 3.0 else 7.0);
+} @test
+
+// A note effect that answers a fifth higher. Bypassed, a note goes out as it came, and the hook doesn't hear it.
+Fifth :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.fifth", name = "Fifth", vendor = "jai-libs", kind = .NOTE_EFFECT, audio_inputs = 0, audio_outputs = 0};
+    bypass := false;    @Param(bypass)
+    heard: int;
+    event :: (f: *Fifth, e: *Bc.Plugin_Event, block: *Bc.Process_Block) {
+        if e.kind != .NOTE_ON return;
+        f.heard += 1;
+        up := e.*;
+        up.note.key += 7;
+        Bc.send_event(block, up);
+    }
+    process :: (f: *Fifth, block: *Bc.Process_Block) {}
+}
+
+notes_pass_through_a_bypassed_note_effect :: (t: *Test) {
+    class := Bc.make_plugin_class(Fifth);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.activate(instance, 48000, 16);
+    f := cast(*Fifth) instance.user;
+    sent: [..] Bc.Plugin_Event;
+    sent.allocator = temp;
+    output: Bc.Event_Output;
+    output.data = *sent;
+    output.push = (data: *void, e: *Bc.Plugin_Event) -> bool { array_add(cast(*[..] Bc.Plugin_Event) data, e.*); return true; };
+    play :: (key: s16) #expand {
+        Bc.with_audio_context(`instance, #code {
+            runner := Bc.begin_block(`instance, 16, .[], .[], *`output);
+            e := Bc.Plugin_Event.{kind = .NOTE_ON, note = .{key = key, velocity = 1}};
+            Bc.advance(*runner, 3);
+            Bc.deliver(*runner, *e);
+            Bc.finish_block(*runner);
+        });
+    }
+    play(60);
+    Bc.request_param(instance, 0, 1);
+    play(62);       // the request comes at the block's start: bypassed, and with no sound to fade, at once
+    Bc.request_param(instance, 0, 0);
+    play(64);
+    expect_equal(sent.count, 3);
+    if sent.count == 3 {
+        expect(sent[0].note.key == 67 && sent[1].note.key == 62 && sent[2].note.key == 71, tprint("keys %, % and %", sent[0].note.key, sent[1].note.key, sent[2].note.key));
+        for sent expect_equal(it.time, 3);
+    }
+    expect_equal(f.heard, 2);
+} @test
+
+// Allocates in process, which stops the program in real time (the policy is STOP, as by default) and not offline.
+Hungry :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.hungry", name = "Hungry", vendor = "jai-libs", audio_inputs = 1, audio_outputs = 1};
+    offline_seen: bool;
+    host_seen: string;
+    format_seen: string;
+    process :: (h: *Hungry, block: *Bc.Process_Block) {
+        h.offline_seen = block.offline;
+        h.host_seen = block.host.name;
+        h.format_seen = block.host.format;
+        if block.offline {
+            scratch := NewArray(8, float);
+            array_free(scratch);
+        }
+    }
+}
+
+offline_blocks_say_so_and_may_allocate :: (t: *Test) {
+    expect(Bc.audio_allocation_policy == .STOP, "the policy isn't STOP, so this shows nothing");
+    class := Bc.make_plugin_class(Hungry);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.activate(instance, 48000, 16);
+    h := cast(*Hungry) instance.user;
+    block :: () #expand {
+        input, output: [16] float;
+        Bc.with_audio_context(`instance, #code {
+            runner := Bc.begin_block(`instance, 16, *float.[input.data], *float.[output.data]);
+            Bc.finish_block(*runner);
+        });
+    }
+    block();
+    expect(!h.offline_seen);
+    expect_equal(h.host_seen, "");      // nobody said
+    Bc.set_offline(instance, true);
+    block();
+    expect(h.offline_seen);
+    expect_equal(instance.audio_allocations, 2);     // counted all the same: the array and its freeing
+    Bc.set_offline(instance, false);
+    block();
+    expect(!h.offline_seen);
+    expect_equal(instance.audio_allocations, 2);
+
+    Bc.set_host(instance, "CLAP", "Some Host", "2.1");
+    block();
+    expect_equal(h.host_seen, "Some Host");
+    expect_equal(h.format_seen, "CLAP");
+    expect_equal(instance.host.version, "2.1");
+} @test
+
+// ---- Through the formats
+
+Seen :: struct {
+    blocks: int;
+    resets: int;
+    offline: bool;
+    bypassed: bool;
+    allocations: s64;
+    format: [16] u8;
+    name: [64] u8;
+    version: [16] u8;
+}
+
+bypass_clap_path :: () -> string { return build("tests/bypass/build.jai", "tests/bypass/Bypass.clap"); }
+bypass_lv2_path :: () -> string { bypass_clap_path(); return tprint("%../tests/bypass/Bypass.lv2", #filepath); }
+
+seen_in :: (library: Shared_Library) -> *Seen {
+    get := cast(() -> *Seen #c_call) find_symbol(library, "bypass_test_seen");
+    assert(get != null, "the plugin exports no bypass_test_seen");
+    return get();
+}
+
+c_text :: (bytes: [] u8) -> string {
+    n := 0;
+    while n < bytes.count && bytes[n] n += 1;
+    return .{n, bytes.data};
+}
+
+FORMAT_RATE :: 48000.0;
+FORMAT_DELAY :: 48;        // floor(48000 / 1000)
+FORMAT_FADE :: 480;        // 48000 * 0.01
+FORMAT_BLOCK :: 512;
+
+// `blocks` host blocks of the plugin at 48 kHz, switched to bypass at sample `on` of the whole run by `switch`, which
+// runs before the block that has it; the outputs checked against the rule.
+Runner :: #type (data: *void, block: int, first: int) -> [2] [] float;
+
+check_bypass_fade :: (format: string, blocks: int, on: int, run: Runner, data: *void) {
+    failures := 0;
+    for b: 0..blocks - 1 {
+        first := b * FORMAT_BLOCK;
+        outputs := run(data, b, first);
+        for ch: 0..1 for i: 0..FORMAT_BLOCK - 1 {
+            n := first + i;
+            delayed := ifx n < FORMAT_DELAY then 0.0 else input_at(n - FORMAT_DELAY, ch);
+            share := input_share(n, on, -1, FORMAT_FADE);
+            want := 0.5 * delayed * (1 - share) + delayed * share;
+            if !near(outputs[ch][i], want) {
+                if failures < 5 print("%: sample % of channel %: % and not %\n", format, n, ch, outputs[ch][i], want);
+                failures += 1;
+            }
+        }
+    }
+    expect(failures == 0, tprint("%: % samples aren't as the bypass's rule says", format, failures));
+}
+
+the_run :: (first: int) -> [2] [] float, [2] [] float {
+    inputs, outputs: [2] [] float;
+    for ch: 0..1 {
+        inputs[ch] = NewArray(FORMAT_BLOCK, float,, temp);
+        outputs[ch] = NewArray(FORMAT_BLOCK, float,, temp);
+        for i: 0..FORMAT_BLOCK - 1 inputs[ch][i] = input_at(first + i, ch);
+    }
+    return inputs, outputs;
+}
+
+bypass_in_every_format :: (t: *Test) {
+    begin_building(t);
+    clap_bypass_offline_and_host();
+    vst3_bypass_offline_and_host();
+    lv2_bypass_offline_and_host();
+} @test
+
+SWITCH_ON :: 700;      // in the second block, so the fade runs on into the third, and ends in it (at 1179)
+
+clap_bypass_offline_and_host :: () {
+    library, error := open_clap(bypass_clap_path());
+    defer close(*library);
+    assert(error == "", "%", error);
+    seen := seen_in(library.shared);
+    plugin, plugin_error := create_plugin(*library, "org.jai-libs.audio-plugin.bypass", FORMAT_RATE, FORMAT_BLOCK);
+    defer close(*plugin);
+    assert(plugin_error == "", "%", plugin_error);
+    bypass := plugin.params[find_param(plugin, "Bypass")];
+    expect((bypass.flags & cast(u32) C.CLAP_PARAM.IS_BYPASS) != 0);
+
+    seen.* = .{};
+    check_bypass_fade("CLAP", 4, SWITCH_ON, (data: *void, block: int, first: int) -> [2] [] float {
+        p := cast(*Clap_Instance) data;
+        if block == 1 set_param(p.*, p.params[find_param(p.*, "Bypass")].id, 1, SWITCH_ON - first);
+        inputs, outputs := the_run(first);
+        expect(process(p.*, inputs, outputs));
+        return outputs;
+    }, *plugin);
+    expect_equal(seen.resets, 1);
+    expect(seen.bypassed);
+    blocks := seen.blocks;
+    inputs, outputs := the_run(0);
+    expect(process(plugin, inputs, outputs));
+    expect_equal(seen.blocks, blocks);      // bypassed: not called
+    expect_equal(c_text(seen.format), "CLAP");
+    expect_equal(c_text(seen.name), "audio-plugin test host");
+    expect_equal(c_text(seen.version), "1.0");
+
+    // Offline: said, and allocating doesn't stop it.
+    set_param(plugin, bypass.id, 0);
+    expect(process(plugin, inputs, outputs));
+    expect(!seen.offline);
+    expect(set_render_mode(plugin, true));
+    set_param(plugin, plugin.params[find_param(plugin, "Allocate")].id, 1);
+    expect(process(plugin, inputs, outputs));
+    expect(seen.offline);
+    expect(seen.allocations >= 2, tprint("% allocations counted", seen.allocations));
+    set_param(plugin, plugin.params[find_param(plugin, "Allocate")].id, 0);
+    expect(set_render_mode(plugin, false));
+    expect(process(plugin, inputs, outputs));
+    expect(!seen.offline);
+}
+
+vst3_bypass_offline_and_host :: () {
+    library, error := open_vst3(vst3_beside(bypass_clap_path()));
+    defer close(*library);
+    assert(error == "", "%", error);
+    seen := seen_in(library.shared);
+    plugin, plugin_error := create_plugin(*library, library.classes[0].cid, FORMAT_RATE, FORMAT_BLOCK);
+    defer close(*plugin);
+    assert(plugin_error == "", "%", plugin_error);
+    bypass_id, allocate_id: u32;
+    found := 0;
+    for plugin.params {
+        if it.flags & 0x10000 { bypass_id = it.id; found += 1; }       // kIsBypass
+        if it.title == "Allocate" allocate_id = it.id;
+    }
+    expect_equal(found, 1);
+
+    seen.* = .{};
+    Ids :: struct { plugin: *Vst3_Instance; bypass: u32; }
+    ids := Ids.{*plugin, bypass_id};
+    check_bypass_fade("VST3", 4, SWITCH_ON, (data: *void, block: int, first: int) -> [2] [] float {
+        ids := cast(*Ids) data;
+        if block == 1 set_param(ids.plugin.*, ids.bypass, 1, SWITCH_ON - first);
+        inputs, outputs := the_run(first);
+        expect(process(ids.plugin.*, inputs, outputs));
+        return outputs;
+    }, *ids);
+    expect_equal(seen.resets, 1);
+    expect_equal(c_text(seen.format), "VST3");
+    expect_equal(c_text(seen.name), "audio-plugin test host");     // its IHostApplication's getName
+    expect_equal(c_text(seen.version), "");
+
+    inputs, outputs := the_run(0);
+    set_param(plugin, bypass_id, 0);
+    expect(process(plugin, inputs, outputs));
+    expect(!seen.offline);
+    set_process_mode(plugin, .kOffline);
+    set_param(plugin, allocate_id, 1);
+    expect(process(plugin, inputs, outputs));
+    expect(seen.offline);
+    expect(seen.allocations >= 2, tprint("% allocations counted", seen.allocations));
+    set_param(plugin, allocate_id, 0);
+    expect(process(plugin, inputs, outputs));
+    set_process_mode(plugin, .kPrefetch);       // real time, as JUCE has it
+    expect(process(plugin, inputs, outputs));
+    expect(!seen.offline);
+}
+
+lv2_bypass_offline_and_host :: () {
+    library, error := open_lv2(bypass_lv2_path());
+    defer close(*library);
+    assert(error == "", "%", error);
+    seen := seen_in(library.shared);
+    enabled := find_port(*library, "enabled");
+    freewheel := find_port(*library, "freewheel");
+    assert(enabled != null && freewheel != null, "no enabled or freewheel port");
+    expect(contains(enabled.properties, "lv2:designation lv2:enabled"));
+    expect(enabled.input && enabled.control && enabled.default_value == 1);
+    expect(contains(freewheel.properties, "lv2:designation lv2:freeWheeling"));
+    expect(freewheel.input && freewheel.control && freewheel.default_value == 0);
+    expect(find_port(*library, "bypass") != null, "the bypass parameter's own port is gone");
+
+    plugin, plugin_error := create_lv2_plugin(*library, FORMAT_RATE, FORMAT_BLOCK);
+    defer close(*plugin);
+    assert(plugin_error == "", "%", plugin_error);
+    // LV2's controls change at a run's start: the switch is at the second block's first sample.
+    seen.* = .{};
+    check_bypass_fade("LV2", 4, FORMAT_BLOCK, (data: *void, block: int, first: int) -> [2] [] float {
+        p := cast(*Lv2_Host_Plugin) data;
+        if block == 1 set_control(p.*, "enabled", 0);
+        inputs, outputs := the_run(first);
+        process(p.*, inputs, outputs);
+        return outputs;
+    }, *plugin);
+    expect_equal(seen.resets, 1);
+    expect_equal(c_text(seen.format), "LV2");
+    expect_equal(c_text(seen.name), "");
+
+    inputs, outputs := the_run(0);
+    set_control(plugin, "enabled", 1);
+    process(plugin, inputs, outputs);
+    expect(!seen.bypassed && !seen.offline);
+    set_control(plugin, "freewheel", 1);
+    set_control(plugin, "allocate", 1);
+    process(plugin, inputs, outputs);
+    expect(seen.offline);
+    expect(seen.allocations >= 2, tprint("% allocations counted", seen.allocations));
+    set_control(plugin, "allocate", 0);
+    set_control(plugin, "freewheel", 0);
+    process(plugin, inputs, outputs);
+    expect(!seen.offline);
+    // The plugin's own bypass port bypasses as well.
+    set_control(plugin, "bypass", 1);
+    process(plugin, inputs, outputs);
+    expect(seen.bypassed);
+}

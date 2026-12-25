@@ -116,7 +116,7 @@ static void gain(void) {
     lilv_node_free(name);
     CHECK(!strcmp(lilv_node_as_uri(lilv_plugin_class_get_uri(lilv_plugin_get_class(p))), LV2_CORE__UtilityPlugin), "class %s",
           lilv_node_as_uri(lilv_plugin_class_get_uri(lilv_plugin_get_class(p))));
-    CHECK(lilv_plugin_get_num_ports(p) == 5, "%u ports", lilv_plugin_get_num_ports(p));
+    CHECK(lilv_plugin_get_num_ports(p) == 6, "%u ports", lilv_plugin_get_num_ports(p));
     LilvNode* state_iface = lilv_new_uri(world, LV2_STATE__interface);
     CHECK(lilv_plugin_has_extension_data(p, state_iface), "no state:interface");
     lilv_node_free(state_iface);
@@ -267,7 +267,7 @@ static void probe(void) {
     const LilvPlugin* p = find("urn:jai-libs:audio-plugin:org.jai-libs.audio-plugin.probe");
     if (!p) return;
     CHECK(!strcmp(lilv_node_as_uri(lilv_plugin_class_get_uri(lilv_plugin_get_class(p))), LV2_CORE__InstrumentPlugin), "class");
-    CHECK(lilv_plugin_get_num_ports(p) == 9, "%u ports", lilv_plugin_get_num_ports(p));
+    CHECK(lilv_plugin_get_num_ports(p) == 10, "%u ports", lilv_plugin_get_num_ports(p));
     const LilvPort* ev_in = port_by_symbol(p, "events_in");
     const LilvPort* ev_out = port_by_symbol(p, "events_out");
     CHECK(is_a(p, ev_in, LV2_ATOM__AtomPort) && is_a(p, ev_in, LV2_CORE__InputPort), "events_in");

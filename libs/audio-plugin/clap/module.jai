@@ -2,8 +2,9 @@
 // Authors never import this; [export_plugin] does, and exports the three entry procedures and `clap_entry`.
 //
 // Extensions given to hosts: audio-ports, note-ports (when the plugin takes or sends notes), params, state, gui and
-// timer-support for the editor (see gui.jai), latency (when the plugin has a `latency` procedure), and with `PRESETS`
-// the preset-discovery factory and preset-load (see presets.jai).
+// timer-support for the editor (see gui.jai), latency (when the plugin has a `latency` procedure), render, and with
+// `PRESETS` the preset-discovery factory and preset-load (see presets.jai). The host's name, version, vendor and url
+// are the instance's Plugin_Host.
 //
 // Threads, as CLAP says: entry, factory, init, destroy, activate, deactivate, get_extension and the params and state
 // calls are on the main thread, apart from params.flush, which is on the audio thread while processing. process,
@@ -170,6 +171,7 @@ plugin_init :: (plugin: *C.clap_plugin) -> bool #c_call {
     p := from(plugin);
     with_main_context(#code {
         p.instance = create_instance(class);
+        set_host(p.instance, "CLAP", clap_string(p.host.name), clap_string(p.host.version), clap_string(p.host.vendor), clap_string(p.host.url));
         if p.host.get_extension p.host_params = cast(*C.clap_host_params) p.host.get_extension(p.host, C.CLAP_EXT_PARAMS.data);
         if p.host.get_extension p.host_latency = cast(*C.clap_host_latency) p.host.get_extension(p.host, C.CLAP_EXT_LATENCY.data);
         if p.host.get_extension p.host_voice_info = cast(*C.clap_host_voice_info) p.host.get_extension(p.host, C.CLAP_EXT_VOICE_INFO.data);
@@ -244,6 +246,7 @@ plugin_get_extension :: (plugin: *C.clap_plugin, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_LATENCY) && class.latency return *latency_extension;
     if clap_id_is(id, C.CLAP_EXT_VOICE_INFO) && class.voice_count return *voice_info_extension;
     if clap_id_is(id, C.CLAP_EXT_TAIL) && class.info.tail_seconds != 0 return *tail_extension;
+    if clap_id_is(id, C.CLAP_EXT_RENDER) return *render_extension;
     if class.presets.count && (clap_id_is(id, C.CLAP_EXT_PRESET_LOAD) || clap_id_is(id, C.CLAP_EXT_PRESET_LOAD_COMPAT)) return *preset_load_extension;
     return null;
 }
@@ -256,6 +259,17 @@ latency_extension := C.clap_plugin_latency.{
         latency := 0;
         with_main_context(#code { latency = plugin_latency(p.instance, p.instance.sample_rate); });
         return ifx latency > 0xFFFF_FFFF then 0xFFFF_FFFF else cast(u32) latency;
+    },
+};
+
+// --- render: whether the host renders offline, which a block tells the plugin (Process_Block.offline)
+
+render_extension := C.clap_plugin_render.{
+    has_hard_realtime_requirement = (plugin: *C.clap_plugin) -> bool #c_call { return false; },
+    set = (plugin: *C.clap_plugin, mode: C.clap_plugin_render_mode) -> bool #c_call {
+        if mode != xx C.CLAP_RENDER.REALTIME && mode != xx C.CLAP_RENDER.OFFLINE return false;
+        set_offline(from(plugin).instance, mode == xx C.CLAP_RENDER.OFFLINE);
+        return true;
     },
 };
 

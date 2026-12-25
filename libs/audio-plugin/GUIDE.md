@@ -25,11 +25,12 @@ Inside the struct:
 | `save_state :: (p: *T, out: *[..] u8)`, `load_state :: (p: *T, bytes: [] u8, version: u32) -> error: string`, `migrate_state :: (version: u32, saved: *Plugin_Saved_State)` | Optional. On the main thread: what a state holds besides parameters, and bringing an older one up to date. See [State](STATE_AND_PRESETS.md#more-than-parameters) |
 | `latency :: (p: *T, sample_rate: float64) -> int` | Optional. On the main thread: how many samples the output lags the input, for hosts to compensate. See [Latency](#latency) |
 | `PRESETS :: Plugin_Preset(T).[.{"Warm", .{cutoff = 800}}, ...]` | Optional. Factory presets, listed for the host and in the generic editor. See [Presets](STATE_AND_PRESETS.md#presets) |
+| `HANDLES_BYPASS :: true;` | Optional. The plugin bypasses itself when its `@Param(bypass)` is on, in `process`, rather than the core passing its input through. See [Bypass](#bypass) |
 | `runtime_params :: () -> [] Param_Info` | Optional. Parameters known only at run time, such as a program's controls loaded from a file, after the `@Param` ones. Called once per loaded library on the main thread, before any instance; each names a place in the struct by `offset`, which the core treats as a field. Bad entries are left out with a message. See `join_runtime_params` in [params.jai](params.jai) and [examples/faust_jit](examples/faust_jit/README.md) |
 
 ## Parameters
 
-Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, `group=Filter`, and the words `hidden`, `readonly`, `bypass`, `no_automation`, `no_modulation` and `per_voice` (see [Modulation](#modulation) for the last two). A `float` field's `min` and `max` are taken as the floats it can hold (`min=0.7` is 0.6999999881), and that is the range every format advertises, so a default or preset at either end is in range and a host reads it back within the range, at exactly 0 or 1 normalized. An end or default no float can hold (`max=1e39`, infinite as a float) stops the build, and leaves a run-time parameter out. A bad note stops the build with a message naming the field.
+Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, `group=Filter`, and the words `hidden`, `readonly`, `bypass` (a bool, which hosts use as their bypass switch: see [Bypass](#bypass)), `no_automation`, `no_modulation` and `per_voice` (see [Modulation](#modulation) for the last two). A `float` field's `min` and `max` are taken as the floats it can hold (`min=0.7` is 0.6999999881), and that is the range every format advertises, so a default or preset at either end is in range and a host reads it back within the range, at exactly 0 or 1 normalized. An end or default no float can hold (`max=1e39`, infinite as a float) stops the build, and leaves a run-time parameter out. A bad note stops the build with a message naming the field.
 
 ## Groups and arrays
 
@@ -122,9 +123,37 @@ key := ifx block.sidechain_connected then block.sidechain else block.inputs;
 
 CLAP: a second input port, not marked main, named "Sidechain". VST3: a second audio bus of kind `kAux`, off by default, as hosts expect of a sidechain, turned on with `activateBus`, and `setBusArrangements` takes it with its own channel count. LV2: ports `sidechain_1`..., `lv2:isSideChain` and `lv2:connectionOptional`, after the audio outputs. Audio Units: a second input element named "Sidechain", with its own channel count, connected when the host gives it a render callback or a connection; if that fails for a block, the block has no sidechain and the main signal goes on. More buses than this (a drum machine's outputs, multi-out) aren't there.
 
+## Bypass
+
+A plugin with a bool marked `@Param(bypass)` gives hosts their bypass switch: CLAP's `CLAP_PARAM_IS_BYPASS`, VST3's `kIsBypass`, and in LV2 a port with `lv2:designation lv2:enabled` besides the parameter's own (see [LV2](FORMATS.md#lv2)). **The core does the bypassing:**
+
+- While it's on, `process` isn't called. Each output is the input of the same channel, or the one input of a mono plugin, as late as the plugin's [latency](#latency), so the sound stays in step with other tracks that the host delays to match. An output with no input to take, as an instrument's, is silent.
+- **Switching fades** between the plugin's sound and the input, linearly over 10 ms (`BYPASS_FADE_SECONDS`), from the sample where it changed, so there's no click. A plugin that's bypassed when it's activated is so from its first sample.
+- **Once the fade has reached the input, the plugin is reset** (its `reset`), so that it starts from silence when it comes back, rather than with a reverb's tail from before.
+- **Notes and MIDI** aren't given to a bypassed plugin. One that sends notes passes them on as they came, as a note effect that's bypassed should. Parameter changes still reach its fields and its `event` hook.
+- `block.bypassed` says whether it's asked for. The delay line costs a copy of the input for each sample, only in plugins with a bypass parameter.
+
+**To bypass it yourself**, say `HANDLES_BYPASS :: true;` in the struct. Then `process` is called as always, and reads `block.bypassed`, which an LV2 host's `enabled` port turns on too. (JUCE's default `processBlockBypassed` passes the input through as it is, with no delay and no fade, and asks a plugin with latency to write its own.)
+
+In an Audio Unit, the parameter is bypassed in the same way (untested: it has run on no Mac), and the host's own `BypassEffect` passes the input straight through, with no delay or fade, as before. The latency that the input is delayed by is the one from activation, or a later `report_latency`, up to the one at activation: a plugin whose latency grows while active is bypassed with less delay until the host restarts it.
+
+## Offline rendering
+
+`block.offline` is true while the host renders without anyone listening, as when it exports a mix: CLAP's `render` extension set to `CLAP_RENDER_OFFLINE`, VST3's `processMode` of `kOffline` in each `process` call, and LV2's port with `lv2:designation lv2:freeWheeling`, which the core adds to every plugin. A plugin may take more time then, for a better sound, such as more oversampling. VST3's `kPrefetch` counts as real time, as JUCE has it: what's fetched ahead is still played. Audio Units don't say.
+
+**Allocating on the audio thread doesn't stop the plugin while it's offline:** nobody waits for the block, so [the allocator](#threads) allows it, whatever `audio_allocation_policy` says. It still counts. A plugin that allocates only offline is fine; one that allocates always is still found as soon as it plays in real time.
+
+## The host
+
+`block.host` names the host, as far as the format says: `format` ("CLAP", "VST3" or "LV2"), `name`, `version`, `vendor` and `url`. CLAP gives all four, from `clap_host`; VST3 the name, from the host's `IHostApplication::getName`; LV2 none. Empty text is unknown. It's for reading, such as to work around one host's habits, and it's there from the first block: in `setup`, VST3 hasn't said yet.
+
+```jai,ignore
+if block.host.name == "REAPER" ...
+```
+
 ## Threads
 
-The adapter gives each host call a context of its own, with its own temporary storage. On the audio thread, `context.allocator` is an allocator that stops the plugin, printing what allocated, if `process` or `event` allocates, resizes or frees. Set `audio_allocation_policy` to `.REPORT` (print once, carry on), `.COUNT` or `.ALLOW` to change that; `.STOP` is the default so it's found while developing. Parameter values cross between threads as atomic 64-bit stores, so neither thread sees a torn value, and a value the main thread sets (a loaded state) reaches the struct at the start of the audio thread's next block.
+The adapter gives each host call a context of its own, with its own temporary storage. On the audio thread, `context.allocator` is an allocator that stops the plugin, printing what allocated, if `process` or `event` allocates, resizes or frees. Set `audio_allocation_policy` to `.REPORT` (print once, carry on), `.COUNT` or `.ALLOW` to change that; `.STOP` is the default so it's found while developing. While the host [renders offline](#offline-rendering), it carries on. Parameter values cross between threads as atomic 64-bit stores, so neither thread sees a torn value, and a value the main thread sets (a loaded state) reaches the struct at the start of the audio thread's next block.
 
 ## Denormals
 

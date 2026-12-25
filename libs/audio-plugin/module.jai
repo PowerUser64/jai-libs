@@ -124,6 +124,26 @@ Process_Block :: struct {
 
     transport: Plugin_Transport;       // the host's tempo and song position, at this stretch's first sample
     instance: *Plugin_Instance; // for [report_latency]
+
+    // The host renders without a listener waiting, such as an export: CLAP's render mode, VST3's kOffline, LV2's
+    // freewheeling port. A plugin may then take more time, for a better sound. See Offline rendering in GUIDE.md.
+    offline: bool;
+    // The host or the user asks for the plugin to be bypassed: its `@Param(bypass)` is on, or an LV2 host turned it off.
+    // The core passes the input through by itself (see Bypass in GUIDE.md); only a plugin with `HANDLES_BYPASS :: true;`
+    // has `process` called while it's so.
+    bypassed: bool;
+    host: *Plugin_Host;         // who loaded the plugin, as far as the format says. Never null in a block the core gives
+}
+
+// The host, as its format names it: CLAP's `clap_host` and VST3's IHostApplication::getName. Empty where the format
+// says nothing: LV2, Audio Units, and a VST3 host that gives no IHostApplication. For reading only; the text lasts as
+// long as the instance. Known from the first block on: in `setup`, VST3 hasn't said yet.
+Plugin_Host :: struct {
+    format: string;     // "CLAP", "VST3", "LV2"; empty for Audio Units and the standalone program
+    name: string;       // "Bitwig Studio"
+    version: string;    // CLAP's; VST3 has none
+    vendor: string;     // CLAP's
+    url: string;        // CLAP's
 }
 
 // Where the host's timeline is. A host that says nothing leaves `known` false and everything else zero, as does LV2,

@@ -44,7 +44,9 @@ Export_Options :: struct {
 //   that changes while active; the core asks once per activation and reports that until the next;
 // - `runtime_params :: () -> [] Param_Info`, parameters known only at run time, after the @Param ones (see
 //   join_runtime_params in params.jai);
-// - `PRESETS :: Plugin_Preset(T).[.{"Warm", .{cutoff = 800}}, ...];`, factory presets (see presets.jai).
+// - `PRESETS :: Plugin_Preset(T).[.{"Warm", .{cutoff = 800}}, ...];`, factory presets (see presets.jai);
+// - `HANDLES_BYPASS :: true;`, for a plugin whose `@Param(bypass)` it handles itself in `process`, rather than the core
+//   passing its input through (see Bypass_State in instance.jai).
 // Fields with `@Param` notes are its parameters (see params.jai), saved and loaded as its state (see state.jai).
 export_plugin :: ($T: Type, options: Export_Options = .{}) -> string {
     _ := collect_params(T);   // stops the build here, naming the field, if a @Param note is wrong
@@ -189,6 +191,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
         }
     }
     #if #exists(T.EDITOR_SCALE_MENU) c.no_scale_menu = !T.EDITOR_SCALE_MENU;
+    #if #exists(T.HANDLES_BYPASS) c.handles_bypass = T.HANDLES_BYPASS;
     return c;
 }
 

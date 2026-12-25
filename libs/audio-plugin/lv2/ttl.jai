@@ -86,6 +86,8 @@ lv2_plugin_ttl :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool, 
             case .LATENCY;    append(*b, "        a lv2:OutputPort, lv2:ControlPort ;\n        lv2:designation lv2:latency ;\n        lv2:portProperty lv2:reportsLatency, lv2:integer, pprops:notOnGUI ;\n        lv2:minimum 0 ;\n        lv2:maximum 192000 ;\n        lv2:default 0 ;\n");
             case .PARAM_IN;   append(*b, "        a lv2:InputPort, lv2:ControlPort ;\n");
             case .PARAM_OUT;  append(*b, "        a lv2:OutputPort, lv2:ControlPort ;\n");
+            case .FREEWHEEL;  append(*b, "        a lv2:InputPort, lv2:ControlPort ;\n        lv2:designation lv2:freeWheeling ;\n        lv2:portProperty lv2:toggled, lv2:connectionOptional, pprops:notOnGUI ;\n        lv2:minimum 0 ;\n        lv2:maximum 1 ;\n        lv2:default 0 ;\n");
+            case .ENABLED;    append(*b, "        a lv2:InputPort, lv2:ControlPort ;\n        lv2:designation lv2:enabled ;\n        lv2:portProperty lv2:toggled, lv2:connectionOptional, pprops:notOnGUI ;\n        lv2:minimum 0 ;\n        lv2:maximum 1 ;\n        lv2:default 1 ;\n");
         }
         print_to_builder(*b, "        lv2:index % ;\n        lv2:symbol \"%\" ;\n        lv2:name %", it_index, port.symbol, ttl_string(port.name));
         if port.kind == .PARAM_IN || port.kind == .PARAM_OUT {

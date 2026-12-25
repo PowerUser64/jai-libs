@@ -1,7 +1,9 @@
 == audio-plugin
 AUDIO_FLOAT_FLAGS
 Audio_Allocation_Policy
+BYPASS_FADE_SECONDS
 Block_Runner
+Bypass_State
 Event_Output
 Export_Options
 Exported_Item
@@ -19,6 +21,7 @@ Plugin_Class
 Plugin_Event
 Plugin_Event_Kind
 Plugin_Format
+Plugin_Host
 Plugin_Info
 Plugin_Instance
 Plugin_Kind
@@ -102,6 +105,8 @@ save_state
 saved_value
 send_event
 set_float_mode
+set_host
+set_offline
 set_saved_value
 set_voice_offset
 tail_samples
@@ -688,6 +693,8 @@ set_control
 set_param
 set_param_now macos
 set_present_preset macos
+set_process_mode
+set_render_mode
 set_transport
 set_view_size macos
 set_x_resources linux

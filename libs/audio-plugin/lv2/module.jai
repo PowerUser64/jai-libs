@@ -79,6 +79,8 @@ Lv2_Port_Kind :: enum u8 {
     LATENCY;        // a control output, lv2:reportsLatency
     PARAM_IN;       // a parameter, as a control input
     PARAM_OUT;      // a read-only parameter, as a control output
+    FREEWHEEL;      // a control input, lv2:designation lv2:freeWheeling: the host renders offline while it's 1
+    ENABLED;        // a control input, lv2:designation lv2:enabled: the host bypasses the plugin while it's 0
 }
 
 // One port, at its index in the list [lv2_ports] gives.
@@ -90,10 +92,11 @@ Lv2_Port :: struct {
     name: string;
 }
 
-// The plugin's ports, in index order: audio inputs, audio outputs, MIDI in, MIDI out, latency, then one per parameter
-// in the class's order. The TTL and the adapter both use this, so they agree. A parameter's symbol is its field's name
-// (lower-case letters, digits and underscores kept, anything else an underscore), or `param_<id>` if it has no field
-// or the name is taken. Allocated from `context.allocator`.
+// The plugin's ports, in index order: audio inputs, audio outputs, MIDI in, MIDI out, latency, one per parameter
+// in the class's order, then freewheeling and, for a plugin with a `bypass` parameter, enabled. Those two come last, so
+// the ports before them kept their indices when they came. The TTL and the adapter both use this, so they agree. A
+// parameter's symbol is its field's name (lower-case letters, digits and underscores kept, anything else an
+// underscore), or `param_<id>` if it has no field or the name is taken. Allocated from `context.allocator`.
 lv2_ports :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) -> [] Lv2_Port {
     ports: [..] Lv2_Port;
     for 0..info.audio_inputs - 1 array_add(*ports, .{kind = .AUDIO_IN, channel = it, symbol = tprint("in_%", it + 1), name = tprint("In %", it + 1)});
@@ -108,6 +111,22 @@ lv2_ports :: (info: Plugin_Info, params: [] Param_Info, has_latency: bool) -> []
         for ports if it.symbol == symbol { symbol = tprint("param_%", p.id); break; }
         kind := ifx p.flags & .READ_ONLY then Lv2_Port_Kind.PARAM_OUT else .PARAM_IN;
         array_add(*ports, .{kind = kind, param = index, symbol = symbol, name = p.name});
+    }
+    // A parameter may have taken the name: then an underscore goes before it, until it's free.
+    free_symbol :: (ports: [] Lv2_Port, symbol: string) -> string {
+        result := symbol;
+        while true {
+            taken := false;
+            for ports if it.symbol == result taken = true;
+            if !taken return result;
+            result = tprint("_%", result);
+        }
+        return result;
+    }
+    array_add(*ports, .{kind = .FREEWHEEL, symbol = free_symbol(ports, "freewheel"), name = "Freewheel"});
+    for params if it.flags & .BYPASS && it.kind == .BOOL {
+        array_add(*ports, .{kind = .ENABLED, symbol = free_symbol(ports, "enabled"), name = "Enabled"});
+        break;
     }
     return ports;
 }
@@ -268,6 +287,7 @@ instantiate :: (d: *Lv2.Descriptor, sample_rate: float64, bundle_path: *u8, feat
         }
 
         p.instance = create_instance(class);
+        set_host(p.instance, "LV2");     // LV2 doesn't name its hosts
         p.connections = NewArray(ports.count, *void,, plugin_heap());
         p.seen = NewArray(class.params.count, float32,, plugin_heap());
         // A port the host never moved from its lv2:default changes nothing, so a state restored before the first run
@@ -311,6 +331,13 @@ run :: (handle: Lv2.Handle, frames: u32) #c_call {
             p.seen[port.param] = v;
             p.pending[p.pending_count] = .{kind = .PARAM, param_index = cast(s32) port.param, value = v};
             p.pending_count += 1;
+        }
+        // The host's offline rendering and bypass, for the whole run. A port that isn't connected is real time and enabled.
+        instance.host_disabled = false;
+        for port, index: ports {
+            value := cast(*float32) p.connections[index];
+            if port.kind == .FREEWHEEL set_offline(instance, value && value.* > 0.5);
+            if port.kind == .ENABLED instance.host_disabled = value && value.* < 0.5;     // a NaN leaves it enabled
         }
         for port, index: ports {
             data := p.connections[index];

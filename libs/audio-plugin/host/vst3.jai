@@ -77,6 +77,7 @@ Vst3_Instance_State :: struct {
     transport: Host_Transport;      // from [set_transport]
     has_transport: bool;
     sidechain_channels: s32;        // of the second audio input, 0 if there's none
+    process_mode: s32;              // what each process call says, Vst3.ProcessModes: kRealtime unless [set_process_mode] changed it
 
     // Host objects the plugin is given.
     handler: Host_Component_Handler;
@@ -346,6 +347,12 @@ latency :: (instance: Vst3_Instance) -> int {
     return instance.processor.lpVtbl.getLatencySamples(instance.processor);
 }
 
+// What the next process calls say of their mode, such as kOffline, as a host that exports does. Only the calls: the
+// plugin's setupProcessing said kRealtime, which a host changes only while it's inactive.
+set_process_mode :: (instance: Vst3_Instance, mode: Vst3.ProcessModes) {
+    instance.state.process_mode = cast(s32) mode;
+}
+
 set_param :: (instance: Vst3_Instance, id: u32, value: float64, time := 0) {
     push_allocator(instance.allocator);
     array_add(*instance.queued_points, .{id, cast(s32) time, value, instance.queued_points.count});
@@ -482,7 +489,7 @@ process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [
     }
 
     data: Vst3.ProcessData;
-    data.processMode = cast(s32) Vst3.ProcessModes.kRealtime;
+    data.processMode = instance.process_mode;
     data.symbolicSampleSize = cast(s32) Vst3.SymbolicSampleSizes.kSample32;
     data.numSamples = cast(s32) n;
     data.numInputs = ifx s.sidechain_channels then cast(s32) 2 else ifx inputs.count then cast(s32) 1 else 0;

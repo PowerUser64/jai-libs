@@ -91,6 +91,9 @@ The [standalone program](STANDALONE.md) also needs miniaudio's compiled part, an
 | The host's tempo and position | ✅ | ✅ | ❌ | ✅ |
 | Factory presets in the host's list | ✅ | ❌ | ✅ | ✅ |
 | The host can resize the editor | Not on macOS without `EDITOR_LIMITS` | Not on macOS without `EDITOR_LIMITS` | ❌ | With `EDITOR_LIMITS` |
+| [Bypass](GUIDE.md#bypass), late by the latency, with a fade | ✅ | ✅ | ✅ | By the parameter. The host's `BypassEffect` passes the input straight through, as before |
+| [Says when it renders offline](GUIDE.md#offline-rendering) | ✅ | ✅ | ✅ | ❌ |
+| [The host's name](GUIDE.md#the-host) | ✅ | ✅ | ❌, LV2 has none | ❌ |
 | The host's own slider follows `scale=log` | ❌, as CLAP can't say it | ✅ | ✅, if the host does it | ✅, if the host does it |
 
 In every format, the editor has its own selector for presets, and its knobs follow the scale. VST 2 isn't supported, as Steinberg no longer licenses it.
@@ -118,6 +121,7 @@ In every format, the editor has its own selector for presets, and its knobs foll
 | Building for another system | Not possible: build on each |
 | Signing on macOS | A build signs only ad hoc. To give a plugin to others, sign and notarize it yourself, or macOS can refuse to load a downloaded one |
 | Live MIDI input in the standalone program | Not supported. It plays MIDI files |
+| Bypass | By the core: its fade and delay aren't tried in a DAW yet. Plugins without a `bypass` parameter are bypassed by the host, as before |
 | Real DAWs | Only Bitwig Studio on Linux was tried, and only in part |
 
 ## Examples

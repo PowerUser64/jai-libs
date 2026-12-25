@@ -29,6 +29,7 @@ PLUGIN_OWNERS :: Plugin_Owner.[
     .{"tests/param_scales/build.jai",           "parameter_scales_in_every_format"},
     .{"examples/faust_reverb/build.jai",        "faust_reverb_in_every_format"},
     .{"tests/latency/build.jai",                "delay_in_every_format"},
+    .{"tests/bypass/build.jai",                 "bypass_in_every_format"},
     .{"tests/lv2_runtime/build.jai",            "lv2_runtime_parameters"},
     .{"tests/features/build.jai",               "features_through_the_formats"},
     .{"tests/features/storm/build.jai",         "a_burst_of_any_size_reaches_a_clap_host_whole"},

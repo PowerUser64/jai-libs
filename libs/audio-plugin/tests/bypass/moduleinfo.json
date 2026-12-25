@@ -1,0 +1,29 @@
+{
+  "Name": "",
+  "Version": "0.1.0",
+  "Factory Info": {
+    "Vendor": "jai-libs",
+    "URL": "",
+    "E-Mail": "",
+    "Flags": {
+      "Unicode": true,
+      "Classes Discardable": false,
+      "Component Non Discardable": false
+    }
+  },
+  "Compatibility": [],
+  "Classes": [
+    {
+      "CID": "CF51003107B76A5883CCA32F2C811F7E",
+      "Category": "Audio Module Class",
+      "Name": "Bypass",
+      "Vendor": "jai-libs",
+      "Version": "0.1.0",
+      "SDKVersion": "VST 3.8.1",
+      "Sub Categories": ["Fx", "Tools", "Stereo"],
+      "Class Flags": 0,
+      "Cardinality": 2147483647,
+      "Snapshots": []
+    }
+  ]
+}

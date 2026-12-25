@@ -1,6 +1,6 @@
 # Formats
 
-What the CLAP, VST3, LV2 and Audio Unit builds of a plugin do and don't do. CLAP is what the core is modelled on, so it has no section of its own. For the rest, see [GUIDE.md](GUIDE.md).
+What the CLAP, VST3, LV2 and Audio Unit builds of a plugin do and don't do. CLAP is what the core is modelled on, so it has no section of its own: its `render` extension says when the host [renders offline](GUIDE.md#offline-rendering), and `clap_host`'s name, version, vendor and url are [the host](GUIDE.md#the-host). For the rest, see [GUIDE.md](GUIDE.md).
 
 **VST 2 isn't supported.** Steinberg stopped licensing it in October 2018, and VST3, CLAP and LV2 cover the need.
 
@@ -18,6 +18,7 @@ What the CLAP, VST3, LV2 and Audio Unit builds of a plugin do and don't do. CLAP
 - **State** is the core's bytes, unchanged, through `IComponent::getState`/`setState`, read and written in whatever pieces the stream moves. After `setState` the adapter calls the host's `restartComponent(kParamValuesChanged)`. `setComponentState` loads the same bytes again, which changes nothing; the controller has no state of its own.
 - **Bundle**, from `build_plugin`: `Name.vst3/Contents/x86_64-linux/Name.so` (`aarch64-linux` on arm64), `Name.vst3/Contents/x86_64-win/Name.vst3`, or on macOS `Name.vst3/Contents/MacOS/Name` with `Info.plist` and `PkgInfo`; and `Contents/Resources/moduleinfo.json` on all, written by the plugin's own compile from the same procedures as the factory, so they agree. On macOS the executable is a dynamic library, as for CLAP.
 - **Latency**: `getLatencySamples` gives the core's (see [Latency](GUIDE.md#latency)): before `setActive`, at the rate `setupProcessing` gave.
+- **Bypass, offline and the host**: the `kIsBypass` parameter is the core's [bypass](GUIDE.md#bypass). `ProcessData.processMode` of each call, and `ProcessSetup.processMode` before, say whether it's [offline](GUIDE.md#offline-rendering): `kOffline` is, `kRealtime` and `kPrefetch` aren't. The host's name comes from the `IHostApplication` that `initialize` gives, if the context has one.
 - **Not yet**: note expression (`INoteExpressionController`), units and programs, 64-bit processing, output parameter changes for `readonly` values (hosts can read them, but aren't told), more than the main buses and one sidechain.
 
 ## LV2
@@ -38,11 +39,13 @@ What the CLAP, VST3, LV2 and Audio Unit builds of a plugin do and don't do. CLAP
 
 **Block size**: from the options feature, `bufsz:maxBlockLength` (else `nominalBlockLength`), the size the core is activated with; without one, 4096. A longer `run` is split into stretches, events and all, so hosts that give no bound still work (`bufsz:boundedBlockLength` is optional).
 
+**Freewheeling and enabled.** After the parameters come two control inputs, last so that the others kept their indices: `freewheel` (`lv2:designation lv2:freeWheeling`), in every plugin, which makes blocks [offline](GUIDE.md#offline-rendering) while it's 1, and `enabled` (`lv2:designation lv2:enabled`, default 1), in a plugin with a `bypass` parameter, which [bypasses](GUIDE.md#bypass) it while it's 0, as the parameter's own port does. Hosts that know the designations (Ardour, Carla and others, by LV2's specification) use them for their own switches rather than showing them. Both are `lv2:connectionOptional`: one that isn't connected is real time and enabled. A parameter already named `freewheel` or `enabled` keeps its name, and the port takes an underscore before its own.
+
 **Latency** is the `latency` port, the core's value (see [Latency](GUIDE.md#latency)) written after each run. **Tail**: LV2 has no way to report one, in 1.18.10 or in its repository since, so `tail_seconds` isn't reported in LV2; hosts work it out themselves or process until silence.
 
 **The editor** is the same as every format's, as an LV2 UI in the plugin's own library: `ui:X11UI` on Linux, `ui:WindowsUI` on Windows, `ui:CocoaUI` on macOS, embedded in the window `ui:parent` gives, with `ui:idleInterface` (required: the host's idle calls poll the X11 window) and `ui:resize`. It talks to the plugin only through ports, so it needs no instance-access and works when a host runs it apart: it draws from values the host gives it (`port_event`, subscribed with `ui:portNotification` for every parameter), and a drag sends the new value through the host's write function, inside `ui:touch` grab and release when the host offers it. ([lv2/ui.jai](lv2/ui.jai))
 
-**Not done**: patch-based parameters, port groups, the host's transport, `lv2:enabled` for the bypass (it's the inverse of the core's bypass, so the parameter stays a plain toggle), worker (not needed: nothing slow happens in `run`), sysex, CV ports, a separate UI binary (LV2 recommends one; the single library is what DPF also does, and hosts load it).
+**Not done**: patch-based parameters, port groups, the host's transport, worker (not needed: nothing slow happens in `run`), sysex, CV ports, a separate UI binary (LV2 recommends one; the single library is what DPF also does, and hosts load it).
 
 ## Audio Units
 
