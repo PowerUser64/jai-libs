@@ -152,3 +152,64 @@ threads_work_on_an_interface_each :: (t: *Test) {
         expect_equal(it.wrong, 0);
     }
 } @test
+
+// An interface made on one thread and used on others: the mistake handler and the clipboard's procedures run with the context of the thread that uses it, and its temporary storage.
+// One thread uses it within a frame, and another outside of frames, with make_current and the raw API.
+Seen :: struct { thread_index: u32; temporary_storage: *Temporary_Storage; }
+seen_mistake, seen_get, seen_set: Seen;
+seen_now :: () -> Seen { return .{ context.thread_index, context.temporary_storage }; }
+
+callbacks_run_on_the_thread_that_uses_it :: (t: *Test) {
+    Work :: struct { thread: Thread; ui: *Imgui; raw: bool; seen: Seen; pasted: string; }
+    ui := create_imgui(.{ mistake_handler = (message: string) { seen_mistake = seen_now(); } });
+    defer close(*ui);
+    clipboard := "from the clipboard";
+    set_clipboard(*ui, *clipboard, (text: *string) -> string { seen_get = seen_now(); return text.*; }, (text: *string, value: string) { seen_set = seen_now(); });
+
+    run :: (work: *Work) {
+        seen_mistake, seen_get, seen_set = .{}, .{}, .{};
+        thread_init(*work.thread, (thread: *Thread) -> s64 {
+            w := cast(*Work) thread.data;
+            w.seen = seen_now();
+            if w.raw {
+                make_current(w.ui);
+                C.SetClipboardText("raw");
+                w.pasted = copy_string(to_string(C.GetClipboardText()));
+                C.SetCurrentContext(null);
+            } else {
+                begin_frame(w.ui, 200, 150);
+                set_clipboard_text("copied");
+                w.pasted = copy_string(clipboard_text());
+                begin_window("never ended");
+                end_frame(w.ui);
+            }
+            return 0;
+        });
+        work.thread.data = work;
+        thread_start(*work.thread);
+        thread_is_done(*work.thread, -1);
+        thread_deinit(*work.thread);
+    }
+    check :: (work: Work, seen: Seen, what: string) #expand {
+        expect_equal(seen.thread_index, work.seen.thread_index, tprint("thread of %", what));
+        expect(seen.temporary_storage == work.seen.temporary_storage, tprint("temporary storage of %", what));
+    }
+
+    in_frame := Work.{ ui = *ui };
+    run(*in_frame);
+    defer free(in_frame.pasted);
+    expect_equal(in_frame.pasted, "from the clipboard");
+    check(in_frame, seen_mistake, "the mistake handler");
+    check(in_frame, seen_get, "get, in a frame");
+    check(in_frame, seen_set, "set, in a frame");
+
+    raw := Work.{ ui = *ui, raw = true };
+    run(*raw);
+    defer free(raw.pasted);
+    expect_equal(raw.pasted, "from the clipboard");
+    check(raw, seen_get, "get, raw");
+    check(raw, seen_set, "set, raw");
+
+    main := seen_now();
+    expect(in_frame.seen.thread_index != main.thread_index && raw.seen.thread_index != main.thread_index && raw.seen.thread_index != in_frame.seen.thread_index, "each has a thread of its own");
+} @test

@@ -103,8 +103,7 @@ create_imgui :: (options := Imgui_Options.{}) -> Imgui {
     state := New(Imgui_State);
     ui.state = state;
     state.allocator = context.allocator;
-    state.ctx = context;
-    state.ctx.stack_trace = null;   // it's a list of this moment's callers, on the stack
+    remember_context(state);
     state.io = C.GetIO();
     state.mistake_handler = options.mistake_handler;
     state.scale = 1;
@@ -156,6 +155,7 @@ close :: (ui: *Imgui) {
 
 // Makes `ui` the one that this thread's widget calls and raw calls go to. [begin_frame] does it too, and [end_frame] goes back to the one before.
 make_current :: (ui: *Imgui) {
+    if ui.raw remember_context(ui.state);
     C.SetCurrentContext(ui.raw);
 }
 
@@ -168,6 +168,7 @@ begin_frame :: (ui: *Imgui, width: int, height: int, seconds: float64 = 1.0 / 60
     assert(ui.raw != null, "dear-imgui: begin_frame with an interface that isn't open");
     state := ui.state;
     assert(!state.in_frame, "dear-imgui: begin_frame, but the last frame has no end_frame");
+    remember_context(state);
     state.previous = C.GetCurrentContext();
     state.in_frame = true;
     C.SetCurrentContext(ui.raw);
@@ -561,7 +562,7 @@ show_metrics_window :: (open: *bool = null) { C.ShowMetricsWindow(open); }
 Imgui_State :: struct {
     io: *C.IO;
     allocator: Allocator;
-    ctx: #Context;                  // create_imgui's, for what Dear ImGui calls
+    ctx: #Context;                  // for what Dear ImGui calls: see remember_context
     previous: *C.Context;           // what was current before this frame
     in_frame: bool;
     scale: float;
@@ -578,6 +579,14 @@ enter :: (ui: *Imgui) -> *C.Context {
     previous := C.GetCurrentContext();
     C.SetCurrentContext(ui.raw);
     return previous;
+}
+
+// The mistake handler, the clipboard's procedures and a failed check run in a copy of the context of the last begin_frame, make_current or create_imgui. So they run with
+// the context of the thread that uses the interface now, and its temporary storage, and not with the one of the thread that made it. A copy and not a pointer: the caller's
+// context can be popped before the next callback.
+remember_context :: (state: *Imgui_State) {
+    state.ctx = context;
+    state.ctx.stack_trace = null;   // it's a list of this moment's callers, on the stack
 }
 
 style_of :: (ui: *Imgui) -> *C.Style {
