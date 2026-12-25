@@ -333,7 +333,6 @@ run :: (handle: Lv2.Handle, frames: u32) #c_call {
             p.pending_count += 1;
         }
         // The host's offline rendering and bypass, for the whole run. A port that isn't connected is real time and enabled.
-        instance.host_disabled = false;
         for port, index: ports {
             value := cast(*float32) p.connections[index];
             if port.kind == .FREEWHEEL set_offline(instance, value && value.* > 0.5);

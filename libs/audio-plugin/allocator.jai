@@ -20,6 +20,7 @@ audio_allocation_policy := Audio_Allocation_Policy.STOP;
 Audio_Allocator_State :: struct {
     instance: *Plugin_Instance;
     reported: bool;
+    offline: bool;      // what the block being processed says: see begin_block
 }
 
 audio_allocator_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_memory: *void, allocator_data: *void) -> *void {
@@ -27,7 +28,7 @@ audio_allocator_proc :: (mode: Allocator_Mode, size: s64, old_size: s64, old_mem
     heap := Allocator.{default_allocator_proc, null};
     counts := mode == .ALLOCATE || mode == .RESIZE || mode == .FREE;
     // Offline, nobody waits for the block, so it isn't wrong: see set_offline.
-    offline := state && state.instance && atomic_load(*state.instance.offline) != 0;
+    offline := state && state.offline;
     if counts {
         if state && state.instance atomic_add(*state.instance.audio_allocations, 1);
         policy := ifx offline then Audio_Allocation_Policy.ALLOW else audio_allocation_policy;

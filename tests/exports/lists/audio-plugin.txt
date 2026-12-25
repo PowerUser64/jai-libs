@@ -12,6 +12,7 @@ LN10
 MAX_CHANNELS
 MAX_VOICE_OFFSETS
 Note_Expression
+Note_Track
 Param_Flags
 Param_Info
 Param_Kind

@@ -24,3 +24,4 @@ tests/golden/*.actual.*
 /examples/.prebuilt.sha256
 /examples/LICENSES/
 tests/probe/allocates_vst2
+tests/**/moduleinfo.json

@@ -112,7 +112,6 @@ key := voice_value(block, *v.modulation, "cutoff");
 
 **What a real host sends hasn't been looked at yet.** This follows CLAP 1.2.11's headers, and was tested with the test host: the gain and the synth through CLAP, and the core by itself ([tests/modulation.jai](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/audio-plugin/tests/modulation.jai)). No DAW has been tried.
 
-
 ## Sidechain
 
 `sidechain_inputs = 2` in `INFO` gives the plugin a second audio input, for a compressor's key (up to 32 channels, and it needs a main input: a build without one, or with too many, stops with a message): `block.sidechain` is one slice per channel, `block.frames` long, silence while nothing's connected, and `block.sidechain_connected` says which:
@@ -129,13 +128,15 @@ A plugin with a bool marked `@Param(bypass)` gives hosts their bypass switch: CL
 
 - While it's on, `process` isn't called. Each output is the input of the same channel, or the one input of a mono plugin, as late as the plugin's [latency](#latency), so the sound stays in step with other tracks that the host delays to match. An output with no input to take, as an instrument's, is silent.
 - **Switching fades** between the plugin's sound and the input, linearly over 10 ms (`BYPASS_FADE_SECONDS`), from the sample where it changed, so there's no click. A plugin that's bypassed when it's activated is so from its first sample.
-- **Once the fade has reached the input, the plugin is reset** (its `reset`), so that it starts from silence when it comes back, rather than with a reverb's tail from before.
-- **Notes and MIDI** aren't given to a bypassed plugin. One that sends notes passes them on as they came, as a note effect that's bypassed should. Parameter changes still reach its fields and its `event` hook.
+- **When it comes back after it wasn't called, the plugin is reset** (its `reset`), so that it starts from silence rather than with a reverb's tail from before. Its own sound is then late by its latency, so the input alone goes on for that many samples before the fade back begins: a plugin that only delays is bypassed and brought back without a trace.
+- **Notes and MIDI** that start while it's bypassed aren't given to the plugin. One that sends notes passes them on as they came, as a note effect that's bypassed should. A note off goes where its note on went, so no note hangs across a switch. When the plugin is reset on its return, the core sends a note off for each note it had sent and not ended, and drops the offs of the notes that had started it.
+- **Voices:** when the fade to the input is complete, the core sends CLAP's `NOTE_END` for each note the plugin heard whose voice hadn't ended: its own `NOTE_END`, if it sends any, or else its note off, says that.
+- Parameter changes still reach its fields and its `event` hook.
 - `block.bypassed` says whether it's asked for. The delay line costs a copy of the input for each sample, only in plugins with a bypass parameter.
 
 **To bypass it yourself**, say `HANDLES_BYPASS :: true;` in the struct. Then `process` is called as always, and reads `block.bypassed`, which an LV2 host's `enabled` port turns on too. (JUCE's default `processBlockBypassed` passes the input through as it is, with no delay and no fade, and asks a plugin with latency to write its own.)
 
-In an Audio Unit, the parameter is bypassed in the same way (untested: it has run on no Mac), and the host's own `BypassEffect` passes the input straight through, with no delay or fade, as before. The latency that the input is delayed by is the one from activation, or a later `report_latency`, up to the one at activation: a plugin whose latency grows while active is bypassed with less delay until the host restarts it.
+In an Audio Unit, the parameter is bypassed in the same way (untested: it has run on no Mac), and the host's own `BypassEffect` passes the input straight through, with no delay or fade, as before. The latency that the input is delayed by, and the wait on the return, is the plugin's latency as it stands: the one from activation, or a later `report_latency` from its next stretch on, even before the host has caught up with it, but never more than the one at activation, which the delay line was made for. So a plugin whose latency grows while active is bypassed with less delay than it reports until the host restarts it; LV2's hosts don't, so there it stays so until the plugin is activated again.
 
 ## Offline rendering
 
