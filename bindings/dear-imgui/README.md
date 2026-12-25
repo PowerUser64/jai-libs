@@ -155,7 +155,7 @@ C.GetStyle().WindowRounding = 6;
 
 ## Testing
 
-Tests and examples pass on Linux x64, with a window on an X server without a screen. A C++ program makes the same calls on Dear ImGui itself: in 60 frames of clicking and typing, what's drawn is the same to the last bit. Each struct of the raw API is compared with C++'s. The software renderer is tested against known pixels, and the window against the software renderer. **Linux ARM64, Windows and macOS have never been tried.** [MAINTAINING.md](MAINTAINING.md) has the details.
+Tests and examples pass on Linux x64, with a window on an X server without a screen. A C++ program makes the same calls on Dear ImGui itself: in 60 frames of clicking and typing, what's drawn is the same to the last bit on Linux x64. Elsewhere the last frame is compared, to within a hundredth of a pixel, since other C libraries' sines can differ in the last bit. Each struct of the raw API is compared with C++'s. The software renderer is tested against known pixels, and the window against the software renderer. **Linux ARM64, Windows and macOS have never been tried.** [MAINTAINING.md](MAINTAINING.md) has the details.
 
 ## License
 

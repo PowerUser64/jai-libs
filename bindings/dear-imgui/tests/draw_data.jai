@@ -1,8 +1,10 @@
 // The same interface, clicked and typed into in the same way, here and in C++ on Dear ImGui itself (tools/oracle/oracle.cpp). What's to be drawn must be the same, vertex by vertex, in each of 60 frames, and so must
 // the values that the user changed. A wrapper that passes a wrong flag, default, format or type draws something else.
 //
-// tests/golden/draw_data.golden has a hash of each frame, and all of the last one. The hashes hold for linux-x64, where they were made: sines from other C libraries can differ in the last bit. Elsewhere the last
-// frame is compared, with a little room.
+// tests/golden/draw_data.golden has a hash of each frame, and all of the last one. The hashes must be equal on linux-x64, on any processor: the archive is built without upstream's RSQRTSS,
+// whose last bits differ between Intel and AMD (see IMGUI_DISABLE_SSE in vendor/include/imconfig.h). They also depend on the C library's sincosf and acosf, for circles, arcs and rounded corners, and glibc's
+// results are the correctly rounded ones for all 2,546 calls here (checked on glibc 2.39, and the golden file came out the same with 2.43). Other C libraries and ARM64's glibc are untested, so elsewhere the hashes are only counted, and the last
+// frame is compared with a little room. CI's `oracle` job writes the file again with C++ on its runner, and it must come out the same.
 #import "Basic";
 #import "Math";
 #import "File";
@@ -67,6 +69,7 @@ same_interface_as_in_cpp :: (t: *Test) {
     move :: (where: Where) #expand { at := middle(places[where]); add_mouse_position(*ui, at.x, at.y); }
     place :: (where: Where) #expand { places[where].low, places[where].high = item_rect(); }
 
+    same_hashes := 0;
     for frame: 0..FRAMES - 1 {
         reset_temporary_storage();
         if frame == {
@@ -208,7 +211,11 @@ same_interface_as_in_cpp :: (t: *Test) {
         want_hash := take(*rest, u64);
         expect_equal(draws.count, want_commands, tprint("commands in frame %", frame));
         expect_equal(corners, want_corners, tprint("corners in frame %", frame));
-        #if OS == .LINUX && CPU == .X64 expect_equal(h, want_hash, tprint("what's drawn in frame %", frame));
+        #if OS == .LINUX && CPU == .X64 {
+            expect_equal(h, want_hash, tprint("what's drawn in frame %", frame));
+        } else {
+            if h == want_hash same_hashes += 1;
+        }
 
         if frame == FRAMES - 1 {
             for draws {
@@ -232,6 +239,7 @@ same_interface_as_in_cpp :: (t: *Test) {
         }
     }
 
+    #if !(OS == .LINUX && CPU == .X64) print("dear-imgui: % of % frames are drawn exactly as on linux-x64\n", same_hashes, FRAMES);
     expect_equal(gain, take(*rest, float32));
     expect_equal(cast(s64) count, take(*rest, s64));
     expect_equal(cast(s64) muted, take(*rest, s64));

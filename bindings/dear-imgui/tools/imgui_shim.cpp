@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// See IMGUI_DISABLE_SSE in imconfig.h: what's drawn mustn't depend on the processor's RSQRTSS.
+#ifdef IMGUI_ENABLE_SSE
+#error "IMGUI_ENABLE_SSE is on: Dear ImGui's vertices would differ between processors"
+#endif
+
 IMGUI_SHIM_THREAD ImGuiContext* imgui_shim_current_context = NULL;
 
 extern "C" {
