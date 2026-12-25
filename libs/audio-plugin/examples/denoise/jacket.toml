@@ -1,5 +1,5 @@
-# The denoise example is its own test root, since it needs bindings/rnnoise's archive, which the rest of
-# libs/audio-plugin doesn't: run `jacket test` here.
+# The denoise example is a project of its own, since it needs bindings/rnnoise's archive, which the rest of
+# libs/audio-plugin doesn't. Its tests run with the repository's build: jaic build_new.jai - test audio-plugin in=denoise
 [project]
 entry = "denoise.jai"
 import-path = ["../../..", "../../../../bindings"]

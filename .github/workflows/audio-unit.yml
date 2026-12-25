@@ -40,7 +40,8 @@ jobs:
           ./examples/hello.exe
       - name: Run the tests
         timeout-minutes: 10
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-unit
       # c/module.jai is written by hand; this has clang say what the SDK's real headers have, for every declaration, and fails on any difference.
       - name: Which macOS, SDK and clang
         timeout-minutes: 2
@@ -61,10 +62,12 @@ jobs:
           echo "=== and where that differs from the committed file"
           git diff --exit-code -- tests/layout_values.jai || failed=1
           exit $failed
+      # Not yet run on macOS in this form (build_new.jai instead of jacket test).
       - name: Compare the binding with what the SDK said
         timeout-minutes: 10
         if: ${{ !cancelled() && runner.os == 'macOS' }}
-        run: jacket test --exact layout_matches_the_sdk
+        working-directory: .
+        run: jaic build_new.jai - test audio-unit only=layout_matches_the_sdk
       - name: Get the archives that audio-plugin imports
         timeout-minutes: 10
         id: archives
@@ -104,22 +107,23 @@ jobs:
         run: |
           killall -9 AudioComponentRegistrar || true
           auval -a | grep -i jail || true
-      # One at a time: with several names, jacket is content if one of them matches. Uncaptured, so that the values show.
+      # One test a step, with what it printed (`show`), so that the values show. The build makes the plugins that the tests need first (tests_need in
+      # libs/audio-plugin/jai-libs.toml), each time. Not yet run on macOS in this form (build_new.jai instead of jacket test).
       - name: The sidechain, the transport and connections, through the test host
-        timeout-minutes: 10
+        timeout-minutes: 15
         if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
-        working-directory: libs/audio-plugin
-        run: jacket test --no-capture --exact features_through_the_formats
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin only=features_through_the_formats show
       - name: A host resizing the editor, through the test host
-        timeout-minutes: 10
+        timeout-minutes: 15
         if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
-        working-directory: libs/audio-plugin
-        run: jacket test --no-capture --exact resizing_in_the_formats
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin only=resizing_in_the_formats show
       - name: Gain, whose editor has one size, as before
-        timeout-minutes: 10
+        timeout-minutes: 15
         if: ${{ !cancelled() && steps.archives.outcome == 'success' }}
-        working-directory: libs/audio-plugin
-        run: jacket test --no-capture --exact gain_in_every_format
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin only=gain_in_every_format show
       # The subtypes are FNV-1a of the plugins' ids in base 36 (au_codes), computed in Python.
       - name: auval on Features, with its sidechain
         timeout-minutes: 10

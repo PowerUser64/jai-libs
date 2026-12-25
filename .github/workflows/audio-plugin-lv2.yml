@@ -50,12 +50,15 @@ jobs:
           jaic tests/probe/build.jai -import_dir ..
           jaic tests/latency/build.jai -import_dir ..
           jaic tests/lv2_runtime/build.jai -import_dir ..
+      # The new build makes the plugins and programs that the tests need first (tests_need in jai-libs.toml), and runs standalone/'s tests too.
       - name: Run the tests, with the test host
         if: runner.os != 'Linux'
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
-        run: xvfb-run -a jacket test
+        working-directory: .
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin
       - name: Install LV2's tools (apt)
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |

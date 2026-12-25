@@ -4,7 +4,7 @@ For people who change this plugin, or want to know how it works and was checked.
 
 | Command, from this folder | What it does |
 |---|---|
-| `jacket test` | Runs the tests, on the built plugin. The folder is a test root of its own, so audio-plugin's tests don't need Faust |
+| `jaic ../../../../build_new.jai - test audio-plugin in=faust_jit` | Builds the plugin and runs the tests on it. The folder is a project of its own, so audio-plugin's tests don't need Faust |
 | `jaic tools/validate.jai -interp` | Runs clap-validator (at commit 1ca4c22f), pluginval at strictness 10 with its GUI tests, Steinberg's validator, and `auval -v aufx 9z6c Jail` on macOS |
 
 ## How it fits into audio-plugin

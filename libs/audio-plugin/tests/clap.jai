@@ -1,6 +1,6 @@
 // The CLAP adapter, through the test host, on the gain example and on tests/probe, and the tests of those two plugins,
-// which run the other formats' checks on them too. The plugins are built first, with the jaic on PATH, so what's
-// checked is what the source makes now.
+// which run the other formats' checks on them too. The build makes the plugins before the tests (`tests_need` in
+// jai-libs.toml), so what's checked is what the source makes now.
 //
 // Values worked out independently: 10^(-6.0206/20) = 0.49999999501 (Python); FNV-1a of "gain_db" = 0x046C1BF5
 // (Python); and the state bytes below, written out by hand from the layout in state.jai.
@@ -18,27 +18,8 @@ GAIN_ID :: "org.jai-libs.audio-plugin.gain";
 PROBE_ID :: "org.jai-libs.audio-plugin.probe";
 GAIN_PARAM :: 0x046C1BF5;     // FNV-1a of "gain_db"
 
-// The tests that build plugins, one per plugin, so that they run side by side, each with a time limit of its own. Two
-// builds of one plugin at once clash (they write the same files), and jacket runs each test in its own process, so each
-// plugin has one test that builds it: every check that needs the plugin belongs there, and [build] refuses any other.
-Plugin_Owner :: struct { script: string; test: string; }
-PLUGIN_OWNERS :: Plugin_Owner.[
-    .{"examples/gain/build.jai",                "gain_in_every_format"},
-    .{"tests/probe/build.jai",                  "probe_in_every_format"},
-    .{"examples/faust_lowpass/build.jai",       "faust_lowpass_in_every_format"},
-    .{"examples/synth/build.jai",               "synth_in_every_format"},
-    .{"tests/param_scales/build.jai",           "parameter_scales_in_every_format"},
-    .{"examples/faust_reverb/build.jai",        "faust_reverb_in_every_format"},
-    .{"tests/latency/build.jai",                "delay_in_every_format"},
-    .{"tests/lv2_runtime/build.jai",            "lv2_runtime_parameters"},
-    .{"tests/features/build.jai",               "features_through_the_formats"},
-    .{"tests/features/storm/build.jai",         "a_burst_of_any_size_reaches_a_clap_host_whole"},
-    .{"tests/features/clash/build.jai",         "a_parameter_in_the_midi_range_stops_the_factory"},
-    .{"tests/features/resizing/build.jai",      "resizing_in_the_formats"},
-    .{"tests/features/presets/build.jai",       "presets_through_the_formats"},
-    .{"tests/features/presets/many/build.jai",  "presets_through_the_formats"},
-    .{"tests/features/presets/names/build.jai", "presets_through_the_formats"},
-];
+// How these tests are run, for helper/built.jai: jaic build_new.jai - test audio-plugin
+RUN_THESE_TESTS_WITH :: "test audio-plugin";
 
 // Alone, after the others: [scale_editor_checks] changes the X server's Xft.dpi and XSETTINGS, which the other tests'
 // editors would take their scale from.
@@ -79,34 +60,16 @@ probe_in_every_format :: (t: *Test) {
     a_plugin_with_no_presets_is_as_it_was("tests/probe/Probe");
 } @test
 
-#if OS == .WINDOWS EXE :: ".exe"; else EXE :: "";
-
-// Builds a plugin with its build script, once per test, in every format, and gives the path to `plugin`, one of the files
-// it makes. Only the plugin's test in PLUGIN_OWNERS may.
+// The path of `plugin`, one of the files that `script` makes, in every format. The build has run the script before the tests.
 build :: (script: string, plugin: string) -> string {
     made := tprint("%../%", #filepath, plugin);
-    by_build, _, problem := find_built(slice(script, 0, script.count - ".jai".count), made);
-    if by_build { assert(problem == "", "%", problem); return made; }
-
-    // `jacket test`: here the test builds it.
-    owner: string;
-    for PLUGIN_OWNERS if it.script == script owner = it.test;
-    assert(owner != "", "% has no test in PLUGIN_OWNERS (tests/clap.jai)", script);
-    assert(owner == building_test, "% is built by the test %, and this is \"%\": two tests building it at once would clash", script, owner, building_test);
-    root := tprint("%..", #filepath);
-    path := tprint("%/%", root, plugin);
-    for built if it == script return path;
-    result, out, err := run_command("jaic", script, "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building % failed:\n%\n%", script, out, err);
-    array_add(*built, copy_string(script,, temp),, temp);
-    return path;
+    _, problem := find_built(slice(script, 0, script.count - ".jai".count), made);
+    assert(problem == "", "%", problem);
+    return made;
 }
-built: [..] string;
-building_test: string;      // the running test's name
 
-// First in each test that builds. Its editors mustn't follow a scale that the person running this has chosen, either.
+// First in each test that uses the plugins: their editors mustn't follow a scale that the person running this has chosen.
 begin_building :: (t: *Test) {
-    building_test = t.name;
     use_configuration(copy_string(temp_dir(t),, temp));
 }
 
@@ -399,19 +362,10 @@ a_midi_control_change_comes_back_on_its_sample :: () {
 
 allocating_on_the_audio_thread_stops_the_plugin :: () {
     // Done in a separate program, since the plugin stops whatever process it's in.
-    root := tprint("%..", #filepath);
     probe := probe_path();
-    exe := tprint("%/tests/probe/allocates%", root, EXE);
-    by_build, program, problem := find_built("tests/probe/allocates");
-    if by_build {
-        expect(problem == "" && program != "", problem);
-        if problem || !program return;
-        exe = program;
-    } else {
-        result, out, err := run_command("jaic", "tests/probe/allocates.jai", "-import_dir", "..", "-import_dir", "../../bindings", "-exe", exe, working_directory = root, capture_and_return_output = true,, temp);
-        expect(result.exit_code == 0, tprint("building allocates.jai failed:\n%\n%", out, err));
-        if result.exit_code != 0 return;
-    }
+    exe, problem := find_built("tests/probe/allocates");
+    expect(problem == "" && exe != "", problem);
+    if problem || !exe return;
     // Without allocating, it runs to the end.
     ran, ran_out, ran_err := run_command(exe, probe, "no", capture_and_return_output = true,, temp);
     expect(ran.type == .EXITED && ran.exit_code == 0, tprint("without allocating: % %\n%%", ran.type, ran.exit_code, ran_out, ran_err));

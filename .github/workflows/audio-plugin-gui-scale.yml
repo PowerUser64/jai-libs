@@ -56,12 +56,15 @@ jobs:
           cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component tests/latency/Delay.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
       # On Linux the editor tests need an X server: Xvfb, which the Ubuntu runners have.
+      # The new build makes the plugins and programs that the tests need first (tests_need in jai-libs.toml), and runs standalone/'s tests too.
       - name: Run the tests, with the test host
         if: runner.os != 'Linux'
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
-        run: xvfb-run -a jacket test
+        working-directory: .
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin
       # The real xrdb sets Xft.dpi on an Xvfb kept from resetting (-noreset: xrdb is its only client until the probe
       # connects), and the editor must come up at 1.5 and 1.25 through CLAP and VST3 with nothing else set.
       - name: The editor comes up at the scale xrdb sets

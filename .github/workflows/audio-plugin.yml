@@ -56,12 +56,15 @@ jobs:
           cp -R examples/gain/Gain.component examples/faust_lowpass/Lowpass.component examples/faust_reverb/Reverb.component examples/synth/Synth.component tests/probe/Probe.component tests/latency/Delay.component tests/features/Features.component tests/features/resizing/Resizing.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
       # On Linux the editor tests need an X server: Xvfb, which the Ubuntu runners have.
+      # The new build makes the plugins and programs that the tests need first (tests_need in jai-libs.toml), and runs standalone/'s tests too.
       - name: Run the tests, with the test host
         if: runner.os != 'Linux'
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
-        run: xvfb-run -a jacket test
+        working-directory: .
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin
       - name: Build small plugins as an author does
         working-directory: tests/build_plugin
         run: jacket test
@@ -185,7 +188,7 @@ jobs:
         run: jaic tools/run_vst3_validator.jai -interp
       # What was built and validated above, for trying in a DAW. Only when somebody starts this workflow, so that pushes don't fill the storage. In a tar, as an
       # artifact's own zip loses the files' permissions.
-      # The last four are the tests' own, which the tests built.
+      # The last four are the tests' own, which the build made for the tests.
       - name: Put together the plugins to try by hand
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
         shell: bash
@@ -257,15 +260,15 @@ jobs:
           otool -ov examples/gain/Gain.component/Contents/MacOS/Gain > classes.txt
           grep JaiAUViewFactoryC classes.txt
           grep uiViewForAudioUnit:withSize: classes.txt
-      # One at a time: with several names, jacket is content if one of them matches.
+      # Both by name: the build fails if either finds no test. It makes the plugins that the tests need first (tests_need in jai-libs.toml), with
+      # the official compiler's branch too. Not yet run on macOS in this form (build_new.jai instead of jacket test).
       - name: Open and drag the editors, with the test host
-        run: |
-          jacket test --exact gain_in_every_format
-          jacket test --exact presets_through_the_formats
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin only=gain_in_every_format,presets_through_the_formats
       - name: Build a signed bundle again
         working-directory: tests/build_plugin
         run: jacket test --exact a_signed_bundle_can_be_built_again
-      - name: The tests built it that way too
+      - name: The build made it that way for the tests too
         run: nm examples/gain/.build/Gain/au_view_factory.o | grep l_jai_class
       - name: Validate it with auval
         run: |

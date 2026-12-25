@@ -8,7 +8,7 @@ Run them from this folder. `jaic ../../build.jai -interp -- libs audio-plugin` g
 
 | Command | What it does |
 |---|---|
-| `jacket test` | Builds the test plugins and runs the tests, with the test host in `host/`. On Linux the editors need an X server, such as `xvfb-run -a jacket test` |
+| `jaic ../../build_new.jai - test audio-plugin` | Builds the test plugins and runs the tests, with the test host in `host/`, standalone/'s too. On Linux the editors need an X server, such as `xvfb-run -a jaic ../../build_new.jai - test audio-plugin`. `only=<part of a name>` runs some |
 | `jaic tools/fetch_validator.jai -interp` | Builds clap-validator with cargo |
 | `jaic tools/run_pluginval.jai -interp -- vst3` | Runs pluginval. `tools/fetch_pluginval.jai` gets it |
 | `jaic tools/run_vst3_validator.jai -interp` | Runs Steinberg's validator. `tools/build_vst3_validator.jai` builds it |
@@ -40,7 +40,7 @@ Found in Jacket 0.44.0, both the release and the source checkout, with the evide
 
 ## How it's tested
 
-`jacket test` here runs the files below. Each plugin is built by one test, named in `PLUGIN_OWNERS` in `tests/clap.jai`, with every check that needs it, whichever file the check is in: two tests building one plugin at once would clash, and `build` refuses a test that isn't the plugin's own. The repository's new build (`build_new.jai`) compiles them all before the tests instead, as `tests_need` in `jai-libs.toml` lists them. The gain's test runs alone (`@serial`), since it changes the X server's display scale.
+`build_new.jai - test audio-plugin` runs the files below. It builds the test plugins and programs before the tests, as `tests_need` in `jai-libs.toml` lists them, and the tests take them from there (`tests/helper/built.jai`). No test starts a compiler: run by another runner, such as `jacket test`, a test that needs one of them fails, and says how to run it with the build. The gain's test runs alone (`@serial`), since it changes the X server's display scale.
 
 
 - `tests/core.jai`, in-process with no adapter: parameters from notes (names, ranges, defaults, kinds, flags, enum names, ids), clamping, rounding and text both ways, reading and writing fields of every kind, state bytes against a layout written out by hand (ids are FNV-1a of the field names and the doubles are `struct.pack('<d')`, both from Python), loading older, partial, truncated, newer and foreign states, a block split at three events with each stretch's offset, length and parameter value checked, main-thread requests reaching the audio thread, the audio allocator counting an allocation and a free, and denormals flushing to zero inside a block (a denormal input times 0.5 comes out 0) but not after it, with the flag bits back as they were.

@@ -21,6 +21,9 @@
 #load "../../../tests/helper/near.jai";
 #load "../../../tests/helper/built.jai";
 
+// How these tests are run, for tests/helper/built.jai: jaic build_new.jai - test audio-plugin in=denoise
+RUN_THESE_TESTS_WITH :: "test audio-plugin in=denoise";
+
 ID :: "org.jai-libs.audio-plugin.denoise";
 MIX :: 1;
 FRAMES :: 48000;
@@ -39,11 +42,9 @@ here :: () -> string {
     return tprint("%..", #filepath);
 }
 
+// The build has built the plugin before the tests.
 build :: () {
-    if built_by_the_build("build", tprint("%/Denoise", here())) return;
-    root := tprint("%/../..", here()); // libs/audio-plugin
-    result, out, err := run_command("jaic", "examples/denoise/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-    assert(result.exit_code == 0, "building the example failed:\n%\n%", out, err);
+    built_plugin("build", tprint("%/Denoise", here()));
 }
 
 // Stereo input: a buzzing voice-like signal in noise on the left, other noise alone on the right.

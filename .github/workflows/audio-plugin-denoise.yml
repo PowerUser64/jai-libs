@@ -45,12 +45,12 @@ jobs:
           killall -9 AudioComponentRegistrar || true
       - name: Run the example's tests, with the test host
         if: runner.os != 'Linux'
-        working-directory: libs/audio-plugin/examples/denoise
-        run: jacket test
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin in=denoise
       - name: Run the example's tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
-        working-directory: libs/audio-plugin/examples/denoise
-        run: xvfb-run -a jacket test
+        working-directory: .
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin in=denoise
       # clap-validator at commit 1ca4c22f, built with cargo by tools/fetch_validator.jai (which says why not the 0.4.1
       # release) and cached per platform under the same key in every workflow. The program still calls itself 0.4.1, so
       # that step prints the commit, from the cache too.

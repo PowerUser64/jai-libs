@@ -21,10 +21,10 @@
 
 ROOT :: #run tprint("%../..", #filepath);     // libs/audio-plugin
 
-built: [..] string;
+// How these tests are run, for ../../tests/helper/built.jai: jaic build_new.jai - test audio-plugin
+RUN_THESE_TESTS_WITH :: "test audio-plugin";
 
-// One test, running the checks below in order: the programs are built once, and two builds of one at a time would
-// clash.
+// One test, running the checks below in order.
 standalone_programs :: (t: *Test) {
     run(t, "gain_processes_a_file_end_to_end", gain_processes_a_file_end_to_end);
     run(t, "bad_input_is_refused", bad_input_is_refused);
@@ -33,15 +33,11 @@ standalone_programs :: (t: *Test) {
     run(t, "the_window_follows_the_users_scale", the_window_follows_the_users_scale);
 } @test
 
-// Builds a test plugin once per run, with the jaic on PATH, and gives its program's path.
+// The path of a test plugin's program, which the build has made before the tests.
 build :: (name: string, program: string) -> string {
     path := tprint("%/standalone/tests/%/%%", ROOT, name, program, EXE);
-    by_build, _, problem := find_built(tprint("standalone/tests/%/build", name), path);
-    if by_build { assert(problem == "", "%", problem); return path; }
-    for built if it == path return path;
-    result, out, err := run_command("jaic", tprint("standalone/tests/%/build.jai", name), "-import_dir", "..", working_directory = ROOT, capture_and_return_output = true,, temp);
-    assert(result.type == .EXITED && result.exit_code == 0, "building % failed:\n%\n%", name, out, err);
-    array_add(*built, copy_string(path,, temp),, temp);
+    _, problem := find_built(tprint("standalone/tests/%/build", name), path);
+    assert(problem == "", "%", problem);
     return path;
 }
 

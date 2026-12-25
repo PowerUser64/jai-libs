@@ -132,20 +132,33 @@ jobs:
           jaic tests/features/presets/build.jai -import_dir ..
           jaic tests/features/presets/many/build.jai -import_dir ..
           jaic tests/features/presets/names/build.jai -import_dir ..
-      # Every test of the file, by its path, so a new one is run without another line here. jacket fails if it finds none.
+      # Every test of the file, by name, so a new one is run without another line here: each takes a *Test, and there are as many as @test notes. The
+      # build fails if a name finds no test, and makes the plugins that the tests need first (tests_need in jai-libs.toml).
+      - name: The tests of tests/presets.jai
+        id: presets
+        shell: bash
+        run: |
+          names=$(grep -oE '^[A-Za-z0-9_]+ :: \(t: \*Test\)' tests/presets.jai | cut -d' ' -f1)
+          test -n "$names"
+          test "$(echo "$names" | wc -l)" -eq "$(grep -c '} @test' tests/presets.jai)"
+          echo "only=$(echo "$names" | paste -sd, -)" >> "$GITHUB_OUTPUT"
       - name: Run tests/presets.jai
         if: runner.os != 'Linux'
-        run: jacket test -E "file(tests/presets.jai)"
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin only=${{ steps.presets.outputs.only }}
       - name: Run tests/presets.jai under Xvfb
         if: runner.os == 'Linux'
-        run: xvfb-run -a jacket test -E "file(tests/presets.jai)"
-      # One that lost its @test, say, would go unnoticed above. The names are the same on every platform.
-      - name: Every test procedure in tests/presets.jai is one that jacket runs
+        working-directory: .
+        run: xvfb-run -a jaic build_new.jai - test audio-plugin only=${{ steps.presets.outputs.only }}
+      # One that lost its @test, say, or whose name only another's holds, would go unnoticed above. The names are the same on every platform.
+      - name: Every test procedure in tests/presets.jai is one that the build ran
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: |
           grep -oE '^[A-Za-z0-9_]+ :: \(t: \*Test\)' tests/presets.jai | cut -d' ' -f1 | sort > written.txt
-          jacket test --list -E "file(tests/presets.jai)" | sed -n 's/: test$//p' | sort > listed.txt
-          diff written.txt listed.txt
+          sed -nE 's/^(PASS|FAIL|SKIP) test audio-plugin\.([A-Za-z0-9_]+)( .*|:.*)?$/\2/p' ../../.build/results/test-audio-plugin.txt | sort > listed.txt
+          comm -23 written.txt listed.txt > not_run.txt
+          cat not_run.txt
+          test ! -s not_run.txt
       # Whether AudioComponentRegister worked in the test's process or it fell back to an installed copy.
       - name: Say how the AU tests found their units
         if: ${{ !cancelled() && runner.os == 'macOS' }}

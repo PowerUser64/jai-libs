@@ -10,8 +10,8 @@
 //     <path>.started    empty, and written before the first was built: what a script wrote in this run is at least as new. For a bundle look at the binary in it, as a script writes over files and the folder's
 //                       own time stays
 //
-// It's set for every test, also when nothing is listed, with an empty file then. So a test that finds it unset is being run by something else, such as `jacket test`, and only then may it build what it needs by
-// itself. If it could be empty here, a name that's missing in a manifest would have a test start a compiler, and nobody would notice.
+// It's set for every test, also when nothing is listed, with an empty file then. So a test that finds it unset is being run by something else, such as `jacket test`, and fails, saying how to run it with the
+// build: no test starts a compiler (libs/audio-plugin/tests/helper/built.jai).
 
 BUILT_VARIABLE :: "JAI_LIBS_BUILT";
 
