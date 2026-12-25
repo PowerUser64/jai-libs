@@ -714,7 +714,7 @@ au_set_property :: (self: *void, id: C.AudioUnitPropertyID, scope: C.AudioUnitSc
     // A connection says itself which input it's for, and may bring another sample rate.
     at := element;
     if data && id == C.kAudioUnitProperty_MakeConnection at = (cast(*C.AudioUnitConnection) data).destInputNumber;
-    new_rate := id == C.kAudioUnitProperty_MakeConnection && rate != p.sample_rate;
+    new_rate := id == C.kAudioUnitProperty_MakeConnection && rate != p.sample_rate; // no NaN: is_sample_rate refuses it
     if status == C.noErr property_changed(p, id, scope, at);
     if status == C.noErr && new_rate property_changed(p, C.kAudioUnitProperty_StreamFormat, scope, at);
     // A plugin's latency in seconds can follow its sample rate.
