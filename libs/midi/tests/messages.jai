@@ -101,6 +101,23 @@ sysex_ended_by_another_status_and_overflow :: (t: *Test) {
     expect_equal(got[1].kind, Midi_Kind.TUNE_REQUEST); // the byte that ended it still counts
 } @test
 
+// A SysEx that overflowed and was ended by the next one's F0: the flag tells of the one that ended, and the next starts
+// without it.
+sysex_overflow_ended_by_the_next_sysex :: (t: *Test) {
+    buffer: [2] u8;
+    p := Midi_Parser.{ sysex_buffer = buffer };
+    out: [4] Midi_Message;
+    bytes := u8.[0xF0, 1, 2, 3, 0xF0, 4, 0xF7];
+    count, used := parse(*p, bytes, out);
+    require_equal(count, 1);
+    expect_equal(out[0].sysex, u8.[1, 2]);
+    expect(p.sysex_overflowed, "the first lost a byte");
+    count = parse(*p, array_view(bytes, used), out);
+    require_equal(count, 1);
+    expect_equal(out[0].sysex, u8.[4]);
+    expect(!p.sysex_overflowed, "the second lost nothing");
+} @test
+
 messages_split_across_calls :: (t: *Test) {
     p: Midi_Parser;
     a := parse_all(*p, u8.[0x91, 70]);

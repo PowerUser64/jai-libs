@@ -18,21 +18,28 @@ MAX_MIDI_INPUTS :: 16;          // inputs open at once; more are reported and le
 MIDI_SYSEX_LIMIT :: 256;        // the largest SysEx passed on, F0 and F7 included; longer ones are dropped and counted
 MIDI_QUEUE_MESSAGES :: 1024;    // each input's queue, in messages; what doesn't fit is dropped and counted
 
-// An input the backend can open. `name` is how it's chosen and recognized again after it comes back: the backend
-// makes names unique ("Keyboard (2)" for the second of two).
+// An input the backend can open. `base` is its name as the system gives it, `name` the one shown and chosen by text,
+// made unique by [make_midi_names_unique] ("Keyboard (2)" for the second of two).
 Midi_Port :: struct {
     name: string;
     id: u64;            // the backend's: ALSA's client << 8 | port, or WinMM's device number
     detail: string;     // shown by --list only, such as ALSA's "20:0"
+    base: string;       // the name before it was made unique; empty means `name`
 }
+
+port_base :: (p: Midi_Port) -> string { return ifx p.base then p.base else p.name; }
 
 // What a platform gives. Every procedure runs on the main thread. Names and errors may be temporary.
 Midi_Backend :: struct {
     data: *void;
     name: string;
+    // Whether a port's id stays the same while it's there (ALSA's address). WinMM's device numbers move when another
+    // device goes, so there an open input is recognized by its name, preferring the same number.
+    stable_ids: bool;
     // The inputs there are now, in a stable order, or an error.
     list: (data: *void, ports: *[..] Midi_Port) -> error: string;
-    // Starts delivering the port's bytes into the input with [midi_input_bytes], from a thread of the backend's.
+    // Starts delivering the port's bytes into the input with [midi_input_bytes], from a thread of the backend's. It
+    // may set the input's `lost` from that thread when the device goes.
     open: (data: *void, port: Midi_Port, input: *Midi_Input) -> error: string;
     // Stops it. After this returns, nothing more is written into `input` by the backend.
     close: (data: *void, input: *Midi_Input);
@@ -58,9 +65,12 @@ Midi_Input :: struct {
     // Flags, 0 or 1, as u32 for atomics on every compiler.
     ready: u32;                     // the queue exists: written once by the main thread, read by the audio callback
     in_use: u32;                    // open; a closed input's queue is still drained
-    name: string;                   // the port's, from the heap; the main thread's
+    lost: u32;                      // set by the backend's thread when the device went: closed at the next update
+    name: string;                   // the port's unique name, from the heap; the main thread's
+    base: string;                   // and its name from the system
     backend_data: *void;            // the backend's, per input (a WinMM handle and its buffers)
     id: u64;
+    wanted_by: int;                 // which --midi-in opened it
 
     // The producer's.
     parser: Midi.Midi_Parser;
@@ -70,7 +80,7 @@ Midi_Input :: struct {
 
     // Counted by the producer, read by the main thread.
     dropped_full: s64;              // messages lost because the queue was full
-    dropped_sysex: s64;             // SysEx messages longer than MIDI_SYSEX_LIMIT
+    dropped_sysex: s64;             // SysEx messages longer than MIDI_SYSEX_LIMIT, or that the system said were bad
     received: s64;
     // Counted by the audio callback.
     sysex_unused: s64;              // SysEx that reached the audio thread, which plugins can't take yet
@@ -84,20 +94,27 @@ Live_Midi :: struct {
     wanted: [] Midi_Wanted;
     queue_messages := MIDI_QUEUE_MESSAGES;
     reported: [MAX_MIDI_INPUTS + 1] struct { full: s64; sysex: s64; unused: s64; };
+    backend_lost: s64;              // times the system's own buffer overflowed (ALSA's -ENOSPC), counted by the backend's thread
+    backend_lost_reported: s64;
+    refused: [..] Refused_Port;     // ports that wouldn't open, said once until they go or open
     too_many_reported: bool;
     last_check: float64;
 }
 
+Refused_Port :: struct { id: u64; base: string; }
+
 // One --midi-in, resolved against the inputs there were at start.
 Midi_Wanted :: struct {
     all: bool;          // "all": every input, now and later
-    exact: string;      // a number from --list: that input's name
-    part: string;       // text: every input whose name holds it, ignoring case
+    exact: string;      // a number from --list: that input's system name (one input of that name at a time)
+    id: u64;            // and the id it had, preferred when several have the name
+    part: string;       // text: every input whose shown name holds it, ignoring case
     text: string;       // what was asked, for messages
 }
 
 // Resolves the --midi-in values against the inputs listed at start. "all" and text also take inputs that appear
-// later; a number names the input it was at start, which is then recognized by its name. The error is temporary.
+// later. A number takes the input it was at start, and while that one is gone, one other input of the same system
+// name: so a device that comes back is taken again, and of two of one name, the one left. The error is temporary.
 resolve_midi_wanted :: (values: [] string, ports: [] Midi_Port) -> [] Midi_Wanted, error: string {
     result: [..] Midi_Wanted;
     for values {
@@ -112,7 +129,8 @@ resolve_midi_wanted :: (values: [] string, ports: [] Midi_Port) -> [] Midi_Wante
                 if !ports.count return .[], tprint("no MIDI input % (there are none)", it);
                 return .[], tprint("no MIDI input %: --list numbers them 0 to %", it, ports.count - 1);
             }
-            w.exact = copy_string(ports[number].name);
+            w.exact = copy_string(port_base(ports[number]));
+            w.id = ports[number].id;
         } else {
             w.part = to_lower_copy(it);
         }
@@ -126,56 +144,95 @@ free_midi_wanted :: (wanted: [] Midi_Wanted) {
     array_free(wanted);
 }
 
-// Whether an input of this name is wanted.
-midi_port_wanted :: (wanted: [] Midi_Wanted, name: string) -> bool {
-    lower := to_lower_copy(name,, temp);
+// Which --midi-in takes a port by "all" or text, or -1.
+wanted_by_text :: (wanted: [] Midi_Wanted, port: Midi_Port) -> int {
+    lower := to_lower_copy(port.name,, temp);
     for wanted {
-        if it.all return true;
-        if it.exact && it.exact == name return true;
-        if it.part && contains(lower, it.part) return true;
+        if it.all return it_index;
+        if it.part && contains(lower, it.part) return it_index;
     }
+    return -1;
+}
+
+// Whether an input of this port could be wanted: by "all", text, or its system name for a number.
+midi_port_wanted :: (wanted: [] Midi_Wanted, port: Midi_Port) -> bool {
+    if wanted_by_text(wanted, port) >= 0 return true;
+    for wanted if it.exact && it.exact == port_base(port) return true;
     return false;
 }
 
-// Makes names unique in list order: the second "Keyboard" becomes "Keyboard (2)". Names are replaced with temporary
-// copies where they change.
+// Makes names unique in list order: the second "Keyboard" becomes "Keyboard (2)", keeping "Keyboard" in `base`.
+// Names are replaced with temporary copies where they change.
 make_midi_names_unique :: (ports: [] Midi_Port) {
-    original := NewArray(ports.count, string,, temp);
-    for ports original[it_index] = it.name;
+    for * ports if !it.base it.base = it.name;
     for i: 0..ports.count - 1 {
         n := 1;
-        for j: 0..i - 1 if original[j] == original[i] n += 1;
-        if n > 1 ports[i].name = tprint("% (%)", original[i], n);
+        for j: 0..i - 1 if ports[j].base == ports[i].base n += 1;
+        if n > 1 ports[i].name = tprint("% (%)", ports[i].base, n);
     }
 }
 
-// What to do, given the inputs there are and the names of those open: which of `ports` to open, and which open names
-// to close because their input is gone. The arrays are temporary.
-plan_midi_inputs :: (wanted: [] Midi_Wanted, ports: [] Midi_Port, open_names: [] string) -> to_open: [] int, to_close: [] int {
-    to_open: [..] int;
-    to_close: [..] int;
+// An open input, as [plan_midi_inputs] sees it.
+Midi_Open :: struct { id: u64; base: string; lost: bool; wanted_by: int; }
+
+// What to do, given the inputs there are and those open. An open input is still there if a port has its system
+// name and its id (with `stable_ids`), or, on a backend without, its name, preferring its number; one the backend
+// said is lost is gone whatever the list says. `kept` gives the port each open input is at now, or -1: those are to
+// close. `to_open` are the ports to open, with the --midi-in that wants each. Temporary arrays.
+plan_midi_inputs :: (wanted: [] Midi_Wanted, ports: [] Midi_Port, open: [] Midi_Open, stable_ids: bool) -> kept: [] int, to_open: [] Planned_Open {
+    taken := NewArray(ports.count, bool,, temp);
+    kept := NewArray(open.count, int,, temp);
+    for * kept it.* = -1;
+    for o, oi: open {
+        if o.lost continue;
+        for p, pi: ports if !taken[pi] && p.id == o.id && port_base(p) == o.base { kept[oi] = pi; taken[pi] = true; break; }
+    }
+    if !stable_ids for o, oi: open {
+        if o.lost || kept[oi] >= 0 continue;
+        for p, pi: ports if !taken[pi] && port_base(p) == o.base { kept[oi] = pi; taken[pi] = true; break; }
+    }
+    to_open: [..] Planned_Open;
     to_open.allocator = temp;
-    to_close.allocator = temp;
-    for ports {
-        if !midi_port_wanted(wanted, it.name) continue;
-        already := false;
-        for o: open_names if o == it.name { already = true; break; }
-        if !already array_add(*to_open, it_index);
+    // A number: one input of its name, the one it was if it's there.
+    for w, wi: wanted {
+        if !w.exact continue;
+        has := false;
+        for o, oi: open if kept[oi] >= 0 && o.wanted_by == wi { has = true; break; }
+        if has continue;
+        pick := -1;
+        for p, pi: ports if !taken[pi] && port_base(p) == w.exact && p.id == w.id { pick = pi; break; }
+        if pick < 0 for p, pi: ports if !taken[pi] && port_base(p) == w.exact { pick = pi; break; }
+        if pick < 0 continue;
+        taken[pick] = true;
+        array_add(*to_open, .{pick, wi});
     }
-    for o: open_names {
-        present := false;
-        for ports if it.name == o { present = true; break; }
-        if !present array_add(*to_close, it_index);
+    for p, pi: ports {
+        if taken[pi] continue;
+        wi := wanted_by_text(wanted, p);
+        if wi < 0 continue;
+        taken[pi] = true;
+        array_add(*to_open, .{pi, wi});
     }
-    return to_open, to_close;
+    // In list order.
+    for i: 1..to_open.count - 1 {
+        j := i;
+        while j > 0 && to_open[j - 1].port > to_open[j].port {
+            t := to_open[j]; to_open[j] = to_open[j - 1]; to_open[j - 1] = t;
+            j -= 1;
+        }
+    }
+    return kept, to_open;
 }
+
+Planned_Open :: struct { port: int; wanted_by: int; }
 
 // Main thread: lists the backend's inputs and opens those wanted, closes those that are gone, and reports losses.
-// Called at start and then every so often; it lists again only when the backend says something changed, or once a
-// second for a backend that can't tell. `log` gets each line to print.
+// Called at start and then every so often; it lists again when the backend says something changed or an input was
+// lost, and once a second in any case. `log` gets each line to print.
 update_midi_inputs :: (live: *Live_Midi, now_seconds: float64, log: (line: string, data: *void), log_data: *void, force := false) {
     if !live.have_backend return;
     changed := live.backend.changed(live.backend.data);
+    for live.inputs if it_index < MAX_MIDI_INPUTS && it.in_use && atomic_read(*it.lost) changed = true;
     if force || changed || now_seconds - live.last_check >= 1 {
         live.last_check = now_seconds;
         ports: [..] Midi_Port;
@@ -183,29 +240,55 @@ update_midi_inputs :: (live: *Live_Midi, now_seconds: float64, log: (line: strin
         error := live.backend.list(live.backend.data, *ports);
         if error { log(tprint("MIDI: %", error), log_data); return; }
         make_midi_names_unique(ports);
-        open_names: [..] string;
-        open_names.allocator = temp;
+        open: [..] Midi_Open;
+        open.allocator = temp;
         open_index: [..] int;
         open_index.allocator = temp;
-        for * live.inputs if it.in_use && it_index < MAX_MIDI_INPUTS { array_add(*open_names, it.name); array_add(*open_index, it_index); }
-        to_open, to_close := plan_midi_inputs(live.wanted, ports, open_names);
-        for to_close {
-            input := *live.inputs[open_index[it]];
+        for * live.inputs if it.in_use && it_index < MAX_MIDI_INPUTS {
+            array_add(*open, .{it.id, it.base, atomic_read(*it.lost) != 0, it.wanted_by});
+            array_add(*open_index, it_index);
+        }
+        kept, to_open := plan_midi_inputs(live.wanted, ports, open, live.backend.stable_ids);
+        for kept {
+            input := *live.inputs[open_index[it_index]];
+            if it >= 0 {
+                // Still there, maybe at another number (WinMM) and under another shown name.
+                input.id = ports[it].id;
+                if input.name != ports[it].name { free(input.name); input.name = copy_string(ports[it].name); }
+                continue;
+            }
             live.backend.close(live.backend.data, input);
             atomic_write(*input.in_use, 0);
             log(tprint("MIDI input \"%\" is gone; it's opened again if it comes back", input.name), log_data);
         }
+        // Refusals are said again only once their port has gone from the list.
+        for < live.refused {
+            there := false;
+            for p: ports if p.id == it.id && port_base(p) == it.base { there = true; break; }
+            if !there { free(it.base); array_unordered_remove_by_index(*live.refused, it_index); }
+        }
         for to_open {
-            port := ports[it];
-            input, error := take_midi_input(live, port.name);
+            port := ports[it.port];
+            input, error := take_midi_input(live, port);
             if error {
                 if !live.too_many_reported log(error, log_data);
                 live.too_many_reported = true;
                 continue;
             }
             input.id = port.id;
+            input.wanted_by = it.wanted_by;
+            atomic_write(*input.lost, 0);
             open_error := live.backend.open(live.backend.data, port, input);
-            if open_error { log(tprint("MIDI input \"%\" won't open: %", port.name, open_error), log_data); continue; }
+            refused_at := -1;
+            for r: live.refused if r.id == port.id && r.base == port_base(port) { refused_at = it_index; break; }
+            if open_error {
+                if refused_at < 0 {
+                    log(tprint("MIDI input \"%\" won't open: %", port.name, open_error), log_data);
+                    array_add(*live.refused, .{port.id, copy_string(port_base(port))});
+                }
+                continue;
+            }
+            if refused_at >= 0 { free(live.refused[refused_at].base); array_unordered_remove_by_index(*live.refused, refused_at); }
             atomic_write(*input.in_use, 1);
             log(tprint("MIDI input from \"%\"", port.name), log_data);
         }
@@ -231,10 +314,13 @@ report_midi_losses :: (live: *Live_Midi, log: (line: string, data: *void), log_d
         unused := atomic_read(*it.sysex_unused);
         name := ifx it_index == MAX_MIDI_INPUTS then "connected by another program" else it.name;
         if full != r.full log(tprint("MIDI \"%\": % messages dropped in all, as the audio thread fell behind", name, full), log_data);
-        if sysex != r.sysex log(tprint("MIDI \"%\": % SysEx messages over % bytes dropped in all", name, sysex, MIDI_SYSEX_LIMIT), log_data);
+        if sysex != r.sysex log(tprint("MIDI \"%\": % SysEx messages dropped in all, over % bytes or bad", name, sysex, MIDI_SYSEX_LIMIT), log_data);
         if unused != r.unused log(tprint("MIDI \"%\": % SysEx messages received, which plugins can't take yet", name, unused), log_data);
         r.* = .{full, sysex, unused};
     }
+    lost := atomic_read(*live.backend_lost);
+    if lost != live.backend_lost_reported log(tprint("MIDI: % lost events % times in all, as its own buffer overflowed", live.backend.name, lost), log_data);
+    live.backend_lost_reported = lost;
 }
 
 // Main thread, at exit: closes every input and the backend, and frees the queues. The audio device must be stopped.
@@ -246,8 +332,13 @@ close_live_midi :: (live: *Live_Midi) {
     for * live.inputs {
         if it.ready Rt.close(*it.queue);
         free(it.name);
+        free(it.base);
         it.* = .{};
     }
+    for live.refused free(it.base);
+    array_free(live.refused);
+    empty: [..] Refused_Port;
+    live.refused = empty;
     free_midi_wanted(live.wanted);
     live.wanted = .[];
     live.have_backend = false;
@@ -390,18 +481,25 @@ deliver_due_events :: (runner: *Block_Runner, from: int, frames: int, file: [] T
 
 #scope_file
 
-// Main thread: the input for this name, the one it had before if it had one, else a new one with its queue.
-take_midi_input :: (live: *Live_Midi, name: string) -> *Midi_Input, error: string {
-    for * live.inputs if it_index < MAX_MIDI_INPUTS && it.ready && it.name == name && !it.in_use {
-        atomic_add(*it.generation, 1);
-        return it, "";
+// Main thread: an input for the port: the closed one it had before if there is one (the same system name and id,
+// else the same name), else a new one with its queue.
+take_midi_input :: (live: *Live_Midi, port: Midi_Port) -> *Midi_Input, error: string {
+    reuse: *Midi_Input;
+    for * live.inputs if it_index < MAX_MIDI_INPUTS && it.ready && !it.in_use && it.base == port_base(port) {
+        if !reuse || it.id == port.id reuse = it;
+    }
+    if reuse {
+        atomic_add(*reuse.generation, 1);
+        if reuse.name != port.name { free(reuse.name); reuse.name = copy_string(port.name); }
+        return reuse, "";
     }
     for * live.inputs if it_index < MAX_MIDI_INPUTS && !it.ready {
         if !init_midi_input(it, live.queue_messages) return null, "MIDI: no memory for another input";
-        it.name = copy_string(name);
+        it.name = copy_string(port.name);
+        it.base = copy_string(port_base(port));
         return it, "";
     }
-    return null, tprint("MIDI: only % inputs can be open at once; \"%\" and any more stay closed", MAX_MIDI_INPUTS, name);
+    return null, tprint("MIDI: only % inputs can be open at once; \"%\" and any more stay closed", MAX_MIDI_INPUTS, port.name);
 }
 
 queue_midi_message :: (input: *Midi_Input, m: Midi.Midi_Message, time: s64) {

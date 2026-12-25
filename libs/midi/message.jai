@@ -357,13 +357,14 @@ encode :: (m: Midi_Message, out: [] u8, running_status: *u8 = null) -> int {
 // the buffer until the next call that parses bytes with this parser. The zero value is ready to use.
 Midi_Parser :: struct {
     sysex_buffer: [] u8;
-    sysex_overflowed: bool; // the last SYSEX lost bytes because `sysex_buffer` was full
+    sysex_overflowed: bool; // the last SYSEX lost bytes because `sysex_buffer` was full: read it after that message
 
     status: u8; // the running status, or the system common message being collected; 0 for none
     data: [2] u8;
     have: u8;
     in_sysex: bool;
     sysex_count: int;
+    sysex_lost: bool; // the SysEx being collected lost bytes: `sysex_overflowed` once it ends
     pending: Midi_Message; // a Tune Request that also ended a SysEx: given out next
 }
 
@@ -459,7 +460,7 @@ parse_byte :: (p: *Midi_Parser, byte: u8) -> Midi_Message, bool {
                 p.sysex_buffer[p.sysex_count] = byte;
                 p.sysex_count += 1;
             } else {
-                p.sysex_overflowed = true;
+                p.sysex_lost = true;
             }
             return none, false;
         }
@@ -477,6 +478,7 @@ parse_byte :: (p: *Midi_Parser, byte: u8) -> Midi_Message, bool {
     ended: Midi_Message;
     if p.in_sysex {
         ended = .{ kind = .SYSEX, sysex = .{ p.sysex_count, p.sysex_buffer.data } };
+        p.sysex_overflowed = p.sysex_lost;
         p.in_sysex = false;
     }
     p.have = 0;
@@ -484,7 +486,7 @@ parse_byte :: (p: *Midi_Parser, byte: u8) -> Midi_Message, bool {
     if byte == 0xF0 {
         p.in_sysex = true;
         p.sysex_count = 0;
-        p.sysex_overflowed = false;
+        p.sysex_lost = false;     // sysex_overflowed still tells of the SysEx this F0 may have ended
     } else if byte == 0xF6 {
         tune := Midi_Message.{ kind = .TUNE_REQUEST };
         if ended.kind == .NONE return tune, true;

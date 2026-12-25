@@ -47,6 +47,8 @@ ALSA_TUNE_REQUEST :: 40;
 ALSA_RESET :: 41;
 ALSA_SENSING :: 42;
 ALSA_CLIENT_START :: 60;
+ALSA_CLIENT_EXIT :: 61;
+ALSA_PORT_EXIT :: 64;
 ALSA_PORT_CHANGE :: 65;         // 60 to 65: clients and ports starting, leaving and changing
 ALSA_SYSEX :: 130;
 ALSA_LENGTH_MASK :: 12;
@@ -111,6 +113,25 @@ alsa_event_bytes :: (ev: *Alsa_Seq_Event, out: *[12] u8, ext: *u8) -> [] u8 {
     result.data = out.data;
     result.count = n;
     return result;
+}
+
+// An announcement from the system's port 0:1: true if ports may have changed. A port or client that left marks the
+// inputs connected to it `lost` (data.addr: client, then port), so the main thread closes them even if the same
+// address is back by the time it lists again, as then the connection is gone. `sources` holds each input's address,
+// client << 8 | port, or -1.
+alsa_announcement :: (ev: *Alsa_Seq_Event, sources: [] s64, inputs: [] Midi_Input) -> changed: bool {
+    if ev.type < ALSA_CLIENT_START || ev.type > ALSA_PORT_CHANGE return false;
+    if ev.type == ALSA_PORT_EXIT || ev.type == ALSA_CLIENT_EXIT {
+        client := cast(s64) ev.data[0];
+        port := cast(s64) ev.data[1];
+        for sources {
+            source := atomic_read(*sources[it_index]);
+            if source < 0 || (source >> 8) != client continue;
+            if ev.type == ALSA_PORT_EXIT && (source & 0xff) != port continue;
+            atomic_write(*inputs[it_index].lost, 1);
+        }
+    }
+    return true;
 }
 
 // The alsa-lib procedures used, each named as in alsa-lib without its "snd_".
@@ -194,6 +215,7 @@ open_alsa_midi :: (live: *Live_Midi, client_name: string) -> Midi_Backend, error
     b: Midi_Backend;
     b.data = a;
     b.name = "ALSA sequencer";
+    b.stable_ids = true;
     b.list = (data: *void, ports: *[..] Midi_Port) -> string { return alsa_list((cast(*Alsa_Midi) data).seq, (cast(*Alsa_Midi) data).client, ports); };
     b.open = (data: *void, port: Midi_Port, input: *Midi_Input) -> string {
         a := cast(*Alsa_Midi) data;
@@ -299,10 +321,12 @@ alsa_reader :: (thread: *Thread) -> s64 {
         while true {
             ev: *Alsa_Seq_Event;
             r := alsa.seq_event_input(a.seq, *ev);
-            if r == -ENOSPC continue;     // the sequencer's buffer overflowed and lost events; what's left reads on
+            if r == -ENOSPC { atomic_add(*a.live.backend_lost, 1); continue; }     // the sequencer's buffer overflowed; what's left reads on
             if r < 0 || !ev break;
             if ev.source_client == 0 {
-                if ev.type >= ALSA_CLIENT_START && ev.type <= ALSA_PORT_CHANGE atomic_write(*a.changed, 1);
+                inputs: [] Midi_Input = a.live.inputs;
+                inputs.count = MAX_MIDI_INPUTS;
+                if alsa_announcement(ev, a.sources, inputs) atomic_write(*a.changed, 1);
                 continue;
             }
             source := ((cast(s64) ev.source_client) << 8) | ev.source_port;

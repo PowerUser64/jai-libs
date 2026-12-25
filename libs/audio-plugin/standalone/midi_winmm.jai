@@ -37,7 +37,10 @@ Midi_Hdr :: struct {
 MIM_CLOSE :: 0x3C2;
 MIM_DATA :: 0x3C3;
 MIM_LONGDATA :: 0x3C4;
+MIM_ERROR :: 0x3C5;
+MIM_LONGERROR :: 0x3C6;
 MIM_MOREDATA :: 0x3CC;
+MIDIERR_STILLPLAYING :: 65;
 CALLBACK_FUNCTION :: 0x30000;
 
 // The bytes of a short message as WinMM packs it: status in the low byte, then the data bytes; only as many as the
@@ -51,6 +54,33 @@ winmm_short_bytes :: (packed: u64, out: *[3] u8) -> [] u8 {
     result.data = out.data;
     result.count = ifx status < 0x80 then 0 else 1 + Midi.data_byte_count(status);
     return result;
+}
+
+// What WinMM's callback does with a message, but call WinMM: it parses short messages and SysEx buffers into the
+// input, counts a SysEx buffer WinMM says is bad (MIM_LONGERROR: its bytes are dropped, and the parser starts
+// afresh), and marks the input lost when the device closes without being asked to. Returns the SysEx buffer to give
+// back to WinMM with midiInAddBuffer, or null: a buffer not given back is one fewer for good.
+winmm_message :: (input: *Midi_Input, message: u32, param1: u64, time: s64, closing: bool) -> give_back: *Midi_Hdr {
+    if message == MIM_DATA || message == MIM_MOREDATA {
+        out: [3] u8;
+        bytes := winmm_short_bytes(param1, *out);
+        if bytes.count midi_input_bytes(input, bytes, time);
+    } else if message == MIM_LONGDATA || message == MIM_LONGERROR {
+        header := cast(*Midi_Hdr) param1;
+        if message == MIM_LONGERROR {
+            atomic_add(*input.dropped_sysex, 1);
+            Midi.reset(*input.parser);
+        } else {
+            bytes: [] u8;
+            bytes.data = header.data;
+            bytes.count = header.bytes_recorded;
+            if bytes.count midi_input_bytes(input, bytes, time);
+        }
+        if !closing return header;
+    } else if message == MIM_CLOSE {
+        if !closing atomic_write(*input.lost, 1);
+    }
+    return null;
 }
 
 #if OS == .WINDOWS {
@@ -134,13 +164,28 @@ Winmm_Midi :: struct {
 
 winmm_backend: *Winmm_Midi;
 
-close_winmm_input :: (w: *Winmm_Input) {
+// Closes the device and frees `w`, unless WinMM won't let go of it: then `w` is left allocated, since the driver may
+// still hold its buffers, and false is returned.
+close_winmm_input :: (w: *Winmm_Input) -> bool {
     atomic_write(*w.closing, 1);     // the callback stops giving buffers back
     winmm_stop(w.handle);
     winmm_reset(w.handle);              // returns every buffer, through the callback
-    for * w.headers winmm_unprepare(w.handle, it, size_of(Midi_Hdr));
-    winmm_close(w.handle);
-    free(w);
+    // A buffer the callback gave back just before `closing` was seen is still queued: reset again and retry.
+    ok := true;
+    for * w.headers {
+        r := winmm_unprepare(w.handle, it, size_of(Midi_Hdr));
+        tries := 0;
+        while r == MIDIERR_STILLPLAYING && tries < 50 {
+            winmm_reset(w.handle);
+            sleep_milliseconds(2);
+            r = winmm_unprepare(w.handle, it, size_of(Midi_Hdr));
+            tries += 1;
+        }
+        if r != 0 ok = false;
+    }
+    if winmm_close(w.handle) != 0 ok = false;
+    if ok free(w);
+    return ok;
 }
 
 // On WinMM's thread. Calls nothing of WinMM's but midiInAddBuffer, which gives a SysEx buffer back.
@@ -149,20 +194,9 @@ winmm_callback :: (handle: *void, message: u32, instance: u64, param1: u64, para
     fresh: #Context;
     push_context fresh {
         time := to_nanoseconds(current_time_monotonic());
-        if message == MIM_DATA || message == MIM_MOREDATA {
-            out: [3] u8;
-            bytes := winmm_short_bytes(param1, *out);
-            if bytes.count midi_input_bytes(w.input, bytes, time);
-        } else if message == MIM_LONGDATA {
-            header := cast(*Midi_Hdr) param1;
-            bytes: [] u8;
-            bytes.data = header.data;
-            bytes.count = header.bytes_recorded;
-            if bytes.count midi_input_bytes(w.input, bytes, time);
-            if !atomic_read(*w.closing) winmm_add_buffer(handle, header, size_of(Midi_Hdr));
-        } else if message == MIM_CLOSE {
-            if winmm_backend atomic_write(*winmm_backend.changed, 1);
-        }
+        give_back := winmm_message(w.input, message, param1, time, atomic_read(*w.closing) != 0);
+        if give_back winmm_add_buffer(handle, give_back, size_of(Midi_Hdr));
+        if message == MIM_CLOSE && winmm_backend atomic_write(*winmm_backend.changed, 1);
     }
 }
 

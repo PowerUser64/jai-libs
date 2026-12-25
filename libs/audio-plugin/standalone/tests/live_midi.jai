@@ -94,6 +94,10 @@ alsa_events_decode_to_midi_bytes :: (t: *Test) {
     expect_equal(hex(alsa_event_bytes(*ev, *out, null)), "B20702B22723");
     set(*ev, ALSA_CONTROL14, 2, 70, 0x45);
     expect_equal(hex(alsa_event_bytes(*ev, *out, null)), "B24645");
+    set(*ev, ALSA_CONTROL14, 2, 31, 0x0123);        // the last with an LSB controller
+    expect_equal(hex(alsa_event_bytes(*ev, *out, null)), "B21F02B23F23");
+    set(*ev, ALSA_CONTROL14, 2, 32, 0x0123);        // an LSB controller itself: one message, the low 7 bits
+    expect_equal(hex(alsa_event_bytes(*ev, *out, null)), "B22023");
     set(*ev, ALSA_NONREGPARAM, 0, 0x0105, 0x0203);
     expect_equal(hex(alsa_event_bytes(*ev, *out, null)), "B06302B06205B00604B02603");
     set(*ev, ALSA_REGPARAM, 15, 0, 0x2000);
@@ -158,6 +162,18 @@ alsa_sysex_chunks_join_in_the_input :: (t: *Test) {
     midi_input_bytes(*input, over, 9);
     expect(!take(*input).ok, "one byte over");
     expect_equal(input.dropped_sysex, 2);
+    // Over the limit and ended by the next SysEx's F0, not F7: still dropped and counted, and the next one passes.
+    ended_by_f0: [302] u8;
+    ended_by_f0[0] = 0xF0;
+    for 1..299 ended_by_f0[it] = cast(u8) (it & 0x7f);
+    ended_by_f0[300] = 0xF0;
+    ended_by_f0[301] = 0x05;
+    midi_input_bytes(*input, ended_by_f0, 10);
+    midi_input_bytes(*input, .[0xF7], 11);
+    m = take(*input);
+    expect(m.ok && m.sysex && hex(m.bytes) == "F005F7", "the SysEx after it");
+    expect(!take(*input).ok);
+    expect_equal(input.dropped_sysex, 3);
 } @test
 
 alsa_library_loads_at_run_time :: (t: *Test) {
@@ -222,6 +238,51 @@ winmm_layout_and_short_messages :: (t: *Test) {
         expect_equal(bytes.count, c.count, tprint("0x%", formatInt(c.packed, base = 16)));
         for i: 0..bytes.count - 1 expect_equal(bytes[i], c.bytes[i]);
     }
+} @test
+
+// What WinMM's callback does with each message, without WinMM: a SysEx buffer WinMM says is bad is counted and given
+// back (else four of them would end SysEx input), and none is given back while closing.
+winmm_messages :: (t: *Test) {
+    input: Midi_Input;
+    expect(init_midi_input(*input, 16));
+    defer Rt.close(*input.queue);
+    data := u8.[0xF0, 0x7E, 0x01, 0xF7];
+    header: Midi_Hdr;
+    header.data = data.data;
+    header.bytes_recorded = data.count;
+    expect(winmm_message(*input, MIM_LONGDATA, cast(u64) *header, 1, false) == *header);
+    m := take(*input);
+    expect(m.ok && hex(m.bytes) == "F07E01F7");
+    expect(winmm_message(*input, MIM_LONGDATA, cast(u64) *header, 2, true) == null, "closing: kept");
+    expect(take(*input).ok);
+    // Half a SysEx, then a bad buffer: counted, given back, and the half dropped.
+    header.bytes_recorded = 2;
+    winmm_message(*input, MIM_LONGDATA, cast(u64) *header, 3, false);
+    expect(winmm_message(*input, MIM_LONGERROR, cast(u64) *header, 4, false) == *header);
+    expect_equal(input.dropped_sysex, 1);
+    expect(winmm_message(*input, MIM_LONGERROR, cast(u64) *header, 5, true) == null);
+    expect(winmm_message(*input, MIM_DATA, 0x00403C90, 6, false) == null);
+    m = take(*input);
+    expect(m.ok && hex(m.bytes) == "903C40" && m.time == 6, "the note after it, with no SysEx before");
+    expect(!take(*input).ok);
+    winmm_message(*input, MIM_CLOSE, 0, 7, true);
+    expect_equal(input.lost, 0);
+    winmm_message(*input, MIM_CLOSE, 0, 8, false);
+    expect_equal(input.lost, 1);
+    expect(MIM_LONGERROR == 0x3C6 && MIM_ERROR == 0x3C5 && MIDIERR_STILLPLAYING == 65);
+} @test
+
+// The system's own losses (ALSA's -ENOSPC) are said once each time they grow.
+backend_losses_are_reported :: (t: *Test) {
+    live: Live_Midi;
+    live.backend.name = "ALSA sequencer";
+    lines: [..] string;
+    lines.allocator = temp;
+    report_midi_losses(*live, collect, *lines);
+    live.backend_lost = 2;
+    report_midi_losses(*live, collect, *lines);
+    report_midi_losses(*live, collect, *lines);
+    expect_equal(joined(lines, "|"), "MIDI: ALSA sequencer lost events 2 times in all, as its own buffer overflowed");
 } @test
 
 // ---- The input's parser, queue and clock ---------------------------------------------------------------------
@@ -350,7 +411,7 @@ choosing_inputs :: (t: *Test) {
     names :: (wanted: [] Midi_Wanted, ports: [] Midi_Port) -> string {
         b: String_Builder;
         b.allocator = temp;
-        for ports if midi_port_wanted(wanted, it.name) print_to_builder(*b, "%;", it.name);
+        for ports if midi_port_wanted(wanted, it) print_to_builder(*b, "%;", it.name);
         return builder_to_string(*b,, temp);
     }
     w, error := resolve_midi_wanted(.["key"], ports);
@@ -359,11 +420,11 @@ choosing_inputs :: (t: *Test) {
     free_midi_wanted(w);
     w, error = resolve_midi_wanted(.["2", "usb midi (2)"], ports);
     expect_equal(names(w, ports), "Launchpad X;USB MIDI (2);");
-    expect(midi_port_wanted(w, "Launchpad X") && !midi_port_wanted(w, "Launchpad X (2)"), "a number names one input exactly");
+    expect(w[0].exact == "Launchpad X" && w[0].id == ports[2].id, "a number names an input by its system name and id");
     free_midi_wanted(w);
     w, error = resolve_midi_wanted(.["ALL"], ports);
     expect_equal(names(w, ports), "Keystation 49;Midi Through Port-0;Launchpad X;USB MIDI;USB MIDI (2);");
-    expect(midi_port_wanted(w, "anything later"));
+    expect(midi_port_wanted(w, .{name = "anything later"}));
     free_midi_wanted(w);
     w, error = resolve_midi_wanted(.["nothing like it"], ports);
     expect_equal(error, "");                            // it may come later
@@ -384,12 +445,14 @@ Model :: struct {
     opened: [..] string;
     closed: [..] string;
     fail_open: string;
+    stable := true;
 }
 
 model_backend :: (m: *Model) -> Midi_Backend {
     b: Midi_Backend;
     b.data = m;
     b.name = "model";
+    b.stable_ids = m.stable;
     b.list = (data: *void, ports: *[..] Midi_Port) -> string { for (cast(*Model) data).ports array_add(ports, it); return ""; };
     b.open = (data: *void, port: Midi_Port, input: *Midi_Input) -> string {
         m := cast(*Model) data;
@@ -397,7 +460,7 @@ model_backend :: (m: *Model) -> Midi_Backend {
         array_add(*m.opened, tprint("%#%", port.name, port.id));
         return "";
     };
-    b.close = (data: *void, input: *Midi_Input) { array_add(*(cast(*Model) data).closed, input.name); };
+    b.close = (data: *void, input: *Midi_Input) { array_add(*(cast(*Model) data).closed, tprint("%#%", input.name, input.id)); };
     b.changed = (data: *void) -> bool { m := cast(*Model) data; c := m.changed; m.changed = false; return c; };
     b.shut = (data: *void) {};
     return b;
@@ -440,7 +503,7 @@ inputs_come_and_go :: (t: *Test) {
     array_ordered_remove_by_index(*m.ports, 0);
     m.changed = true;
     update_midi_inputs(*live, 1.1, collect, *lines);
-    expect_equal(joined(m.closed), "Keystation 49");
+    expect_equal(joined(m.closed), "Keystation 49#5120");
     expect(!live.inputs[0].in_use);
     expect_equal(joined(lines, "|"), "MIDI input \"Keystation 49\" is gone; it's opened again if it comes back");
     // Bytes already queued from it still reach the audio thread.
@@ -454,13 +517,176 @@ inputs_come_and_go :: (t: *Test) {
     expect(live.inputs[0].in_use && live.inputs[0].id == 0x2000 && live.inputs[0].generation == generation + 1);
     expect_equal(live.inputs[3].ready, 0);
 
-    // One that won't open is said, and tried again later.
+    // One that won't open is said once, and tried again at each list; said again only after it has gone and come
+    // back, and not after it opens.
     array_reset_keeping_memory(*lines);
     m.fail_open = "Keystation 61";
     array_add(*m.ports, .{name = "Keystation 61", id = 0x2100});
     m.changed = true;
-    update_midi_inputs(*live, 1.3, collect, *lines);
+    for 0..5 update_midi_inputs(*live, 1.3 + it, collect, *lines);
     expect_equal(joined(lines, "|"), "MIDI input \"Keystation 61\" won't open: it's busy");
+    last := m.ports[m.ports.count - 1];
+    m.ports.count -= 1;
+    update_midi_inputs(*live, 8, collect, *lines);
+    array_add(*m.ports, last);
+    update_midi_inputs(*live, 9, collect, *lines);
+    expect_equal(lines.count, 2, "said again after it came back");
+    m.fail_open = "";
+    update_midi_inputs(*live, 10, collect, *lines);
+    expect_equal(lines[lines.count - 1], "MIDI input from \"Keystation 61\"");
+} @test
+
+// Two devices of one name (the verifier's case): each input is the device it was opened on, whichever goes.
+two_inputs_of_one_name :: (t: *Test) {
+    for stable: bool.[true, false] {
+        m: Model;
+        m.stable = stable;
+        m.ports.allocator = temp;
+        m.opened.allocator = temp;
+        m.closed.allocator = temp;
+        array_add(*m.ports, .{name = "USB MIDI", id = 0x1400}, .{name = "USB MIDI", id = 0x1800});
+        if !stable { m.ports[0].id = 0; m.ports[1].id = 1; }
+        live: Live_Midi;
+        live.queue_messages = 2;
+        live.backend = model_backend(*m);
+        live.have_backend = true;
+        lines: [..] string;
+        lines.allocator = temp;
+        error: string;
+        live.wanted, error = resolve_midi_wanted(.["all"], m.ports);
+        update_midi_inputs(*live, 0, collect, *lines, force = true);
+        expect_equal(joined(m.opened), ifx stable then "USB MIDI#5120 USB MIDI (2)#6144" else "USB MIDI#0 USB MIDI (2)#1");
+        // The first is unplugged. On ALSA the address tells which; WinMM says which with MIM_CLOSE, and the other
+        // moves up to number 0.
+        array_ordered_remove_by_index(*m.ports, 0);
+        if !stable { m.ports[0].id = 0; live.inputs[0].lost = 1; }
+        m.changed = true;
+        update_midi_inputs(*live, 0.1, collect, *lines);
+        expect_equal(joined(m.closed), ifx stable then "USB MIDI#5120" else "USB MIDI#0", tprint("stable %", stable));
+        expect(!live.inputs[0].in_use && live.inputs[1].in_use, "the one left stays open");
+        expect(live.inputs[1].name == "USB MIDI" && live.inputs[1].id == m.ports[0].id, "and is known by its new name and number");
+        expect_equal(m.opened.count, 2);
+        close_live_midi(*live);
+    }
+
+    // --midi-in 1: the second of the pair. The other goes: it stays open. It goes and comes back: it's taken again.
+    m: Model;
+    m.ports.allocator = temp;
+    m.opened.allocator = temp;
+    m.closed.allocator = temp;
+    array_add(*m.ports, .{name = "USB MIDI", id = 0x1400}, .{name = "USB MIDI", id = 0x1800});
+    live: Live_Midi;
+    live.queue_messages = 2;
+    live.backend = model_backend(*m);
+    live.have_backend = true;
+    defer close_live_midi(*live);
+    lines: [..] string;
+    lines.allocator = temp;
+    error: string;
+    live.wanted, error = resolve_midi_wanted(.["1"], m.ports);
+    update_midi_inputs(*live, 0, collect, *lines, force = true);
+    expect_equal(joined(m.opened), "USB MIDI (2)#6144");
+    update_midi_inputs(*live, 0.05, collect, *lines, force = true);
+    expect_equal(joined(m.opened), "USB MIDI (2)#6144", "a number takes one input, not each of its name");
+    array_ordered_remove_by_index(*m.ports, 0);
+    m.changed = true;
+    update_midi_inputs(*live, 0.1, collect, *lines);
+    expect_equal(m.closed.count, 0, "the other one going leaves it open");
+    expect(live.inputs[0].in_use && live.inputs[0].name == "USB MIDI");
+    m.ports.count = 0;
+    m.changed = true;
+    update_midi_inputs(*live, 0.2, collect, *lines);
+    expect_equal(joined(m.closed), "USB MIDI#6144");
+    array_add(*m.ports, .{name = "USB MIDI", id = 0x2000}, .{name = "USB MIDI", id = 0x2100});
+    m.changed = true;
+    update_midi_inputs(*live, 0.3, collect, *lines);
+    expect_equal(joined(m.opened), "USB MIDI (2)#6144 USB MIDI#8192", "back: one of the name, not both");
+} @test
+
+// A device unplugged and back at another address before the next list: the backend marked the input lost (ALSA's
+// PORT_EXIT, WinMM's MIM_CLOSE), so it's closed and opened at the new one at once. Without the mark, on ALSA the
+// next list finds the old address gone, as inputs_come_and_go shows.
+back_at_another_address_before_a_list :: (t: *Test) {
+    for stable: bool.[true, false] {
+        m: Model;
+        m.stable = stable;
+        m.ports.allocator = temp;
+        m.opened.allocator = temp;
+        m.closed.allocator = temp;
+        array_add(*m.ports, .{name = "Keystation 49", id = 0x1400});
+        live: Live_Midi;
+        live.queue_messages = 2;
+        live.backend = model_backend(*m);
+        live.have_backend = true;
+        lines: [..] string;
+        lines.allocator = temp;
+        error: string;
+        live.wanted, error = resolve_midi_wanted(.["key"], m.ports);
+        update_midi_inputs(*live, 0, collect, *lines, force = true);
+        // Gone (ALSA's PORT_EXIT or WinMM's MIM_CLOSE marks it lost) and back at another address.
+        m.ports[0].id = 0x2000;
+        atomic_write(*live.inputs[0].lost, 1);
+        update_midi_inputs(*live, 0.1, collect, *lines);     // no `changed` from the backend, and within the second
+        expect_equal(joined(m.closed), "Keystation 49#5120", tprint("stable %", stable));
+        expect_equal(joined(m.opened), "Keystation 49#5120 Keystation 49#8192");
+        expect(live.inputs[0].in_use && live.inputs[0].id == 0x2000 && !live.inputs[0].lost);
+        // The same address back after a PORT_EXIT (ALSA reuses them): the connection went with the port, so it's
+        // made again.
+        if stable {
+            atomic_write(*live.inputs[0].lost, 1);
+            update_midi_inputs(*live, 0.2, collect, *lines);
+            expect_equal(joined(m.opened), "Keystation 49#5120 Keystation 49#8192 Keystation 49#8192");
+        }
+        close_live_midi(*live);
+    }
+    // No mark, on ALSA: the next list sees the address changed, and moves the input to it.
+    m: Model;
+    m.ports.allocator = temp;
+    m.opened.allocator = temp;
+    m.closed.allocator = temp;
+    array_add(*m.ports, .{name = "Keystation 49", id = 0x1400});
+    live: Live_Midi;
+    live.queue_messages = 2;
+    live.backend = model_backend(*m);
+    live.have_backend = true;
+    defer close_live_midi(*live);
+    lines: [..] string;
+    lines.allocator = temp;
+    error: string;
+    live.wanted, error = resolve_midi_wanted(.["0"], m.ports);
+    update_midi_inputs(*live, 0, collect, *lines, force = true);
+    m.ports[0].id = 0x2000;
+    update_midi_inputs(*live, 1.5, collect, *lines);
+    expect_equal(joined(m.closed), "Keystation 49#5120");
+    expect_equal(joined(m.opened), "Keystation 49#5120 Keystation 49#8192");
+} @test
+
+// ALSA's announcements mark the inputs of a port or client that left.
+alsa_announcements_mark_lost_inputs :: (t: *Test) {
+    inputs: [3] Midi_Input;
+    sources := s64.[0x1400, 0x1401, 0x1800];
+    ev: Alsa_Seq_Event;
+    ev.type = ALSA_PORT_EXIT;
+    ev.data[0] = 0x14;
+    ev.data[1] = 1;
+    expect(alsa_announcement(*ev, sources, inputs));
+    expect(inputs[0].lost == 0 && inputs[1].lost == 1 && inputs[2].lost == 0);
+    ev.type = ALSA_CLIENT_EXIT;
+    ev.data[1] = 0;
+    expect(alsa_announcement(*ev, sources, inputs));
+    expect(inputs[0].lost == 1 && inputs[2].lost == 0);
+    ev.type = ALSA_PORT_EXIT;
+    ev.data[0] = 0x18;
+    ev.data[1] = 1;                 // another port of that client
+    expect(alsa_announcement(*ev, sources, inputs));
+    expect_equal(inputs[2].lost, 0);
+    ev.type = ALSA_NOTEON;
+    expect(!alsa_announcement(*ev, sources, inputs));
+    ev.type = 63;                   // PORT_START: a re-list, nothing lost
+    inputs[2].lost = 0;
+    expect(alsa_announcement(*ev, sources, inputs));
+    expect_equal(inputs[2].lost, 0);
+    expect(contains(fixture_text(t), "PORT_START 63 PORT_EXIT 64") && contains(fixture_text(t), "CLIENT_EXIT 61"));
 } @test
 
 too_many_inputs :: (t: *Test) {
@@ -574,6 +800,26 @@ events_reach_the_plugin_at_their_samples :: (t: *Test) {
     // What waits for the next callback is still queued.
     m := take(b);
     expect(m.ok && m.bytes[1] == 64);
+} @test
+
+// A message that reaches its queue during the callback, stamped earlier than one already delivered from another
+// input, is delivered where the callback has got to, never before it.
+live_events_never_go_back :: (t: *Test) {
+    live: Live_Midi;
+    defer close_live_midi(*live);
+    a := *live.inputs[0];
+    b := *live.inputs[1];
+    expect(init_midi_input(a, 4) && init_midi_input(b, 4));
+    now: s64 = 1_000_000_000;
+    span: s64 = 10_000_000;
+    midi_input_bytes(a, .[0x90, 60, 1], now - span + 300 * 1_000_000_000 / 48000);
+    cursor := begin_live_midi(*live, now, 480, 48000);
+    frame, input, message, ok := next_live_midi(*cursor, 480);
+    expect(ok && frame == 300 && input == 0);
+    take_live_midi(*cursor, input, frame);
+    midi_input_bytes(b, .[0x90, 61, 1], now - span + 100 * 1_000_000_000 / 48000);
+    frame, input, message, ok = next_live_midi(*cursor, 480);
+    expect(ok && input == 1 && frame == 300, tprint("at %", frame));
 } @test
 
 // ---- Helpers -------------------------------------------------------------------------------------------------

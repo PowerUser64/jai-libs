@@ -498,7 +498,7 @@ start_live_midi :: (live: *Live_Midi, wanted: [] string, name: string) -> error:
     update_midi_inputs(live, seconds_since_init(), print_midi_line, *name, force = true);
     for w: live.wanted {
         found := false;
-        for live.inputs if it_index < MAX_MIDI_INPUTS && it.in_use && midi_port_wanted(.[w], it.name) { found = true; break; }
+        for live.inputs if it_index < MAX_MIDI_INPUTS && it.in_use && midi_port_wanted(.[w], .{name = it.name, base = it.base}) { found = true; break; }
         if found continue;
         if w.all print("%: no MIDI inputs yet; each is opened when it appears\n", name);
         else print("%: no MIDI input \"%\" yet; it's opened when it appears\n", name, w.text);
