@@ -66,6 +66,7 @@ begin_run :: (l: Library, repository_locked := false, clear_earlier := true) -> 
 }
 
 end_run :: (keep: bool) {
+    end_outside(keep = failed || keep);
     if failed || keep { print("\nthis run's programs and its tests' files: %\n", path_of(this_run)); return; }
     problem := clear_place(this_run);
     if problem.count print("note  %. The next run tries again\n", problem);

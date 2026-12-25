@@ -1925,7 +1925,7 @@ def modules_inside():
 # ---- README programs ----
 
 # libs/pages/README.md: each block, and what becomes of it. A program in a folder that isn't empty, or in the one that another used, fails.
-IN_A_FOLDER_OF_ITS_OWN = '#import "Basic";\n#import "File";\n#import "File_Utilities";\n#import "pages";\n\nmain :: () {\n    if file_exists("mine.txt") || file_exists("jai-libs.toml") || file_exists("README.md") exit(4);\n    write_entire_file("mine.txt", "x");\n    print("PAGES %\\n", PAGES);\n}\n'
+IN_A_FOLDER_OF_ITS_OWN = '#import "Basic";\n#import "File";\n#import "File_Utilities";\n#import "pages";\n\nmain :: () {\n    if file_exists("mine.txt") || file_exists("jai-libs.toml") || file_exists("README.md") exit(4);\n    up := ""; for 1..12 { up = tprint("%../", up); if file_exists(tprint("%build_new.jai", up)) exit(5); }\n    write_entire_file("mine.txt", "x");\n    print("PAGES %\\n", PAGES);\n}\n'
 PAGE_BLOCKS = [   # the words after the fence, its indentation, the code, and what becomes of it
     ("jai", "", IN_A_FOLDER_OF_ITS_OWN, "PASS", "builds and runs"),
     ("jai", "", IN_A_FOLDER_OF_ITS_OWN, "PASS", "builds and runs"),
@@ -1963,7 +1963,10 @@ def readmes():
     # The repository's README: its first program imports pages first, and is tested with it. The second imports tiny first.
     write(repo / "README.md", "# Libraries\n\n1. Save this:\n\n   ```jai\n   #import \"Basic\";\n   #import \"pages\";\n   main :: () { print(\"root %\\n\", PAGES); }\n   ```\n\n```jai\n#import \"tiny\";\n#import \"pages\";\nmain :: () {}\n```\n")
     clear(); release(USUAL)
-    ran = build("test", "pages", BASE)
+    outside = scratch / "temporary"   # as TMPDIR: beside the repository, not in it
+    outside.mkdir(exist_ok=True)
+    TEMP = {"TMPDIR": str(outside), "TEMP": str(outside), "TMP": str(outside)}
+    ran = build("test", "pages", BASE, env=TEMP)
     found = re.findall(r"(?m)^(PASS|FAIL|SKIP) README program libs/pages/README\.md:(\d+)(?:: (.*))?$", ran.results)
     check([(kind, int(line)) for kind, line, _ in found] == [(kind, line) for line, kind, _ in wanted] and all(says in text for (_, _, text), (_, _, says) in zip(found, wanted)),
           "every block of a README, as the rules of its fences say", (found, wanted, ran.results))
@@ -1971,17 +1974,25 @@ def readmes():
     check(f"libs-pages-README-line-{wanted[NOT_COMPILED_BLOCK][0]}.jai:{wanted[NOT_COMPILED_BLOCK][0] + 2}" in ran.out, "what doesn't compile is named with the README's own line", ran.out)
     check("PASS README program README.md:5: builds and runs" in ran.results.splitlines() and "README.md:11" not in ran.results, "the repository's README: the program that imports the library first, and not the other", ran.results)
     check("PASS archive of tiny" in ran.results and installed(), "the archive of a library that a program imports is provided first", ran.results)
-    runs = list((folder / ".build").glob("r-*"))
-    check(len(runs) == 1 and len(list(runs[0].glob("t/*/mine.txt"))) == 2 and not (folder / "mine.txt").exists() and not (repo / "mine.txt").exists(),
-          "each program runs in a folder of its own that was empty, and nowhere else", [str(p) for p in (folder / ".build").rglob("mine.txt")])
-    ran = build("test", "pages", "only=program README.md:5", BASE)
+    places = list(outside.glob("jai-libs-r-*"))
+    check(len(places) == 1 and len(list(places[0].glob("t*/mine.txt"))) == 2 and not list(repo.rglob("mine.txt")),
+          "each program runs in a folder of its own that was empty, outside the repository and with none above it, and it's kept when something failed", [str(p) for p in scratch.rglob("mine.txt")])
+    shutil.rmtree(places[0], ignore_errors=True)
+    ran = build("test", "pages", "only=program README.md:5", BASE, env=TEMP)
     check(ran.done and [l for l in ran.results.splitlines() if l.startswith(("PASS", "FAIL", "SKIP")) and "archive" not in l] == ["PASS README program README.md:5: builds and runs"], "`only` chooses among them too", ran.results)
+    check(ran.code == 0 and not list(outside.iterdir()), "the folder outside is cleared when they passed", list(outside.iterdir()))
+    inside = repo / "inside"
+    inside.mkdir()
+    ran = build("test", "pages", "only=program README.md:5", BASE, env={k: str(inside) for k in TEMP})
+    check(ran.code != 0 and "is in the repository" in ran.results and not list(inside.iterdir()), "nor where the folder for temporary files is in the repository", ran.results)
+    inside.rmdir()
     # What isn't a library here isn't on its import path.
     write(folder / "README.md", "```jai\n#import \"Basic\";\n#import \"nothing_here\";\nmain :: () {}\n```\n")
-    ran = build("test", "pages", BASE)
+    ran = build("test", "pages", BASE, env=TEMP)
     check(ran.code != 0 and ran.done and "FAIL README program libs/pages/README.md:1: it doesn't compile" in ran.results, "a module that's nobody's doesn't compile", ran.results)
     (folder / "README.md").unlink()
-    passes("without a README, the tests as before", build("test", "pages", BASE), "PASS test pages.a")
+    passes("without a README, the tests as before", build("test", "pages", BASE, env=TEMP), "PASS test pages.a")
+    shutil.rmtree(outside)
     (repo / "README.md").unlink()
     for name in (folder, helper): shutil.rmtree(name)
 

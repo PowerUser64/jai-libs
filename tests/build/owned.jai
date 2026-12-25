@@ -54,7 +54,7 @@ TOKEN :: "0123456789abcdef";
 
 token_for :: (place: Place) -> string {
     if place == .LIB_STALE_LOCK return "7";
-    if place == .UNPACKING || place == .RUN return TOKEN;
+    if place == .UNPACKING || place == .RUN || place == .OUTSIDE return TOKEN;
     return "";
 }
 
@@ -63,6 +63,7 @@ EXPECTED :: string.[
     "LIB", "lib/#", "LIB_BEFORE_BUILD", "lib/#.before-build", "LIB_AFTER_BUILD", "lib/#.after-build", "LIB_LOCK", "lib/#.lock", "LIB_STALE_LOCK", "lib/#.lock.stale-7",
     "UNPACKING", "lib/#.unpacking-0123456789abcdef", "EXAMPLE_FILES", "examples",
     "RUN", ".build/r-0123456789abcdef", "RESULTS", ".build/results", "GENERATED", ".", "DOWNLOADS", ".build/downloads", "FROM_SOURCE", ".",
+    "OUTSIDE", "jai-libs-r-0123456789abcdef",
 ];
 
 with_host :: (s: string) -> string {
@@ -75,7 +76,7 @@ requests :: () {
     check(info.names.count * 2 == EXPECTED.count, "every place is expected");
     for info.names {
         place := cast(Place) info.values[it_index];
-        library := ifx place == .RESULTS then "" else "bindings/a";
+        library := ifx place == .RESULTS || place == .OUTSIDE then "" else "bindings/a";
         o := owned(library, place, token_for(place));
         want := "";
         i := 0;
@@ -88,12 +89,13 @@ requests :: () {
 
         for string.["", "/", ".", "..", "bindings", "bindings/", "bindings/..", "bindings/.", "bindings/a/", "bindings/a/..", "bindings/a/../..", "../repo/bindings/a", "bindings//a", "/bindings/a",
                     "people/someone", "tests/build", ".build/a", "bindings/a b", "bindings/a\\b", "bindings/C:", "bindings/~", "bindings/*", "Bindings/a", "bindings/a/examples/b", "bindings/a.b"]
-            if place != .RESULTS && (place != .RUN || it.count) for doing: Doing.[.WRITE, .CLEAR] check(request_problem(owned(it, place, token_for(place)), doing, "").count > 0, "the library \"%\" isn't one", it);
+            if place != .RESULTS && place != .OUTSIDE && (place != .RUN || it.count) for doing: Doing.[.WRITE, .CLEAR] check(request_problem(owned(it, place, token_for(place)), doing, "").count > 0, "the library \"%\" isn't one", it);
         if place == .RESULTS check(request_problem(owned("bindings/a", place), .WRITE, "").count > 0, "the results aren't in a library");
+        if place == .OUTSIDE for doing: Doing.[.WRITE, .CLEAR] check(request_problem(owned("bindings/a", place, TOKEN), doing, "").count > 0, "what's outside isn't in a library");
     }
     for string.["", "0", "-1", "x", "7/..", "..", "../7", " 7", "7 "] for place: Place.[.LIB_STALE_LOCK] check(request_problem(owned("bindings/a", place, it), .CLEAR, "").count > 0, "a stale lock of process \"%\"", it);
     for string.["", "7", "..", "0123456789abcde", "0123456789abcdef0", "0123456789abcdeF", "0123456789abcde/", "../../../../../a", "0123456789abcd.."]
-        for place: Place.[.UNPACKING, .RUN] check(request_problem(owned("bindings/a", place, it), .CLEAR, "").count > 0, "a run called \"%\"", it);
+        for place: Place.[.UNPACKING, .RUN, .OUTSIDE] check(request_problem(owned(ifx place == .OUTSIDE then "" else "bindings/a", place, it), .CLEAR, "").count > 0, "a run called \"%\"", it);
     for place: Place.[.LIB, .LIB_LOCK, .EXAMPLE_FILES] check(request_problem(owned("bindings/a", place, "7"), .WRITE, "").count > 0, "% has no token", place);
     check(request_problem(owned("bindings/a", cast(Place) 99), .CLEAR, "").count > 0, "a place that isn't one");
 
@@ -357,6 +359,9 @@ really :: (temporary: string) {
     put(tprint("%/kept.txt", outside), "kept");
     owned_root = copy_string(tprint("%/repo", base));
     repository = owned_root;
+    // The folder for temporary files, as TMPDIR names it: its own, beside the repository.
+    outside_root = copy_string(tprint("%/temporary", base));
+    make_directory_if_it_does_not_exist(outside_root);
     in_library := copy_string(tprint("%/%", owned_root, library));
 
     // Nothing at all without the repository's marks.
@@ -374,7 +379,7 @@ really :: (temporary: string) {
     for type_info(Place).names {
         place := cast(Place) type_info(Place).values[it_index];
         if place == .GENERATED || place == .FROM_SOURCE continue;   // generated_files and files_from_source, below
-        o := owned(ifx place == .RESULTS then "" else library, place, token_for(place));
+        o := owned(ifx place == .RESULTS || place == .OUTSIDE then "" else library, place, token_for(place));
         name := ifx place == .EXAMPLE_FILES then tprint("x/faust/lib/%/a.txt", HOST) else "one/two/a.txt";
         neighbour := copy_string(tprint("%-neighbour/a.txt", path_of(o)));
         put(neighbour, "x");

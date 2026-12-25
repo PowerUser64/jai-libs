@@ -34,6 +34,7 @@ Place :: enum {
     DOWNLOADS;          // .build/downloads: the sources that were downloaded for a build from source, for the next one
     FROM_SOURCE;        // the library itself, for the headers, licenses and test texts that its tools/build_libs.jai takes from the sources: see is_from_source
     GENERATED;          // the library itself, for the files that its tools/generate.jai writes and nothing else: see is_generated
+    OUTSIDE;            // jai-libs-r-<token> in the system's folder for temporary files, not in the repository: where README programs run, as a reader's would. See find_outside_root
 }
 
 Owned :: struct {
@@ -49,7 +50,7 @@ Doing :: enum { WRITE; CLEAR; }
 // Where a place is in its library. "" for a token that it can't have.
 place_path :: (o: Owned) -> string {
     numbered := o.place == .LIB_STALE_LOCK;
-    random   := o.place == .UNPACKING || o.place == .RUN;
+    random   := o.place == .UNPACKING || o.place == .RUN || o.place == .OUTSIDE;
     if numbered && whole_number(o.token) <= 0 return "";
     if random && !is_token(o.token) return "";
     if !numbered && !random && o.token.count return "";
@@ -66,6 +67,7 @@ place_path :: (o: Owned) -> string {
         case .DOWNLOADS;        return ".build/downloads";
         case .FROM_SOURCE;      return ".";
         case .GENERATED;        return ".";
+        case .OUTSIDE;          return tprint("jai-libs-r-%", o.token);
     }
     return "";
 }
@@ -74,8 +76,8 @@ place_path :: (o: Owned) -> string {
 request_problem :: (o: Owned, doing: Doing, name: string) -> string {
     where := place_path(o);
     if !where.count return "that isn't one of the build's places";
-    if o.place == .RESULTS {
-        if o.library.count return "the results aren't in a library";
+    if o.place == .RESULTS || o.place == .OUTSIDE {
+        if o.library.count return ifx o.place == .RESULTS then "the results aren't in a library" else "what's outside the repository isn't in a library";
     } else if o.place != .RUN || o.library.count {
         group, library, two_parts := group_and_name(o.library);
         if !two_parts || !has(LIBRARY_GROUPS, group) || !is_plain_name(library) return tprint("\"%\" isn't a library's folder", o.library);
@@ -148,8 +150,9 @@ owned :: (library: string, place: Place, token := "") -> Owned {
 // A path to read from, or to give to a program that the build starts. Never for a call that changes something.
 path_of :: (o: Owned, name := "") -> string {
     where := ifx o.library.count then tprint("%/%", o.library, place_path(o)) else place_path(o);
-    if !name.count return copy_string(tprint("%/%", owned_root, where));
-    return copy_string(tprint("%/%/%", owned_root, where, name));
+    root := root_of(o);
+    if !name.count return copy_string(tprint("%/%", root, where));
+    return copy_string(tprint("%/%/%", root, where, name));
 }
 
 // The places of one kind in a library that others have left, such as the runs that were killed.
@@ -410,6 +413,31 @@ Way :: struct { folders: [..] Open_Folder; nothing_there: bool; }
 // This repository. Only tests/build/owned.jai has it somewhere else, in a folder that it made.
 owned_root: string;
 
+// The system's folder for temporary files, once find_outside_root has found it.
+outside_root: string;
+
+// Where OUTSIDE is: TMPDIR, or /tmp, and on Windows TEMP or TMP, as the real path. Not one in the repository.
+find_outside_root :: () -> problem: string {
+    if outside_root.count return "";
+    folder := "";
+    #if OS == .WINDOWS {
+        for string.["TEMP", "TMP"] if !folder.count folder = environment(it);
+        if !folder.count return "neither TEMP nor TMP says where temporary files go";
+    } else {
+        folder = environment("TMPDIR");
+        if !folder.count folder = "/tmp";
+    }
+    real, found := resolved_path(folder);
+    if !found return tprint("the folder for temporary files, %, can't be found", folder);
+    repository_itself, repository_found := resolved_path(owned_root);
+    if !repository_found return tprint("the real path of % can't be found", owned_root);
+    if is_in(real, repository_itself) return tprint("the folder for temporary files, %, is in the repository", real);
+    outside_root = copy_string(real);
+    return "";
+}
+
+root_of :: (o: Owned) -> string { return ifx o.place == .OUTSIDE then outside_root else owned_root; }
+
 #scope_file
 
 write_file_at :: (o: Owned, name: string, text: string) -> problem: string {
@@ -442,11 +470,12 @@ open_parent :: (o: Owned, make: bool) -> way: Way, last: string, problem: string
     way: Way;
     problem := request_problem(o, .WRITE, "");
     if problem.count return way, "", problem;
-    if !owned_root.count return way, "", "there's no repository";
-    root, opened := open_root(owned_root);
-    if !opened return way, "", tprint("can't open %", owned_root);
+    base := root_of(o);
+    if !base.count return way, "", ifx o.place == .OUTSIDE then "no folder for temporary files was found" else "there's no repository";
+    root, opened := open_root(base);
+    if !opened return way, "", tprint("can't open %", base);
     array_add(*way.folders, root);
-    if kind_in(top(*way), "build_new.jai") != .FILE return way, "", tprint("% isn't this repository", owned_root);
+    if o.place != .OUTSIDE && kind_in(top(*way), "build_new.jai") != .FILE return way, "", tprint("% isn't this repository", owned_root);
     if o.library.count {
         problem = go_down(*way, o.library, make = false);
         if problem.count return way, "", problem;
@@ -496,8 +525,8 @@ open_to_clear :: (o: Owned) -> way: Way, last: string, problem: string {
     way, last, problem = open_parent(o, make = false);
     if way.nothing_there return way, last, "";
     if problem.count return way, last, problem;
-    root, found := resolved_path(owned_root);
-    if !found return way, last, tprint("the real path of % can't be found, so nothing is deleted there", owned_root);
+    root, found := resolved_path(root_of(o));
+    if !found return way, last, tprint("the real path of % can't be found, so nothing is deleted there", root_of(o));
     where := ifx o.library.count then tprint("%/%", o.library, place_path(o)) else place_path(o);
     for HOME_VARIABLES {
         home := environment(it);
