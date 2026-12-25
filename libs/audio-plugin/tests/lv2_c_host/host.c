@@ -1,5 +1,5 @@
 /* A host written in C on lilv, the LV2 project's own host library, which reads the bundles' Turtle as every lilv-based
-   host (Ardour, Carla, jalv, Qtractor) does, and runs the plugins through it. Run by tests/lv2_c_host/run.jai, which
+   host (Ardour, Carla, jalv, Qtractor) does, and runs the plugins through it. Run by tests/lv2_c_host.jai, which
    gives it an LV2 path of the built bundles and the LV2 specifications:
 
        host <dir with Gain.lv2, Probe.lv2 and Delay.lv2>:<dir with the specifications>

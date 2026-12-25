@@ -95,9 +95,12 @@ jobs:
           lv2ls | grep jai-libs | tee lv2ls.txt
           test "$(wc -l < lv2ls.txt)" -eq 7
           for p in gain probe delay; do lv2info "$URI_PREFIX$p"; done
+      # tests/lv2_c_host.jai: the new build makes the bundles it needs (tests_need), so they're built again here. It
+      # fails if the test was skipped, as it is without lilv.
       - name: Drive the bundles through lilv from a C host
         if: ${{ !cancelled() && runner.os != 'Windows' && matrix.plat != 'macos-x64' }}
-        run: jaic tests/lv2_c_host/run.jai -interp
+        working-directory: .
+        run: jaic build_new.jai - test audio-plugin only=lilv_runs_the_bundles show
       - name: Render through lv2apply and compare with the CLAP builds
         if: ${{ !cancelled() && runner.os != 'Windows' && matrix.plat != 'macos-x64' }}
         run: |
