@@ -23,6 +23,6 @@ dsp_version :: () -> string { return DSP_VERSION; } @UseResult
 #load "double_double.jai"; // Exact sums and products, private to the module
 #load "atan2.jai";      // The angle of a point, private to the module
 #load "pow.jai";        // Powers, private to the module
-#load "synth.jai";      // oscillators, noise, delay lines, followers, sample formats, decibels, denormals
+#load "synth.jai";      // oscillators, noise, delays, dynamics, envelopes, voices, effects, mixing, sample formats, decibels, denormals
 // dsp-fft: complex numbers, FFTs, windows, the Hilbert transform, convolution, correlation, STFTs and audio features.
 #load "complex.jai"; #load "fft.jai"; #load "window.jai"; #load "hilbert.jai"; #load "convolve.jai"; #load "correlate.jai"; #load "spectral.jai"; #load "features.jai"; #load "oversample.jai";

@@ -98,7 +98,42 @@ process_paths_touch_no_memory :: (t: *Test) {
     init(*oversampler64, 8, 256);
     defer close(*oversampler64);
 
-    results: [64] Path_Result;
+    // The effects, set up with their largest options.
+    compressor: Compressor;
+    init(*compressor, PATH_RATE, 5, 100, .RMS, rms_window_ms = 10, channels = 2, lookahead_ms = 2);
+    defer close(*compressor);
+    limiter: Limiter;
+    init(*limiter, PATH_RATE, -1, 2, 50, channels = 2, true_peak = true);
+    defer close(*limiter);
+    gate: Gate;
+    init(*gate, PATH_RATE);
+    gate.ratio = 2;
+    adsr: Adsr;
+    init(*adsr, PATH_RATE, 5, 50, 0.5, 100);
+    voices: Voice_Allocator(8);
+    init(*voices);
+    released: [8] int;
+    chorus: Chorus;
+    init(*chorus, PATH_RATE, channels = 2);
+    defer close(*chorus);
+    chorus.feedback = 0.5;
+    phaser: Phaser;
+    init(*phaser, PATH_RATE);
+    panner: Panner;
+    init(*panner, PATH_RATE, .MINUS_4_5_DB);
+    dry_wet: Dry_Wet;
+    init(*dry_wet, PATH_RATE, 2, 64, 256, .EQUAL_POWER);
+    defer close(*dry_wet);
+    crossover: Crossover;
+    init(*crossover, 4, 1000, PATH_RATE);
+    ladder: Ladder;
+    init(*ladder, .LOWPASS_24, 1000, PATH_RATE, 0.7);
+    x2: [256] float;
+    y2: [256] float;
+    pair := ([] float).[y, y2];
+    keys := ([] float).[x, x2];
+
+    results: [96] Path_Result;
     result_count := 0;
 
     path :: (name: string, code: Code) #expand {
@@ -163,6 +198,17 @@ process_paths_touch_no_memory :: (t: *Test) {
     path("Oversampler 8", #code { downsample(*oversamplers[3], upsample(*oversamplers[3], x), y); });
     path("Oversampler 16", #code { downsample(*oversamplers[4], upsample(*oversamplers[4], x), y); });
     path("Oversampler float64", #code { downsample(*oversampler64, upsample(*oversampler64, x64), y64); });
+    path("Compressor", #code { compressor.threshold_db = -30; process(*compressor, x, y, x); process_channels(*compressor, pair, keys); set_times(*compressor, PATH_RATE, 1, 10); reset(*compressor); });
+    path("Limiter", #code { set_ceiling_db(*limiter, -3); set_release(*limiter, PATH_RATE, 20); process(*limiter, x, y); process_channels(*limiter, pair); reset(*limiter); });
+    path("Gate", #code { process(*gate, x, y, x); process_channels(*gate, pair, keys); set_times(*gate, PATH_RATE, 1, 20, 5); reset(*gate); });
+    path("Adsr", #code { note_on(*adsr); process(*adsr, y); note_off(*adsr); apply(*adsr, y); set_sustain(*adsr, 0.2); reset(*adsr); });
+    path("Voice_Allocator", #code { for 0..20 note_on(*voices, 40 + it); sustain_pedal(*voices, true, released); note_off(*voices, 50); sustain_pedal(*voices, false, released); voice_finished(*voices, 0); });
+    path("Chorus", #code { process(*chorus, x, y); process_channels(*chorus, pair); set_rate(*chorus, 2); reset(*chorus); });
+    path("Phaser", #code { process(*phaser, x, y); process_channels(*phaser, pair); set_rate(*phaser, 2); reset(*phaser); });
+    path("Panner", #code { set_pan(*panner, 0.7); process(*panner, x, y, y2); process_stereo(*panner, y, y2); stereo_width(y, y2, 1.5); });
+    path("Dry_Wet", #code { set_mix(*dry_wet, 0.3); set_latency(*dry_wet, 20); push_dry(*dry_wet, pair); mix_wet(*dry_wet, pair); reset(*dry_wet); });
+    path("Crossover", #code { set_frequency(*crossover, 500); process(*crossover, x, y, y2); y[0] = tick_allpass(*crossover, x[0]); });
+    path("Ladder", #code { set_cutoff(*ladder, 3000); set_resonance(*ladder, 0.9); set_mode(*ladder, .HIGHPASS_12); process(*ladder, x, y); });
 
     context.allocator = saved;
 
