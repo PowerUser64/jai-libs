@@ -4,7 +4,9 @@
 //     for that. On Linux the system is asked to end the test when the build's process ends, as a Ctrl-C or a kill doesn't reach a group of its own. What the test had started goes on then.
 //     macOS has nothing as simple: there a test goes on until it ends by itself, as with `jacket test` on both.
 //   - On Windows the test puts itself in a job that ends every process in it once nobody holds it open, and only this process does. So they go when it does, however it ends. It's a new job without
-//     a name, so nothing is in it but this process and what that starts from here on.
+//     a name, so nothing is in it but this process and what that starts from here on. All of it is in the build's own job too (end_children_with_this), so it ends when the build does.
+//
+// On Linux a test asks for that itself, so if the runner ends between starting it and this, the test goes on until it ends by itself. The time is short, and nothing that counts is lost: the build is gone by then.
 //
 // A child that makes a group or session of its own gets away, as it would from a terminal.
 

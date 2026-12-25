@@ -7,13 +7,13 @@
 #import "Basic";
 #import "String";
 #import "File";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 #load "../../../tools/reserved_names.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as offset_of in the layout checks
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/zstd";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libzstd";
     else #if OS == .LINUX archive := "lib/linux-arm64/libzstd";
@@ -21,7 +21,6 @@ main :: () {
     else archive := "lib/macos-x64/libzstd";
     // The name carries a path on purpose: a bare name would also match a system libzstd.
     array_add(*o.libraries, .{ filename = archive, identifier = "zstd_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     array_add(*o.source_files, "vendor/include/zstd.h", "vendor/include/zdict.h", "vendor/include/zstd_errors.h");
     array_add(*o.extra_clang_arguments, "-DZSTD_STATIC_LINKING_ONLY", "-DZDICT_STATIC_LINKING_ONLY");

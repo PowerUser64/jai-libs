@@ -30,9 +30,11 @@ else               #load "owned_posix.jai";
 #load "install.jai";
 #load "signals.jai";
 #load "lock.jai";
+#load "watch_parent.jai";
 #load "../tools/sha256.jai";
 
 main :: () {
+    end_with_the_parent();   // it would go on downloading, and its library's lock is the build's
     words := get_command_line_arguments();
     here := with_plain_slashes(#filepath);
     while here.count && here[here.count-1] == #char "/" here.count -= 1;
@@ -123,7 +125,9 @@ fetch :: (name: string, holder: int, base_given: string) {
     PACKED :: "package";
     base := ifx base_given.count then base_given else PREBUILT_BASE;
     give_up_on = unpacking;
-    download(tprint("%/%-%/%", base, l.name, l.version, p.asset), unpacking, aside, PACKED, only_https = !base_given.count);
+    version, unclear := version_of_release(l);
+    if unclear.count die("%", unclear);
+    download(tprint("%/%-%/%", base, l.name, version, p.asset), unpacking, aside, PACKED, only_https = !base_given.count);
     got := checksum_of(path_of(unpacking, PACKED));
     if got != want die("% isn't the package it should be, so nothing was unpacked: its SHA-256 is %, and %/tools/prebuilts.sha256 says %", p.asset, got, l.folder, want);
 

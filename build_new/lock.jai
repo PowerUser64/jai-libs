@@ -1,6 +1,10 @@
 // The lock of a library's archive, lib/<platform>.lock: a folder whose file `pid` says which process on which machine holds it. `libs` holds it while it works on the archive, or looks at it for another
 // library or example that needs it. It's the old build.jai's lock too, so the two builds keep out of each other's way. (A run of this build also holds a lock of another kind, on its .build: lock_run.)
 //
+// There's one moment in which a kill leaves a lock that names nobody: after the folder is made, and before `pid` is in it. It's about a millisecond. Nothing can tell such a lock from that of a run which is
+// just starting, so the next run says which folder to delete. Making the folder aside and renaming it into place would have no such moment, but a rename puts a folder in the place of an empty one, and an
+// old build that's just starting has one. Letting go has no such moment, as the lock gets another name first: release_lock. (The old build's has.)
+//
 // A second run fails, naming the first, while that process is alive, and takes the lock over once it isn't, so Ctrl-C needs no cleaning up. It also fails, saying
 // what to delete, when the process ID has since gone to another program, or is from another machine or container, where it means nothing here. A lock from this
 // computer before it restarted is taken over, where the computer has a machine ID to show that it's the same one.
@@ -15,7 +19,7 @@ take_lock :: (l: Library) -> held: bool, problem: string, can_not_write: bool {
         made_problem, taken := make_place(lock, new = true);
         if !made_problem.count {
             written := write_file(lock, LOCK_OWNER, tprint("%\n%\n", this_process(), this_machine()));
-            if !written.count return true, "", false;
+            if !written.count { clear_stale_locks(l); return true, "", false; }
             // A lock that names nobody would stop everyone until it's deleted by hand.
             clear_place(lock);
             return false, written, true;
@@ -54,9 +58,22 @@ take_lock :: (l: Library) -> held: bool, problem: string, can_not_write: bool {
 // Whether the lock that was moved aside is the one that was looked at.
 same_owner :: (id: int, machine: string, still: int, still_machine: string) -> bool { return id == still && machine == still_machine; }
 
+// Out of the way under another name, and then deleted. Deleting it where it is would begin with `pid`, and a kill after that would leave a lock that names nobody.
 release_lock :: (l: Library) {
-    problem := clear_place(owned(l.folder, .LIB_LOCK));
-    if problem.count print("note  %. The next run takes it over\n", problem);
+    lock  := owned(l.folder, .LIB_LOCK);
+    aside := owned(l.folder, .LIB_STALE_LOCK, copy_string(tprint("%", this_process())));
+    problem := move_place(lock, aside);
+    if !problem.count problem = clear_place(aside);
+    if problem.count print("note  %. The next run takes care of it\n", problem);
+}
+
+// Locks that were let go of or taken over by a run that was killed before it had deleted them. Only with the lock held, and not those of a process that's there: it may be about to delete its own.
+clear_stale_locks :: (l: Library) {
+    for tokens_of(l.folder, .LIB_STALE_LOCK) {
+        if process_is_alive(whole_number(it)) continue;
+        problem := clear_place(owned(l.folder, .LIB_STALE_LOCK, it));
+        if problem.count print("note  %, which a stopped run left\n", problem);
+    }
 }
 
 // Who a lock says owns it: on one line the process ID, on the next the machine. There's no ID a moment after a lock is made, and

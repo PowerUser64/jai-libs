@@ -61,6 +61,7 @@ Testkit :: #import "testkit";
 #load "../../bindings/ffmpeg/examples/sample.jai";
 #load "../loudness_match.jai";
 #load "../number_checks.jai";
+#load "../repository.jai";
 
 checks := 0;
 failures := 0;
@@ -1022,7 +1023,7 @@ main :: () {
     args := get_command_line_arguments();
     if args.count == 3 && args[1] == SHELL_CHILD { shell_child(args[2]); return; }
     HERE = copy_string(path_strip_filename(get_path_of_running_executable()));
-    REPO = sprint("%../../", HERE);
+    REPO = repository_above(HERE);
     run("blake3", test_blake3);
     run("sqlite", test_sqlite);
     run("sqlite/vector", test_sqlite_vectors);

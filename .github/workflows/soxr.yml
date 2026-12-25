@@ -2,9 +2,9 @@ name: soxr
 on:
   push:
     branches: [trunk, "ci/testkit", "ci/soxr", "ci/box2d-soxr"]
-    paths: ["bindings/soxr/**", "libs/testkit/**", "tools/**", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
+    paths: ["bindings/soxr/**", "libs/testkit/**", "tools/**", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md", "!tools/generator.jai", "!tools/raw_module.jai"]
   pull_request:
-    paths: ["bindings/soxr/**", "libs/testkit/**", "tools/**", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
+    paths: ["bindings/soxr/**", "libs/testkit/**", "tools/**", ".github/workflows/soxr.yml", ".github/workflows/_binding.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md", "!tools/generator.jai", "!tools/raw_module.jai"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

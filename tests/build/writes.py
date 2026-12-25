@@ -23,20 +23,23 @@ STANDARD = set("""
     alloc free print tprint print_to_builder append builder_to_string copy_string to_string temp_c_string array_add array_view array_free NewArray size_of type_of cast no_check xx assert exit
     formatInt formatFloat seconds_since_init sleep_milliseconds get_working_directory set_working_directory get_command_line_arguments
     file_exists read_entire_file visit_files file_modtime_and_size current_time_consensus seconds_to_apollo to_lower_copy memcpy utf8_to_wide wide_to_utf8
+    get_path_of_running_executable faults_in_raw_file declared_name
     get_build_options set_build_options set_build_options_dc compiler_create_workspace compiler_begin_intercept compiler_end_intercept compiler_wait_for_message compiler_report
-    add_build_file add_build_string get_filename
+    add_build_file add_build_string get_filename set_optimization
 """.split())
 C = set("""
-    readlink realpath getenv setenv fopen fread fclose gethostname time sysctlbyname gethostuuid
+    memmem readlink realpath getenv setenv fopen fread fclose gethostname time sysctlbyname gethostuuid
     GetFileAttributesW GetLastError CreateFileW GetFinalPathNameByHandleW CloseHandle GetEnvironmentVariableW SetEnvironmentVariableW GetCurrentProcessId OpenProcess GetExitCodeProcess GetComputerNameA
-    RegGetValueA
+    RegGetValueA CreateJobObjectW SetInformationJobObject AssignProcessToJobObject GetCurrentProcess
 """.split())
 POSIX = {"errno", "ESRCH", "getpid"}
 # Only these two files may start or end a process in another way than run_command. SIGNALS is how signals.jai may look at and signal processes, each call word for word: see signals_of.
-SIGNALS, SPAWNS = "build_new/signals.jai", "build_new/test_process.jai"
-ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid".split()),
-           SPAWNS: {"waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawn", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
-STARTS_PROGRAMS = {"build_new/archives.jai", "build_new/archive_tool.jai", SPAWNS, "build_new/programs.jai", "build_new/examples.jai"}
+SIGNALS, SPAWNS, RUNNER = "build_new/signals.jai", "build_new/test_process.jai", {"build_new/test_runner.jai", "build_new/test_threads.jai", "build_new/watch_parent.jai"}
+ONLY_IN = {SIGNALS: set("kill getpid getppid getpgid waitid sigaction".split()),
+           SPAWNS: {"getrlimit", "setrlimit", "lseek", "read", "waitpid", "_NSGetEnviron", "sigemptyset", "sigaddset", "posix_spawnp", *(f"posix_spawn{x}" for x in "_file_actions_init _file_actions_destroy _file_actions_addopen _file_actions_adddup2 attr_init attr_destroy attr_setflags attr_setpgroup attr_setsigmask attr_setsigdefault".split())}}
+STARTS_PROGRAMS = {"build_new/archive_tool.jai", SPAWNS, "build_new/start.jai"}   # run_command in #run can hang for ever on Jacket: see start.jai, the only one of these that's in the build itself
+# What the test runner does with its threads. It's a program of its own.
+IN_RUNNER = set("write_string init lock unlock thread_init thread_start thread_is_done get_number_of_processors reset_temporary_storage Thread".split())
 WORDS = {"if", "for", "while", "return", "case", "then", "else", "ifx", "defer", "push_context"}
 
 # The test module runs in the tests, not in the build. It may do this more: make the test's own folder, and say in which process it is.
@@ -53,12 +56,12 @@ def problems(files):
     found = []
     code = {name: code_of(text) for name, text in files.items()}
     own = {name: set(re.findall(r"(?m)\b(\w+)\s*::\s*(?:inline\s*)?\(", c)) for name, c in code.items()}
-    primitives = {"open_root", "open_in", "kind_in", "close_folder", "make_in", "names_in", "write_new_in", "rename_in", "remove_file_in", "remove_folder_in"}
-    everywhere = set().union(*(v for k, v in own.items() if k not in OWNED)) | own.get("build_new/owned.jai", set()) | {"unlock"}   # it only lets go of a lock
+    primitives = {"open_root", "open_in", "kind_in", "close_folder", "make_in", "names_in", "new_without_name_in", "write_new_in", "copy_new_in", "link_in", "rename_in", "remove_file_in", "remove_folder_in"}
+    everywhere = set().union(*(v for k, v in own.items() if k not in OWNED)) | own.get("build_new/owned.jai", set()) | {"unlock", "close_file_without_name"}   # they only let go of something
     for name, c in code.items():
         if name in OWNED: continue
         in_tests = name.startswith("build_new/testing/")
-        allowed, allowed_c = STANDARD | (IN_TESTS if in_tests else set()), C | (TEST_C if in_tests else set())
+        allowed, allowed_c = STANDARD | (IN_TESTS if in_tests else set()) | (IN_RUNNER if name in RUNNER else set()), C | (TEST_C if in_tests else set())
         allowed_c = allowed_c | ONLY_IN.get(name, set())
         bare = re.sub(r"//[^\n]*", "", files[name])
         declared = list(re.finditer(r'(\w+)\s*::\s*(?:\([^;{]*?)#foreign\s*\w*\s*(?:"([^"]*)")?', bare))
@@ -83,7 +86,7 @@ def problems(files):
         for m in re.finditer(r"\bPosix\.(\w+)", c):
             if m[1] not in POSIX: found.append(f"{name}: names Posix.{m[1]}")
         for m in re.finditer(r'(\w+)?\s*(?:::)?\s*#import\s*(?:,\w+\s*)?"(POSIX|System|Windows\w*)"', bare):
-            if (name, m[1], m[2]) not in {("build_new/disk.jai", "Posix", "POSIX"), ("build_new/disk.jai", "Wide_Text", "Windows_Utf8")}: found.append(f"{name}: imports {m[2]}")
+            if (name, m[1], m[2]) not in {("build_new/disk.jai", "Posix", "POSIX"), ("build_new/disk.jai", "Wide_Text", "Windows_Utf8"), ("build_new/generator.jai", "Running", "System"), ("build_new/test_runner.jai", "Posix", "POSIX"), ("build_new/test_threads.jai", None, "System")}: found.append(f"{name}: imports {m[2]}")
         if "add_build_string" in c and (name != "build_new/compile.jai" or len(re.findall(r"add_build_string\(", c)) != len(re.findall(r"add_build_string\((?:TEST_SUPPORT|test_main\(program\.tests\)), w\)", c))): found.append(f"{name}: adds text to a program")
         # A procedure can also be passed on without being called by name.
         for word in ("file_delete", "file_move", "file_open", "write_entire_file", "copy_file", "copy_directory", "delete_directory", "delete_directory_tree", "file_link", "make_directory_if_it_does_not_exist", "file_write"):
@@ -101,9 +104,10 @@ def signals_of(name, c, bare):
         found += [f"{name}: names {m[0]}, which ends processes: only {SIGNALS} may" for m in re.finditer(sends, c)]
         if "send_kill" in c: found.append(f"{name}: names send_kill, which is only for {SIGNALS}")
         return found
+    if len(re.findall(r"\bc_sigaction\b(?!\s*::)", c)) != c.count("c_sigaction(CHILD_ENDED, null, now.data)"): found.append(f"{name}: does more with sigaction than to ask")
     left = c
     for whole, count in (('c_kill    :: (target: s32, signal: s32) -> s32 #foreign libc_for_signals ""', 1), ("if c_kill(cast(s32) id, 0) == 0 return true;", 1), ("send_kill :: (target: s32) { c_kill(target, 9); }", 1),
-                         ("    target, why_not := signal_target(p.*, own_ids());\n    if why_not.count return why_not;\n    send_kill(cast(s32) target);\n", 1)):
+                         ("        target, why_not := signal_target(what, own_ids());\n        if why_not.count return why_not;\n        send_kill(cast(s32) target);\n", 1)):
         if left.count(whole) != count: found.append(f"{name}: should have this {count} times: {whole.strip()}")
         left = left.replace(whole, "")
     if re.search(sends + r"|\bsend_kill\b", left): found.append(f"{name}: sends a signal in another way than the one that's been looked at")
@@ -139,7 +143,7 @@ def try_itself(good):
     for line in ('stop :: (p: s32, s: s32) -> s32 #foreign libc_for_disk "kill";', 'stop :: (p: s32, s: s32) -> s32 #foreign libc_for_disk "killpg";', 'stop :: (p: *void, s: u32) -> s32 #foreign kernel32_for_disk "TerminateProcess";'):
         files = dict(good); files["build_new/disk.jai"] += "\n" + line + "\n"
         if not any("declares the C procedure" in p for p in problems(files)): missed.append(line)
-    for a, b in (("c_kill(target, 9);", "c_kill(-1, 9);"), ("c_kill(cast(s32) id, 0)", "c_kill(cast(s32) id, 15)"), ("    if why_not.count return why_not;\n    send_kill", "    send_kill"), ("\n#scope_file\n", "\nplanted :: () { send_kill(-1); }\n#scope_file\n")):
+    for a, b in (("c_sigaction(CHILD_ENDED, null, now.data)", "c_sigaction(CHILD_ENDED, now.data, null)"), ("c_kill(target, 9);", "c_kill(-1, 9);"), ("c_kill(cast(s32) id, 0)", "c_kill(cast(s32) id, 15)"), ("        if why_not.count return why_not;\n        send_kill", "        send_kill"), ("\n#scope_file\n", "\nplanted :: () { send_kill(-1); }\n#scope_file\n")):
         files = dict(good)
         if a not in files[SIGNALS]: missed.append(f"{a} isn't in {SIGNALS}"); continue
         files[SIGNALS] = files[SIGNALS].replace(a, b, 1)

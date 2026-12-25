@@ -9,20 +9,16 @@
 // the generated files, runs the generator, and compares every file. So a generator that writes nothing, writes somewhere else, or leaves another file behind is
 // noticed too, and your own files aren't touched.
 //
-// It also looks at every raw module for two faults that a generator can bring back: a reserved word as a name (see reserved_names.jai), and a name that users should
-// reach but that comes after a `#scope_file`.
+// It also looks at every raw module for two faults that a generator can bring back: see raw_module.jai.
 #import "Basic";
 #import "File";
 #import "File_Utilities";
 #import "Process";
 #import "Sort";
 #import "String";
-#load "reserved_names.jai";
+#load "raw_module.jai";
 
 COPY :: ".build/check_generated";
-
-// What a raw module declares for itself only: the layout checks' helper.
-PRIVATE_NAMES :: string.["Layout_Basic", "Layout_Of", "check_layout"];
 
 failures := 0;
 
@@ -138,41 +134,8 @@ check_names :: (name: string) {
         if !ends_with(path, ".jai") continue;
         text, ok := read_entire_file(path);
         if !ok { fail("can't read %", path); continue; }
-        hidden := false;   // after #scope_file or #scope_module
-        depth := 0;
-        for line: split(text, "\n") {
-            start, word := find_reserved_name(line);
-            if start >= 0 fail("%:%: `%` is a reserved word on the official compiler: see tools/reserved_names.jai", path, it_index + 1, word);
-            if !ends_with(path, "/module.jai") continue;
-            code := without_comment(line);
-            if !depth {
-                if begins_with(code, "#scope_export") hidden = false;
-                else if begins_with(code, "#scope_file") || begins_with(code, "#scope_module") hidden = true;
-                declared := declared_name(code);
-                if hidden && declared && !array_find(PRIVATE_NAMES, declared) {
-                    fail("%:%: users can't reach `%`, which comes after a #scope_file. Put #scope_export before it, in the generator's footer", path, it_index + 1, declared);
-                }
-            }
-            for 0..code.count - 1 { if code[it] == #char "{" depth += 1; if code[it] == #char "}" depth -= 1; }
-        }
+        for faults_in_raw_file(text, ends_with(path, "/module.jai")) fail("%:%", path, it);
     }
-}
-
-// `NAME ::`, `NAME :` or `#if ... NAME ::` at the start of a line. Empty if there's none.
-declared_name :: (code: string) -> string {
-    text := code;
-    if begins_with(text, "#if ") {
-        at := find_index_from_left(text, " :: ");
-        if at < 0 return "";
-        space := at;
-        while space > 0 && text[space - 1] != #char " " space -= 1;
-        text = slice(text, space, text.count - space);
-    }
-    count := 0;
-    while count < text.count && (is_alnum(text[count]) || text[count] == #char "_") count += 1;
-    if !count || is_digit(text[0]) return "";
-    rest := trim_left(slice(text, count, text.count - count));
-    return ifx begins_with(rest, ":") then slice(text, 0, count) else "";
 }
 
 // A folder of our own making, with links in it: those go, and not what they lead to.

@@ -3,10 +3,10 @@
 name: generated
 on:
   push:
-    branches: [trunk, "ci/generators"]
-    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/reserved_names.jai", "tools/translate/**", ".github/workflows/generated.yml", ".github/actions/**", "!**.md"]
+    branches: [trunk, "ci/generators", "ci/build-port-3"]
+    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/raw_module.jai", "tools/reserved_names.jai", "tools/generator.jai", "tools/sha256.jai", "tools/translate/**", "build_new.jai", "build_new/**", ".github/workflows/generated.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/reserved_names.jai", "tools/translate/**", ".github/workflows/generated.yml", ".github/actions/**", "!**.md"]
+    paths: ["bindings/*/c/**", "bindings/*/tools/**", "bindings/*/vendor/**", "tools/check_generated.jai", "tools/raw_module.jai", "tools/reserved_names.jai", "tools/generator.jai", "tools/sha256.jai", "tools/translate/**", "build_new.jai", "build_new/**", ".github/workflows/generated.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,3 +26,13 @@ jobs:
           llvm-nm --version
       - name: The committed files are what the generators write
         run: jaic tools/check_generated.jai -interp
+      - name: The new build says the same, one library a run
+        if: ${{ !cancelled() }}
+        run: |
+          failed=""
+          for script in bindings/*/tools/generate.jai; do
+            library=$(echo "$script" | cut -d/ -f2)
+            jaic build_new.jai - generate "$library" check offline > log 2>&1 && tail -n 1 ".build/results/generate-$library.txt" | grep '^DONE' || { cat log; failed="$failed $library"; }
+          done
+          echo "failed:$failed"
+          test -z "$failed"

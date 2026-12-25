@@ -54,6 +54,32 @@ published_checksum :: (l: Library, p: Package) -> checksum: string, has_list: bo
     return "", true;
 }
 
+// The version of the release that a library's packages are in, going by the text of its tools/prebuilts.sha256: the one that its checksums belong to, which lists <library>-<version>.json. The manifest
+// names the next release as soon as somebody starts on it, so its `version` is only for a list without such a line. With two of them there's no telling.
+version_of_release :: (l: Library, checksums: string) -> version: string, problem: string {
+    found := "";
+    start, end := tprint("%-", l.name), ".json";
+    for lines_of(checksums) {
+        _, name, two := checksum_and_name(it);
+        if !two || !begins(name, start) || !ends(name, end) continue;
+        version := cut(name, start.count, name.count - start.count - end.count);
+        if !is_plain_path(version) || find_byte(version, #char "/") >= 0 continue;
+        if found == version return "", tprint("it lists % twice", name);
+        if found.count      return "", tprint("it has checksums of two releases, % and %", found, version);
+        found = version;
+    }
+    return ifx found.count then found else l.version, "";
+}
+
+version_of_release :: (l: Library) -> version: string, problem: string {
+    path := from_anywhere(tprint("%/tools/prebuilts.sha256", l.folder));
+    if !file_exists(path) return l.version, "";
+    text, ok := read_entire_file(path);
+    if !ok return "", tprint("% can't be read", path);
+    version, problem := version_of_release(l, text);
+    return version, ifx problem.count then tprint("%: %", path, problem) else "";
+}
+
 // What's said about an archive that has no stamp, `marker` being the path of that one file. It names no folder: what audio-plugin fetches is among its examples, which are somebody's source files.
 not_fetched :: (marker: string) -> string {
     return tprint("% wasn't fetched, so nothing can check it, and nothing replaces it. To have it fetched, delete that one file", marker);

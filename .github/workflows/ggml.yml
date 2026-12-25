@@ -9,9 +9,9 @@ name: ggml
 on:
   push:
     branches: [trunk, "ci/ggml"]
-    paths: ["bindings/ggml/**", "libs/testkit/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
+    paths: ["bindings/ggml/**", "libs/testkit/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md", "!tools/generator.jai", "!tools/raw_module.jai"]
   pull_request:
-    paths: ["bindings/ggml/**", "libs/testkit/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
+    paths: ["bindings/ggml/**", "libs/testkit/**", "bindings/whisper/**", "bindings/llama/**", "tools/**", ".github/workflows/ggml.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md", "!tools/generator.jai", "!tools/raw_module.jai"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

@@ -66,6 +66,20 @@ write_new_in :: (folder: *Open_Folder, text: string) -> name: string, ok: bool {
     return name, CloseHandle(file) != 0;
 }
 
+copy_new_in :: (folder: *Open_Folder, source: string) -> name: string, ok: bool {
+    from_path := wide(source);
+    if !from_path return "", false;
+    for 1..100 {
+        new_files += 1;
+        name := copy_string(tprint(".new-%-%", GetCurrentProcessId(), new_files));
+        FAIL_IF_THERE :: 1;
+        if CopyFileW(from_path, wide(tprint("%/%", folder.path, name)), FAIL_IF_THERE) return name, true;
+        THERE_ALREADY :: 80;
+        if GetLastError() != THERE_ALREADY return "", false;   // Windows deletes what it had copied
+    }
+    return "", false;
+}
+
 rename_in :: (a: *Open_Folder, a_name: string, b: *Open_Folder, b_name: string, replace: bool) -> bool {
     from_path := wide(tprint("%/%", a.path, a_name));
     to_path   := wide(tprint("%/%", b.path, b_name));
@@ -178,6 +192,7 @@ hold :: (path: string, follow: bool) -> Open_Folder, Kind {
 
 kernel32_for_owned :: #system_library "kernel32";
 CreateDirectoryW           :: (path: *u16, security: *void) -> s32 #foreign kernel32_for_owned;
+CopyFileW                  :: (from: *u16, to: *u16, fail_if_there: s32) -> s32 #foreign kernel32_for_owned;
 DeleteFileW                :: (path: *u16) -> s32 #foreign kernel32_for_owned;
 RemoveDirectoryW           :: (path: *u16) -> s32 #foreign kernel32_for_owned;
 SetFileAttributesW         :: (path: *u16, attributes: u32) -> s32 #foreign kernel32_for_owned;

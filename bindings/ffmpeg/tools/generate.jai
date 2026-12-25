@@ -4,7 +4,7 @@
 #import "Basic";
 #import "String";
 #import "File";
-#import "Bindings_Generator";
+#load "../../../tools/generator.jai";
 Translate :: #import,dir "../../../tools/translate";   // the forms the official Jai compiler rejects, such as `#align` on a procedure-typed field
 
 HEADERS :: string.[
@@ -22,7 +22,7 @@ KEYWORDS :: string.["context", "type_info", "is_constant", "size_of", "type_of",
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
-    o: Generate_Bindings_Options;
+    o := usual_options();
     #if OS == .WINDOWS archive := "lib/windows-x64/ffmpeg";
     else #if OS == .LINUX && CPU == .X64 archive := "lib/linux-x64/libffmpeg";
     else #if OS == .LINUX archive := "lib/linux-arm64/libffmpeg";
@@ -30,7 +30,6 @@ main :: () {
     else archive := "lib/macos-x64/libffmpeg";
     // The name carries a path on purpose: a bare name would also match a system library.
     array_add(*o.libraries, .{ filename = archive, identifier = "ffmpeg_lib" });
-    o.generate_library_declarations = false; // link.jai picks the archive for each platform
     array_add(*o.include_paths, "vendor/include");
     for HEADERS array_add(*o.source_files, tprint("vendor/include/%", it));
     o.visitor = visit;

@@ -2,9 +2,9 @@ name: onnxruntime
 on:
   push:
     branches: [trunk, "ci/onnxruntime", "ci/ort-windows"]
-    paths: ["bindings/onnxruntime/**", "libs/testkit/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/sherpa-models/**", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
+    paths: ["bindings/onnxruntime/**", "libs/testkit/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/sherpa-models/**", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md", "!tools/generator.jai", "!tools/raw_module.jai"]
   pull_request:
-    paths: ["bindings/onnxruntime/**", "libs/testkit/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/sherpa-models/**", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
+    paths: ["bindings/onnxruntime/**", "libs/testkit/**", "bindings/sherpa-onnx/**", "tools/**", ".github/workflows/onnxruntime.yml", ".github/workflows/_binding.yml", ".github/sherpa-models/**", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md", "!tools/generator.jai", "!tools/raw_module.jai"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

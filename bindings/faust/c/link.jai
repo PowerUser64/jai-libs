@@ -17,6 +17,8 @@ else #if OS == .MACOS && CPU == .X64 TARGET_ARCHIVE :: "macos-x64/libfaust.a";
 else #if OS == .WINDOWS && CPU == .X64 TARGET_ARCHIVE :: "windows-x64/faust.lib";
 else TARGET_ARCHIVE :: "";
 
+#load "missing.jai";
+
 // The archive is too big to commit. Inside `#run`, OS and CPU are the machine compiling, so a cross-target check, which
 // links nothing, isn't asked for an archive it doesn't need.
 #run {
@@ -26,10 +28,8 @@ else TARGET_ARCHIVE :: "";
     if OS == .MACOS && CPU == .ARM64 host = "macos-arm64/libfaust.a";
     if OS == .MACOS && CPU == .X64 host = "macos-x64/libfaust.a";
     if OS == .WINDOWS && CPU == .X64 host = "windows-x64/faust.lib";
-    if host != TARGET_ARCHIVE return;
-
-    if file_exists(tprint("%../lib/%", #filepath, TARGET_ARCHIVE)) return;
-    compiler_report(tprint("faust: the archive for this platform isn't here (%../lib/%). A package holds one platform's archive, and the others are at https://github.com/PowerUser64/jai-libs/releases. In a clone or submodule of jai-libs, get it with:\n    jaic \"%../tools/fetch.jai\" -exe \"%../tools/fetch.bin\" && \"%../tools/fetch.bin\"", #filepath, TARGET_ARCHIVE, #filepath, #filepath, #filepath));
+    message := missing_archive(host, TARGET_ARCHIVE, #filepath, there = file_exists(tprint("%../lib/%", #filepath, TARGET_ARCHIVE)));
+    if message compiler_report(message);
 }
 #scope_export
 

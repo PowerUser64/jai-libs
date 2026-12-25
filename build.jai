@@ -86,6 +86,7 @@ Binding :: struct {
 //     windows_needs = ["onnxruntime"]     # optional
 //     needs = ["miniaudio"]               # optional: libraries its module imports, which `libs` provides too
 //     shared = ["linux-x64"]              # optional: also publish a .so from tools/make_shared.jai, for `#run`
+//     tests_need = ["tests/probe/build"]  # optional: programs and build scripts that build_new.jai builds before the tests
 //     version = "1.2.3-1"                 # the release this library is published as: tag <folder name>-<version>
 //     license = "MIT"                     # for the package index
 //     source = ["<url>#<sha256>"]         # copyleft libraries: upstream's archives, attached to each release
@@ -180,6 +181,7 @@ parse_manifest :: (text: string) -> Binding, error: string {
             case "windows_needs"; b.windows_needs = strings;
             case "needs";         b.needs = strings;
             case "shared";        b.shared = strings;
+            case "tests_need";    // read by build_new.jai: what it builds before the tests. Here the tests do that
             case "version";       // read by tools/package.jai and publish-prebuilts.yml
             case "license";       // the same
             case "source";        // the same
@@ -529,10 +531,11 @@ EXAMPLE_TIME_LIMIT_MS :: 120_000;
 // Runs a command with its output hidden unless it fails, and records the outcome. Paths in `args` are relative to `cwd`.
 // With `show_summary`, a passing run also prints the line of its output with "Summary [" in it, as `jacket test`
 // prints with its counts of tests run and skipped, so that skips show in CI logs.
-step :: (what: string, args: ..string, cwd := "", show_output := false, timeout_ms := -1, show_summary := false) -> bool {
+step :: (what: string, args: ..string, cwd := "", show_output := false, timeout_ms := -1, show_summary := false, must_say := "") -> bool {
     start := seconds_since_init();
     result, out, err, timed_out := run_command(..args, working_directory = cwd, capture_and_return_output = true, timeout_ms = timeout_ms);
     ok := !timed_out && result.type == .EXITED && result.exit_code == 0;
+    if ok && must_say && !contains(out, must_say) { print("it ended early: exit code 0, without saying \"%\"\n", must_say); ok = false; }
     print("%  % (%s)\n", ifx ok then "ok  " else "FAIL", what, formatFloat(seconds_since_init() - start, trailing_width = 1));
     if show_output && ok print("%", out);
     if show_summary && ok {
@@ -918,7 +921,7 @@ build_and_run_combined :: (label: string, source: string, exe: string) {
     array_add(*command, "-import_dir", "bindings");
     array_add(*command, "-import_dir", "libs");
     array_add(*command, "-exe", exe);
-    if step(tprint("% builds", label), ..command) step(tprint("% runs", label), tprint("%/%", root, exe), show_output = true, timeout_ms = COMBINED_TIME_LIMIT_MS);
+    if step(tprint("% builds", label), ..command) step(tprint("% runs", label), tprint("%/%", root, exe), show_output = true, timeout_ms = COMBINED_TIME_LIMIT_MS, must_say = " checks passed");
 }
 
 main :: () {

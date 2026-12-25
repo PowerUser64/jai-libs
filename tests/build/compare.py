@@ -2,10 +2,12 @@
 
     python3 -I tests/build/compare.py <library>...
 
-For each library: `libs` (which downloads), `imports`, `examples` and `test`, each in a run of its own that must exit with 0 and end its results file with a DONE line.
+For each library: `libs` (which downloads), `examples`, `imports` and `test`, each in a run of its own that must exit with 0 and end its results file with a DONE line.
+A binding with a generator also does `generate <library> check`.
 `rejections` follows for a library with programs that must not compile, in parts, each part's reasons checked by check_rejections.
 Then `jacket test`, as the old build runs it. Every @test procedure and every such program must be in both, with the same result, but for those the new
-build says it can't run yet (LATER). Only examples in doc comments aren't compared. It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
+build says it can't run yet (LATER). Examples in doc comments are compared by file and line. The new build also runs those
+in comments that document nothing, such as the one at the top of a file that module.jai loads. They're counted, and must pass. It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
 """
 import json, os, re, shutil, subprocess, sys, tempfile, time
 from collections import Counter
@@ -24,20 +26,42 @@ for name in ("jaic", "jacket"):
         (shims / name).write_text(f'#!/bin/sh\necho {name} >> "{started}"\nexit 99\n')
         (shims / name).chmod(0o755)
 
-def new_build(command, library):
+def new_build(command, library, *words):
     folders = [f for f in os.environ["PATH"].split(os.pathsep) if not (os.name == "nt" and any((Path(f) / f"{n}.exe").exists() for n in ("jaic", "jacket")))]
     env = dict(os.environ, PATH=os.pathsep.join([str(shims), *folders]))
     results = REPO / ".build" / "results" / f"{command}-{library}.txt"
     start = time.time()
-    p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", command, library], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    code, printed, peak = run_measured([compiler, str(REPO / "build_new.jai"), "-", command, library, *words], env)
     took = time.time() - start
     lines = results.read_text().splitlines() if results.exists() else [""]
-    ok = p.returncode == 0 and lines[-1].startswith("DONE ")
-    print(f"{'ok  ' if ok else 'FAIL'}  {command} {library}: {lines[-1]} ({took:.1f} s)", flush=True)
+    ok = code == 0 and lines[-1].startswith("DONE ")
+    print(f"{'ok  ' if ok else 'FAIL'}  {command} {library}: {lines[-1]} ({took:.1f} s; {ended_so(code, peak)})", flush=True)
     if not ok:
         wrong.append(f"{command} {library}")
-        print(p.stdout.decode(errors="replace"), flush=True)
-    return lines, took
+        print(printed.decode(errors="replace"), flush=True)
+    return lines, took, printed.decode(errors="replace")
+
+def run_measured(args, env=None):
+    """Runs the compiler. What it printed, its exit code, and the most memory that it had: one that runs out of it can end without a word. On Windows that's what it had asked for, which is what can be refused there."""
+    p = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = p.stdout.read()
+    p.stdout.close()
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        p.wait()
+        class Memory(ctypes.Structure): _fields_ = [("size", wintypes.DWORD), ("faults", wintypes.DWORD)] + [(n, ctypes.c_size_t) for n in "peak_working working peak_paged paged peak_nonpaged nonpaged pagefile peak_pagefile".split()]
+        memory = Memory(); memory.size = ctypes.sizeof(memory)
+        ask = ctypes.WinDLL("kernel32").K32GetProcessMemoryInfo
+        ask.argtypes, ask.restype = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD], wintypes.BOOL
+        peak = memory.peak_pagefile if ask(int(p._handle), ctypes.byref(memory), memory.size) else 0
+    else:
+        _, status, used = os.wait4(p.pid, 0)
+        p.returncode = os.waitstatus_to_exitcode(status)
+        peak = used.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    return p.returncode, out, peak
+
+def ended_so(code, peak): return f"exit code {code}{f' ({code & 0xffffffff:#x})' if code < 0 or code > 255 else ''}, at most {peak / 2**30:.1f} GB"
 
 def key(library, name):
     """The old runner says orm::name and json::name, and the new one sqlite/orm.name and sqlite/orm/json.name."""
@@ -60,15 +84,15 @@ def rejections(library, folder):
     for part in range(1, parts + 1):
         words = [f"{part}/{parts}"] if parts > 1 else []
         name = f"rejections-{library}" + (f"-{part}-of-{parts}" if parts > 1 else "")
-        p = subprocess.run([compiler, str(REPO / "build_new.jai"), "-", "rejections", library, *words], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        code, printed, peak = run_measured([compiler, str(REPO / "build_new.jai"), "-", "rejections", library, *words])
         log = shims / f"{name}.log"
-        log.write_bytes(p.stdout)
-        named = re.search(rb"(?m)^CHECK WITH (.*) <that file> ", p.stdout)
+        log.write_bytes(printed)
+        named = re.search(rb"(?m)^CHECK WITH (.*) <that file> ", printed)
         reader = Path(named[1].decode()) if named else Path("not named")
         read = subprocess.run([str(reader), str(log), str(REPO / ".build" / "results" / f"{name}.txt")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT) if reader.exists() else None
-        out = read.stdout.decode(errors="replace") if read else p.stdout.decode(errors="replace")
+        out = read.stdout.decode(errors="replace") if read else printed.decode(errors="replace")
         ok = read is not None and read.returncode == 0
-        print(f"{'ok  ' if ok else 'FAIL'}  rejections {library} {' '.join(words)}: {out.splitlines()[-1] if out else ''}", flush=True)
+        print(f"{'ok  ' if ok else 'FAIL'}  rejections {library} {' '.join(words)}: {out.splitlines()[-1] if out else ''} ({ended_so(code, peak)})", flush=True)
         if not ok: wrong.append(name); print(out[-5000:], flush=True)
         for line in out.splitlines() + (REPO / ".build" / "results" / f"{name}.txt").read_text().splitlines():
             m = re.match(r"(PASS|FAIL|SKIP) (\S+)\.jai(:|$)", line)
@@ -81,8 +105,8 @@ def program_key(library, folder, path):
     return root.strip("/").rpartition("/")[2], rest
 
 def compare(library):
-    for command in ("libs", "imports", "examples"): new_build(command, library)
-    lines, new_took = new_build("test", library)
+    for command in ("libs", "examples", "imports"): new_build(command, library)   # `examples` fetches what their folders need, and `imports` doesn't
+    lines, new_took, printed = new_build("test", library)
     new = {}
     for line in lines:
         m = re.match(r"(PASS|FAIL|SKIP|LATER) test ([\w/-]+)\.(\w+)", line)
@@ -91,25 +115,36 @@ def compare(library):
     for line in lines:
         m = re.match(r"(PASS|FAIL|SKIP) program (\S+)\.jai(:|$)", line)
         if m: new[program_key(library, folder, m[2])] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
+        m = re.match(r"(PASS|FAIL|SKIP) doc example (\S+:\d+)(:|$)", line)
+        if m: new["doc", m[2]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
     new.update(rejections(library, folder))
+    # On linux-x64 what comes out has to be what's in git. Elsewhere, it has to compile.
+    if (folder / "tools" / "generate.jai").exists(): new_build("generate", library, "check")
     start = time.time()
     p = subprocess.run([jacket, "test", "--format", "json"], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     old_took = time.time() - start
-    old, kinds = {}, Counter()
+    old, kinds, told = {}, Counter(), {}
     for line in p.stdout.decode(errors="replace").splitlines():
         if not line.startswith("{"): continue
         e = json.loads(line)
         if e.get("type") != "test" or e["event"] in ("started", "slow"): continue
         kinds[e["kind"]] += 1
+        if e["event"] not in ("passed", "skipped", "ignored"): told[e["name"]] = f"{e.get('failures')}\n---- standard output ----\n{e.get('stdout')}\n---- standard error ----\n{e.get('stderr')}"
         if e["kind"] in ("test", "golden", "compile_fail"): old[key(library, e["name"])] = e["event"]
+        if e["kind"] == "doc": old["doc", f"{Path(e['file']).resolve().relative_to(REPO).as_posix()}:{e['line']}"] = "skipped" if e["event"] == "ignored" else e["event"]
+    more = [k for k, v in new.items() if k[0] == "doc" and k not in old and v == "passed"]
+    for k in more: del new[k]
     differ = {k: (old.get(k), new.get(k)) for k in old.keys() | new.keys() if old.get(k) != new.get(k) and new.get(k) != "later"}
     later = sorted(k[1] for k, v in new.items() if v == "later")
     same = sum(1 for k in old if old[k] == new.get(k))
     ok = old and not differ
-    print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same; only the old build ran {kinds['doc']} doc examples; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
+    print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same, {kinds['doc']} of them doc examples; {len(more)} more doc examples that only the new build runs; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
     if not ok:
         wrong.append(f"{library} compared")
         print(f"old, new: {differ}\n{p.stderr.decode(errors='replace')[-3000:]}", flush=True)
+        # What each failed test printed, so that one that fails once in a while can be understood afterwards. A run of the new build that failed has been printed already.
+        for name, text in told.items(): print(f"======== the old build's {name}\n{text[-8000:]}", flush=True)
+        if any(v == "failed" for v in new.values()) and f"test {library}" not in wrong: print(f"======== the new build\n{printed[-20000:]}", flush=True)
 
 for library in sys.argv[1:]: compare(library)
 if started.exists(): wrong.append("a compiler was started: " + started.read_text())
