@@ -14,6 +14,7 @@ TEST_HELPERS :: string.["testkit"];
 TESTS_ALSO_USE :: string.[
     "opus", "ffmpeg",   // tests/with_ffmpeg.jai: each reads what the other wrote
     "audio-plugin", "shell",   // tests/bundle.jai loads shell/tests/helper/scratch.jai, which keeps a test's writes in its own folder. It uses nothing else of shell
+    "audio-plugin", "faust",   // tests/faust_aot_check/check.jai compares examples/faust_reverb's archives with libfaust: tests/faust_aot.jai runs it
 ];
 
 Import_Rules :: struct {
