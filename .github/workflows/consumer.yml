@@ -9,8 +9,8 @@
 # A branch can prove those two without the long job, by dispatching with `-f platforms=no-macos`, or `-f submodule_only=true`
 # for all five.
 #
-# A trunk push runs the two short jobs on Linux and Windows, and the long job on all five. Its Mac legs wait for an older run's instead of
-# cancelling them, so each Mac takes at most one runner for this workflow: see the job's concurrency, and docs/MAKING_BINDINGS.md, CI platforms.
+# A trunk push runs the two short jobs on Linux and Windows, and the long job on Linux, Windows and the ARM Mac (the Intel Mac by hand and in
+# releases). Its Mac leg waits for an older run's instead of cancelling it, so it takes at most one runner: see the job's concurrency, and docs/MAKING_BINDINGS.md, CI platforms.
 # A release starts this with `-f platforms=no-macos -f long=true`, as its own push of the checksums starts nothing.
 name: consumer
 on:
@@ -30,6 +30,7 @@ concurrency:
 jobs:
   plan:
     uses: ./.github/workflows/_platforms.yml
+    with: {trunk_macos: macos-arm64}   # the ARM Mac only on trunk pushes, so with integration.yml's two at most 3 Mac runners. Intel: by hand and releases
   submodule:
     needs: plan
     strategy:

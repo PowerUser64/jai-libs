@@ -8,14 +8,17 @@
 #   workflow_dispatch                 all five, or its `platforms` input: all, no-macos, or linux
 #   pull_request                      all five
 #
-# `long_matrix` is the same, except that a push to trunk also chooses the Macs that TRUNK_MACOS lists below. Only the long jobs of integration.yml and
-# consumer.yml use it. Each of those jobs lets one leg of each platform run at a time, in a concurrency group of its own, and a newer trunk push's Mac
+# `long_matrix` is the same, except that a push to trunk also chooses the Macs that the caller's `trunk_macos` input names. Only the long jobs of
+# integration.yml (both Macs) and consumer.yml (the ARM Mac) use it: at most 3 macOS runners at once for the two. Each of those jobs lets one leg of each platform run at a time, in a concurrency group of its own, and a newer trunk push's Mac
 # legs wait for the older ones instead of cancelling them: see docs/MAKING_BINDINGS.md, CI platforms.
 # publish-prebuilts.yml and index.yml list their own platforms.
 name: platforms
 on:
   workflow_call:
     inputs:
+      # The Macs that a trunk push adds to long_matrix, as "macos-arm64 macos-x64". Each one named costs at most one runner at a time for the
+      # calling workflow. Only integration.yml and consumer.yml pass it: change the Mac limit there.
+      trunk_macos: {type: string, default: ""}
       # Only platforms-check.yml passes these, to try each case without that event happening.
       test_event: {type: string, default: ""}
       test_ref: {type: string, default: ""}
@@ -47,16 +50,21 @@ jobs:
           FULL: ${{ inputs.test_full || vars.TRUNK_MACOS_FULL }}
           EXPECT: ${{ inputs.test_expect }}
           EXPECT_LONG: ${{ inputs.test_expect_long }}
+          TRUNK_MACOS: ${{ inputs.trunk_macos }}
         run: |
           linux='{"os":"ubuntu-22.04","plat":"linux-x64","shell":"bash"},{"os":"ubuntu-22.04-arm","plat":"linux-arm64","shell":"bash"}'
           macos_arm='{"os":"macos-15","plat":"macos-arm64","shell":"bash"}'
           macos_intel='{"os":"macos-15-intel","plat":"macos-x64","shell":"bash"}'
           macos="$macos_arm,$macos_intel"
           windows='{"os":"windows-2025","plat":"windows-x64","shell":"pwsh"}'
-          # TRUNK_MACOS: the Macs that a trunk push gives integration's and consumer's long jobs. Each Mac listed costs at most one runner per workflow
-          # at a time, so both Macs mean at most 4 macOS runners for the two workflows together (usually 2 to 4 while trunk is busy). One of them
-          # ("$macos_arm" alone) means at most 2, and the other Mac is then tested only by hand and by releases.
-          TRUNK_MACOS="$macos_arm,$macos_intel"
+          trunk_macos=""
+          for m in $TRUNK_MACOS; do
+            case "$m" in
+              macos-arm64) trunk_macos="$trunk_macos,$macos_arm" ;;
+              macos-x64) trunk_macos="$trunk_macos,$macos_intel" ;;
+              *) echo "::error::trunk_macos may name macos-arm64 and macos-x64, not '$m'"; exit 1 ;;
+            esac
+          done
           matrix="[$linux,$macos,$windows]"
           long_matrix=""
           all=true
@@ -74,9 +82,9 @@ jobs:
               say "Running Linux only: a branch push. Put [all platforms] in the commit message for all five."
             elif [ "$FULL" != true ]; then
               matrix="[$linux,$windows]"
-              long_matrix="[$linux,$TRUNK_MACOS,$windows]"
-              echo "::notice title=macOS deliberately skipped::This trunk push did not test macOS, except in integration's and consumer's long jobs (see docs/MAKING_BINDINGS.md, CI platforms). Green here means Linux and Windows only."
-              echo "**macOS deliberately skipped:** this trunk push did not test macOS, except in integration's and consumer's long jobs (see docs/MAKING_BINDINGS.md, CI platforms). Green here means Linux and Windows only." >> "$GITHUB_STEP_SUMMARY"
+              long_matrix="[$linux$trunk_macos,$windows]"
+              echo "::notice title=macOS deliberately skipped::This trunk push did not test macOS, except in integration's and consumer's long jobs, on the Macs that they name (see docs/MAKING_BINDINGS.md, CI platforms). Green here means Linux and Windows only."
+              echo "**macOS deliberately skipped:** this trunk push did not test macOS, except in integration's and consumer's long jobs, on the Macs that they name (see docs/MAKING_BINDINGS.md, CI platforms). Green here means Linux and Windows only." >> "$GITHUB_STEP_SUMMARY"
             fi
           fi
           [ -n "$long_matrix" ] || long_matrix="$matrix"

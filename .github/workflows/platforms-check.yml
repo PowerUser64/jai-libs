@@ -11,8 +11,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # expect_long: what integration's and consumer's long jobs get, when it isn't `expect`.
-          - {case: "trunk push", event: "push", ref: "trunk", message: "Merge ci/x", full: "unset", expect: "linux-x64 linux-arm64 windows-x64", expect_long: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+          # expect_long: what integration's and consumer's long jobs get, when it isn't `expect`. trunk_macos: as integration.yml and consumer.yml pass it.
+          - {case: "trunk push", event: "push", ref: "trunk", message: "Merge ci/x", full: "unset", expect: "linux-x64 linux-arm64 windows-x64"}
+          - {case: "trunk push, as integration", event: "push", ref: "trunk", message: "Merge ci/x", full: "unset", trunk_macos: "macos-arm64 macos-x64", expect: "linux-x64 linux-arm64 windows-x64", expect_long: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
+          - {case: "trunk push, as consumer", event: "push", ref: "trunk", message: "Merge ci/x", full: "unset", trunk_macos: "macos-arm64", expect: "linux-x64 linux-arm64 windows-x64", expect_long: "linux-x64 linux-arm64 macos-arm64 windows-x64"}
+          - {case: "branch push, as integration", event: "push", ref: "ci/x", message: "A change", full: "unset", trunk_macos: "macos-arm64 macos-x64", expect: "linux-x64 linux-arm64"}
+          - {case: "branch dispatch no-macos, as consumer", event: "workflow_dispatch", ref: "ci/x", platforms: "no-macos", message: "none", full: "unset", trunk_macos: "macos-arm64", expect: "linux-x64 linux-arm64 windows-x64"}
           - {case: "trunk push with the switch off", event: "push", ref: "trunk", message: "Merge ci/x", full: "true", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
           - {case: "trunk push with [all platforms]", event: "push", ref: "trunk", message: "Merge ci/x [all platforms]", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
           - {case: "trunk dispatch", event: "workflow_dispatch", ref: "trunk", platforms: "all", message: "none", full: "unset", expect: "linux-x64 linux-arm64 macos-arm64 macos-x64 windows-x64"}
@@ -32,6 +36,7 @@ jobs:
       test_full: ${{ matrix.full }}
       test_expect: ${{ matrix.expect }}
       test_expect_long: ${{ matrix.expect_long || matrix.expect }}
+      trunk_macos: ${{ matrix.trunk_macos }}
 
   every-workflow-uses-it:
     runs-on: ubuntu-latest

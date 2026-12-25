@@ -1,6 +1,6 @@
 # Everything in build.jai on every platform: tests, examples, one program using every binding and library, and the demo.
 # A trunk push runs all five. Its Mac legs wait for an older run's instead of cancelling them, so each Mac takes at most one runner for this
-# workflow: see the job's concurrency, and docs/MAKING_BINDINGS.md, CI platforms.
+# workflow, 2 in all (and consumer.yml 1): see the job's concurrency, and docs/MAKING_BINDINGS.md, CI platforms.
 # A dispatch runs all five, unless its `platforms` input is no-macos or linux, which lets a branch show its Linux and Windows results before its one macOS run.
 name: integration
 on:
@@ -16,6 +16,7 @@ concurrency:
 jobs:
   plan:
     uses: ./.github/workflows/_platforms.yml
+    with: {trunk_macos: macos-arm64 macos-x64}   # both Macs on trunk pushes: at most one runner of each at a time (consumer.yml takes one more)
 
   all:
     needs: plan
