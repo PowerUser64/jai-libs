@@ -62,9 +62,15 @@ jobs:
       - name: Run the tests, with the test host, under Xvfb
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test
+      # In this compiler run, and in two steps, as refused builds make the compile fail: the second reads the output and says how it went
+      # (tests/build_plugin/check.jai).
       - name: Build small plugins as an author does
-        working-directory: tests/build_plugin
-        run: jacket test
+        working-directory: .
+        shell: bash
+        run: |
+          mkdir -p .build
+          jaic tests/build_plugin/check.jai - 2>&1 | tee .build/build_plugin.log || true
+          .build/build_plugin/said .build/build_plugin.log .build/build_plugin/results.txt
       # The Faust reverb's ahead-of-time archives against libfaust's own JIT and interpreter, sample for sample
       # (tests/faust_aot_check). bindings/faust's archive is fetched as audio-plugin-faust-jit.yml does; the reverb
       # plugin doesn't link it.
@@ -263,8 +269,11 @@ jobs:
           jacket test --exact gain_in_every_format
           jacket test --exact presets_through_the_formats
       - name: Build a signed bundle again
-        working-directory: tests/build_plugin
-        run: jacket test --exact a_signed_bundle_can_be_built_again
+        working-directory: .
+        run: |
+          mkdir -p .build
+          jaic tests/build_plugin/check.jai - a_signed_bundle_can_be_built_again 2>&1 | tee .build/build_plugin.log || true
+          .build/build_plugin/said .build/build_plugin.log .build/build_plugin/results.txt
       - name: The tests built it that way too
         run: nm examples/gain/.build/Gain/au_view_factory.o | grep l_jai_class
       - name: Validate it with auval

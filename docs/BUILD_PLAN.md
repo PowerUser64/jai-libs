@@ -153,6 +153,7 @@ The expected text must be our own message and not the compiler's wording or colu
 | Expected compile errors: `features:432` (3 cases), `param_scale:217` (7), `presets:280` | 3 | `rejections`. `param_scale` generates its sources, which become committed files. Their messages are our own, so many can move to ordinary tests of the checking procedures. |
 | `bindings/faust/tests/faust_tests.jai:1271` | 1 | The case that must compile is an ordinary test; the ones that must not are `rejections`. |
 | Maintainer tools: `lv2_c_host/run.jai` (4 plugins), `faust_aot_check/run.jai`, `tools/faust_aot.jai` (2) | 7 | Build commands: `lv2-host` and `faust-aot` build the programs in workspaces and run them. |
+| `tests/build_plugin` (was `tests/build_plugin/tests/build_plugin.jai`, run by `jacket test`) | 2 | **Done:** `tests/build_plugin/check.jai` is a metaprogram that compiles each author's build script in a workspace, and the macOS type check as one with `os_target = .MACOS` and `.NO_OUTPUT`. Refusals are in the compiler's output only, so a second program that it compiles reads that. It fails if a file there names a compiler or starts a process but where it may. |
 | `tests/packages/check.jai` | 2 | Can be in-process: it compiles one program per unpacked package. A `packages` command. |
 | `tests/submodule/check.jai`, `tests/example_deps/check.jai` | 59 | These test the **user's own command line**: they kill builds half way, hold locks from another process and run with no network. That needs a real `jaic build.jai - ...` process. They are programs CI runs, not part of the build, with the compiler's path as an argument. Decision 2. |
 | `.github/official-forms/check.jai:770` | - | Not a call: the folder name `jacket`. |
@@ -537,6 +538,7 @@ The official compiler has no `delete_directory_tree`, and a wrong deletion once 
 | 251 `compile_fail` files | first line keeps our own message only, without the compiler's wording, line and column; constants that only exist to be rejected are used. |
 | `libs/audio-plugin/build/module.jai:285` | build the LV2 helper in a second workspace instead of `jaic`. |
 | audio-plugin, staffpad, faust tests that run `jaic` | fixtures and `rejections`. |
+| `tests/build_plugin` | done: a metaprogram with workspaces (`<compiler> tests/build_plugin/check.jai -`, then the program it compiles reads the output). |
 | `tests/submodule/check.jai`, `tests/example_deps/check.jai` | programs CI runs, with the compiler's path as an argument. |
 | `bindings/git2/module.jai`, `bindings/tree-sitter/module.jai`, `bindings/sqlite/orm/{extras,filter,compile_check}.jai`, `libs/realtime/atomics.jai`, `libs/dsp/benches/filters.jai` | remove Jacket-only imports and names (compatibility entries 23, 24, 28): these break consumers, not just our build. |
 | 46 `jacket.toml` | can stay for Jacket users; the new build.jai gets import paths from `jai-libs.toml` (a new `import_path` key) or a fixed rule (`..` for a library, plus `libs/` when it uses testkit). |
