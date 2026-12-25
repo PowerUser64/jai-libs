@@ -134,7 +134,7 @@ provide_this :: (l: Library, options: Provide_Options) -> good: string, problem:
         if options.prebuilt_only return "", not_fetched(marker);
         as_kept, details := run_archive_tool(l, "verify-built", folder);
         if !as_kept return "", tprint("%. It's kept as one of your own, and has changed since. If that's right, say so: libs % keep. To have the published one, delete %", one_line(details), l.name, marker);
-        return "here, and kept as one of your own", "";
+        return ifx is_built_from_source(folder) then "here, built here from source, and as it was" else "here, and kept as one of your own", "";
     }
     unknown := here && !stamped;
     if unknown && !want.count && !options.prebuilt_only return tprint("here, with no record of where it's from, and nothing is published for % to compare it with", HOST), "";

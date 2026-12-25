@@ -6,7 +6,7 @@
 //     archive_tool fetch <library> <process> [base=<url>]  install this platform's archive for the process that holds the library's lock. If one is here that has no record, it's compared with that,
 //                                                       and it has to be the same
 //     archive_tool whole <file>                         is it an archive of objects, from its beginning to its end?
-//     archive_tool keep <library> <process>             write .built-here for the archive that's here
+//     archive_tool keep <library> <process> [built]     write .built-here for the archive that's here: one that its user keeps, or with `built` one that the build made from source
 //
 // The system's curl downloads and its tar unpacks, with none of the user's settings for them. What either did is checked:
 //
@@ -47,11 +47,12 @@ main :: () {
     set_working_directory(repository);
     if words.count == 3 && words[1] == "verify"            verify(words[2], STAMP);
     else if words.count == 3 && words[1] == "verify-built" verify(words[2], BUILT_RECORD);
-    else if words.count == 4 && words[1] == "keep"         keep_what_is_here(words[2], whole_number(words[3]));
+    else if (words.count == 4 || (words.count == 5 && words[4] == "built")) && words[1] == "keep"
+        keep_what_is_here(words[2], whole_number(words[3]), built = words.count == 5);
     else if words.count == 3 && words[1] == "whole"        whole(words[2]);
     else if (words.count == 4 || (words.count == 5 && begins(words[4], "base="))) && words[1] == "fetch"
         fetch(words[2], whole_number(words[3]), ifx words.count == 5 then from(words[4], 5) else "");
-    else die("usage: archive_tool verify <folder> | verify-built <folder> | whole <file> | keep <library> <process> | fetch <library> <process> [base=<url>]");
+    else die("usage: archive_tool verify <folder> | verify-built <folder> | whole <file> | keep <library> <process> [built] | fetch <library> <process> [base=<url>]");
 }
 
 die :: (format: string, args: ..Any) {
@@ -199,7 +200,7 @@ fetch :: (name: string, holder: int, base_given: string) {
 }
 
 // For an archive that its user built: what it is now, so that a change shows later.
-keep_what_is_here :: (name: string, holder: int) {
+keep_what_is_here :: (name: string, holder: int, built: bool) {
     l := find_library(name);
     if !l die("no library is named %", name);
     p, exists := package_of(l);
@@ -210,7 +211,7 @@ keep_what_is_here :: (name: string, holder: int) {
     files: [..] string;
     collect_files(path_of(destination), "", *files);
     b: String_Builder;
-    print_to_builder(*b, "Kept on purpose: not a published archive. Written by build_new.jai.\n");
+    print_to_builder(*b, "%: not a published archive. Written by build_new.jai.\n", ifx built then BUILT_FROM_SOURCE else "Kept on purpose");
     for files {
         if it == STAMP || it == BUILT_RECORD || (p.only.count && !holds(it, p.only)) continue;
         checksum := checksum_of(path_of(destination, it));

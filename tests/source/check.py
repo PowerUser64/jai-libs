@@ -53,7 +53,9 @@ passes("a first build", ["libs", "made", "force", "jobs=3"], "PASS archive of ma
 lib = next(p for p in (made / "lib").iterdir() if p.is_dir())
 PLATFORM = lib.name
 check([p.name for p in (made / "lib").iterdir()] == [PLATFORM], "nothing is left beside the archive")
-check(sorted(p.name for p in lib.iterdir()) == [ARCHIVE], "and nothing but the archive is in it")
+check(sorted(p.name for p in lib.iterdir()) == sorted([ARCHIVE, ".built-here"]), "and nothing but the archive is in it, and the build's record of it")
+# The record says where the archive is from, so the next `libs` keeps it (and doesn't compare it with a published one) and knows it from one that its user keeps.
+check((lib / ".built-here").read_text().startswith("Built from source here"), "which says that it was built from source", (lib / ".built-here").read_text())
 check((made / "vendor" / "made.h").read_text() == ("new\n" if PLATFORM == "linux-x64" else "old\n"), "what comes from the sources is replaced on linux-x64")
 check(not (made / ".build" / "obj").exists(), "the script wrote nothing in the library itself")
 time = (made / "vendor" / "made.h").stat().st_mtime_ns
@@ -64,7 +66,9 @@ if PLATFORM == "linux-x64":
     passes("an edit in vendor/ is replaced, as by the old build, and named", ["libs", "made", "force"], "bindings/made/vendor/made.h: written")
     check((made / "vendor" / "made.h").read_text() == "new\n", "with what the sources have")
 good = (lib / ARCHIVE).read_bytes()
-passes("an archive that was built here is kept", ["libs", "made"], "built here")
+passes("an archive that was built here is kept", ["libs", "made"], "here, built here from source, and as it was")
+code, out = build("libs", "made")
+check(code == 0 and "kept as one of your own" not in out, "and isn't taken for one that its user keeps", out)
 
 (lib / "beside.txt").write_text("kept")
 for what, body, says in (

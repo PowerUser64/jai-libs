@@ -95,6 +95,14 @@ not_fetched :: (marker: string) -> string {
 
 has_built_record :: (folder: string) -> bool { return file_exists(tprint("%/%", folder, BUILT_RECORD)); }
 
+// The first words of the record of an archive that `libs <library> force` built, where one that its user keeps says "Kept on purpose".
+BUILT_FROM_SOURCE :: "Built from source here";
+
+is_built_from_source :: (folder: string) -> bool {
+    text, ok := read_entire_file(tprint("%/%", folder, BUILT_RECORD), log_errors = false);
+    return ok && begins(text, BUILT_FROM_SOURCE);
+}
+
 // Whether an archive with no record is the published one, when its files are compared with the package's: `same` says for each of those whether the one here is the same, `there` whether there is one.
 // What's missing can be added, but nothing that's somebody's may be replaced. The archive itself has to be there.
 is_the_published_one :: (names: [] string, there: [] bool, same: [] bool, marker: string) -> bool {

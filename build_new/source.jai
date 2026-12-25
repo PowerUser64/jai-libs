@@ -78,7 +78,7 @@ build_from_source :: (l: Library, options: Provide_Options) -> good: string, pro
     problem = replace_what_came_from_source(l, copy);
     if problem.count return "", tprint("the archive is here, built from source, but %", problem);
     // Its record, as for one that its user keeps: otherwise the next `libs` takes it for one of unknown origin, compares it with the published one, and refuses it.
-    recorded, output := run_archive_tool(l, "keep", l.name, tprint("%", this_process()));
+    recorded, output := run_archive_tool(l, "keep", l.name, tprint("%", this_process()), "built");
     if !recorded return "", tprint("the archive is here, built from source, but its record couldn't be written: %", last_line(output));
     if file_exists(from_anywhere(tprint("%/%", l.folder, SHARED_SCRIPT))) && OS == .LINUX print("note  % has no shared library now, so `#run` can't call it. To make one: shared %\n", l.name, l.name);
     return tprint("built from source, % files, the archive with %", files.count, one_line(details)), "";
@@ -114,7 +114,7 @@ make_shared_library :: (l: Library, words: [] string) {
     if problem.count { fail(what, problem); return; }
     // A record of an archive built here lists what lib/ holds, and now that has one more file.
     if has_built_record(from_anywhere(lib_folder(l))) {
-        recorded, output := run_archive_tool(l, "keep", l.name, tprint("%", this_process()));
+        recorded, output := run_archive_tool(l, "keep", l.name, tprint("%", this_process()), ifx is_built_from_source(from_anywhere(lib_folder(l))) then "built" else "");
         if !recorded { fail(what, tprint("made, but the record of the archive built here couldn't be written again: %", last_line(output))); return; }
     }
     pass(tprint("%: made, %", what, from_anywhere(tprint("%/%", lib_folder(l), name))));
