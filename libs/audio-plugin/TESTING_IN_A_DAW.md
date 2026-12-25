@@ -60,6 +60,18 @@ The test host and validators prove the calls. Only a host can show what it does 
 
 Nothing here has been tried in a DAW.
 
+## The keyboard, typed values and tooltips in a DAW
+
+With the synth's editor open (its Cutoff knob is drawn from art), in each format and host you try. What's expected is in [EDITORS.md](EDITORS.md#the-keyboard); write down what each host does.
+
+1. **The host keeps its keys.** Click the editor's background, then press Space: the transport starts and stops as with the editor closed. The same for the host's other shortcuts (undo, save).
+2. **Typing a value.** Ctrl-click (Command-click on macOS) Gain, type `-20` and press Enter: Gain reads -20.00 dB, and the host's automation lane or generic view agrees, as one undo step. Then press Space: the transport, not the editor, has it again. Double-click Cutoff's value, type `60`, press Enter.
+3. **While typing, the keys are the editor's.** In the box, Space, letters and Backspace edit the text and don't reach the host; Escape closes it. In a VST3 host, does it let the editor have them? Say which hosts don't.
+4. **Tab.** In a host that gives plugins keys (most VST3 hosts on Windows and macOS), press Tab with the editor focused: a ring goes round Gain; the arrows move it; Tab moves on.
+5. **Copy and paste** between the value box and another program's text field, both ways. On Linux, the copied text is gone once the editor closes (X11 without a clipboard manager).
+6. **Input methods** (Linux with IBus or Fcitx, Windows with an IME): type a value with one on. Composing happens in the input method's own window.
+7. **Tooltips:** rest the pointer on a knob: its name and value show after about half a second, and go on a press.
+
 ## The lowpass's logarithmic cutoff in a DAW
 
 Not done by us either. examples/faust_lowpass's Cutoff is `scale=log` over 20 to 20000 Hz. Build it with `jaic examples/faust_lowpass/build.jai -import_dir ..`, install `Lowpass.vst3` and `Lowpass.clap` as above, and put "Jai Faust Lowpass" on a track with a bright sound (noise, or a mix):

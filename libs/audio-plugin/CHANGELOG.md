@@ -4,6 +4,8 @@ Only what can break a program, newest first. Versions are those of the packages.
 
 ## After 0.1.0-3
 
+- **Editors take the keyboard, typed values, text fields, tooltips and images.** A key that no control uses still goes to the host. What can break: `Ui_Event_Kind` has new members (`KEY_DOWN`, `KEY_UP`, `TEXT`, `LEAVE`, `FOCUS_OUT`), `Ui_Event` new fields, and `Theme` new colours; a Ctrl-click (Command-click) on a knob or slider, or a double click on its value, now opens a box to type the value, and VST3's `onKeyDown` says `kResultTrue` for keys the editor uses. The gui module has new public names, such as `image`, `tooltip`, `Key` and `Image`, which can clash with a plugin's own: see [EDITORS.md](EDITORS.md#images).
+- **`decode_qoi` keeps a QOI_OP_RGB pixel's alpha,** as the QOI specification says, and refuses a header whose sides overflow a 64-bit product instead of failing an assertion.
 - **Floats can be modulated.** CLAP hosts offer modulation for every float parameter of a plugin that's built anew, with no change to its source. A field that's read outside of `process` and `event` can then have a host's offset in it: see [Modulation](GUIDE.md#modulation), or turn it off with `@Param(no_modulation)`.
 - **On Linux, a plugin that calls what none of its libraries has fails its build.** Before, only the host found out. `check_symbols = false` in `Plugin_Build` turns that off: see [What a build makes](BUILDING.md#what-a-build-makes).
 - **With the official compiler, a build takes this library's own modules first,** such as `font` and `dsp`, before yours of the same name.

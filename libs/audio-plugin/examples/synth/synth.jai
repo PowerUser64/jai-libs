@@ -41,7 +41,8 @@ Synth :: struct {
     ended_count: int;
 
     // A layout of its own, rather than the generic editor: a title and the six controls in a row. Values are read
-    // through the widgets, never the fields, which belong to the audio thread.
+    // through the widgets, never the fields, which belong to the audio thread. Every knob takes a typed value: a
+    // Ctrl-click (Command-click on macOS) or a double click on its value opens the box, Enter sets it.
     EDITOR_SIZE :: int.[488, 150];
     editor :: (s: *Synth, ui: *Ui) {
         clear(ui.canvas, ui.theme.background);
@@ -49,11 +50,22 @@ Synth :: struct {
         label(ui, 12, 11, "JAI SYNTH", ui.theme.accent);
         label(ui, 378, 11, "16 voices max", ui.theme.dim_text);
         x := 17.0;
-        for string.["gain_db", "attack_ms", "release_ms", "voices", "waveform", "cutoff"] {
+        for string.["gain_db", "attack_ms", "release_ms", "voices", "waveform"] {
             knob(ui, it, x, 44);
             x += 78;
         }
+        // Cutoff is drawn from art: a filmstrip of 48 frames (art/knob.png, from art/make_knob.py), made at twice its
+        // size so it's sharp at 200%, and decoded when the plugin is built. Its name and value go around it as a knob's do.
+        art := KNOB_ART;
+        cutoff := param_index(ui, "cutoff");
+        y := 44.0;
+        label_centered(ui, x + 28, y, "Cutoff", ui.theme.text);
+        image_knob(ui, cutoff, *art, KNOB_FRAMES, x + 6, y + 20);                 // 44 x 44, centred where a knob's 56 x 56 would be
+        if !param_control_overlay(ui, cutoff, x - 14, y + 71, 84)
+            label_centered(ui, x + 28, y + 74, param_to_text(ui.params[cutoff], ui.host.value(ui.host.data, cutoff)), ui.theme.dim_text);
     }
+    KNOB_ART :: #run load_image_file(tprint("%art/knob.png", #filepath), density = 2);
+    KNOB_FRAMES :: 48;
 
     activate :: (using s: *Synth, rate: float64, max_frames: int) {
         sample_rate = rate;

@@ -6,7 +6,9 @@ Every plugin gets an editor, drawn by [audio-plugin/gui](gui/module.jai) in pure
 
 **The generic editor** is made from the @Param list: a header with the plugin's name and vendor, a [preset selector](STATE_AND_PRESETS.md#presets) if it has any, then a knob for each parameter, or a switch for a bool, in rows of up to four, each group starting a row of its own under its name; hidden parameters are left out and read-only ones can't be moved. It doesn't scroll: a plugin with dozens of parameters gets a very tall window, and wants a layout of its own. Knobs drag vertically (200 logical pixels for the whole range), take the wheel (2% of the range a notch, or one step for stepped parameters), and go back to the default on a double click. Each knob shows the parameter's name and its value as text.
 
-**A layout of its own:** put `EDITOR_SIZE :: int.[width, height];` (logical pixels) and `editor :: (p: *T, ui: *Ui)` in the plugin's struct and `#import "audio-plugin/gui"`; `editor` then draws with the same widgets, `knob(ui, "field", x, y)`, `toggle`, `slider`, `label`, `fill_rect_l`, by field name. The synth does this ([synth.jai](examples/synth/synth.jai)). Read values through the widgets or `ui.host.value`, never the struct's fields, which belong to the audio thread.
+**A layout of its own:** put `EDITOR_SIZE :: int.[width, height];` (logical pixels) and `editor :: (p: *T, ui: *Ui)` in the plugin's struct and `#import "audio-plugin/gui"`; `editor` then draws with the same widgets, `knob(ui, "field", x, y)`, `toggle`, `slider`, `label`, `fill_rect_l`, `text_field`, and [images](#images), by field name. The synth does this ([synth.jai](examples/synth/synth.jai)), with a knob drawn from art. Read values through the widgets or `ui.host.value`, never the struct's fields, which belong to the audio thread.
+
+**Every control takes the keyboard and a typed value** ([The keyboard](#the-keyboard), [Typing](#typing-text-and-values)), and shows its name and value after the pointer rests on it ([Tooltips](#tooltips)).
 
 ## Threads
 
@@ -26,7 +28,61 @@ The editor draws at a scale, the canvas that many times larger than its logical 
 
 ## Controls of a plugin's own
 
-`editor` draws on the canvas with `fill_rect_l`, `fill_circle`, `draw_line`, `draw_arc` and `fill_rounded_rect`, and reads the pointer from `ui.mouse_x`, `ui.mouse_y`, `ui.pressed`, `ui.released`, `ui.mouse_down`, `ui.double_clicked` and `ui.wheel`, with `mouse_in(ui, x, y, w, h)` to test it. A one-off change is `set_param(ui, "field", value)`, a whole gesture for a button or a preset; a drag calls `ui.host.begin_edit`, `perform_edit` on each move and `end_edit` on release. State that belongs to the editor, such as what's being dragged, can live in the plugin's struct, since only `editor` touches it. For something that moves by itself, read it from a ring buffer and call `request_redraw(ui)` on each pass, which brings the next pass about 30 ms later: a scope of 800 x 400 with 799 anti-aliased line segments took 1.2 ms a frame here, drawing and `XPutImage` together, under Xvfb. Only the left button and the wheel arrive, with no modifier keys; `mouse_in` and the fields are in logical pixels whatever the scale.
+`editor` draws on the canvas with `fill_rect_l`, `fill_circle`, `draw_line`, `draw_arc` and `fill_rounded_rect`, and reads the pointer from `ui.mouse_x`, `ui.mouse_y`, `ui.pressed`, `ui.released`, `ui.mouse_down`, `ui.double_clicked` and `ui.wheel`, with `mouse_in(ui, x, y, w, h)` to test it. A one-off change is `set_param(ui, "field", value)`, a whole gesture for a button or a preset; a drag calls `ui.host.begin_edit`, `perform_edit` on each move and `end_edit` on release. State that belongs to the editor, such as what's being dragged, can live in the plugin's struct, since only `editor` touches it. For something that moves by itself, read it from a ring buffer and call `request_redraw(ui)` on each pass, which brings the next pass about 30 ms later: a scope of 800 x 400 with 799 anti-aliased line segments took 1.2 ms a frame here, drawing and `XPutImage` together, under Xvfb. The left button and the wheel arrive, and the right button only as the scale menu's; `ui.modifiers` says which of Shift, Control, Alt and Super (Command) were held for a press. `mouse_in` and the fields are in logical pixels whatever the scale.
+
+A control of your own that moves a parameter as a knob does calls `param_control(ui, index, inside, x, y, w, h, vertical)` before drawing itself: it drags, takes the wheel, the keys and a typed value, and shows the tooltip. Then `param_control_overlay(ui, index, x, y, w)` where its value goes: it draws the box for typing the value when it's open, and returns false otherwise, so you draw the value. `set_clip(ui, x, y, w, h)` keeps drawing inside a rectangle until `clear_clip(ui)` or the pass's end.
+
+## Images
+
+A plugin's artwork is PNG or QOI, read by [gui/png.jai](gui/png.jai) in pure Jai (with its own inflater, [gui/inflate.jai](gui/inflate.jai), written from RFC 1950 and 1951): every colour type and bit depth, Adam7 interlacing, palettes and tRNS transparency, with each chunk's CRC and the data's Adler-32 checked. Colour is taken as it is: gAMA, iCCP and the other colour chunks are skipped, so save art as sRGB, as nearly all is. 16-bit samples are rounded to 8 bits. A file whose header names more than 32 megapixels (`MAX_IMAGE_PIXELS`) is refused before anything is allocated for it, and however broken a file is, the reader holds no more memory than the image its header names, and reads nothing outside it: 5 million changed files ([tools/fuzz_images.jai](tools/fuzz_images.jai)) gave errors or images, nothing else.
+
+Decode art when the plugin is built, so it's part of the plugin: nothing to ship beside it, nothing to decode when an editor opens, and nothing to free. A file that isn't there or isn't an image stops the build:
+
+```jai,ignore
+KNOB_ART :: #run load_image_file(tprint("%art/knob.png", #filepath), density = 2);   // in the plugin's struct
+editor :: (p: *My_Plugin, ui: *Ui) {
+    art := KNOB_ART;                                // a copy of the constant, to point at
+    image(ui, *art, 10, 10);                        // at its own size: 2x art is drawn at half its pixels
+    image_knob(ui, "cutoff", *art, 48, 60, 10);     // a filmstrip of 48 frames, as a knob
+}
+```
+
+`load_image(bytes, density)` decodes at run time instead (release it with `free_image`). `density` is how many of the image's pixels make a logical pixel: art made at twice its size (`density = 2`) is one image pixel to one screen pixel at 200%, and scaled at other scales. Images are premultiplied 0xAARRGGBB, and are drawn over what's there with their alpha:
+
+- `image(ui, *img, x, y)` at its own size, or `image(ui, *img, x, y, w, h)` scaled; `image_part(ui, *img, sx, sy, sw, sh, x, y, w, h)` for a part, in image pixels.
+- `nine_slice(ui, *img, x, y, w, h, left, top, right, bottom)`: a panel or button of any size from one image, its corners at their own size, its edges stretched one way and its middle both. The borders are in image pixels.
+- `filmstrip(ui, *img, frames, frame, x, y)` draws one frame of a strip (frames one under another if it's taller than wide, side by side otherwise), and `image_knob(ui, index, *img, frames, x, y)` is a knob drawn from one: the first frame at the parameter's minimum, the last at its maximum, moving as a knob does. Put its name and its value around it as the synth does.
+- Each takes `.BILINEAR` (smooth, the default) or `.NEAREST` (blocky, for pixel art). Bilinear never reads outside the part drawn, so frames side by side don't bleed into each other. Scaling down by more than half loses detail: give art at the density it's shown at. Drawing is integer arithmetic and IEEE-rounded division, the same pixels on every platform.
+
+## The keyboard
+
+Keys and typed text go to the control that has the keyboard; **a key that nothing uses goes back to the host**, so its shortcuts, such as Space for play, keep working while an editor is open. Two things take the keyboard: a text field that's clicked (or a value being typed), and **Tab**, which moves from control to control in the order they're drawn (Shift-Tab goes back; round from the last to the first). A click anywhere else, or Escape, gives it up. Tab is the host's when an editor has nothing to move to. The control that Tab reached has a ring around it.
+
+| With the keyboard | Keys |
+|---|---|
+| A knob or slider | Up and Right: one step, or 1% of its travel; Down and Left back. Page Up and Page Down: ten of those. Home and End: its ends. Delete or Backspace: its default. Enter: type its value |
+| A switch | Space or Enter flips it |
+| A text field | See [Typing](#typing-text-and-values) |
+
+Each change is one gesture for the host. A control of your own joins in with `focusable(ui, id)` (each pass, in drawing order; true while it has the keyboard), `focus_ring_shown` and `draw_focus_ring`, and reads `ui.key`, `ui.typed` and `ui.modifiers`; setting `ui.key_used = true` keeps a key from the host.
+
+**Where keys come from:**
+- **Linux (X11), in CLAP and LV2:** the editor's window asks X for keys, and takes X's keyboard focus (XSetInputFocus) only while something is being typed, giving it back to the host's window after. A key it doesn't use is sent on to the host's window. Typed text comes through X's input method (XIM, `Xutf8LookupString`), so compose keys, dead keys and input methods work, as far as XIM gives them (their own window shows what's being composed); where there's none, the keysym's character.
+- **Windows, in CLAP and VST3 hosts that send window messages:** WM_KEYDOWN and WM_CHAR (with surrogate pairs), with SetFocus only while typing; a key it doesn't use is posted to the host's window. Compile-checked only: no test here runs it.
+- **VST3:** `IPlugView::onKeyDown` and `onKeyUp` give the editor keys, and say `kResultTrue` only for a key a control used, as the VST3 SDK asks (iplugview.h: "kResultTrue must only be returned if the key has really been handled"). From the host's first key on, the editor's window reads no keys of its own and doesn't take the keyboard; before it, a host that never sends keys still gets the window's.
+- **macOS:** only through VST3's onKeyDown for now; the NSView takes no keys itself, and copy and paste work only within the editor.
+
+## Typing text and values
+
+`text_field(ui, *field, x, y, w)` is a one-line field over a `Text_Field` (up to 256 bytes of UTF-8; `text_of` and `set_text`). It returns `CHANGED` in a pass that changed the text, `ENTERED` when Enter finishes, `DONE` when typing finishes otherwise (Tab, a click outside, the window losing the keyboard), and `CANCELLED` for Escape, which puts the text back. A click places the cursor, a drag selects, a double click selects all. Left, Right, Home and End move (with Shift, select), Backspace and Delete remove a character or the selection, by code point; Ctrl-A selects all, Ctrl-C, Ctrl-X and Ctrl-V copy, cut and paste (Command on macOS). Control characters and bytes that aren't UTF-8 aren't typed, and a paste too long for the field is cut at a whole character.
+
+**The clipboard:** on Linux the editor owns X's CLIPBOARD selection while it's open (what was copied goes with it when it closes, as with any X program that has no clipboard manager), and a paste asks the owner, arriving a moment later; on Windows, the system's clipboard, as Unicode text. PRIMARY, X's middle-click selection, isn't done.
+
+**Typed values:** a Ctrl-click (Command-click) on a knob or slider, a double click on its value, or Enter while it has the keyboard opens a box in place of its value, with the value all selected. What's typed is read as the parameter's own text when Enter is pressed, as hosts read it: `-6`, `-6 dB`, an enum's name, `inf` and `-inf` for its ends. Text that it can't read leaves the box open, all selected, to try again; Escape closes it with no change, and a click elsewhere applies what's there if it can. The value is set as one gesture. A double click on the knob itself still goes back to the default.
+
+## Tooltips
+
+After the pointer has rested on a control for 600 ms (`TOOLTIP_DELAY_MS`), a tooltip shows its name and value ("Gain: -6.00 dB"), below the pointer or above it near the editor's bottom. A press, a drag, the wheel or a right click hide it until the pointer moves to another control, and leaving the editor hides it. `tooltip(ui, x, y, w, h, "text")` gives a control of your own one. `ui.tooltips = false` turns them off for an editor.
 
 **Text** is Noto Sans, drawn by [libs/font](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/font/README.md) in pure Jai (TrueType outlines, kerning, an exact-area rasterizer in integer arithmetic, a glyph cache per editor), and built into the plugin, so a plugin reads no font files. Noto Sans is under the SIL Open Font License 1.1, which must go with it: `build_plugin` copies [libs/font/data/OFL.txt](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/font/data/OFL.txt) to `<name>-licenses/NotoSans-OFL.txt` beside the plugin; ship it with the plugin. `label_width(ui, text)` measures a label. The fallback, `ui.text_style = .BITMAP`, is Daniel Hepper's [font8x8](https://github.com/dhepper/font8x8) (commit `8e279d2`), printable ASCII, at a whole number of pixels per font pixel, which is in the public domain, as its README and header say: it's based on Marcel Sondaar's font8x8 and IBM's public-domain VGA fonts.
 
@@ -70,4 +126,4 @@ editor :: (p: *My_Plugin, ui: *Ui) {
 
 **Verified where:** the detection tests and goldens run on every platform the workflow runs; on Linux, real X11 windows under Xvfb as listed in [How it's tested](MAINTAINING.md#how-its-tested), with the scale each path gave printed in the test output. On Windows and macOS CI runs the same tests with real windows on the runner's display, which is the checks those platforms have in that list: CLAP set_scale and VST3's setContentScaleFactor on Windows, and on macOS the scale the view draws at against its window's backingScaleFactor. A system scale that changes while the editor is open is checked on Linux only, and there's no real HiDPI screen anywhere.
 
-**Limits:** one layout per generic editor, which scales (see [Display scale](#display-scale)) and doesn't reflow (see [Resizing](#resizing) for a layout that does); no keyboard input, text entry or tooltips; X11 only on Linux, not Wayland (hosts run plugins under XWayland); a CLAP floating window isn't offered; the scroll wheel on macOS isn't tested, since a test can't make a scroll event with a delta.
+**Limits:** one layout per generic editor, which scales (see [Display scale](#display-scale)) and doesn't reflow (see [Resizing](#resizing) for a layout that does); text fields of one line; no keys of the macOS view's own (see [The keyboard](#the-keyboard)); the Windows keyboard and clipboard are compile-checked only; X11 only on Linux, not Wayland (hosts run plugins under XWayland); a CLAP floating window isn't offered; the scroll wheel on macOS isn't tested, since a test can't make a scroll event with a delta.

@@ -76,7 +76,7 @@ The [standalone program](STANDALONE.md) also needs miniaudio's compiled part, an
 | `latency` | [How late the sound is](GUIDE.md#latency), for hosts to make up for |
 | `save_state`, `load_state`, `migrate_state` | [What a project saves](STATE_AND_PRESETS.md) besides parameters, and older projects |
 | `PRESETS` | [Factory presets](STATE_AND_PRESETS.md#presets), checked while compiling |
-| `editor`, `EDITOR_SIZE`, `EDITOR_LIMITS` | [An editor of your own](EDITORS.md). Without it, there's one with a knob for each parameter |
+| `editor`, `EDITOR_SIZE`, `EDITOR_LIMITS` | [An editor of your own](EDITORS.md), with [images](EDITORS.md#images) of PNG or QOI art. Without it, there's one with a knob for each parameter. Every control takes [the keyboard](EDITORS.md#the-keyboard), a [typed value](EDITORS.md#typing-text-and-values) and a [tooltip](EDITORS.md#tooltips) |
 
 ## What each format does
 
@@ -114,7 +114,7 @@ In every format, the editor has its own selector for presets, and its knobs foll
 | Sound | 32-bit floats, one layout of at most 32 channels, one main input and output, and a sidechain |
 | [Parameter modulation](GUIDE.md#modulation) | CLAP only, and not yet tried in a DAW |
 | Note names, VST3's note expression | Not supported |
-| Editors | No keyboard, text entry or tooltips. On Linux they use X11, also on a Wayland desktop |
+| Editors | Keys and typing on Linux and Windows and from VST3 hosts, not from macOS's own view yet; Windows' are compile-checked only. On Linux they use X11, also on a Wayland desktop |
 | Building for another system | Not possible: build on each |
 | Signing on macOS | A build signs only ad hoc. To give a plugin to others, sign and notarize it yourself, or macOS can refuse to load a downloaded one |
 | Live MIDI input in the standalone program | Not supported. It plays MIDI files |
