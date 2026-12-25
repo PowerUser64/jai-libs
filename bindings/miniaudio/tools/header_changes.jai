@@ -4,8 +4,10 @@
 //   the server has at that moment. The device has as many as there were when it was opened. So with a sound card that was plugged in since, it read
 //   past the end of its list, and starting failed at best. The device's own number is the limit now, and it's connected to the first ones.
 //
-// A client left behind. Opening a device fails where the server has no physical port of that kind, as without a microphone, or if a callback can't
-//   be set. The JACK client stayed open then, with its threads, and its callbacks had the address of a device that was no more.
+// A client left behind. Opening a device fails where the server has no physical port of that kind, as without a microphone, if a callback can't
+//   be set, or if there's no memory for the list of the device's ports. The JACK client stayed open then, with its threads, and its callbacks had
+//   the address of a device that was no more: when the server ended, miniaudio stopped that device. Without memory, the list of the server's
+//   ports stayed too, and with both sides at once the capture side's buffer.
 #import "Basic";
 #import "String";
 
@@ -29,6 +31,14 @@ change_header :: (header: string) -> string {
         line := tprint("pDevice->jack.pClient, NULL, MA_JACK_DEFAULT_AUDIO_TYPE, ma_JackPortIsPhysical | ma_JackPortIs%);\n        if (ppPorts == NULL) {\n", ifx it == "Capture" then "Output" else "Input");
         text = replace_once(text, line, join(line, "            ", CLOSE,, temp));
     }
+    // Without memory for the list of the device's ports. For playback, closing frees the capture side's list as well, which was all it freed.
+    FREE_LIST :: "((ma_jack_free_proc)pDevice->pContext->jack.jack_free)((void*)ppPorts); /* jai-libs: the server's list stayed */\n";
+    NO_CAPTURE_LIST  :: "        if (pDevice->jack.ppPortsCapture == NULL) {\n";
+    NO_PLAYBACK_LIST :: "        if (pDevice->jack.ppPortsPlayback == NULL) {\n";
+    text = replace_once(text, join(NO_CAPTURE_LIST, "            return MA_OUT_OF_MEMORY;\n",, temp),
+        join(NO_CAPTURE_LIST, "            ", FREE_LIST, "            ", CLOSE, "            return MA_OUT_OF_MEMORY;\n",, temp));
+    text = replace_once(text, join(NO_PLAYBACK_LIST, "            ma_free(pDevice->jack.ppPortsCapture, &pDevice->pContext->allocationCallbacks);\n",, temp),
+        join(NO_PLAYBACK_LIST, "            ", FREE_LIST, "            ", CLOSE,, temp));
 
     MARK :: "/* Changed by jai-libs: see bindings/miniaudio/tools/header_changes.jai there. This isn't the original file. */\n";
     return join(MARK, text);

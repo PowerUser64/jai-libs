@@ -745,4 +745,86 @@ jack_failed_open_leaves_nothing :: (t: *Test) {
     expect_equal(threads_of_this_process(), before);
 } @test
 
+// ---- Memory that runs out ----------------------------------------------------------------------------------------------
+
+// This program's malloc and free, which come before the C library's for everyone in it: the archive's miniaudio and libjack too. They are
+// the C library's own, except while `scarce` is armed. Then the first allocation of `size` made on `thread` gets nothing, and what that thread
+// is given is written down until it's freed.
+Scarce :: struct {
+    thread: u64;
+    size: u64;
+    armed: bool;
+    refused: s32;
+    given: [4096] *void;    // null once freed
+    given_sizes: [4096] u64;
+    count: s32;
+}
+
+scarce: Scarce;
+
+libc :: #system_library "libc";
+libc_malloc :: (size: u64) -> *void #c_call #foreign libc "__libc_malloc";
+libc_free   :: (memory: *void) #c_call #foreign libc "__libc_free";
+this_thread :: () -> u64 #c_call #foreign libc "pthread_self";
+
+#program_export "malloc"
+scarce_malloc :: (size: u64) -> *void #c_call {
+    if !scarce.armed || this_thread() != scarce.thread return libc_malloc(size);
+    if size == scarce.size && !scarce.refused { scarce.refused += 1; return null; }
+    memory := libc_malloc(size);
+    if memory && scarce.count < scarce.given.count {
+        scarce.given[scarce.count] = memory;
+        scarce.given_sizes[scarce.count] = size;
+        scarce.count += 1;
+    }
+    return memory;
+}
+
+#program_export "free"
+scarce_free :: (memory: *void) #c_call {
+    if memory for i: 0..scarce.count - 1 if scarce.given[i] == memory { scarce.given[i] = null; break; }
+    libc_free(memory);
+}
+
+// Opening fails for want of memory, where miniaudio makes the list of the device's ports: for capture, for playback, and for playback once the
+// capture side is ready. miniaudio 0.11.26 left its JACK client behind then, with the device's address in its callbacks, and the server's
+// list of ports, and the capture side's buffer: see tools/header_changes.jai.
+jack_open_without_memory_leaves_nothing :: (t: *Test) {
+    reason := missing(t);
+    if reason skip(t, reason);
+    server := start_server(t, 48000, 256);
+    defer end_server(server);
+    // The lists are a pointer for each port, of sizes that libjack asks for at no other time here.
+    PLAYS_INTO :: 6;
+    RECORDS_FROM :: 5;
+    card := open_card(t, "card", PLAYS_INTO, RECORDS_FROM, 48000);
+    defer close_card(card);
+    audio, error := open_miniaudio(.JACK);
+    defer close(*audio);
+    require(error.kind == .NONE, error_text(error));
+    program := Program.{channels = 2};
+    before := threads_of_this_process();
+    for kind: Miniaudio_Device_Kind.[.CAPTURE, .PLAYBACK, .DUPLEX] {
+        ports := ifx kind == .CAPTURE then RECORDS_FROM else PLAYS_INTO;
+        scarce.count = 0;
+        scarce.refused = 0;
+        scarce.size = xx (ports * size_of(*void));
+        scarce.thread = this_thread();
+        scarce.armed = true;
+        device: Miniaudio_Device;
+        device, error = open_device(*audio, .{kind = kind}, *program, program_callback);
+        scarce.armed = false;
+        expect_equal(scarce.refused, 1, tprint("%: no allocation of % bytes", kind, scarce.size));
+        expect_equal(error.kind, Miniaudio_Error_Kind.OUT_OF_MEMORY, tprint("%: %", kind, error_text(error)));
+        expect(device.handle == null);
+        left: [..] u64;
+        left.allocator = temp;
+        for i: 0..scarce.count - 1 if scarce.given[i] array_add(*left, scarce.given_sizes[i]);
+        expect_equal(left.count, 0, tprint("%: of the % allocations while it opened, these are left, by size: %", kind, scarce.count, left));
+        scarce.count = 0;
+    }
+    sleep_milliseconds(100);
+    expect_equal(threads_of_this_process(), before);
+} @test
+
 } // Linux

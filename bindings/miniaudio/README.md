@@ -120,8 +120,8 @@ No development packages are needed.
 | Latency on real hardware, exclusive mode, unplugging real hardware | Not tested |
 | `.DUPLEX` | Tested only on simulated devices. With the systems' own audio, playing and recording are tested as two devices |
 | `.LOOPBACK`, on Windows | Not tested |
-| The JACK backend | Tested on Linux x64 with PipeWire's JACK and a simulated sound card. JACK's own server, jackd2, isn't tested yet. All sound cards that the server has are one device |
-| JACK, in the package 0.11.26-1 | Two faults of miniaudio's, corrected in archives built from source. Opening a device where there's none of that kind leaves a JACK client behind. Starting one after another sound card was plugged in fails, and reads past the end of a list |
+| The JACK backend | Tested on Linux x64 with a simulated sound card, on developers' machines: with PipeWire 1.6.12's JACK, and with JACK's own server, jackd2 1.9.22, and its dummy driver. Not yet seen passing in CI with jackd2. All sound cards that the server has are one device |
+| JACK, in the package 0.11.26-1 | Two faults of miniaudio's, corrected in archives built from source. If opening a device fails, as where there's none of that kind, a JACK client stays behind, and the program can crash when the JACK server stops later. Starting one after another sound card was plugged in fails, and reads past the end of a list |
 | JACK, `.DUPLEX` | If the server's blocks become more than five times as large while the device is open, sound is lost. Open it again then |
 | PulseAudio or PipeWire without a default source, as with no microphone | miniaudio 0.11.26 can't give the formats of other sources, and calls an opened one "Capture Device". They record all the same |
 | Encoding, waveforms, and miniaudio's engine, node graph and resource manager | Not in this build |
