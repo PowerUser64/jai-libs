@@ -59,6 +59,7 @@ gain_in_every_format :: (t: *Test) {
     clap_editor_checks();                   // tests/gui_clap.jai
     keyboard_editor_checks();               // tests/gui_keys_x11.jai
     vst3_keyboard_checks();                 // tests/gui_keys_x11.jai
+    destroyed_parent_checks();              // tests/gui_keys_x11.jai
     format_editor_checks();                 // tests/gui_clap.jai
     scale_editor_checks();                  // tests/gui_scale.jai
     gain_reports_no_latency();              // tests/latency.jai

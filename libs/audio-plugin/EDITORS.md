@@ -88,6 +88,8 @@ After the pointer has rested on a control for 600 ms (`TOOLTIP_DELAY_MS`), a too
 
 **Deterministic rendering.** Shapes are anti-aliased by exact coverage at each pixel's centre, with only +, -, *, / and sqrt, which IEEE 754 rounds the same everywhere, and polynomials of its own for sin, cos and atan2 rather than libm, whose results differ between platforms. So a render is the same, pixel for pixel, on all five platforms, and the tests compare against golden images exactly (QOI files in tests/golden/; a mismatch writes the actual image as QOI and PNG beside it). That held in CI on all five platforms.
 
+**A host that destroys its window first** (before it closes the editor, which destroys the editor's window too) doesn't go down with it on Linux: Xlib's default error handler ends the process on an error, so each of the editor's calls into X runs with a handler of its own, put back when the call returns, which takes only the errors of the editor's own connection and hands others to the host's handler or Xlib's. The editor's window also watches for its own DestroyNotify and then makes no more requests for it.
+
 **What a plugin needs at run time for its editor:** on Linux, libX11, which is loaded with dlopen when an editor first opens, so a plugin without one still loads (it just has no editor); on Windows, user32 and gdi32; on macOS, AppKit, Core Graphics and libobjc, which every Mac has.
 
 ## Display scale

@@ -133,6 +133,148 @@ keyboard_editor_checks :: () {
         send_key(plugin, 0xFF0D);
         run_timers(plugin);
         expect(below(abs(gain() - 6), 1.0e-6), tprint("after pasting 6 Gain is %", gain()));
+
+        // STRING is Latin-1: "é" pasted in and copied again comes as the one byte E9; "€" has none, and STRING is
+        // refused while UTF8_STRING gives it.
+        send_mouse(plugin, .PRESS, 60, 84, 90000, state = 4);
+        send_mouse(plugin, .RELEASE, 60, 84, 90010, state = 4);
+        run_timers(plugin);
+        expect(paste_from_host(plugin, "\xC3\xA9"), "no paste of é");
+        send_key(plugin, 0x61, state = 4);
+        send_key(plugin, 0x63, state = 4);
+        run_timers(plugin);
+        text, refused := ask_clipboard(plugin, H.X_XA_STRING);
+        expect(!refused && text == "\xE9", tprint("STRING of é: % (refused %)", cast([] u8) text, refused));
+        expect(paste_from_host(plugin, "\xE2\x82\xAC"), "no paste of €");
+        send_key(plugin, 0x61, state = 4);
+        send_key(plugin, 0x63, state = 4);
+        run_timers(plugin);
+        text, refused = ask_clipboard(plugin, H.X_XA_STRING);
+        expect(refused && text == "", tprint("STRING of €: % (refused %)", cast([] u8) text, refused));
+        text, refused = ask_clipboard(plugin, utf8);
+        expect(!refused && text == "\xE2\x82\xAC", tprint("UTF8_STRING of €: % (refused %)", cast([] u8) text, refused));
+        send_key(plugin, 0xFF1B);
+        run_timers(plugin);
+    }
+}
+
+#if OS == .LINUX {
+    // The host's window owns CLIPBOARD with `text` (UTF8_STRING), and Ctrl-V in the editor asks for it.
+    paste_from_host :: (plugin: Clap_Instance, text: string) -> answered: bool {
+        H :: Key_Host;
+        w := plugin.editor;
+        d := w.display;
+        clipboard := H.x11.InternAtom(d, "CLIPBOARD", 0);
+        utf8 := H.x11.InternAtom(d, "UTF8_STRING", 0);
+        H.x11.SetSelectionOwner(d, clipboard, w.parent, 0);
+        H.x11.Sync(d, 0);
+        send_key(plugin, 0x61, state = 4);
+        send_key(plugin, 0x76, state = 4);
+        for 1..20 {
+            run_timers(plugin);
+            while H.x11.Pending(d) {
+                xe: H.X_Event;
+                H.x11.NextEvent(d, *xe);
+                if xe.type == H.X_SELECTION_REQUEST && H.x_event_long(*xe, 56) == utf8 {
+                    requestor := H.x_event_long(*xe, 40);
+                    p := H.x_event_long(*xe, 64);
+                    H.x11.ChangeProperty(d, requestor, p, utf8, 8, H.X_PROP_MODE_REPLACE, text.data, cast(s32) text.count);
+                    reply: H.X_Event;
+                    reply.type = H.X_SELECTION_NOTIFY;
+                    H.set_x_event_long(*reply, 32, requestor);
+                    H.set_x_event_long(*reply, 40, clipboard);
+                    H.set_x_event_long(*reply, 48, utf8);
+                    H.set_x_event_long(*reply, 56, p);
+                    H.x11.SendEvent(d, requestor, 0, 0, *reply);
+                    H.x11.Sync(d, 0);
+                    run_timers(plugin, 2);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // What the editor, owning CLIPBOARD, answers another client asking for `target`; `refused` if the property is None.
+    ask_clipboard :: (plugin: Clap_Instance, target: u64) -> text: string, refused: bool {
+        H :: Key_Host;
+        w := plugin.editor;
+        d := w.display;
+        clipboard := H.x11.InternAtom(d, "CLIPBOARD", 0);
+        property := H.x11.InternAtom(d, "TEST_HOST_PASTE", 0);
+        H.x11.ConvertSelection(d, clipboard, target, property, w.parent, 0);
+        H.x11.Sync(d, 0);
+        for 1..20 {
+            run_timers(plugin);
+            while H.x11.Pending(d) {
+                xe: H.X_Event;
+                H.x11.NextEvent(d, *xe);
+                if xe.type == H.X_SELECTION_NOTIFY {
+                    if H.x_event_long(*xe, 56) == 0 return "", true;
+                    return read_property(d, w.parent, property), false;
+                }
+            }
+        }
+        return "", true;
+    }
+
+    Host_Errors :: struct { host_display: *void; host: int; others: int; }
+    host_errors: Host_Errors;
+    host_error_handler :: (d: *void, event: *void) -> s32 #c_call {
+        if d == host_errors.host_display host_errors.host += 1; else host_errors.others += 1;
+        return 0;
+    }
+}
+
+// A host that destroys its window before it closes the editor (which destroys the editor's window with it): the host
+// lives on, whatever handler of X errors it has, and the editor closes cleanly. First with Xlib's own handler, which ends
+// the process on any error that reaches it, while something is being typed; then with the host's own handler, which must
+// see none of the editor's errors, stay installed, and still get the host's.
+destroyed_parent_checks :: () {
+    #if OS == .LINUX {
+        H :: Key_Host;
+        if !key_display() return;
+        for with_handler: bool.[false, true] {
+            library: Clap_Library;
+            plugin := open_gain(*library);
+            defer { close(*plugin); close(*library); }
+            error := open_editor(plugin);
+            expect_equal(error, "");
+            if error return;
+            g := gui_extension(plugin);
+            w := plugin.editor;
+            d := w.display;
+            run_timers(plugin, 2);
+            host_errors = .{host_display = d};
+            if with_handler H.x11.SetErrorHandler(cast(*void) host_error_handler);
+            installed := H.x11.SetErrorHandler(null);
+            H.x11.SetErrorHandler(installed);
+            if !with_handler {
+                send_key(plugin, 0xFF09);
+                send_key(plugin, 0xFF0D);       // typing Gain's value, with X's focus
+                run_timers(plugin);
+            }
+            H.x11.DestroyWindow(d, w.parent);
+            H.x11.Sync(d, 0);
+            // Before the editor has read the DestroyNotify: a new scale resizes and redraws its window, which is gone.
+            g.set_scale(plugin.plugin, 1.5);
+            run_timers(plugin, 3);
+            g.set_scale(plugin.plugin, 1);
+            g.hide(plugin.plugin);
+            g.destroy(plugin.plugin);
+            now := H.x11.SetErrorHandler(null);
+            H.x11.SetErrorHandler(now);
+            expect(now == installed, tprint("the error handler was % and is % after the editor closed", installed, now));
+            if with_handler {
+                expect_equal(host_errors.others, 0);
+                H.x11.MapWindow(d, w.parent);       // the host's own mistake: its handler hears it
+                H.x11.Sync(d, 0);
+                expect_equal(host_errors.host, 1);
+                H.x11.SetErrorHandler(null);        // Xlib's again
+            }
+            H.x11.CloseDisplay(d);
+            plugin.state.editor = .{};
+        }
     }
 }
 

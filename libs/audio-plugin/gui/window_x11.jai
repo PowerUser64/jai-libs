@@ -29,10 +29,66 @@ Native_Window :: struct {
     paste_atom: u64;        // the property a paste arrives in
     last_time: u64;         // the latest event's time, for the selection calls
     focus_before: u64;      // the window that had X's keyboard focus before the editor took it for typing
+    gone: bool;             // the window was destroyed by someone else, as when a host destroys its own first: no more requests for it
+}
+
+// X errors and a host's windows. Xlib's default error handler ends the process, and a host that destroys its window
+// before it closes the editor destroys the editor's window with it, so the editor's next request for it is an error
+// that would take the host down. Two things stop that:
+// - Each call into this file that talks to X runs under [X_Guard]: an error handler of its own, installed for the call
+//   and put back after it, with an XSync before that so the call's errors come while it's there. It takes only errors
+//   of the editor's own display connection and hands any other to the handler that was there (the host's, or Xlib's),
+//   so a host's handler is never replaced for longer than the editor's own call, and never loses its own errors. The
+//   handler is process-wide, but Xlib calls it only while the editor's call is reading its own connection.
+// - The window asks for StructureNotify, so its DestroyNotify says it's gone, and an error about it says so too; then
+//   the editor makes no more requests for it, and closing it just closes the connection.
+// The errors are ignored, not shown: the editor can do nothing else about a window that isn't there.
+X_Guard :: struct {
+    active: bool;
+    previous: *void;            // the handler before this call's
+    outer_display: *void;       // an enclosing guard's, for guards inside guards of other editors
+    outer_previous: *void;
+}
+
+x_guard_display: *void;         // the display whose errors the guard takes, while a call runs
+x_guard_previous: *void;        // the handler that was there before
+x_guard_bad_resource: u64;      // the resource of the last error taken: the editor's window tells it's gone
+
+begin_x_guard :: (w: *Native_Window) -> X_Guard {
+    g: X_Guard;
+    if !w.display || x_guard_display == w.display return g;      // already guarded, by the call that called this one
+    g.active = true;
+    x_guard_bad_resource = 0;
+    g.outer_display, g.outer_previous = x_guard_display, x_guard_previous;
+    g.previous = x11.SetErrorHandler(cast(*void) x_guard_handler);
+    x_guard_display = w.display;
+    x_guard_previous = g.previous;
+    return g;
+}
+
+// `sync` false when the connection is already closed.
+end_x_guard :: (w: *Native_Window, g: X_Guard, sync := true) {
+    if !g.active return;
+    if sync && w.display {
+        x11.Sync(w.display, 0);
+        if x_guard_bad_resource && x_guard_bad_resource == w.window w.gone = true;
+    }
+    x_guard_bad_resource = 0;
+    x11.SetErrorHandler(g.previous);
+    x_guard_display, x_guard_previous = g.outer_display, g.outer_previous;
+}
+
+x_guard_handler :: (d: *void, event: *void) -> s32 #c_call {
+    if d && d == x_guard_display {
+        x_guard_bad_resource = (cast(*u64) ((cast(*u8) event) + 16)).*;     // XErrorEvent's resourceid
+        return 0;
+    }
+    if x_guard_previous return (cast(#type (d: *void, event: *void) -> s32 #c_call) x_guard_previous)(d, event);
+    return 0;
 }
 
 // What the editor's window asks X for, besides the keys, which it gives up once a host sends keys itself (VST3).
-WINDOW_EVENTS :: X_EXPOSURE_MASK | X_BUTTON_PRESS_MASK | X_BUTTON_RELEASE_MASK | X_POINTER_MOTION_MASK | X_LEAVE_WINDOW_MASK | X_FOCUS_CHANGE_MASK;
+WINDOW_EVENTS :: X_EXPOSURE_MASK | X_BUTTON_PRESS_MASK | X_BUTTON_RELEASE_MASK | X_POINTER_MOTION_MASK | X_LEAVE_WINDOW_MASK | X_FOCUS_CHANGE_MASK | X_STRUCTURE_NOTIFY_MASK;
 
 // Opens the editor in `parent`, an X11 window id. False if there's no X server or library.
 open_window :: (e: *Editor, parent: *void) -> bool {
@@ -48,10 +104,19 @@ open_window :: (e: *Editor, parent: *void) -> bool {
     w.gc = x11.DefaultGC(d, screen);
     w.parent = cast(u64) parent;
     if !w.parent w.parent = x11.RootWindow(d, screen);
+    guard := begin_x_guard(w);
     pw, ph := physical_size(e);
     w.window = x11.CreateSimpleWindow(d, w.parent, 0, 0, cast(u32) pw, cast(u32) ph, 0, 0, e.ui.theme.background);
     x11.SelectInput(d, w.window, WINDOW_EVENTS | X_KEY_PRESS_MASK | X_KEY_RELEASE_MASK);
     x11.MapWindow(d, w.window);
+    // A parent that isn't a window (or is gone already): no editor, and no error for the host.
+    x11.Sync(d, 0);
+    if x_guard_bad_resource {
+        end_x_guard(w, guard);
+        x11.CloseDisplay(d);
+        w.* = .{};
+        return false;
+    }
     watch_scale(w);
     // An input method for typed text (compose sequences, dead keys, IMEs), if there is one.
     w.im = x11.OpenIM(d, null, null, null);
@@ -66,16 +131,20 @@ open_window :: (e: *Editor, parent: *void) -> bool {
     w.paste_atom = x11.InternAtom(d, "JAI_AUDIO_PLUGIN_PASTE", 0);
     render(e);
     blit(e);
+    end_x_guard(w, guard);
     return true;
 }
 
 close_window :: (e: *Editor) {
     w := *e.window;
     if !w.display return;
+    guard := begin_x_guard(w);
     drop_image(w);
     if w.ic x11.DestroyIC(w.ic);
     if w.im x11.CloseIM(w.im);
-    x11.DestroyWindow(w.display, w.window);
+    if !w.gone x11.DestroyWindow(w.display, w.window);
+    x11.Sync(w.display, 0);         // this call's errors, while the guard is there
+    end_x_guard(w, guard, sync = false);
     x11.CloseDisplay(w.display);
     w.* = .{};
 }
@@ -83,15 +152,18 @@ close_window :: (e: *Editor) {
 // Shows or hides the window, as a host asks.
 show_window :: (e: *Editor, show: bool) {
     w := *e.window;
-    if !w.display return;
+    if !w.display || w.gone return;
+    guard := begin_x_guard(w);
+    defer end_x_guard(w, guard);
     if show x11.MapWindow(w.display, w.window); else x11.UnmapWindow(w.display, w.window);
-    x11.Flush(w.display);
 }
 
 // After a scale change: the window takes the canvas's new size.
 resize_window :: (e: *Editor) {
     w := *e.window;
-    if !w.display return;
+    if !w.display || w.gone return;
+    guard := begin_x_guard(w);
+    defer end_x_guard(w, guard);
     pw, ph := physical_size(e);
     x11.ResizeWindow(w.display, w.window, cast(u32) pw, cast(u32) ph);
     drop_image(w);
@@ -102,6 +174,8 @@ resize_window :: (e: *Editor) {
 poll_window :: (e: *Editor) {
     w := *e.window;
     if !w.display return;
+    guard := begin_x_guard(w);
+    defer end_x_guard(w, guard);
     drew := false;
     scale_changed := false;
     while x11.Pending(w.display) {
@@ -113,6 +187,8 @@ poll_window :: (e: *Editor) {
             if (window == w.root && atom == w.resource_atom) || (window == w.settings_window && atom == w.settings_atom) scale_changed = true;
             continue;
         }
+        if xe.type == X_DESTROY_NOTIFY && x_event_long(*xe, 40) == w.window { w.gone = true; continue; }
+        if w.gone continue;
         if w.ic && x11.FilterEvent(*xe, 0) continue;     // the input method's
         if x_event_window(*xe) != w.window continue;
         if xe.type == {
@@ -188,7 +264,9 @@ poll_window :: (e: *Editor) {
 // showing, which is ignored.
 window_keyboard :: (e: *Editor, wanted: bool) {
     w := *e.window;
-    if !w.display return;
+    if !w.display || w.gone return;
+    guard := begin_x_guard(w);
+    defer end_x_guard(w, guard);
     old := x11.SetErrorHandler(cast(*void) ignore_x_error_window);
     focus: u64;
     revert: s32;
@@ -218,7 +296,9 @@ window_keyboard :: (e: *Editor, wanted: bool) {
 // The host gives the keys now: the window stops asking X for them, so X gives those that reach it to the host's window.
 window_keys_from_host :: (e: *Editor) {
     w := *e.window;
-    if !w.display return;
+    if !w.display || w.gone return;
+    guard := begin_x_guard(w);
+    defer end_x_guard(w, guard);
     x11.SelectInput(w.display, w.window, WINDOW_EVENTS);
     x11.Flush(w.display);
 }
@@ -226,7 +306,9 @@ window_keys_from_host :: (e: *Editor) {
 // Owns the CLIPBOARD selection, so other programs can paste what the editor copied, while it's open.
 window_set_clipboard :: (e: *Editor) {
     w := *e.window;
-    if !w.display return;
+    if !w.display || w.gone return;
+    guard := begin_x_guard(w);
+    defer end_x_guard(w, guard);
     x11.SetSelectionOwner(w.display, w.clipboard_atom, w.window, w.last_time);
     x11.Flush(w.display);
 }
@@ -234,7 +316,9 @@ window_set_clipboard :: (e: *Editor) {
 // The editor's own copy if it owns the selection; otherwise asks the owner for it, which comes as a SelectionNotify.
 window_get_clipboard :: (e: *Editor) -> string, bool {
     w := *e.window;
-    if !w.display return e.clipboard, true;
+    if !w.display || w.gone return e.clipboard, true;
+    guard := begin_x_guard(w);
+    defer end_x_guard(w, guard);
     owner := x11.GetSelectionOwner(w.display, w.clipboard_atom);
     if owner == w.window return e.clipboard, true;
     if !owner return "", true;
@@ -419,6 +503,7 @@ ignore_x_error_window :: (d: *void, event: *void) -> s32 #c_call { return 0; }
 
 blit :: (e: *Editor) {
     w := *e.window;
+    if w.gone return;
     if !w.image || w.image_w != e.canvas.width || w.image_h != e.canvas.height || w.image_data != e.canvas.pixels.data {
         drop_image(w);
         w.image = x11.CreateImage(w.display, w.visual, cast(u32) w.depth, X_ZPIXMAP, 0, cast(*u8) e.canvas.pixels.data, cast(u32) e.canvas.width, cast(u32) e.canvas.height, 32, cast(s32) (e.canvas.width * 4));
