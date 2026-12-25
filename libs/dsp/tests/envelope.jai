@@ -135,6 +135,20 @@ adsr_edges :: (t: *Test) {
     for 1..3 tick(*e);
     expect(e.stage == .SUSTAIN);
     assert_that(abs(e.level - 0.6), less_than(1.0e-6));
+    // set_sustain while decaying: the decay goes to the new level, from where it is, over the decay time.
+    d: Adsr(float64);
+    init(*d, 1000, 0, 10, 0.5, 10);
+    d.decay_shape = .LINEAR;
+    note_on(*d);
+    tick(*d); // 1
+    for 1..4 tick(*d); // 0.8
+    set_sustain(*d, 0.8);
+    for 1..10 tick(*d);
+    expect(d.stage == .SUSTAIN);
+    assert_that(abs(d.level - 0.8), less_than(1.0e-12));
+    set_sustain(*d, 0.2); // While sustaining
+    for 1..10 tick(*d);
+    assert_that(abs(d.level - 0.2), less_than(1.0e-12));
     // process and apply give what tick would.
     a, b: Adsr;
     init(*a, 1000, 3, 3, 0.5, 3);
@@ -227,6 +241,31 @@ voices_sustain_pedal :: (t: *Test) {
     note_off(*b, 3);
     s := note_on(*b, 4);
     expect(s.voice == 2 && s.previous_note == 3);
+    // A released voice goes before a sustained one, though the sustained one is older.
+    sustain_pedal(*b, false, released); // Releases note 3's voice
+    voice_finished(*b, 2);
+    sustain_pedal(*b, true, released);
+    note_on(*b, 5); // Voice 2
+    note_off(*b, 1); // Sustained: the oldest
+    sustain_pedal(*b, false, released);
+    note_off(*b, 5);
+    sustain_pedal(*b, true, released);
+    note_off(*b, 2); // Sustained
+    expect(b.voices[0].state == .RELEASED && b.voices[1].state == .SUSTAINED && b.voices[2].state == .RELEASED);
+    s = note_on(*b, 6);
+    expect(s.voice == 0 && s.previous_note == 1, tprint("took voice % (note %)", s.voice, s.previous_note));
+    // Lifting one channel's pedal leaves the other channels' voices sustained.
+    c: Voice_Allocator(4);
+    init(*c);
+    sustain_pedal(*c, true, released, channel = 0);
+    sustain_pedal(*c, true, released, channel = 1);
+    note_on(*c, 60, channel = 0);
+    note_on(*c, 60, channel = 1);
+    note_off(*c, 60, channel = 0);
+    note_off(*c, 60, channel = 1);
+    n = sustain_pedal(*c, false, released, channel = 1);
+    expect(n == 1 && released[0] == 1);
+    expect(c.voices[0].state == .SUSTAINED && c.voices[1].state == .RELEASED);
 } @test
 
 #scope_file

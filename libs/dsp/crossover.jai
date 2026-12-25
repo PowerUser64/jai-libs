@@ -69,9 +69,9 @@ tick :: (x: *Crossover($T), sample: T) -> low: T, high: T {
         high := h1 - one_pole(*x.s[2][0], x.G, h1);
         return low, -high;
     }
-    l1, b1, h1 := svf(*x.s[0], x, sample);
-    low := svf(*x.s[1], x, l1);
-    l3, b3, high := svf(*x.s[2], x, h1);
+    first := svf(*x.s[0], x, sample);
+    low := svf(*x.s[1], x, first.low).low;
+    high := svf(*x.s[2], x, first.high).high;
     return low, high;
 }
 
@@ -80,8 +80,7 @@ tick :: (x: *Crossover($T), sample: T) -> low: T, high: T {
 // alone: this and [tick] share the first section's state. Doesn't allocate.
 tick_allpass :: (x: *Crossover($T), sample: T) -> T {
     if x.order == 2 return 2 * one_pole(*x.s[0][0], x.G, sample) - sample;
-    low, band, high := svf(*x.s[0], x, sample);
-    return sample - cast(T) (2 * LR_K) * band;
+    return sample - cast(T) (2 * LR_K) * svf(*x.s[0], x, sample).band;
 }
 
 // Splits `input` into `low` and `high`, which must be as long. `input` may be one of them. Doesn't allocate.
@@ -108,11 +107,13 @@ one_pole :: inline (s: *$T, G: T, x: T) -> T {
 
 // Simper's state-variable filter at Q 1/√2, one sample: the lowpass, the bandpass (s / (s² + k s + 1), whose peak is
 // 1/k) and the highpass.
-svf :: inline (s: *[2] $T, x: *Crossover(T), v0: T) -> low: T, band: T, high: T {
+Svf_Outputs :: struct(T: Type) { low: T; band: T; high: T; }
+
+svf :: inline (s: *[2] $T, x: *Crossover(T), v0: T) -> Svf_Outputs(T) {
     v3 := v0 - s.*[1];
     v1 := x.a1 * s.*[0] + x.a2 * v3;
     v2 := s.*[1] + x.a2 * s.*[0] + x.a3 * v3;
     s.*[0] = 2 * v1 - s.*[0];
     s.*[1] = 2 * v2 - s.*[1];
-    return v2, v1, v0 - cast(T) LR_K * v1 - v2;
+    return .{ v2, v1, v0 - cast(T) LR_K * v1 - v2 };
 }

@@ -488,6 +488,83 @@ gate_range_expander_and_times :: (t: *Test) {
     assert_that(abs(gain - (floor + (opened - floor) * exp(cast(float64) -1))), less_than(1.0e-9));
 } @test
 
+// Samples that aren't numbers, or are far too large, don't break anything for good. A follower takes a NaN as 0 and
+// an infinity as FOLLOWER_LIMIT; a compressor's or gate's key is at most 1000, so after a wild sample the gain comes
+// back at the release time; a limiter gives 0 for a NaN, and keeps even infinities and 1e30 under its ceiling
+// without turning any sample over.
+dynamics_survive_wild_samples :: (t: *Test) {
+    inf := 1.0e300 * 1.0e300;
+    nan := inf - inf;
+    huge: float32 = 3.0e38;
+    for wild: float64.[inf, -inf, nan, cast(float64) huge] {
+        f: Envelope_Follower(float64);
+        init(*f, 48000, 1, 10, .RMS, rms_window_ms = 5);
+        tick(*f, wild);
+        level: float64;
+        for 1..48000 level = tick(*f, 0.5);
+        if !assert_that(abs(level - 0.5), less_than(1.0e-6)) print("follower after %: %\n", wild, level);
+
+        // 0 dBFS through -20 dB at 4:1 is turned down by 15 dB, again 2 s after the wild sample.
+        compressor_after_wild(float32, wild);
+        compressor_after_wild(float64, wild);
+
+        g: Gate(float64);
+        init(*g, 48000, 0, 10, 10);
+        g.threshold_db = -40;
+        tick(*g, wild);
+        for 1..48000 tick(*g, 0.0001); // -80 dB: closes
+        expect(!g.open, tprint("the gate after % should close", wild));
+        for 1..480 tick(*g, 0.1); // -20 dB: opens
+        expect(g.open, tprint("the gate after % should open", wild));
+        assert_that(abs(g.gain - 1), less_than(1.0e-9));
+
+        l: Limiter(float64);
+        init(*l, 48000, -1, 1);
+        defer close(*l);
+        x := NewArray(400, float64,, temp);
+        for *x it.* = 0.25 * sin(0.05 * it_index);
+        x[100] = wild;
+        y := NewArray(400, float64,, temp);
+        process(*l, x, y);
+        ceiling := cast(float64) l.ceiling;
+        for y {
+            if !assert_that(abs(it), at_most(ceiling)) print("limiter after %, sample %: %\n", wild, it_index, it);
+        }
+        if wild == wild expect(y[148] * wild >= 0, tprint("% came out as %", wild, y[148]));
+        else expect_equal(y[148], 0.0);
+        assert_that(l.largest_trim, at_most(2.3e-16));
+    }
+    // Impulses and a long burst of 1e30, 1e15 and 1e12 in quiet noise: nothing turns over, nothing goes over.
+    for size: float64.[1.0e30, 1.0e15, 1.0e12] {
+        l: Limiter(float64);
+        init(*l, 48000, -1, 5);
+        defer close(*l);
+        noise: White_Noise(float64);
+        init(*noise, 5);
+        x := NewArray(9600, float64,, temp);
+        process(*noise, x);
+        for *x if it_index % 700 == 0 it.* = size;
+        for n: 5000..6999 x[n] = size * (ifx n % 2 == 0 then cast(float64) 1 else cast(float64) -1); // A burst longer than the window
+        y := NewArray(x.count, float64,, temp);
+        process(*l, x, y);
+        L := limiter_latency(l);
+        flips := 0;
+        for n: L..y.count - 1 if x[n - L] * y[n] < 0 flips += 1;
+        expect_equal(flips, 0);
+        assert_that(l.largest_trim, at_most(2.3e-16));
+    }
+} @test
+
+compressor_after_wild :: ($T: Type, wild: float64) {
+    c: Compressor(T);
+    init(*c, 48000, 1, 100);
+    c.knee_db = 0;
+    tick(*c, 1, cast(T) wild);
+    y: T;
+    for 1..96000 y = tick(*c, 1);
+    if !assert_that(abs(20 * log(cast(float64) y) / log(cast(float64) 10) + 15), less_than(0.01)) print("compressor, %, after %: %\n", T, wild, y);
+}
+
 #scope_file
 
 pow10 :: (x: float64) -> float64 {

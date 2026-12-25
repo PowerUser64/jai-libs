@@ -204,7 +204,7 @@ mix_wet(*mixer, channels);
 | Width | `stereo_width` | Mid and side: 0 is mono, 1 leaves it, 2 doubles the side |
 | Dry and wet | `Dry_Wet(T)` | Linear or equal power, smoothed, with the dry path delayed by the effect's latency |
 
-The parameters are fields, which may be changed between any two samples, except times and rates, which have a `set_...`. `init` allocates for the processors that delay (`Compressor` with a lookahead, `Limiter`, `Chorus`, `Dry_Wet`): `close` them. Each `process_channels` wants the same channels every block: a channel left out keeps old samples in its delay.
+The parameters are fields, which may be changed between any two samples, except times and rates, which have a `set_...`. `init` allocates for the processors that delay (`Compressor` with a lookahead, `Limiter`, `Chorus`, `Dry_Wet`): `close` them. Each `process_channels` wants the same channels every block: a channel left out keeps old samples in its delay. A NaN or an infinity in the input doesn't stick: the detectors take a NaN as 0 and clamp what's far too loud, and the limiter turns a NaN into 0.
 
 ## Good to know
 

@@ -28,8 +28,8 @@ Dsp_Adsr_Shape :: enum u8 {
 // decay or sustain) changes nothing, for a monophonic synth that glides. [note_off] starts the release from the
 // present level, from any stage. A time of 0 jumps at the next sample.
 //
-// The times and shapes are fields read when a segment starts; [set_sustain] moves the sustain level at once (over
-// the decay time, if the envelope is sustaining). Doesn't allocate.
+// The times and shapes are fields read when a segment starts; [set_sustain] moves the sustain level, over the decay
+// time if the envelope is decaying or sustaining. Doesn't allocate.
 //
 // ```jai
 // e: Adsr;
@@ -101,10 +101,11 @@ note_off :: (e: *Adsr) {
     start_segment(e, 0, e.release_ms, e.release_shape, DECAY_OVERSHOOT);
 }
 
-// Changes the sustain level, from 0 to 1. While sustaining, the envelope moves there over the decay time.
+// Changes the sustain level, from 0 to 1. While decaying or sustaining, the envelope moves there from where it is, over
+// the decay time. In the attack or release it changes nothing now: the next decay goes to the new level.
 set_sustain :: (e: *Adsr, sustain: float64) {
     e.sustain = clamp(sustain, 0.0, 1.0);
-    if e.stage == .SUSTAIN {
+    if e.stage == .SUSTAIN || e.stage == .DECAY {
         e.stage = .DECAY;
         start_segment(e, e.sustain, e.decay_ms, e.decay_shape, DECAY_OVERSHOOT);
     }

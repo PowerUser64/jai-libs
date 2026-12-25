@@ -68,9 +68,17 @@ reset :: (f: *Envelope_Follower($T), level: T = 0) {
     f.mean_square = level * level;
 }
 
-// Takes one sample and returns the level after it. Doesn't allocate.
+// The largest size a follower takes in: 1e15, or 300 dB over full scale, whose square a float32 still holds.
+FOLLOWER_LIMIT :: 1.0e15;
+
+// Takes one sample and returns the level after it. A NaN counts as 0, and a sample larger than [FOLLOWER_LIMIT],
+// infinity too, as that. Doesn't allocate.
 tick :: (f: *Envelope_Follower($T), x: T) -> T {
-    v := ifx f.mode == .RMS then x * x else abs(x);
+    // A NaN counts as 0 and anything beyond FOLLOWER_LIMIT, infinity too, as that, so the state stays a number.
+    a := abs(x);
+    if !(a == a) a = 0;
+    if a > FOLLOWER_LIMIT a = FOLLOWER_LIMIT;
+    v := ifx f.mode == .RMS then a * a else a;
     if f.window > 0 {
         f.mean_square = v + f.window * (f.mean_square - v);
         v = sqrt(f.mean_square);
@@ -126,6 +134,10 @@ compressor_gain_db :: (level_db: float64, threshold_db: float64, ratio: float64,
 //
 // Channels are linked: [process_channels] takes the largest |x| of all channels, or of all sidechain channels, as the
 // key, and gives every channel the same gain, so the stereo image doesn't move.
+//
+// A NaN in the key counts as 0, and a key above 1000 (60 dB over full scale), infinity too, as 1000: one wild sample
+// pulls the gain down only as far as such a level does, and it comes back at the release time. The audio itself
+// passes as it is.
 //
 // ```jai
 // #import "Math";
@@ -203,8 +215,7 @@ compressor_latency :: (c: Compressor) -> int {
 // Takes one sample of the key and returns the linear gain for it, make-up included. For linking channels yourself:
 // give it the largest |x| of them, and multiply each by the gain. This doesn't apply the lookahead. Doesn't allocate.
 tick_gain :: (c: *Compressor($T), key: T) -> T {
-    k := key;
-    if !(k == k) k = 0; // A NaN would stay in the follower for ever
+    k := dynamics_key(key);
     level := cast(float64) tick(*c.detector, k);
     if !(c.quiet_for[0] == c.threshold_db && c.quiet_for[1] == c.knee_db) {
         c.quiet_for[0], c.quiet_for[1] = c.threshold_db, c.knee_db;
@@ -272,6 +283,9 @@ process_channels :: (c: *Compressor($T), channels: [] [] T, sidechain: [] [] T =
     }
 }
 
+// The largest sample a [Limiter] takes in, in size: 1e15, or 300 dB over full scale.
+LIMITER_INPUT_LIMIT :: 1.0e15;
+
 // A brick-wall limiter with a lookahead: no sample of the output is above the ceiling, in size, whatever the input.
 //
 // Each sample's key, the largest |x| of all channels, asks for the gain `ceiling / key` (or 1). The gain is held at
@@ -285,6 +299,10 @@ process_channels :: (c: *Compressor($T), channels: [] [] T, sidechain: [] [] T =
 // sinc, so that the signal after a converter or a resampler stays under the ceiling too; that adds 6 samples of
 // latency. It estimates: ACCURACY.md says by how much it can read too low. The samples themselves stay under the
 // ceiling either way.
+//
+// Input that isn't a number comes out as 0, and samples larger than [LIMITER_INPUT_LIMIT], 1e15 or 300 dB over full
+// scale, infinities too, are taken as that size: they come out at or under the ceiling, with their sign, or as 0
+// where the gain they need, 1e-15 or less, is lost in the rounding of the moving average.
 //
 // [init] allocates the delays and the running minimum; [close] frees them. Nothing else allocates.
 //
@@ -403,7 +421,8 @@ limiter_latency :: (l: Limiter) -> int {
 } @UseResult
 
 // Limits one sample of a single channel. Doesn't allocate.
-tick :: (l: *Limiter($T), x: T) -> T {
+tick :: (l: *Limiter($T), sample: T) -> T {
+    x := limiter_input(sample);
     key := key_of(l, 0, x);
     if l.true_peak key = true_peak_key(l, key);
     g := limiter_gain(l, key);
@@ -434,6 +453,7 @@ process_channels :: (l: *Limiter($T), channels: [] [] T) {
     for i: 0..frames - 1 {
         key: float64 = 0;
         for channels {
+            it[i] = limiter_input(it[i]);
             k := key_of(l, it_index, it[i]);
             if k > key key = k;
         }
@@ -453,8 +473,8 @@ process_channels :: (l: *Limiter($T), channels: [] [] T) {
 // the threshold into 20 dB below. The gain moves towards its target with a one-pole: `attack_ms` while it rises (the
 // gate opening) and `release_ms` while it falls.
 //
-// The settings are fields, which may be changed at any sample, but for the times: [set_times]. Nothing here
-// allocates.
+// The settings are fields, which may be changed at any sample, but for the times: [set_times]. A NaN in the key
+// counts as 0, and a key above 1000, infinity too, as 1000. Nothing here allocates.
 //
 // ```jai
 // g: Gate;
@@ -512,8 +532,7 @@ reset :: (g: *Gate) {
 // Takes one sample of the key and returns the gain for it. For linking channels or a sidechain: give it the largest
 // |x| of the key's channels, and multiply each channel by the gain. Doesn't allocate.
 tick_gain :: (g: *Gate($T), key: T) -> T {
-    k := key;
-    if !(k == k) k = 0;
+    k := dynamics_key(key);
     level := cast(float64) tick(*g.detector, k);
     if !(g.levels_for[0] == g.threshold_db && g.levels_for[1] == g.hysteresis_db) {
         g.levels_for[0], g.levels_for[1] = g.threshold_db, g.hysteresis_db;
@@ -527,10 +546,14 @@ tick_gain :: (g: *Gate($T), key: T) -> T {
     if level >= g.open_level {
         g.open = true;
         g.below = 0;
-    } else if g.open && level < g.close_level {
-        g.below += 1;
-        if g.below > g.hold {
-            g.open = false;
+    } else if g.open {
+        if level < g.close_level {
+            g.below += 1;
+            if g.below > g.hold {
+                g.open = false;
+                g.below = 0;
+            }
+        } else {
             g.below = 0;
         }
     } else {
@@ -686,9 +709,28 @@ limiter_gain :: (l: *Limiter, key: float64) -> float64 {
     l.window_position = position;
     // The average is at most what the sample going out now asked for, which is the oldest in the ring, but for
     // rounding: take the smaller, so that the product with the sample rounds to the ceiling at most.
-    l.gain = min(l.window_sum / l.window.count, l.asked[position]);
+    // Under 0 only by cancelling in the sum, next to gains of 1e-15: 0 then, so that no sample turns over.
+    l.gain = max(min(l.window_sum / l.window.count, l.asked[position]), 0.0);
     return l.gain;
 }
+
+// A NaN as 0, and anything larger than [LIMITER_INPUT_LIMIT], infinity too, as that, with its sign.
+limiter_input :: inline (x: $T) -> T {
+    if !(x == x) return 0;
+    if x > LIMITER_INPUT_LIMIT return LIMITER_INPUT_LIMIT;
+    if x < -LIMITER_INPUT_LIMIT return -LIMITER_INPUT_LIMIT;
+    return x;
+}
+
+// A compressor's or gate's key: its size, with a NaN as 0 and anything beyond DYNAMICS_KEY_LIMIT, 60 dB over full
+// scale, as that, so that one wild sample can't hold the gain down for long.
+dynamics_key :: inline (key: $T) -> T {
+    k := abs(key);
+    if !(k == k) return 0;
+    if k > DYNAMICS_KEY_LIMIT return DYNAMICS_KEY_LIMIT;
+    return k;
+}
+DYNAMICS_KEY_LIMIT :: 1000.0;
 
 // Applies the gain, and clamps to the ceiling what rounding left above it.
 limit_sample :: (l: *Limiter($T), x: T, gain: float64) -> T {
