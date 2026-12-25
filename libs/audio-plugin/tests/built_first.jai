@@ -19,6 +19,14 @@ only_what_this_run_built_counts :: () {
     expect(contains(built_problem("a", listed = true, "A.clap", there = true, is_old = true), "from an earlier run"));
 } @test
 
+// Run by another runner, a test builds nothing itself, and says how to run it with the build.
+without_the_build_a_test_says_how_to_run_it :: () {
+    problem := not_run_by_the_build("tests/probe/build", "test audio-plugin in=denoise");
+    expect(contains(problem, "tests/probe/build") && contains(problem, "JAI_LIBS_BUILT"), problem);
+    expect(contains(problem, "jaic build_new.jai - test audio-plugin in=denoise"), problem);
+    expect(contains(RUN_THESE_TESTS_WITH, "test audio-plugin") && !contains(RUN_THESE_TESTS_WITH, "in="), RUN_THESE_TESTS_WITH);
+} @test
+
 a_bundle_is_as_old_as_its_binary :: (t: *Test) {
     push_allocator(temp);
     bundle := tprint("%/A.vst3", temp_dir(t));

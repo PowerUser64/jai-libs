@@ -1,4 +1,4 @@
-// The Faust JIT example through the test host. It builds the plugin, then makes a folder per test program under
+// The Faust JIT example through the test host. The build has built the plugin before the tests, and this makes a folder per test program under
 // .build/cases/, each with a copy of the plugin and the program as FaustJit.dsp beside it, so each copy compiles its
 // own program when it loads, as it would beside a user's file.
 //
@@ -21,6 +21,9 @@
 #import "audio-plugin/host";
 #load "../../../tests/helper/near.jai";
 #load "../../../tests/helper/built.jai";
+
+// How these tests are run, for tests/helper/built.jai: jaic build_new.jai - test audio-plugin in=faust_jit
+RUN_THESE_TESTS_WITH :: "test audio-plugin in=faust_jit";
 
 ID :: "org.jai-libs.audio-plugin.faust-jit";
 SR :: 48000.0;
@@ -63,11 +66,7 @@ case_dir :: (name: string) -> string { return tprint("%/.build/cases/%", here(),
 
 build_plugin_and_cases :: () {
     push_allocator(temp);   // the file procedures' own lists
-    if !built_by_the_build("build", tprint("%/FaustJit", here())) {
-        root := tprint("%/../..", here());      // libs/audio-plugin
-        result, out, err := run_command("jaic", "examples/faust_jit/build.jai", "-import_dir", "..", working_directory = root, capture_and_return_output = true,, temp);
-        assert(result.exit_code == 0, "building the example failed:\n%\n%", out, err);
-    }
+    built_plugin("build", tprint("%/FaustJit", here()));
     for name: string.["comb", "comb_changed", "mono", "broken"] {
         dir := case_dir(name);
         if file_exists(dir) delete_directory_tree(dir);

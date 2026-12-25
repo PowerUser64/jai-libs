@@ -381,20 +381,10 @@ vst3_notes_land_on_their_samples :: () {
 }
 
 vst3_allocating_on_the_audio_thread_stops_the_plugin :: () {
-    root := tprint("%..", #filepath);
     probe := vst3_probe_path();
-    #if OS == .WINDOWS exe := tprint("%/tests/probe/allocates_vst3.exe", root);
-    else exe := tprint("%/tests/probe/allocates_vst3", root);
-    by_build, program, problem := find_built("tests/probe/allocates_vst3");
-    if by_build {
-        expect(problem == "" && program != "", problem);
-        if problem || !program return;
-        exe = program;
-    } else {
-        result, out, err := run_command("jaic", "tests/probe/allocates_vst3.jai", "-import_dir", "..", "-import_dir", "../../bindings", "-exe", exe, working_directory = root, capture_and_return_output = true,, temp);
-        expect(result.exit_code == 0, tprint("building allocates_vst3.jai failed:\n%\n%", out, err));
-        if result.exit_code != 0 return;
-    }
+    exe, problem := find_built("tests/probe/allocates_vst3");
+    expect(problem == "" && exe != "", problem);
+    if problem || !exe return;
     ran, ran_out, ran_err := run_command(exe, probe, "no", capture_and_return_output = true,, temp);
     expect(ran.type == .EXITED && ran.exit_code == 0, tprint("without allocating: % %\n%%", ran.type, ran.exit_code, ran_out, ran_err));
     stopped, stopped_out, stopped_err := run_command(exe, probe, "yes", capture_and_return_output = true,, temp);

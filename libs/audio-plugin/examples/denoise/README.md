@@ -30,7 +30,7 @@ The tests load the built plugin as a host does. The sound must be RNNoise's, sam
 
 | Command, from `libs/audio-plugin` | What it does |
 |---|---|
-| `(cd examples/denoise && jacket test)` | Runs the tests |
+| `jaic ../../build_new.jai - test audio-plugin in=denoise` | Builds the plugin and runs the tests |
 | `jaic examples/denoise/tools/validate.jai -interp` | Runs the validators. Get them first, with the scripts in `libs/audio-plugin/tools/` that its messages name |
 
 On Linux the plugin is linked with `--exclude-libs,ALL`, so that RNNoise's names stay inside it. The Audio Unit is `aufx vw9c Jail`.

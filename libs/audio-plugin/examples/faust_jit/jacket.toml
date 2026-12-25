@@ -1,5 +1,5 @@
-# The Faust JIT example is its own test root, since its tests need bindings/faust's archive, which the rest of
-# libs/audio-plugin doesn't: run `jacket test` here.
+# The Faust JIT example is a project of its own, since its tests need bindings/faust's archive, which the rest of
+# libs/audio-plugin doesn't. Its tests run with the repository's build: jaic build_new.jai - test audio-plugin in=faust_jit
 [project]
 entry = "faust_jit.jai"
 import-path = ["../../..", "../../../../bindings"]

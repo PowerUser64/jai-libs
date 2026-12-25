@@ -8,7 +8,7 @@ Run them from this folder.
 
 | Command | What it does |
 |---|---|
-| `jacket test` | Runs the tests, on the built plugin. On Linux, under `xvfb-run` if there's no display |
+| `jaic ../../../../build_new.jai - test staffpad-timestretch in=plugin` | Builds the plugin and runs the tests on it. On Linux, under `xvfb-run` if there's no display |
 | `jaic tools/validate.jai -interp` | Runs clap-validator, pluginval at strictness 10 with its editor tests, Steinberg's validator (also with `-e`), and `auval -v aufx 151a Jail` on macOS |
 
 CI runs both, in the port's own workflow, so that audio-plugin's stays free of GPL code. The validators only run beside the plugin. Nothing of them is linked.

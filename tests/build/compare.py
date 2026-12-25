@@ -6,7 +6,7 @@ For each library: `libs` (which downloads), `examples`, `imports` and `test`, ea
 A binding with a generator also does `generate <library> check`. With the word `generators` that's all, after `libs`.
 On a Mac whose Xcodes all have a libclang that's too old, xcodes.sh sets NO_GENERATOR_HERE. Each `generate` must fail then, and for that reason alone. So when it works one day, this fails.
 `rejections` follows for a library with programs that must not compile, in parts, each part's reasons checked by check_rejections.
-Then `jacket test`, as the old build runs it. Every @test procedure and every such program must be in both, with the same result, but for those the new
+Then `jacket test`, as the old build runs it. What the manifest's `tests_need` lists is built for it first here, as the tests don't build it themselves. Every @test procedure and every such program must be in both, with the same result, but for those the new
 build says it can't run yet (LATER). Examples in doc comments are compared by file and line. The new build also runs those
 in comments that document nothing, such as the one at the top of a file that module.jai loads. They're counted, and must pass. It needs Jacket on PATH. The new build is given a PATH where `jaic` and `jacket` are programs that leave a note, or on Windows one without the folders that hold them.
 """
@@ -85,9 +85,32 @@ def key(library, name):
     root, _, rest = name.rpartition("::")
     return ("" if root in ("", library) else root, rest)
 
-def read_old(project, library, module, old, kinds, told):
+def built_for_jacket(library, folder):
+    """What the tests need, built for `jacket test` with the compiler on PATH, and listed where JAI_LIBS_BUILT says, as the new build does (build_new/built_first.jai): no test starts a compiler,
+    and one that finds the variable unset fails. A build script writes its files beside itself; a program is written here. The environment for `jacket test`."""
+    manifest = (folder / "jai-libs.toml").read_text()
+    listed = re.search(r"(?m)^tests_need\s*=\s*\[(.*)\]", manifest)
+    names = re.findall(r'"([^"]+)"', listed[1]) if listed else []
+    if not names: return None
+    made = shims / f"built-{library}"
+    made.mkdir()
+    (made / "built.started").write_text("")
+    lines = []
+    for name in names:
+        program = made / (name.replace("/", "-") + (".exe" if os.name == "nt" else ""))
+        exe = [] if Path(name).name == "build" else ["-exe", str(program)]
+        p = subprocess.run([compiler, f"{name}.jai", "-import_dir", str(REPO / "libs"), "-import_dir", str(REPO / "bindings"), *exe], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if p.returncode != 0:
+            wrong.append(f"building {library}'s {name} for jacket test")
+            print(f"FAIL  building {library}'s {name} for jacket test:\n{p.stdout.decode(errors='replace')[-5000:]}", flush=True)
+            continue
+        lines.append(f"{name}\t{program if exe else ''}")
+    (made / "built").write_text("".join(f"{line}\n" for line in lines))
+    return dict(os.environ, JAI_LIBS_BUILT=str(made / "built"))
+
+def read_old(project, library, module, old, kinds, told, env=None):
     """`jacket test` in a folder. `module` is "" for the library's own, and otherwise the name of a module that's a project of its own."""
-    p = subprocess.run([jacket, "test", "--format", "json"], cwd=project, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.run([jacket, "test", "--format", "json"], cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     for line in p.stdout.decode(errors="replace").splitlines():
         if not line.startswith("{"): continue
         e = json.loads(line)
@@ -158,7 +181,8 @@ def compare(library):
     # A module that's a project of its own, such as audio-plugin's standalone, isn't in its library's `jacket test`. The new build runs it with its library.
     modules = [m.parent for m in sorted(folder.glob("**/jacket.toml")) if m.parent != folder and (m.parent / "tests").is_dir() and not {"examples", "tests", ".build"} & set(m.parent.relative_to(folder).parts)]
     old, kinds, told = {}, Counter(), {}
-    said = "".join(read_old(project, library, "" if project == folder else project.name, old, kinds, told) for project in [folder, *modules])
+    env = built_for_jacket(library, folder)
+    said = "".join(read_old(project, library, "" if project == folder else project.name, old, kinds, told, env) for project in [folder, *modules])
     old_took = time.time() - start
     more = [k for k, v in new.items() if k[0] == "doc" and k not in old and (v == "passed" or k in says_ignore)]   # one that says ignore is never run, by neither
     for k in more: del new[k]
