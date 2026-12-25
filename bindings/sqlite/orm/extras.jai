@@ -76,12 +76,12 @@ Orm_Partial :: struct(T: Type, fields: string) {
 //
 // Each hole becomes a bound parameter, so a value can't change the SQL. `%%` is a percent sign, so SQL's modulo is
 // written `age %% 2`; inside '...' a `%` is just text. Give it `schema = SCHEMA` to check the SQL while compiling, as
-// [fetch_checked] does.
-query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
+// [fetch_checked] does, and `migrations` and `functions` as there.
+query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $migrations: [] Orm_Migration = .[], $functions: [] Orm_Function = .[], $call := #caller_code) -> [] T, Sqlite_Error
 #modify { ok, message := fetch_modify(T, D); return ok, message; }
 #expand {
     SQL :: #run holes_to_parameters(sql);
-    #if schema.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false);
+    #if schema.count || migrations.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false, migrations = migrations, functions = functions);
     rows, err := fetch(db, T, SQL, ..args, allow_extra = allow_extra);
     return rows, err;
 } @Interpolates("sql")
@@ -89,11 +89,11 @@ query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $
 } else {
 
 // [query] with the holes expanded here.
-query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
+query :: (db: $D, $T: Type, $sql: string, args: ..Any, $schema: [] Type = .[], $allow_extra := false, $migrations: [] Orm_Migration = .[], $functions: [] Orm_Function = .[], $call := #caller_code) -> [] T, Sqlite_Error
 #modify { ok, message := fetch_modify(T, D); return ok, message; }
 #expand {
     SQL :: #run own_holes_to_parameters(sql);
-    #if schema.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false);
+    #if schema.count || migrations.count #run check_query(schema, T, SQL, allow_extra, call, count_arguments = false, migrations = migrations, functions = functions);
     #insert #run query_code(sql, call); // rows, err := fetch(...), with the holes' values
     return rows, err;
 }

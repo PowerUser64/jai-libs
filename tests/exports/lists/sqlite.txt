@@ -90,6 +90,7 @@ Orm_Col
 Orm_Columns
 Orm_Database
 Orm_Expr
+Orm_Function
 Orm_Id
 Orm_Json
 Orm_Json_Kind

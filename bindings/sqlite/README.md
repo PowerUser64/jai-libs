@@ -171,7 +171,7 @@ A member of a model with `@vector` is kept in a table of its own, and `nearest_m
 
 | What | State |
 |---|---|
-| Joins, subqueries and `GROUP BY` in filters, full-text search | Through SQL, with `fetch` or `sql("...")` |
+| Joins, subqueries and `GROUP BY` in filters, full-text search | Through SQL, with `fetch` or `sql("...")`. `fetch_checked` checks it while compiling, against [the migrations' tables](ORM.md#tables-without-a-model-and-functions-of-your-own) too |
 | `Calendar_Time`, and dates as text | Not in the ORM. Use `Apollo_Time` or seconds |
 | `u64` of 2^63 or more | SQLite has no such integers. `@u64_bits` stores the bits |
 | SQL checked while compiling | Not on Windows or in cross builds, where a warning says so. Not shown to have run on macOS |

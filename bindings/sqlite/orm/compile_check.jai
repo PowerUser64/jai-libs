@@ -38,17 +38,21 @@
 //     assert(err.kind == .NONE && rows[0].n == 40);
 // }
 // ```
-fetch_checked :: (db: $D, $schema: [] Type, $T: Type, $sql: string, args: ..Any, $allow_extra := false, $call := #caller_code) -> [] T, Sqlite_Error
+//
+// `migrations` checks the SQL against the tables, views, triggers and full-text tables that they make, instead of the
+// models' tables, and `functions` names the SQL functions that the program registers: see [Orm_Function].
+fetch_checked :: (db: $D, $schema: [] Type, $T: Type, $sql: string, args: ..Any, $allow_extra := false, $migrations: [] Orm_Migration = .[], $functions: [] Orm_Function = .[], $call := #caller_code) -> [] T, Sqlite_Error
 #modify { ok, message := fetch_modify(T, D); return ok, message; }
 #expand {
-    #run check_query(schema, T, sql, allow_extra, call);
+    #run check_query(schema, T, sql, allow_extra, call, migrations = migrations, functions = functions);
     rows, err := fetch(db, T, sql, ..args, allow_extra = allow_extra);
     return rows, err;
 }
 
 // Checks a statement while compiling, for SQL you run some other way: `#run check_sql(SCHEMA, "delete from users");`.
-check_sql :: (schema: [] Type, sql: string, loc := #caller_location) {
-    problem, _ := compile_time_problem(schema, sql, null, false, -1, loc);
+// `migrations` and `functions` as for [fetch_checked].
+check_sql :: (schema: [] Type, sql: string, migrations: [] Orm_Migration = .[], functions: [] Orm_Function = .[], loc := #caller_location) {
+    problem, _ := compile_time_problem(schema, sql, null, false, -1, loc, migrations = migrations, functions = functions);
     if problem compiler_report(problem, loc);
 }
 
@@ -73,9 +77,48 @@ check_sql :: (schema: [] Type, sql: string, loc := #caller_location) {
 // #run check_migrations(Type.[User], MIGRATIONS);
 // main :: () { }
 // ```
-check_migrations :: (schema: [] Type, migrations: [] Orm_Migration, loc := #caller_location) {
-    problem := migrations_problem(schema, migrations, loc);
+//
+// `functions` names the SQL functions that the migrations use, in an index or a view: see [Orm_Function].
+check_migrations :: (schema: [] Type, migrations: [] Orm_Migration, functions: [] Orm_Function = .[], loc := #caller_location) {
+    problem := migrations_problem(schema, migrations, functions, loc);
     if problem compiler_report(problem, loc);
+}
+
+// An SQL function that the program registers with `create_function`, for SQL checked while compiling: its name, and
+// how many arguments it takes, or -1 for any number. The check registers a stand-in of that name, which gives NULL if
+// it's called while migrations are replayed, and believes the list: a function that the program doesn't register at
+// run time still fails there. Aggregates and collations of your own aren't in it.
+//
+// ```jai
+// #import "Basic";
+// #import "String";
+// #import "sqlite";
+// #import "sqlite/orm";
+//
+// Entry :: struct @table(history) {
+//     id:      s64;    @primary_key
+//     command: string;
+// }
+//
+// SCHEMA    :: Type.[Entry];
+// FUNCTIONS :: Orm_Function.[.{"regexp", 2}];    // `x regexp y` is regexp(y, x).
+// checked   :: #bake_arguments fetch_checked(schema = SCHEMA, functions = FUNCTIONS);
+// Row :: struct { id: s64; }
+//
+// main :: () {
+//     db := open_database(":memory:");
+//     defer close(*db);
+//     create_tables(db, SCHEMA);
+//     create_function(db, "regexp", (pattern: string, text: string) -> bool { return begins_with(text, pattern); }, deterministic = true);
+//     insert_id(db, Entry.{command = "git status"});
+//     rows, err := checked(db, Row, "select id from history where command regexp ?", "git");
+//     defer free_rows(rows);
+//     assert(err.kind == .NONE && rows.count == 1);
+// }
+// ```
+Orm_Function :: struct {
+    name: string;
+    arguments: int;    // -1: any number.
 }
 
 #scope_module
@@ -99,6 +142,7 @@ Ct_Errmsg   :: #type (db: *void) -> *u8 #c_call;
 Ct_Int      :: #type (statement: *void) -> s32 #c_call;
 Ct_Name     :: #type (statement: *void, index: s32) -> *u8 #c_call;
 Ct_Auto     :: #type (entry: *void) -> s32 #c_call;
+Ct_Function :: #type (db: *void, name: *u8, arguments: s32, flags: s32, data: *void, call: *void, step: *void, final: *void, destroy: *void) -> s32 #c_call;
 
 Compile_Time_Sqlite :: struct {
     tried: bool;
@@ -115,6 +159,8 @@ Compile_Time_Sqlite :: struct {
     column_decltype_: Ct_Name;
     column_text_: Ct_Name;
     parameter_count_: Ct_Int;
+    create_function_: Ct_Function;
+    result_null: *void;      // sqlite3_result_null, the stand-in for a function of the program's: see register_functions.
     has_vec1: bool;          // vec1 is in the library, and registered with every connection it opens.
 }
 
@@ -122,8 +168,16 @@ compile_time_sqlite: Compile_Time_Sqlite;
 compile_time_note_given := false;
 vector_note_given := false;
 
-// One connection per distinct set of tables, kept across the whole compile.
-Compile_Time_Connection :: struct { ddl: string; db: *void; problem: string; }
+// One connection per distinct set of tables, kept across the whole compile: one per schema's DDL, or per list of
+// migrations, and per list of functions.
+Compile_Time_Connection :: struct {
+    ddl: string;                      // Without migrations.
+    migrations: [] Orm_Migration;     // With them.
+    functions: [] Orm_Function;
+    db: *void;
+    problem: string;
+    without_statements: [] string;    // The migrations that hold no SQL, whose code, if any, isn't run here.
+}
 compile_time_connections: [..] Compile_Time_Connection;
 
 skip_note :: (reason: string, loc: Source_Code_Location) {
@@ -237,6 +291,8 @@ load_check_library :: () -> bool, reason: string {
         sqlite.column_decltype_ = cast(Ct_Name) symbol(lib, "sqlite3_column_decltype");
         sqlite.column_text_ = cast(Ct_Name) symbol(lib, "sqlite3_column_text");
         sqlite.parameter_count_ = cast(Ct_Int) symbol(lib, "sqlite3_bind_parameter_count");
+        sqlite.create_function_ = cast(Ct_Function) symbol(lib, "sqlite3_create_function_v2");
+        sqlite.result_null = symbol(lib, "sqlite3_result_null");
         if !sqlite.open_ || !sqlite.prepare_ || !sqlite.parameter_count_ {
             missing := ifx !sqlite.open_ then "sqlite3_open" else ifx !sqlite.prepare_ then "sqlite3_prepare_v2" else "sqlite3_bind_parameter_count";
             why := Dl.dlerror();
@@ -279,53 +335,205 @@ Compile_Time_Schema :: struct { types: [] Type; sql: string; }
 compile_time_schemas: [..] Compile_Time_Schema;
 
 // The DDL of a schema in a connection of its own. "" and no problem means a new one; a broken schema is a problem.
-schema_connection :: (ddl: string) -> db: *void, problem: string {
-    for compile_time_connections if it.ddl == ddl return it.db, it.problem;
+schema_connection :: (ddl: string, functions: [] Orm_Function = .[]) -> db: *void, problem: string {
+    for compile_time_connections if !it.migrations.count && it.ddl == ddl && same_functions(it.functions, functions) return it.db, it.problem;
     push_allocator(context.default_allocator);    // Kept: see columns_for_checks.
     sqlite := *compile_time_sqlite;
     entry: Compile_Time_Connection;
     entry.ddl = copy_string(ddl);
+    entry.functions = kept_functions(functions);
     name := ":memory:";
     sqlite.open_(temp_c_string(name), *entry.db);
-    if sqlite.exec_(entry.db, temp_c_string(ddl), null, null, null) != 0 {
+    entry.problem = register_functions(entry.db, functions);
+    if !entry.problem && sqlite.exec_(entry.db, temp_c_string(ddl), null, null, null) != 0 {
         entry.problem = sprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(entry.db)));
     }
     array_add(*compile_time_connections, entry);
     return entry.db, entry.problem;
 }
 
+// The migrations replayed on an empty database, in a connection of their own, as `migrate` runs them but for their code.
+// A migration that fails is a problem, and so is one that `migrate` would refuse.
+migrations_connection :: (migrations: [] Orm_Migration, functions: [] Orm_Function) -> db: *void, problem: string, without_statements: [] string {
+    for compile_time_connections {
+        if it.migrations.count == migrations.count && same_migrations(it.migrations, migrations) && same_functions(it.functions, functions) {
+            return it.db, it.problem, it.without_statements;
+        }
+    }
+    push_allocator(context.default_allocator);    // Kept: see columns_for_checks.
+    sqlite := *compile_time_sqlite;
+    entry: Compile_Time_Connection;
+    entry.migrations = NewArray(migrations.count, Orm_Migration);
+    for migrations entry.migrations[it_index] = .{version = it.version, name = copy_string(it.name), sql = copy_string(it.sql)};
+    entry.functions = kept_functions(functions);
+    name := ":memory:";
+    sqlite.open_(temp_c_string(name), *entry.db);
+    entry.problem = register_functions(entry.db, functions);
+    if !entry.problem && !run_text(entry.db, LEDGER_SQL) entry.problem = sprint("the ledger of migrations can't be made: %", last_error(entry.db));
+    without: [..] string;
+    if !entry.problem for entry.migrations {
+        problem, statements := replay_migration(entry.db, it);
+        if problem {
+            entry.problem = sprint("migration %, replayed for this check: %", it.name, problem);
+            break;
+        }
+        if !statements array_add(*without, it.name);
+    }
+    entry.without_statements = without;
+    array_add(*compile_time_connections, entry);
+    return entry.db, entry.problem, entry.without_statements;
+}
+
+// Runs one migration's SQL a statement at a time, in a transaction unless it says `-- orm: no-transaction`. Its code
+// isn't run: only the program has it. "" and how many statements it held, or what failed.
+replay_migration :: (db: *void, migration: Orm_Migration) -> problem: string, statements: int {
+    sqlite := *compile_time_sqlite;
+    options, refused := migration_options(migration.sql);
+    if refused return sprint("migrate refuses it: %", refused), 0;
+    in_transaction := !options.no_transaction;
+    if in_transaction && !run_text(db, "BEGIN") return last_error(db), 0;
+    text := temp_c_string(migration.sql);
+    done := 0;    // Bytes of the text run so far.
+    statements := 0;
+    while done < migration.sql.count {
+        statement: *void;
+        tail: *u8;
+        problem: string;
+        if sqlite.prepare_(db, text + done, cast(s32) (migration.sql.count - done), *statement, *tail) != 0 {
+            problem = last_error(db);
+        } else if statement {
+            statements += 1;
+            result := sqlite.step_(statement);
+            while result == C.ROW result = sqlite.step_(statement);
+            if result != C.DONE problem = last_error(db);
+            sqlite.finalize_(statement);
+        }
+        if problem {
+            if in_transaction run_text(db, "ROLLBACK");
+            return problem, statements;
+        }
+        if !statement break;    // Only comments or spaces were left.
+        next := ifx tail then migration.sql.count - c_style_strlen(tail) else migration.sql.count;    // SQLite stops at a zero byte, as when the program runs.
+        if next <= done break;
+        done = next;
+    }
+    if in_transaction && !run_text(db, "COMMIT") return last_error(db), statements;
+    return "", statements;
+}
+
+run_text :: (db: *void, sql: string) -> bool {
+    return compile_time_sqlite.exec_(db, temp_c_string(sql), null, null, null) == 0;
+}
+
+last_error :: (db: *void) -> string {
+    return copy_string(c_string_to_text(compile_time_sqlite.errmsg_(db)));
+}
+
+same_migrations :: (a: [] Orm_Migration, b: [] Orm_Migration) -> bool {
+    if a.count != b.count return false;
+    for a if it.version != b[it_index].version || it.name != b[it_index].name || it.sql != b[it_index].sql return false;
+    return true;
+}
+
+same_functions :: (a: [] Orm_Function, b: [] Orm_Function) -> bool {
+    if a.count != b.count return false;
+    for a if it.name != b[it_index].name || it.arguments != b[it_index].arguments return false;
+    return true;
+}
+
+// A copy in the current allocator, which is the default one where it's kept.
+kept_functions :: (functions: [] Orm_Function) -> [] Orm_Function {
+    if !functions.count return .[];
+    out := NewArray(functions.count, Orm_Function);
+    for functions out[it_index] = .{name = copy_string(it.name), arguments = it.arguments};
+    return out;
+}
+
+// Registers each function of the list with a stand-in, so that SQL naming it prepares, and one with the wrong number of
+// arguments doesn't. The stand-in is SQLite's own sqlite3_result_null, so that no compile-time code is called back from
+// C: it's called with (context, count, values), of which it reads the first, which every C ABI that the check runs on
+// allows. It's deterministic, so that an index may use it: whether the real one is, is for `create_function` to say.
+register_functions :: (db: *void, functions: [] Orm_Function) -> problem: string {
+    if !functions.count return "";
+    sqlite := *compile_time_sqlite;
+    if !sqlite.create_function_ || !sqlite.result_null return "the compile-time SQLite has no sqlite3_create_function_v2, so the functions can't be checked";
+    for functions {
+        if !it.name return "a function in the list has no name";
+        if it.arguments < -1 return sprint("the function % takes % arguments in the list: -1 means any number", it.name, it.arguments);
+        if sqlite.create_function_(db, temp_c_string(it.name), cast(s32) min(it.arguments, 1 << 20), C.UTF8 | C.DETERMINISTIC, null, sqlite.result_null, null, null, null) != 0 {
+            return sprint("the function % with % arguments can't be registered: %", it.name, it.arguments, last_error(db));
+        }
+    }
+    return "";
+}
+
 // What's wrong with this SQL, or "". The second result is true if the check ran at all.
-compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, allow_extra: bool, argument_count: int, loc := #caller_location) -> problem: string, checked: bool {
+compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, allow_extra: bool, argument_count: int, loc := #caller_location, migrations: [] Orm_Migration = .[], functions: [] Orm_Function = .[]) -> problem: string, checked: bool {
     loaded, reason := load_check_library();
     if !loaded {
         skip_note(reason, #location());
         return "", false;
     }
     if vectors_unavailable(schema, loc) return "", false;
-    ddl := kept_schema_sql(schema);
-    db, schema_problem := schema_connection(ddl);
-    if schema_problem return schema_problem, true;
+    db: *void;
+    without_statements: [] string;
+    if migrations.count {
+        replay_problem: string;
+        db, replay_problem, without_statements = migrations_connection(migrations, functions);
+        if replay_problem {
+            if !compile_time_sqlite.has_vec1 && contains(replay_problem, "no such module: vec1") {
+                if !vector_note_given {
+                    vector_note_given = true;
+                    compiler_report("sqlite/orm: SQL checked against migrations that make vec1 tables is not being checked while compiling, since the compile-time SQLite has no vec1. Rebuild it with tools/make_shared.jai, or delete .build", loc, mode = .WARNING);
+                }
+                return "", false;
+            }
+            return replay_problem, true;
+        }
+    } else {
+        ddl := kept_schema_sql(schema);
+        schema_problem: string;
+        db, schema_problem = schema_connection(ddl, functions);
+        if schema_problem return schema_problem, true;
+    }
+    problem := sql_problem(db, sql, row, allow_extra, argument_count);
+    if problem.tables_could_differ && without_statements.count {
+        // What a migration's code made isn't there. A file without SQL is the only sign that it has some.
+        names := join(..without_statements, ", ",, temp);
+        which := ifx without_statements.count == 1 then tprint("migration % holds", names) else tprint("migrations % hold", names);
+        return tprint("%. (% no SQL: what code run with it makes isn't there while compiling, and such SQL has to go through fetch)", problem.text, which), true;
+    }
+    return problem.text, true;
+}
 
+Sql_Problem :: struct {
+    text: string;
+    tables_could_differ: bool;    // A table, column or function that's missing, or a table of another shape.
+}
+
+// What's wrong with this SQL on this connection.
+sql_problem :: (db: *void, sql: string, row: *Type_Info_Struct, allow_extra: bool, argument_count: int) -> Sql_Problem {
     sqlite := *compile_time_sqlite;
     statement: *void;
     tail: *u8;
     text := temp_c_string(sql);
     if sqlite.prepare_(db, text, cast(s32) sql.count, *statement, *tail) != 0 {
-        return copy_string(c_string_to_text(sqlite.errmsg_(db))), true;
+        message := copy_string(c_string_to_text(sqlite.errmsg_(db)));
+        return .{message, begins_with(message, "no such ")};
     }
-    if !statement return "this SQL holds no statement", true;
+    if !statement return .{"this SQL holds no statement", false};
     defer sqlite.finalize_(statement);
 
     if tail && tail.* != 0 {
         rest := trim(to_string(tail));
-        if rest return "fetch takes one SQL statement, and this has more", true;
+        if rest return .{"fetch takes one SQL statement, and this has more", false};
     }
 
     if argument_count >= 0 {
         wanted := sqlite.parameter_count_(statement);
-        if wanted != argument_count return tprint("this SQL takes % parameter%, and the call passes %", wanted, ifx wanted == 1 then "" else "s", argument_count), true;
+        if wanted != argument_count return .{tprint("this SQL takes % parameter%, and the call passes %", wanted, ifx wanted == 1 then "" else "s", argument_count), false};
     }
-    if !row return "", true;
+    if !row return .{};
 
     columns := fetch_columns(row);
     count := sqlite.column_count_(statement);
@@ -336,18 +544,18 @@ compile_time_problem :: (schema: [] Type, sql: string, row: *Type_Info_Struct, a
         for columns if equal_ignoring_case(it.name, name) member = it_index;
         if member < 0 {
             if allow_extra continue;
-            return tprint("the result column '%' has no member in %", name, row.name), true;
+            return .{tprint("the result column '%' has no member in %", name, row.name), true};
         }
         seen[member] = true;
         declared := c_string_to_text(sqlite.column_decltype_(statement, i));
         if declared && !storage_matches(columns[member], declared) {
-            return tprint("the result column '%' is declared %, and %.% is stored as %", name, declared, row.name, columns[member].member, columns[member].sql_type), true;
+            return .{tprint("the result column '%' is declared %, and %.% is stored as %", name, declared, row.name, columns[member].member, columns[member].sql_type), true};
         }
     }
     for columns {
-        if !seen[it_index] return tprint("%.% has no result column, which would need to be named '%'", row.name, it.member, it.name), true;
+        if !seen[it_index] return .{tprint("%.% has no result column, which would need to be named '%'", row.name, it.member, it.name), true};
     }
-    return "", true;
+    return .{};
 }
 
 // Only columns read straight from a table have a declared type. Expressions don't, so they aren't checked: guessing is
@@ -401,18 +609,18 @@ last_name :: (path: string) -> string {
     return slice(path, at + 1, path.count - at - 1);
 }
 
-check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: Code, count_arguments := true) {
+check_query :: (schema: [] Type, T: Type, sql: string, allow_extra: bool, call: Code, count_arguments := true, migrations: [] Orm_Migration = .[], functions: [] Orm_Function = .[]) {
     loc := make_location(compiler_get_nodes(call));
     loaded, reason := load_check_library();
     if !loaded {
         skip_note(reason, loc);
         return;
     }
-    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql, T) else -1, loc);
+    problem := compile_time_problem(schema, sql, cast(*Type_Info_Struct) T, allow_extra, ifx count_arguments then arguments_after_sql(call, sql, T) else -1, loc, migrations = migrations, functions = functions);
     if problem compiler_report(problem, loc);
 }
 
-migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #caller_location) -> string {
+migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, functions: [] Orm_Function, loc := #caller_location) -> string {
     loaded, reason := load_check_library();
     if !loaded {
         skip_note(reason, #location());
@@ -424,6 +632,8 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
     name := ":memory:";
     sqlite.open_(temp_c_string(name), *replayed);
     defer sqlite.close_(replayed);
+    problem := register_functions(replayed, functions);
+    if problem return problem;
     for migrations {
         if sqlite.exec_(replayed, temp_c_string(it.sql), null, null, null) != 0 {
             return tprint("migration %: %", it.name, c_string_to_text(sqlite.errmsg_(replayed)));
@@ -432,6 +642,8 @@ migrations_problem :: (schema: [] Type, migrations: [] Orm_Migration, loc := #ca
     models: *void;
     sqlite.open_(temp_c_string(name), *models);
     defer sqlite.close_(models);
+    problem = register_functions(models, functions);
+    if problem return problem;
     ddl := kept_schema_sql(schema);
     if sqlite.exec_(models, temp_c_string(ddl), null, null, null) != 0 {
         return tprint("the schema's own DDL fails: %", c_string_to_text(sqlite.errmsg_(models)));

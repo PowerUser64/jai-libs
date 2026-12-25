@@ -2,6 +2,13 @@
 
 Only what can break a program or matters for your data, newest first. Versions are those of the packages.
 
+## Not released yet
+
+### The ORM
+
+- **`fetch_checked`, `check_sql` and `query` take `migrations` and `functions`,** to check SQL against the tables, views, triggers and full-text tables that the migrations make, and with SQL functions of the program's: see [ORM.md](ORM.md#tables-without-a-model-and-functions-of-your-own). `check_migrations` takes `functions`. Without them, the checks and their messages are the same as before.
+- **`check_sql` and `check_migrations` have new parameters before `loc`.** A call that passes `loc` without its name has to name it now.
+
 ## 3.54.1-2
 
 ### The binding

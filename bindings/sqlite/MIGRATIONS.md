@@ -27,7 +27,7 @@ fill_sort_keys :: (db: Sqlite_Db) -> Sqlite_Error { ... }    // Runs SQL through
 applied, err := migrate(db, MIGRATIONS, code = Orm_Migration_Code.[.{3, fill_sort_keys}]);
 ```
 
-Migration 3 still needs its numbered file, which marks its place in the order and may be only a comment. The digest covers the file, so changing the procedure later isn't noticed. Keep such a procedure working against the schema as of its migration: it shouldn't use the models, which describe the latest one. `check_migrations` replays the SQL alone.
+Migration 3 still needs its numbered file, which marks its place in the order and may be only a comment. The digest covers the file, so changing the procedure later isn't noticed. Keep such a procedure working against the schema as of its migration: it shouldn't use the models, which describe the latest one. `check_migrations` replays the SQL alone, and so does `fetch_checked(migrations = ...)`, which [checks SQL against the migrations' tables](ORM.md#tables-without-a-model-and-functions-of-your-own): what only the code makes isn't there for it.
 
 **Back up the database before you change the schema of one with data you need.** `backup(source, destination)` copies it while it's in use. **No database outside this project has been through this yet.**
 

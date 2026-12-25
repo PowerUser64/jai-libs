@@ -284,6 +284,32 @@ rows, err = query(db, Row, "select email, age as n from users where age > %min",
 
 It checks syntax, tables and columns against the DDL of your models, result columns against the struct both ways, the declared type of a column read straight from a table, and argument counts. It doesn't check expression types or whether a result can be NULL: those are caught when reading.
 
+### Tables without a model, and functions of your own
+
+Against the models alone, SQL that reads a full-text table, a view, or a table that a trigger fills is refused, though it's right, and so is a function that your program registers. Give the check your migrations and a list of those functions:
+
+```jai,ignore
+MIGRATIONS :: #run load_migrations("db/migrations");    // 0004_search.sql: CREATE VIRTUAL TABLE search USING fts5(title, content);
+FUNCTIONS  :: Orm_Function.[.{"regexp", 2}];             // Its name, and how many arguments it takes, or -1 for any number.
+checked :: #bake_arguments fetch_checked(schema = SCHEMA, migrations = MIGRATIONS, functions = FUNCTIONS);
+
+hits, err := checked(db, Hit, "select rowid as id, title from search where search match ? order by rank", words);
+// `select rowid as id, body from search` stops the build: no such column: body
+rows, err2 := checked(db, Row, "select id from history where command regexp ?", "^git");
+
+#run check_sql(SCHEMA, "insert into search (rowid, title, content) values (?, ?, ?)", migrations = MIGRATIONS);
+rows, err3 = query(db, Row, "select id from history where command regexp %pattern", migrations = MIGRATIONS, functions = FUNCTIONS);
+#run check_migrations(SCHEMA, MIGRATIONS, functions = FUNCTIONS);    // If a migration uses one, as in an index.
+```
+
+- **With `migrations`, the SQL is checked against what they make, instead of the models' tables:** tables, views, triggers, full-text tables and the ledger `orm_migrations`, as the program meets them when it runs. They're replayed while compiling, as `migrate` runs them: each in a transaction, unless it says `-- orm: no-transaction`, and once for each list, however many calls use it. Whether the models and the migrations agree is for `check_migrations`: use both.
+- **A migration that fails to replay stops the build** at the checked call, with its name and SQLite's message: `migration 0004_search.sql, replayed for this check: ...`. So does one that `migrate` would refuse.
+- **Code given to `migrate` isn't run while compiling.** What only that code makes isn't there, so SQL that uses it is refused. Such SQL goes through `fetch`. When a table, column or function is missing and a migration's file holds no SQL, the message names that file, as its code may be why.
+- **The list of functions is believed.** The check registers a stand-in of each name, with that number of arguments, so a call with another number is refused. It knows nothing of the types. A program that doesn't register the function with `create_function` still fails when it runs the SQL. A stand-in that a migration calls while it's replayed, in an `INSERT` or an `UPDATE`, gives NULL. It's deterministic, so an index on it replays: whether the real one may be used there is for `create_function(..., deterministic = true)` to say. Aggregates and collations of your own can't be listed.
+- **Without them, nothing changes:** both are empty by default, and the same messages come from the same calls.
+
+Replaying 200 migrations took about 0.2 s, once, and 200 checked calls against them 0.65 s in all, against 0.59 s for the same calls checked against a model (Jacket 0.47.0 built here, Linux x64, on a busy machine).
+
 The `#run` loads a shared build of the same SQLite with `dlopen`, so your program gains no dependency: `readelf -d` on a program using it shows only libc and libm. The first checked call builds that library from the archive with `cc`, which linking needs anyway, into `sqlite/.build/`, gitignored, and that takes a moment once. If it can't be built, or on a cross build, or on Windows for now, the build carries on with a warning: `sqlite/orm: SQL is not being checked while compiling, since ...`. The normal path never needs it. `#import "sqlite/orm"(BUILD_CHECK_LIBRARY = false)` turns off the building, and `CHECK_LIBRARY = "path"` uses your own.
 
 ## Relationships
@@ -357,7 +383,7 @@ An `Orm_Partial` needs the key to `update`, and can't `insert`. A typo in the fi
 - `@as_text` enums can't be used with `in`.
 - `coalesce(it.owner, id)` with an `Orm_Id` of your own stops the build. Write `it.owner == id || it.owner == null`, or `sql("...")`.
 - A filter that needs a subquery or a join is raw SQL, through `fetch` or `sql("...")`, or `sql_condition` when building one at run time. So is a `GROUP BY`: `fetch` into a struct with a member per result column, and `fetch_checked` checks that while compiling.
-- Full-text search is SQL too: create the FTS5 table and its triggers in a migration, and read through `fetch`, or `sql("%(it.id) in (select rowid from notes_fts where body match %q)")`. Quote a user's words as FTS5 strings, or a word like `AND` is an operator.
+- Full-text search is SQL too: create the FTS5 table and its triggers in a migration, and read through `fetch`, or `fetch_checked` with [the migrations](#tables-without-a-model-and-functions-of-your-own) to check it while compiling, or `sql("%(it.id) in (select rowid from notes_fts where body match %q)")`. Quote a user's words as FTS5 strings, or a word like `AND` is an operator.
 - The `for` iterators `each` and `transaction` need a plain import, or a local `using`. Every other name stays out of your way: types carry the `Orm_` prefix, so a program can declare its own `Id`, `Nullable`, `Database` or `Migration`.
 - With the official compiler, write a `sql_condition` with variables of your own on a line before the call that takes it, `q := sql_condition(T, "n = ?", n);`. Written into the call, the build can stop with "Undeclared identifier".
 - **With the official compiler, a named constant below zero stops the build** in a filter, `find`, `delete_by_id` or `sql_condition`, as `LAST :: -1` can't be told from a constant of 2^63 or more there. Write the number itself, or use a variable. In a dynamic filter, use a variable.
