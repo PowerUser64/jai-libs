@@ -1,6 +1,6 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
 run = []
 compile = []
-needs = ["audio-unit", "clap", "dsp", "font", "lv2", "miniaudio", "vst3"]
+needs = ["audio-unit", "clap", "dsp", "font", "lv2", "midi", "miniaudio", "realtime", "vst3"]
 version = "0.1.0-3"
 license = "MIT"

@@ -53,7 +53,7 @@ You need [Jacket](https://github.com/matteopolak/jacket), an independent compile
 | From | Steps |
 |---|---|
 | A clone or submodule of [jai-libs](https://github.com/PowerUser64/jai-libs) | Compile with `-import_dir path/to/jai-libs/libs` |
-| A [package](https://github.com/PowerUser64/jai-libs/releases?q=audio-plugin&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `audio-plugin/`, or put `audio-plugin/` into `modules/` beside your program. It needs [audio-unit](https://github.com/PowerUser64/jai-libs/releases?q=audio-unit&expanded=true), [clap](https://github.com/PowerUser64/jai-libs/releases?q=clap&expanded=true), [dsp](https://github.com/PowerUser64/jai-libs/releases?q=dsp&expanded=true), [font](https://github.com/PowerUser64/jai-libs/releases?q=font&expanded=true), [lv2](https://github.com/PowerUser64/jai-libs/releases?q=lv2&expanded=true), [miniaudio](https://github.com/PowerUser64/jai-libs/releases?q=miniaudio&expanded=true) and [vst3](https://github.com/PowerUser64/jai-libs/releases?q=vst3&expanded=true) beside it |
+| A [package](https://github.com/PowerUser64/jai-libs/releases?q=audio-plugin&expanded=true) | Unpack it. Compile with `-import_dir` and the folder that holds `audio-plugin/`, or put `audio-plugin/` into `modules/` beside your program. It needs [audio-unit](https://github.com/PowerUser64/jai-libs/releases?q=audio-unit&expanded=true), [clap](https://github.com/PowerUser64/jai-libs/releases?q=clap&expanded=true), [dsp](https://github.com/PowerUser64/jai-libs/releases?q=dsp&expanded=true), [font](https://github.com/PowerUser64/jai-libs/releases?q=font&expanded=true), [lv2](https://github.com/PowerUser64/jai-libs/releases?q=lv2&expanded=true), [midi](https://github.com/PowerUser64/jai-libs/releases?q=midi&expanded=true), [miniaudio](https://github.com/PowerUser64/jai-libs/releases?q=miniaudio&expanded=true), [realtime](https://github.com/PowerUser64/jai-libs/releases?q=realtime&expanded=true) and [vst3](https://github.com/PowerUser64/jai-libs/releases?q=vst3&expanded=true) beside it |
 | Jacket's dependencies, in a git repository with a `jacket.toml` | `jacket dep add https://github.com/PowerUser64/jai-libs --name audio-plugin --module libs/audio-plugin --min-release-age 0`. Then `jacket run`, or compile with `-import_dir modules/audio-plugin/libs` |
 
 `--min-release-age 0` turns off a safety wait: Jacket takes only releases that have been out for a while, and it can't tell how old a commit of this repository is.
@@ -117,7 +117,7 @@ In every format, the editor has its own selector for presets, and its knobs foll
 | Editors | No keyboard, text entry or tooltips. On Linux they use X11, also on a Wayland desktop |
 | Building for another system | Not possible: build on each |
 | Signing on macOS | A build signs only ad hoc. To give a plugin to others, sign and notarize it yourself, or macOS can refuse to load a downloaded one |
-| Live MIDI input in the standalone program | Not supported. It plays MIDI files |
+| Live MIDI input in the standalone program | Linux (ALSA sequencer) and Windows (WinMM), not tried on a device; not macOS. SysEx doesn't reach the plugin. See [Live MIDI](STANDALONE.md#live-midi) |
 | Real DAWs | Only Bitwig Studio on Linux was tried, and only in part |
 
 ## Examples

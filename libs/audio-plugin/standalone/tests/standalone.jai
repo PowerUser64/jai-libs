@@ -28,6 +28,7 @@ standalone_programs :: (t: *Test) {
     run(t, "gain_processes_a_file_end_to_end", gain_processes_a_file_end_to_end);
     run(t, "bad_input_is_refused", bad_input_is_refused);
     run(t, "notes_from_a_midi_file_land_on_their_samples", notes_from_a_midi_file_land_on_their_samples);
+    run(t, "midi_inputs_from_the_command_line", midi_inputs_from_the_command_line);
     run(t, "editor_opens_in_a_window", editor_opens_in_a_window);
     run(t, "the_window_follows_the_users_scale", the_window_follows_the_users_scale);
 } @test
@@ -249,6 +250,34 @@ notes_from_a_midi_file_land_on_their_samples :: (t: *Test) {
     expect_level(out, 48000, 96000, 0);
     expect_level(out, 96000, 144000, 72.0 / 127.0);
     expect_level(out, 144000, out.count, 0);
+}
+
+// --midi-in and --list, as far as a machine with no MIDI devices shows them: tests/live_midi.jai has the rest. On Linux
+// with no sequencer (no /dev/snd/seq, as in containers) it says so and stops; with one, or on Windows, it runs
+// waiting for the inputs to appear.
+midi_inputs_from_the_command_line :: (t: *Test) {
+    keys := build("keys", "Keys");
+    list := run_program(keys, "--list", "--backend", "null");
+    expect_equal(list.code, 0);
+    expect(contains(list.out, "MIDI inputs"), list.out);
+    ran := run_program(keys, "--backend", "null", "--no-gui", "--seconds", "0.3", "--midi-in", "all", "--midi-in", "no such keyboard");
+    log(t, "%", ran.out);
+    #if OS == .MACOS {
+        expect(ran.code == 1 && contains(ran.out, "Keys: no MIDI input: live MIDI input isn't there on this platform yet"), ran.out);
+    } else {
+        if ran.code == 1 {
+            #if OS == .LINUX expect(contains(ran.out, "Keys: no MIDI input: "), ran.out);
+            else expect(false, ran.out);
+        } else {
+            expect_equal(ran.code, 0);
+            expect(contains(ran.out, "Keys: no MIDI input \"no such keyboard\" yet; it's opened when it appears"), ran.out);
+        }
+    }
+    expect_equal(run_program(keys, "--midi-in").code, 2);
+    // An effect takes no notes.
+    gain := build("gain", "Gain");
+    effect := run_program(gain, "--backend", "null", "--no-gui", "--seconds", "0.1", "--midi-in", "all");
+    expect(effect.code == 0 && contains(effect.out, "Gain: takes no notes, so --midi-in is ignored"), effect.out);
 }
 
 // The editor in a window of its own: X11 (under xvfb-run in CI), Win32 or AppKit. Opened, run for a second with the

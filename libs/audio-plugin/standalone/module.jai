@@ -1,5 +1,6 @@
 // audio-plugin/standalone: any plugin as a program of its own, on the computer's audio devices through
-// bindings/miniaudio, with its editor in a window, its state saved and loaded, and notes from a MIDI file.
+// bindings/miniaudio, with its editor in a window, its state saved and loaded, and notes from a MIDI file or from
+// MIDI devices (midi_input.jai).
 //
 // `.STANDALONE` in `export_plugin`'s formats is all it takes: build_plugin then also compiles the source as an
 // executable, `<name>` (`<name>.exe` on Windows), beside the plugin files, whose `main` calls [run_standalone].
@@ -22,6 +23,16 @@
 #import "audio-plugin";
 #import "audio-plugin/gui";
 #import "miniaudio";
+#import "Thread";
+
+#scope_module
+Midi :: #import "midi";
+Rt :: #import "realtime";
+#scope_export
+
+#load "midi_input.jai";
+#load "midi_alsa.jai";
+#load "midi_winmm.jai";
 
 // What the command line asked for. Zeros and empty strings mean the defaults.
 Standalone_Options :: struct {
@@ -34,6 +45,7 @@ Standalone_Options :: struct {
     input_file: string;                 // the plugin's input from this file instead of a capture device
     output_file: string;                // the plugin's output written here too, as 32-bit float WAV
     midi_file: string;                  // notes from this Standard MIDI File, from the start
+    midi_inputs: [..] string;           // MIDI inputs to open: numbers from --list, parts of names, or "all"
     state_file: string;                 // loaded at start if it exists, saved at a clean exit
     sets: [..] string;                  // "Name=value" for parameters, after the state
     seconds: float64;                   // run this long, then exit cleanly; 0: until the window closes
@@ -74,6 +86,8 @@ Options:
   --input-file PATH      the plugin's input from a WAV, FLAC or MP3 file, then silence, instead of an input device
   --output-file PATH     also write the plugin's output to a 32-bit float WAV file
   --midi-file PATH       play the notes of a Standard MIDI File into the plugin, from the start
+  --midi-in INPUT        take MIDI from an input: its number from --list, part of its name, or all;
+                         repeat it for more. Inputs that come later, or come back, are opened too
   --state PATH           load the plugin's state from PATH at start if it's there, and save it there on exit
   --set NAME=VALUE       set a parameter, by its name or field, after the state: --set Gain=-6
   --seconds S            exit cleanly after S seconds (default: when the window closes)
@@ -119,6 +133,7 @@ parse_options :: (args: [] string, class: *Plugin_Class) -> Standalone_Options, 
             case "--input-file";    o.input_file = value;
             case "--output-file";   o.output_file = value;
             case "--midi-file";     o.midi_file = value;
+            case "--midi-in";       array_add(*o.midi_inputs, value);
             case "--state";         o.state_file = value;
             case "--set";
                 if find_index_from_left(value, #char "=") < 0 return o, tprint("--set takes NAME=VALUE, not \"%\"", value);
@@ -174,7 +189,34 @@ list_devices :: (o: Standalone_Options) -> s32 {
     for outputs print("  %1  %2%3\n", it_index, it.name, ifx it.is_default then " (default)" else "");
     print("Inputs:\n");
     for inputs print("  %1  %2%3\n", it_index, it.name, ifx it.is_default then " (default)" else "");
+    live: Live_Midi;
+    defer close_live_midi(*live);
+    error_text := open_midi_backend(*live, "list");
+    if error_text { print("MIDI inputs: none (%)\n", error_text); return 0; }
+    ports: [..] Midi_Port;
+    ports.allocator = temp;
+    list_error := live.backend.list(live.backend.data, *ports);
+    make_midi_names_unique(ports);
+    print("MIDI inputs (%):\n", live.backend.name);
+    if list_error print("  (%)\n", list_error);
+    for ports print("  %1  %2%3\n", it_index, it.name, ifx it.detail then tprint("  [%]", it.detail) else "");
     return 0;
+}
+
+// Opens the platform's MIDI backend into `live`, as a client called `name` where that shows. The error is temporary.
+open_midi_backend :: (live: *Live_Midi, name: string) -> error: string {
+    #if OS == .LINUX {
+        backend, error := open_alsa_midi(live, name);
+    } else #if OS == .WINDOWS {
+        backend, error := open_winmm_midi(live, name);
+    } else {
+        backend: Midi_Backend;
+        error := "live MIDI input isn't there on this platform yet";
+    }
+    if error return error;
+    live.backend = backend;
+    live.have_backend = true;
+    return "";
 }
 
 // The device `wanted` names among `devices`: its index, or the first whose name contains it.
@@ -209,6 +251,7 @@ Engine :: struct {
 
     events: [] Timed_Event;         // from the MIDI file, in frame order
     next_event: int;
+    live: *Live_Midi;               // MIDI inputs, or null
 
     frames_done: s64;               // frames processed, written by the audio thread only
 
@@ -223,6 +266,10 @@ Engine :: struct {
 
 audio_callback :: (e: *Engine, output: [] float, input: [] float, frames: int) {
     with_audio_context(e.instance, #code {
+        // Live MIDI is placed against the clock at the callback's start; see live_midi_frame.
+        cursor: Live_Midi_Cursor;
+        if e.live cursor = begin_live_midi(e.live, to_nanoseconds(current_time_monotonic()), frames, e.instance.sample_rate);
+        callback_start := e.frames_done;
         done := 0;
         while done < frames {
             n := min(frames - done, MAX_BLOCK);
@@ -248,15 +295,7 @@ audio_callback :: (e: *Engine, output: [] float, input: [] float, frames: int) {
             outs.count = e.outputs;
             outs.data = e.out_pointers.data;
             runner := begin_block(e.instance, n, ins, outs, null, e.frames_done);
-            while e.next_event < e.events.count && e.events[e.next_event].frame < e.frames_done + n {
-                timed := *e.events[e.next_event];
-                at := max(0, cast(int) (timed.frame - e.frames_done));
-                advance(*runner, at);
-                event := timed.event;
-                event.time = cast(s32) at;
-                deliver(*runner, *event);
-                e.next_event += 1;
-            }
+            deliver_due_events(*runner, done, n, e.events, *e.next_event, callback_start, ifx e.live then *cursor else null);
             finish_block(*runner);
 
             if output.count {
@@ -372,6 +411,17 @@ run :: (class: *Plugin_Class, o: Standalone_Options) -> s32 {
     }
     defer array_free(e.events);
 
+    live: Live_Midi;
+    defer close_live_midi(*live);   // after the device has stopped: the audio thread reads the queues
+    if o.midi_inputs.count {
+        if !takes_notes(class) print("%: takes no notes, so --midi-in is ignored\n", name);
+        else {
+            error := start_live_midi(*live, o.midi_inputs, name);
+            if error { print("%: %\n", name, error); return 1; }
+            e.live = *live;
+        }
+    }
+
     wav: Wav_Writer;
     if o.output_file {
         e.tap = NewArray(TAP_SECONDS * rate * max(e.outputs, 1), float);
@@ -406,6 +456,7 @@ run :: (class: *Plugin_Class, o: Standalone_Options) -> s32 {
             sleep_milliseconds(10);
         }
         if o.output_file drain(e, *wav);
+        if e.live update_midi_inputs(e.live, seconds_since_init(), print_midi_line, *name);
         if o.seconds && seconds_since_init() - start_time >= o.seconds break;
         if !is_started(device) { print("%: the device stopped\n", name); break; }
     }
@@ -429,6 +480,34 @@ run :: (class: *Plugin_Class, o: Standalone_Options) -> s32 {
         print("%: saved the state in %\n", name, o.state_file);
     }
     return 0;
+}
+
+// Opens the MIDI backend and the inputs asked for, and says which were asked for and aren't there yet. The error is
+// temporary text.
+start_live_midi :: (live: *Live_Midi, wanted: [] string, name: string) -> error: string {
+    error := open_midi_backend(live, name);
+    if error return tprint("no MIDI input: %", error);
+    ports: [..] Midi_Port;
+    ports.allocator = temp;
+    list_error := live.backend.list(live.backend.data, *ports);
+    if list_error return tprint("no MIDI input: %", list_error);
+    make_midi_names_unique(ports);
+    resolved, wanted_error := resolve_midi_wanted(wanted, ports);
+    if wanted_error return wanted_error;
+    live.wanted = resolved;
+    update_midi_inputs(live, seconds_since_init(), print_midi_line, *name, force = true);
+    for w: live.wanted {
+        found := false;
+        for live.inputs if it_index < MAX_MIDI_INPUTS && it.in_use && midi_port_wanted(.[w], it.name) { found = true; break; }
+        if found continue;
+        if w.all print("%: no MIDI inputs yet; each is opened when it appears\n", name);
+        else print("%: no MIDI input \"%\" yet; it's opened when it appears\n", name, w.text);
+    }
+    return "";
+}
+
+print_midi_line :: (line: string, data: *void) {
+    print("%: %\n", (cast(*string) data).*, line);
 }
 
 takes_notes :: (class: *Plugin_Class) -> bool {
@@ -626,19 +705,7 @@ parse_midi :: (bytes: [] u8, sample_rate: float64) -> [] Timed_Event, error: str
         if it.tempo > 0 { tempo = cast(float64) it.tempo; continue; }
         e: Timed_Event;
         e.frame = cast(s64) floor(seconds * sample_rate + 0.5);
-        status := it.data[0] & 0xf0;
-        channel := cast(s16) (it.data[0] & 0x0f);
-        if status == 0x90 && it.data[2] > 0 {
-            e.event.kind = .NOTE_ON;
-            e.event.note = .{-1, 0, channel, cast(s16) it.data[1], cast(float64) it.data[2] / 127.0};
-        } else if status == 0x80 || status == 0x90 {
-            e.event.kind = .NOTE_OFF;
-            velocity := ifx status == 0x80 then it.data[2] else 0;
-            e.event.note = .{-1, 0, channel, cast(s16) it.data[1], cast(float64) velocity / 127.0};
-        } else {
-            e.event.kind = .MIDI;
-            e.event.midi = it.data;
-        }
+        e.event = midi_bytes_to_event(it.data);
         array_add(*result, e);
     }
     return result, "";
