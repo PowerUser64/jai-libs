@@ -9,7 +9,8 @@
 # A branch can prove those two without the long job, by dispatching with `-f platforms=no-macos`, or `-f submodule_only=true`
 # for all five.
 #
-# A trunk push runs everything on Linux and Windows. The two Macs run only when somebody starts this by hand: see docs/MAKING_BINDINGS.md, CI platforms.
+# A trunk push runs the two short jobs on Linux and Windows, and the long job on all five. Its Mac legs wait for an older run's instead of
+# cancelling them, so each Mac takes at most one runner for this workflow: see the job's concurrency, and docs/MAKING_BINDINGS.md, CI platforms.
 # A release starts this with `-f platforms=no-macos -f long=true`, as its own push of the checksums starts nothing.
 name: consumer
 on:
@@ -22,7 +23,9 @@ on:
       submodule_only: {description: "Skip the long consumer job", type: boolean, default: false}
       long: {description: "Run the long consumer job too, on the platforms chosen, when they aren't all", type: boolean, default: false}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A trunk push's run has a group of its own, so that a newer push doesn't cancel it as a whole: the long job's own groups decide (see there).
+  # A dispatch still cancels the run dispatched before it on the same ref.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && format('-push-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
   plan:
@@ -69,7 +72,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.long_matrix) }}
+    # One leg of each platform at a time, across this ref's runs. A newer run's Linux and Windows legs cancel the older ones. Its Mac legs wait
+    # instead, as they take hours and runners are few: at most one runner of each Mac per workflow. GitHub keeps only the newest waiting job of a
+    # group, so a Mac leg that still waits when a newer push comes is cancelled, and the newer one, which tests all that it would have, runs.
+    concurrency:
+      group: ${{ github.workflow }}-long-${{ github.ref }}-${{ matrix.plat }}
+      cancel-in-progress: ${{ !startsWith(matrix.plat, 'macos') }}
     # On newer Linux runners than the others: see the top.
     runs-on: ${{ matrix.plat == 'linux-x64' && 'ubuntu-24.04' || matrix.plat == 'linux-arm64' && 'ubuntu-24.04-arm' || matrix.os }}
     timeout-minutes: 90

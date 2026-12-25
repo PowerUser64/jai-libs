@@ -1,5 +1,6 @@
 # Everything in build.jai on every platform: tests, examples, one program using every binding and library, and the demo.
-# A trunk push runs Linux and Windows. The two Macs run only when somebody starts this by hand: see docs/MAKING_BINDINGS.md, CI platforms.
+# A trunk push runs all five. Its Mac legs wait for an older run's instead of cancelling them, so each Mac takes at most one runner for this
+# workflow: see the job's concurrency, and docs/MAKING_BINDINGS.md, CI platforms.
 # A dispatch runs all five, unless its `platforms` input is no-macos or linux, which lets a branch show its Linux and Windows results before its one macOS run.
 name: integration
 on:
@@ -8,7 +9,9 @@ on:
     paths: ["build.jai", "*/*/jai-libs.toml", "tests/integration/**", "tests/demo/**", "tests/*.jai", "tools/**", ".github/workflows/integration.yml", ".github/workflows/_platforms.yml", ".github/sherpa-models/**", ".github/actions/**", "!tools/official_status/**", "!tools/translate/**", "!tools/package.jai", "!tools/check_generated.jai", "!tools/reserved_names.jai", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A trunk push's run has a group of its own, so that a newer push doesn't cancel it as a whole: the long job's own groups decide (see there).
+  # A dispatch still cancels the run dispatched before it on the same ref.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && format('-push-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 jobs:
   plan:
@@ -19,7 +22,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        include: ${{ fromJSON(needs.plan.outputs.long_matrix) }}
+    # One leg of each platform at a time, across this ref's runs. A newer run's Linux and Windows legs cancel the older ones. Its Mac legs wait
+    # instead, as they take hours and runners are few: at most one runner of each Mac per workflow. GitHub keeps only the newest waiting job of a
+    # group, so a Mac leg that still waits when a newer push comes is cancelled, and the newer one, which tests all that it would have, runs.
+    concurrency:
+      group: ${{ github.workflow }}-long-${{ github.ref }}-${{ matrix.plat }}
+      cancel-in-progress: ${{ !startsWith(matrix.plat, 'macos') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     defaults:
