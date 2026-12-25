@@ -45,5 +45,6 @@ Run them from this folder.
 - **The window:** what the X server shows is compared with the software renderer, while the texture changes in each frame. Clicks, keys, the wheel and the clipboard come from the X server.
 - **Threads:** six threads make, use and close interfaces at the same time, and each must look as it does alone.
 - **Failed checks** are tried in a child process.
-- **Mutations:** 64 changes, each of which breaks one thing, were tried on linux-x64 in copies of the library. The tests notice all of them now. Those that they didn't notice at first led to new tests, or showed that a line wasn't needed.
+- **Mutations:** 64 changes, each of which breaks one thing, were tried on linux-x64 in copies of the library. The tests notice all of them now. Those that they didn't notice at first led to new tests, or showed that a line wasn't needed. An independent check found 9 more that went unnoticed (vertex offsets, the time of a frame, the Super key, textures still in use, list heights, and in `app` Enter, F-keys, the sideways wheel and Super), and each has a test now.
+- **List heights:** `tools/oracle/list_box.cpp` gives the heights of C++'s ListBox that a test compares with.
 - **By hand,** on linux-x64: a program that imports the compiler's `ImGui` and this library and uses both.

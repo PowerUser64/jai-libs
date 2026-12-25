@@ -118,8 +118,8 @@ For your own window and renderer: pass what the user does with the `add_*` proce
 - **Mistakes:** a missing `end_window` or the like stops the program, with a message that names the window. With a `mistake_handler` in the options, it gets the message instead, Dear ImGui repairs the frame, and the program goes on.
 - **Failed checks inside Dear ImGui** end the program, with the check in the message. Nothing can prevent that, not even your own `assertion_failed`, since what comes after a check counts on it.
 - **Widget calls outside a frame** crash.
-- **Several interfaces** can be in one program, in turns or on threads of their own. Each thread has a current one. One `Imgui` belongs to one thread at a time.
-- **Memory:** Dear ImGui allocates with `malloc`, and `close` frees it. Widget calls leave no temporary storage behind, so a loop needn't reset it for them.
+- **Several interfaces** can be in one program, in turns or on threads of their own. Each thread has a current one. One `Imgui` belongs to one thread at a time, and its mistake handler and clipboard procedures run with the context of the thread that called `begin_frame` or `make_current` for it last.
+- **Memory:** Dear ImGui allocates with `malloc`, and `close` frees it. Widget calls leave no temporary storage behind, so a loop needn't reset it for them. Only a text field's `[..] u8` that is in temporary storage itself grows there.
 - **Names:** short ones such as `text` and `button` are in your scope with a plain import. `Ui :: #import "dear-imgui";` works too, for all but `for visible_rows(...)`.
 - **Fonts from outside:** `add_font` checks that a font's tables are within the file. Dear ImGui trusts what's in them, so a font made to do harm may do it.
 

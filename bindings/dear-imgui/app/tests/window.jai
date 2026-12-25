@@ -8,6 +8,7 @@
 #import "dear-imgui/app";
 #import "dear-imgui/software";
 Simp :: #import "Simp";
+C :: #import "dear-imgui/c";
 Window_Creation :: #import "Window_Creation";
 Fonts :: #import "font";
 #if OS == .LINUX #import "X11";
@@ -180,6 +181,69 @@ clicks_keys_and_the_wheel_arrive :: (t: *Test) {
     expect_equal(pasted, "abX");
     expect_equal(name, "abX");
 
+} @test @serial
+
+// Each key as itself (Enter isn't Tab, F5 isn't F1), the Super key as a key and as a modifier, and the sideways wheel the right way round.
+keys_and_the_sideways_wheel_arrive_as_themselves :: (t: *Test) {
+    if !has_screen() skip(t, NO_SCREEN);
+    app := open_test_app();
+    defer close(*app);
+    robot := Robot.{ XOpenDisplay(null), app.window };
+    defer XCloseDisplay(robot.display);
+
+    WATCHED :: Imgui_Key.[.ENTER, .TAB, .F1, .F2, .F5, .F12, .LEFT_SUPER];
+    pressed: [..] Imgui_Key;
+    defer array_free(pressed);
+    super_held := false;    // in the last frame
+    scroll: Vector2;
+    show :: (frames: int) #expand {
+        for 1..frames {
+            assert(next_frame(*app));
+            set_next_window_position(.{});
+            set_next_window_size(.{ 300, 250 });
+            window("Window", #code {
+                child("Wide", #code { empty_space(.{ 3000, 10 }); scroll = window_scroll(); }, .{ 0, 100 }, window_flags = .HORIZONTAL_SCROLLBAR);
+            });
+            for WATCHED if is_key_pressed(it, repeat = false) array_add(*pressed, it);
+            super_held = C.GetIO().KeySuper;
+        }
+    }
+    type :: (symbol: KeySym, down_state: u32 = 0, up_state: u32 = 0) -> [] Imgui_Key #expand {
+        pressed.count = 0;
+        key(*robot, symbol, true, down_state); show(2); key(*robot, symbol, false, up_state); show(2);
+        return pressed;
+    }
+    show(3);
+
+    expect_equal(type(XK_Return), Imgui_Key.[.ENTER]);
+    expect_equal(type(XK_F1), Imgui_Key.[.F1]);
+    expect_equal(type(XK_F2), Imgui_Key.[.F2]);
+    expect_equal(type(XK_F5), Imgui_Key.[.F5]);
+    expect_equal(type(XK_F12), Imgui_Key.[.F12]);
+    expect(!super_held);
+    // Super as a key, and as a modifier while it's down. On X11, a key's flags are from before it: Mod4Mask is on when Super goes up.
+    pressed.count = 0;
+    key(*robot, XK_Super_L, true);
+    show(2);
+    expect(super_held, "Super is held");
+    key(*robot, XK_Super_L, false, Mod4Mask);
+    show(2);
+    expect(!super_held, "Super isn't held anymore");
+    expect_equal(pressed, Imgui_Key.[.LEFT_SUPER]);
+
+    // Buttons 6 and 7 are the wheel to the left and to the right.
+    wheel :: (button: u32) #expand { click_at(*robot, 100, 60, true, button); show(2); click_at(*robot, 100, 60, false, button); show(2); }
+    XWarpPointer(robot.display, 0, robot.window, 0, 0, 0, 0, 100, 60);
+    XSync(robot.display, 0);
+    show(2);
+    expect_equal(scroll.x, 0.0);
+    for 1..3 wheel(7);
+    show(3);
+    assert_that(scroll.x, greater_than(10));
+    right := scroll.x;
+    wheel(6);
+    show(3);
+    assert_that(scroll.x, less_than(right));
 } @test @serial
 
 close_button_ends_the_loop :: (t: *Test) {

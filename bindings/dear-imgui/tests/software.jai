@@ -288,6 +288,32 @@ strange_corners_are_harmless :: (t: *Test) {
     }
 } @test
 
+// A coordinate that isn't a number counts as 2^20 pixels up or to the left. These thin triangles reach from there to the canvas, and draw two of its rows or columns:
+// with the NaN at 0 or at any other place, they'd draw less or other pixels.
+a_coordinate_that_is_not_a_number_is_far_up_and_left :: (t: *Test) {
+    FAR :: -1048576.0;
+    draw :: (canvas: *Imgui_Canvas, a: Vector2, b: Vector2, c: Vector2) -> [] u32 {
+        clear_canvas(canvas, .{});
+        h: Hand_Made;
+        start_frame(*h, 8, 8);
+        triangle(*h, at(a.x, a.y), at(b.x, b.y), at(c.x, c.y));
+        render(*h, canvas);
+        return array_copy(canvas.pixels,, temp);
+    }
+    canvas := make_canvas(8, 8);
+    defer free_canvas(*canvas);
+    for sideways: bool.[false, true] {
+        flip :: (v: Vector2) -> Vector2 #expand { return ifx sideways then Vector2.{ v.y, v.x } else v; }
+        b, c := flip(.{ 16, 3 }), flip(.{ 16, 5 });
+        with_nan := draw(*canvas, flip(.{ FLOAT32_NAN, 4 }), b, c);
+        far := draw(*canvas, flip(.{ FAR, 4 }), b, c);
+        drawn := 0;
+        for far if it == 0xFFFF_FFFF drawn += 1;
+        expect_equal(drawn, 16, ifx sideways then "columns" else "rows");
+        expect_equal(with_nan, far, ifx sideways then "a NaN in y" else "a NaN in x");
+    }
+} @test
+
 // ---- Textures -----------------------------------------------------------------------------------------------------------------------------------------
 
 draw_picture :: (canvas: *Imgui_Canvas, picture: *Imgui_Picture, x: float, y: float, w: float, h_: float, tint: u32 = 0xFFFF_FFFF) {

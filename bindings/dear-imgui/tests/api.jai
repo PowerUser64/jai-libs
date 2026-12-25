@@ -172,6 +172,37 @@ widgets_leave_no_temporary_storage_behind :: (t: *Test) {
     });
 } @test
 
+// Also while text is typed, and the text grows: into a string, into an array, and into an array in temporary storage, which keeps what it needs there.
+text_fields_leave_no_temporary_storage_behind :: (t: *Test) {
+    ui := create_imgui();
+    defer close(*ui);
+    typed: string;
+    defer free(typed);
+    array: [..] u8;
+    defer array_free(array);
+    in_temp: [..] u8;
+    in_temp.allocator = temp;
+    left := 0;
+    long := "a text that is long enough to make each of them grow more than once";
+    for field: 0..2 {
+        run_frames(*ui, 6, #code {
+            if frame == 1 set_keyboard_focus_here();
+            before := context.temporary_storage.total_bytes_occupied;
+            if field == {
+                case 0; input_text("String", *typed, "hint");
+                case 1; input_text("Array", *array, "hint");
+                case 2; input_text_lines("In temporary storage", *in_temp);
+            }
+            if field < 2 && context.temporary_storage.total_bytes_occupied != before left += 1;
+            if frame == 3 add_text(*ui, long);
+        });
+    }
+    expect_equal(left, 0);
+    expect_equal(typed, long);
+    expect_equal(cast(string) array, long);
+    expect_equal(cast(string) in_temp, long);
+} @test
+
 // ---- Numbers and choices ------------------------------------------------------------------------------------------------------------------------------
 
 Priority :: enum u8 { LOW :: 10; NORMAL :: 20; HIGH :: 30; }
@@ -721,4 +752,128 @@ copied_text_goes_through_the_program_s_clipboard :: (t: *Test) {
     expect_equal(to, "cöpied");
     expect_equal(clip.sets, 1);
     assert_that(clip.gets, at_least(2));
+} @test
+
+// ---- Heights, input and the renderer's side -----------------------------------------------------------------------------------------------------------
+
+// The heights that C++'s ImGui::ListBox(label, &index, items, count, rows) has in the same window (tools/oracle/list_box.cpp), with rows > items too.
+list_box_is_as_high_as_upstream_s :: (t: *Test) {
+    Case :: struct { count: int; rows: int; height: float; }
+    CASES :: Case.[ .{ 3, 5, 95 }, .{ 3, -1, 61 }, .{ 10, -1, 129 }, .{ 10, 4, 78 }, .{ 0, -1, 19 }, .{ 3, 0, 19 } ];
+    ITEMS :: string.["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"];
+    ui := create_imgui();
+    defer close(*ui);
+    heights: [CASES.count] float;
+    default_height: float;
+    for 1..2 {
+        begin_frame(*ui, 400, 1000);
+        set_next_window_position(.{});
+        set_next_window_size(.{ 400, 1000 });     // tall enough for all
+        window("w", #code {
+            index := 0;
+            for CASES with_id(it_index, #code {
+                list_box("list", *index, array_view(ITEMS, 0, it.count), it.rows);
+                r := last_rect();
+                heights[it_index] = r.high.y - r.low.y;
+            });
+            list_box("default", *index, array_view(ITEMS, 0, 3));
+            r := last_rect();
+            default_height = r.high.y - r.low.y;
+        });
+        finish_test_frame(*ui);
+    }
+    for CASES expect_equal(heights[it_index], it.height, tprint("% items, % rows", it.count, it.rows));
+    expect_equal(default_height, 61.0);     // as -1
+} @test
+
+// Each modifier arrives as itself.
+modifiers_arrive :: (t: *Test) {
+    ui := create_imgui();
+    defer close(*ui);
+    for held: Imgui_Modifiers.[.CTRL, .SHIFT, .ALT, .SUPER, .CTRL | .SUPER, 0] {
+        add_modifiers(*ui, held);
+        begin_frame(*ui, 100, 100);
+        io := C.GetIO();
+        got: Imgui_Modifiers;
+        if io.KeyCtrl  got |= .CTRL;
+        if io.KeyShift got |= .SHIFT;
+        if io.KeyAlt   got |= .ALT;
+        if io.KeySuper got |= .SUPER;
+        finish_test_frame(*ui);
+        expect_equal(got, held);
+    }
+} @test
+
+// begin_frame's `seconds` is the time that passes, which double clicks and animations go by. Dear ImGui wants some to pass.
+begin_frame_passes_the_time :: (t: *Test) {
+    ui := create_imgui();
+    defer close(*ui);
+    SECONDS :: float64.[0.25, 0.5, 0];
+    deltas: [SECONDS.count] float;
+    times: [SECONDS.count] float64;
+    for SECONDS {
+        begin_frame(*ui, 100, 100, it);
+        deltas[it_index] = C.GetIO().DeltaTime;
+        times[it_index] = C.GetTime();
+        finish_test_frame(*ui);
+    }
+    expect_equal(deltas[0], 0.25);
+    expect_equal(deltas[1], 0.5);
+    expect_equal(deltas[2], cast(float) 0.00001);
+    expect_equal(times[0], 0.25);
+    expect_equal(times[1], 0.75);
+} @test
+
+// A draw list of more vertices than 16-bit indices reach is split into commands whose indices count from an offset into the vertices. Each rectangle here has
+// its own color and place, and must come out of draw_commands with them, in order.
+more_vertices_than_16_bit_indices_reach :: (t: *Test) {
+    RECTS :: 20_000;    // 4 vertices each
+    color_of :: (n: int) -> Vector4 { return .{ (n & 0xFF) / 255.0, ((n >> 8) & 0xFF) / 255.0, 0, 1 }; }
+    corner_of :: (n: int) -> Vector2 { return .{ cast(float) (n % 200) * 2, cast(float) (n / 200) * 2 }; }
+    ui := create_imgui();
+    defer close(*ui);
+    begin_frame(*ui, 400, 400);
+    list := foreground_draw_list();
+    for 0..RECTS - 1 draw_rect_filled(list, corner_of(it), corner_of(it) + .{ 1, 1 }, color_of(it));
+    draws := draw_commands(finish_test_frame(*ui));
+
+    next, wrong, triangles := 0, 0, 0;
+    for draw: draws {
+        for index: draw.indices {
+            vertex := draw.vertices[index];
+            n := cast(int) (vertex.color & 0xFFFF);
+            if it_index % 6 == 0 { if n != next wrong += 1; next = n + 1; triangles += 2; }
+            corner := corner_of(n);
+            if (vertex.position.x != corner.x && vertex.position.x != corner.x + 1) || (vertex.position.y != corner.y && vertex.position.y != corner.y + 1) wrong += 1;
+        }
+    }
+    assert_that(draws.count, at_least(2));
+    expect_equal(triangles, RECTS * 2);
+    expect_equal(next, RECTS);
+    expect_equal(wrong, 0);
+} @test
+
+// A texture that Dear ImGui wants destroyed is only passed on once no frame uses it anymore, as upstream's renderers do (UnusedFrames > 0). Dear ImGui itself counts
+// the first unused frame when it asks, so the state is made by hand here.
+textures_in_use_are_not_destroyed :: (t: *Test) {
+    ui := create_imgui();
+    defer close(*ui);
+    begin_frame(*ui, 100, 100);
+    drawn := finish_test_frame(*ui);
+    texture := drawn.raw.Textures.Data[0];
+    // How many requests there are, and how many of them are to destroy.
+    count :: (drawn: Imgui_Frame) -> all: int, destroy: int {
+        requests := texture_requests(drawn);
+        destroy := 0;
+        for requests if it.kind == .DESTROY destroy += 1;
+        return requests.count, destroy;
+    }
+    texture.Status = .WantDestroy;
+    texture.UnusedFrames = 0;
+    all, destroy := count(drawn);
+    expect(all == 0 && destroy == 0, "used in this frame");
+    texture.UnusedFrames = 1;
+    all, destroy = count(drawn);
+    expect(all == 1 && destroy == 1, "unused for a frame");
+    texture.Status = .OK;
 } @test

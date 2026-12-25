@@ -103,6 +103,7 @@ main :: () {
         if macos merge_macos(objects, keep, merged);
         else merge_linux(objects, keep, merged, work, platform);
         check_exports(merged, api, macos);
+        if !macos check_glibc_symbols(merged);
         archive_objects(.[merged], output);
         // The official Jai compiler doesn't link the C compiler's own runtime library.
         if platform == "linux-x64" check_needs_no_libgcc(output);
@@ -180,7 +181,23 @@ merge_linux :: (objects: [] string, keep: string, merged: string, work: string, 
     array_add(*args, option_or("ld", "ld"), "-r", "-o", joined, "--force-group-allocation");
     array_add(*args, ..objects);
     run(..args);
-    run(option_or("objcopy", "objcopy"), "--strip-debug", tprint("--keep-global-symbols=%", keep), joined, merged);
+    // glibc 2.38's headers send C++'s sscanf to __isoc23_sscanf, which older systems lack (Ubuntu 22.04 has 2.35). It differs from __isoc99_sscanf only in
+    // reading 0b numbers with %i, which Dear ImGui uses only for numbers that it wrote into its settings itself. What's typed into a field it reads with %d, %u, %X or %f.
+    // check_glibc_symbols fails for any other such name.
+    run(option_or("objcopy", "objcopy"), "--strip-debug", tprint("--keep-global-symbols=%", keep), "--redefine-sym=__isoc23_sscanf=__isoc99_sscanf", joined, merged);
+}
+
+// Fails if the object needs glibc symbols newer than the oldest supported systems have, such as C23's __isoc23_strtol, as git2's build does.
+check_glibc_symbols :: (path: string) {
+    tool := option_or("nm", "nm");
+    result, out, err := run_command(tool, "-u", path, capture_and_return_output = true);
+    if result.type != .EXITED || result.exit_code != 0 die("% failed: %", tool, err);
+    for line: split(out, "\n") {
+        name := trim(line);
+        if begins_with(name, "U ") name = trim(slice(name, 2, name.count - 2));
+        if begins_with(name, "__isoc23_") die("% needs % from glibc 2.38 or newer: map it in merge_linux, or build on an older system", path, name);
+    }
+    print("no __isoc23_ symbols needed\n");
 }
 
 // Everything not listed becomes local when `ld -r` is given a list.

@@ -160,11 +160,12 @@ Corner :: struct {
 
 stride_of :: (canvas: *Imgui_Canvas) -> int { return ifx canvas.stride then canvas.stride else canvas.width; }
 
-// A vertex far outside, or one that isn't a number, must not overflow the edge functions below. Nothing within 2^20 pixels is changed.
+// A vertex far outside, or one that isn't a number, must not overflow the edge functions below. Nothing within 2^20 pixels is changed, and a NaN is -2^20.
+// `!(value == value && ...)` is a form that the official compiler gets right for a NaN, and `value >= LIMIT` alone is another: see docs/OFFICIAL_JAI_COMPATIBILITY.md, entry 49.
 to_subpixel :: (value: float) -> s64 {
     LIMIT :: 1048576.0;
-    if !(value > -LIMIT) return -1048576 * SUBPIXEL;
-    if !(value < LIMIT) return 1048576 * SUBPIXEL;
+    if !(value == value && value > -LIMIT) return -1048576 * SUBPIXEL;
+    if value >= LIMIT return 1048576 * SUBPIXEL;
     return cast(s64) floor(value * 256.0 + 0.5);
 }
 

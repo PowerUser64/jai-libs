@@ -168,10 +168,11 @@ combo :: (label: string, index: *$T, items: [] string, flags: Imgui_Combo_Flags 
     }
     return changed;
 }
-// The same as a list that's always open, `rows` high.
-list_box :: (label: string, index: *$T, items: [] string, rows := 7) -> bool
+// The same as a list that's always open, `rows` high. With -1, as many rows as there are items, but 7 at most. The height is upstream's ListBox's.
+list_box :: (label: string, index: *$T, items: [] string, rows := -1) -> bool
 #modify { return is_number(T, integers_only = true), "dear-imgui.list_box: the index must be an integer"; } {
-    height := (cast(float) min(items.count, rows) + 0.25) * C.GetTextLineHeightWithSpacing() + C.GetStyle().FramePadding.y * 2;
+    shown := ifx rows < 0 then min(items.count, 7) else rows;
+    height := C.GetTextLineHeightWithSpacing() * (cast(float) shown + 0.25) + C.GetStyle().FramePadding.y * 2;    // BeginListBox rounds it down, as ListBox does
     if !begin_list_area(label, .{ 0, height }) return false;
     defer end_list_area();
     changed := false;
@@ -533,8 +534,8 @@ edit :: (change: *Text_Change, label: string, value: *[..] u8, hint: string, lin
     if lines           result = C.InputTextMultiline(c_label, value.data, cast(u64) value.allocated, size, all_flags, on_text_change, change);
     else if c_hint     result = C.InputTextWithHint(c_label, c_hint, value.data, cast(u64) value.allocated, all_flags, on_text_change, change);
     else               result = C.InputText(c_label, value.data, cast(u64) value.allocated, all_flags, on_text_change, change);
-    // The array may have grown in temporary storage, as a string's copy does.
-    if !change.changed set_temporary_storage_mark(mark);
+    // An array in temporary storage, as a string's copy is, may have grown there, and keeps that. Other storage is given back.
+    if !change.changed || value.allocator.proc != temp.proc set_temporary_storage_mark(mark);
     return result;
 }
 
