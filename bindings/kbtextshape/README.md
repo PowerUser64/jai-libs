@@ -149,14 +149,14 @@ Of Unicode 17's own tests, 9 of 766 for characters, 2 of 1,944 for words and 154
 
 ### With ordinary words
 
-On 2026-12-12, up to 800 words in each of 30 languages were compared, with up to 10 fonts installed on one computer, mostly Noto. The words are from programs' translations, without digits and punctuation. This isn't part of the tests. Counts are of words with each font.
+On 2026-12-12, up to 800 words in each of 30 languages were compared, with up to 10 fonts installed on one computer, mostly Noto. The words are from programs' translations, without digits and punctuation. This isn't part of the tests. Counts are of words with each font. Bengali, Assamese and Hebrew with points were compared again on 2026-12-24, with HarfBuzz 15.0.0 and other words: 2,154 in Bengali and 1,971 in Assamese from Unicode's locale data (CLDR), and 50 words with points, most from Genesis 1. Their rows give those counts.
 
 | Languages | Words that differ from HarfBuzz |
 |---|---|
-| Hebrew without points, Hindi, Marathi, Nepali, Gujarati, Tamil, Malayalam, Sinhala, Khmer, Amharic, Armenian, Georgian, Greek, Russian, Vietnamese | None. Of words with a zero-width joiner or non-joiner, 8 of 1,600 in Malayalam, 18 of 3,300 in Sinhala and 4 of 1,600 in Persian |
-| Bengali, Assamese | None with ten of the fonts. With Noto Sans Bengali, a few such as সম্প্রতি have one glyph that's too narrow. Of words with a joiner, 8 of 44 and 28 of 80 |
-| Hebrew with points | A few, such as הָאָרֶץ: a letter and its point stay one glyph, where HarfBuzz has two |
-| Arabic, Persian, Urdu, Uyghur | None or 2 in 800 with Naskh and sans fonts. 9 to 24% with Noto Nastaliq Urdu |
+| Hebrew without points, Hindi, Marathi, Nepali, Gujarati, Tamil, Malayalam, Sinhala, Khmer, Amharic, Armenian, Georgian, Greek, Russian, Vietnamese | None. Of words with a zero-width joiner or non-joiner, 8 of 1,600 in Malayalam and 18 of 3,300 in Sinhala |
+| Bengali, Assamese | None with 7 of the 10 fonts for the v2 shaping model. With Noto Sans Bengali 46 and 44, where one glyph has another width, as in সম্প্রতি. With Noto Serif Bengali 18 and 30, only in their clusters. With Hind Siliguri 3 and 4, where a mark stands 1 unit off. Of words with a zero-width joiner or non-joiner, 30 of 80 and 21 of 240 |
+| Hebrew with points | 31 of 50 with Noto Sans Hebrew and Noto Serif Hebrew, 8 with Noto Rashi Hebrew, none with IBM Plex Sans Hebrew: a letter and its point, as in הָאָרֶץ, stay one glyph, where HarfBuzz has two. 25 with Playpen Sans Hebrew, 23 of them only in their clusters |
+| Arabic, Persian, Urdu, Uyghur | None or 2 in 800 with Naskh and sans fonts. 9 to 24% with Noto Nastaliq Urdu. Of words with a zero-width joiner or non-joiner, 4 of 1,600 in Persian |
 | Burmese | 8 to 10%, with other glyphs |
 | Telugu | 5 to 11%, half of them or more with other glyphs. 22% of those with a joiner |
 | Kannada | 2%, with other glyphs. 12% of those with a joiner |
