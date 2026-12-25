@@ -179,11 +179,23 @@ beat_at :: (block: *Process_Block, i: int) -> float64 #no_context {
 
 // Sends an event to the host from `process`, or from an `event` hook that takes the block, at sample `time` of this
 // stretch (in the hook, that's the event's own sample). Returns false if the host can take no more, or takes no events
-// at all.
+// at all. A SYSEX's bytes are copied first, so they needn't outlast the call; false if they aren't one whole message
+// (see [is_sysex]) or don't fit in what's left of MAX_SYSEX_BYTES_PER_BLOCK.
 send_event :: (block: *Process_Block, event: Plugin_Event, time := 0) -> bool {
     if !block.output || !block.output.push return false;
     sent := event;
     sent.time = cast(s32) (block.offset + time);
+    if sent.kind == .SYSEX {
+        instance := block.instance;
+        if !instance || !is_sysex(sent.sysex) || sent.sysex.count > instance.sysex_out.count - instance.sysex_used return false;
+        copy: [] u8 = .{sent.sysex.count, instance.sysex_out.data + instance.sysex_used};
+        memcpy(copy.data, sent.sysex.data, copy.count);
+        instance.sysex_used += copy.count;
+        sent.sysex = copy;
+        if block.output.push(block.output.data, *sent) return true;
+        instance.sysex_used -= copy.count;     // not taken: its room is free again
+        return false;
+    }
     return block.output.push(block.output.data, *sent);
 }
 

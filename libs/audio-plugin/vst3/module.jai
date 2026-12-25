@@ -851,7 +851,8 @@ sort_pending :: (pending: [] Pending) {
     }
 }
 
-// A VST3 event as a core event: note on and off, and poly pressure as a PRESSURE expression. False for the rest.
+// A VST3 event as a core event: note on and off, poly pressure as a PRESSURE expression, and a kDataEvent of kMidiSysEx
+// that's one whole message as a SYSEX, whose bytes are the host's, valid for this process call. False for the rest.
 from_vst3 :: (e: *Vst3.Event) -> Plugin_Event, bool {
     result: Plugin_Event;
     result.time = e.sampleOffset;
@@ -870,6 +871,13 @@ from_vst3 :: (e: *Vst3.Event) -> Plugin_Event, bool {
             result.expression = .PRESSURE;
             result.note = .{n.noteId, cast(s16) e.busIndex, n.channel, n.pitch, 0};
             result.value = n.pressure;
+        case .kDataEvent;
+            d := e.data;
+            bytes: [] u8 = .{cast(s64) d.size, d.bytes};
+            if d.type != cast(u32) Vst3.DataEvent_DataTypes.kMidiSysEx || !d.bytes || !is_sysex(bytes) return result, false;
+            result.kind = .SYSEX;
+            result.sysex = bytes;
+            result.midi_port = cast(u16) e.busIndex;
         case;
             return result, false;
     }
@@ -877,7 +885,8 @@ from_vst3 :: (e: *Vst3.Event) -> Plugin_Event, bool {
 }
 
 // Sends a core event to the host: notes as VST3 note events, MIDI notes likewise, and MIDI controllers, pressure,
-// pitch bend and program changes as VST3's legacy MIDI CC output events. NOTE_END and NOTE_CHOKE have no VST3 form.
+// pitch bend and program changes as VST3's legacy MIDI CC output events, SysEx as a kDataEvent of kMidiSysEx, whose bytes
+// the core keeps until the next block. NOTE_END and NOTE_CHOKE have no VST3 form.
 push_event :: (data: *void, event: *Plugin_Event) -> bool {
     list := cast(*Vst3.IEventList) data;
     e: Vst3.Event;
@@ -912,6 +921,9 @@ push_event :: (data: *void, event: *Plugin_Event) -> bool {
                 e.type = cast(u16) Vst3.Event_EventTypes.kLegacyMIDICCOutEvent;
                 e.midiCCOut = cc;
             }
+        case .SYSEX;
+            e.type = cast(u16) Vst3.Event_EventTypes.kDataEvent;
+            e.data = .{size = cast(u32) event.sysex.count, type = cast(u32) Vst3.DataEvent_DataTypes.kMidiSysEx, bytes = event.sysex.data};
         case;
             return false;
     }

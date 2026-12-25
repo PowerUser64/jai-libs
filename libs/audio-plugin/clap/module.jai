@@ -396,7 +396,7 @@ transport_from_clap :: (t: *C.clap_event_transport) -> Plugin_Transport {
 }
 
 // A CLAP event as a core event. False for events the core doesn't take: other event spaces, unknown parameters,
-// MIDI sysex and MIDI 2.
+// SysEx that isn't one whole message, and MIDI 2. A SYSEX's bytes are the host's, valid for this process call.
 from_clap :: (header: *C.clap_event_header) -> Plugin_Event, bool {
     e: Plugin_Event;
     if !header || header.space_id != C.CLAP_CORE_EVENT_SPACE_ID return e, false;
@@ -439,6 +439,13 @@ from_clap :: (header: *C.clap_event_header) -> Plugin_Event, bool {
             e.kind = .MIDI;
             e.midi = m.data;
             e.midi_port = m.port_index;
+        case .MIDI_SYSEX;
+            m := cast(*C.clap_event_midi_sysex) header;
+            bytes: [] u8 = .{cast(s64) m.size, m.buffer};
+            if !m.buffer || !is_sysex(bytes) return e, false;
+            e.kind = .SYSEX;
+            e.sysex = bytes;
+            e.midi_port = m.port_index;
         case;
             return e, false;
     }
@@ -472,6 +479,14 @@ push_event :: (data: *void, event: *Plugin_Event) -> bool {
             m.header = .{size_of(C.clap_event_midi), cast(u32) event.time, C.CLAP_CORE_EVENT_SPACE_ID, xx C.CLAP_EVENT.MIDI, 0};
             m.port_index = event.midi_port;
             m.data = event.midi;
+            return out.try_push(out, *m.header);
+        case .SYSEX;
+            // The host copies the bytes in try_push, as CLAP says; they're the core's copy anyway, kept to the block's end.
+            m: C.clap_event_midi_sysex;
+            m.header = .{size_of(C.clap_event_midi_sysex), cast(u32) event.time, C.CLAP_CORE_EVENT_SPACE_ID, xx C.CLAP_EVENT.MIDI_SYSEX, 0};
+            m.port_index = event.midi_port;
+            m.buffer = event.sysex.data;
+            m.size = cast(u32) event.sysex.count;
             return out.try_push(out, *m.header);
     }
     return false;

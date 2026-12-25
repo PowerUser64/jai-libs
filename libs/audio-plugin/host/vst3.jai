@@ -85,7 +85,8 @@ Vst3_Instance_State :: struct {
 
     queued_points: [..] Queued_Point;
     queued_events: [..] Vst3.Event;
-    received: [..] Vst3.Event;      // what the plugin sent in the last process call
+    queued_bytes: [..] [] u8;       // the SysEx the queued events point to, the host's own
+    received: [..] Vst3.Event;      // what the plugin sent in the last process call; a kDataEvent's bytes are the plugin's, until the next
     restarts: [..] s32;             // the flags of each restartComponent call
     allocator: Allocator;
 }
@@ -301,6 +302,8 @@ close :: (instance: *Vst3_Instance) {
     array_free(s.params);
     array_free(s.queued_points);
     array_free(s.queued_events);
+    for s.queued_bytes array_free(it);
+    array_free(s.queued_bytes);
     array_free(s.received);
     array_free(s.restarts);
     free(s);
@@ -371,6 +374,20 @@ send_note :: (instance: Vst3_Instance, key: int, velocity: float64, time := 0, o
         e.noteOff = .{channel = cast(s16) channel, pitch = cast(s16) key, velocity = cast(float32) velocity, noteId = cast(s32) note_id};
     }
     push_allocator(instance.allocator);
+    array_add(*instance.queued_events, e);
+}
+
+// Queues a System Exclusive message, F0 to F7 as given, at sample `time` of the next [process] call, as a kDataEvent of
+// kMidiSysEx. The bytes are copied.
+send_sysex :: (instance: Vst3_Instance, bytes: [] u8, time := 0) {
+    push_allocator(instance.allocator);
+    copy := array_copy(bytes);
+    array_add(*instance.queued_bytes, copy);
+    e: Vst3.Event;
+    e.busIndex = 0;
+    e.sampleOffset = cast(s32) time;
+    e.type = cast(u16) Vst3.Event_EventTypes.kDataEvent;
+    e.data = .{size = cast(u32) copy.count, type = cast(u32) Vst3.DataEvent_DataTypes.kMidiSysEx, bytes = copy.data};
     array_add(*instance.queued_events, e);
 }
 
@@ -505,6 +522,8 @@ process :: (instance: Vst3_Instance, given_inputs: [] [] float, given_outputs: [
     s.received = out_events.events;
     s.queued_points.count = 0;
     s.queued_events.count = 0;
+    for s.queued_bytes array_free(it,, instance.allocator);
+    s.queued_bytes.count = 0;
     s.continuous_time += n;
     return result == Vst3.kResultOk;
 }

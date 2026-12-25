@@ -111,6 +111,8 @@ Clap_Instance_State :: struct {
 
     queued: [..] Queued_Event;      // for the next process call, in time order
     received: [..] Received_Event;  // what the plugin sent in the last process call
+    queued_bytes: [..] [] u8;       // the SysEx the queued events point to, the host's own
+    received_bytes: [..] [] u8;     // copies of what the plugin sent, as CLAP asks a host to make
     rescans: int;                   // how often the plugin asked the host to rescan parameters
     rescan_flags: u32;              // every flag those asks gave, together
     flush_requests: int;            // how often it asked for params.flush
@@ -140,6 +142,7 @@ Queued_Event :: struct {
         midi: C.clap_event_midi;
         transport: C.clap_event_transport;
         modulation: C.clap_event_param_mod;
+        sysex: C.clap_event_midi_sysex;
     };
 }
 
@@ -153,6 +156,8 @@ Received_Event :: struct {
     midi: [3] u8;
     param_id: u32;          // PARAM_VALUE, PARAM_GESTURE_BEGIN and _END
     value: float64;         // PARAM_VALUE
+    sysex: [] u8;           // MIDI_SYSEX: the host's copy, until the next process call
+    port: u16;              // MIDI, MIDI_SYSEX
 }
 
 // Loads the `.clap` at `path`, a file on Linux and Windows and a bundle folder on macOS, and calls its entry's init.
@@ -296,8 +301,11 @@ close :: (instance: *Clap_Instance) {
     }
     for instance.params { free(it.name); free(it.module); }
     array_free(instance.params);
+    free_event_bytes(instance);
     array_free(instance.queued);
     array_free(instance.received);
+    array_free(instance.queued_bytes);
+    array_free(instance.received_bytes);
     free(instance.state);
     instance.* = .{};
 }
@@ -383,6 +391,20 @@ send_midi :: (instance: Clap_Instance, bytes: [3] u8, time := 0) {
     queue(instance, e);
 }
 
+// Queues a System Exclusive message, F0 to F7 as given (the host doesn't check it), at sample `time` of the next
+// [process] call, as a CLAP_EVENT_MIDI_SYSEX. The bytes are copied.
+send_sysex :: (instance: Clap_Instance, bytes: [] u8, time := 0, port := 0) {
+    push_allocator(instance.allocator);
+    copy := array_copy(bytes);
+    array_add(*instance.queued_bytes, copy);
+    e: Queued_Event;
+    e.sysex.header = .{size_of(C.clap_event_midi_sysex), cast(u32) time, C.CLAP_CORE_EVENT_SPACE_ID, xx C.CLAP_EVENT.MIDI_SYSEX, 0};
+    e.sysex.port_index = cast(u16) port;
+    e.sysex.buffer = copy.data;
+    e.sysex.size = cast(u32) copy.count;
+    queue(instance, e);
+}
+
 // Runs one process call over `frames` samples, with the queued events, then clears the queue. `inputs` and `outputs`
 // hold one slice per channel, at least `frames` long; give the same slices for both to process in place. What the
 // plugin sends back is in `instance.received` until the next call. False if the plugin reported an error.
@@ -419,6 +441,8 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     state := instance.state;
     sort_events(state.queued);
     state.received.count = 0;
+    for state.received_bytes array_free(it,, instance.allocator);
+    state.received_bytes.count = 0;
     state.out_events_taken = 0;
 
     p: C.clap_process;
@@ -433,6 +457,8 @@ process :: (instance: Clap_Instance, inputs: [] [] float, outputs: [] [] float, 
     p.out_events = *out_events;
     status := instance.plugin.process(instance.plugin, *p);
     state.queued.count = 0;
+    for state.queued_bytes array_free(it,, instance.allocator);
+    state.queued_bytes.count = 0;
     state.steady_time += n;
     return status != xx C.CLAP_PROCESS.ERROR;
 }
@@ -817,6 +843,7 @@ collect_out_event :: (list: *C.clap_output_events, event: *C.clap_event_header) 
             r.key = n.key; r.note_id = n.note_id; r.velocity = n.velocity;
         } else if event.type == xx C.CLAP_EVENT.MIDI {
             r.midi = (cast(*C.clap_event_midi) event).data;
+            r.port = (cast(*C.clap_event_midi) event).port_index;
         } else if event.type == xx C.CLAP_EVENT.PARAM_VALUE {
             v := cast(*C.clap_event_param_value) event;
             r.param_id = v.param_id; r.value = v.value;
@@ -827,9 +854,22 @@ collect_out_event :: (list: *C.clap_output_events, event: *C.clap_event_header) 
     new_context: #Context;
     push_context new_context {
         push_allocator(s.allocator);
+        if event.space_id == C.CLAP_CORE_EVENT_SPACE_ID && event.type == xx C.CLAP_EVENT.MIDI_SYSEX {
+            // The bytes last only as long as this call, so they're copied, as CLAP asks.
+            x := cast(*C.clap_event_midi_sysex) event;
+            bytes: [] u8 = .{cast(s64) x.size, x.buffer};
+            r.sysex = array_copy(bytes);
+            r.port = x.port_index;
+            array_add(*s.received_bytes, r.sysex);
+        }
         array_add(*s.received, r);
     }
     return true;
+}
+
+free_event_bytes :: (instance: *Clap_Instance) {
+    for instance.queued_bytes array_free(it);
+    for instance.received_bytes array_free(it);
 }
 
 #scope_module

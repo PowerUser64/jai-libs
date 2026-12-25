@@ -74,6 +74,8 @@ Plugin_Instance :: struct {
     host_disabled: bool;            // an LV2 host's lv2:enabled port is off, which bypasses as the parameter does; audio thread
     bypass: Bypass_State;           // audio thread, from activation
     host: Plugin_Host;              // see [set_host]
+    sysex_out: [] u8;               // copies of the SysEx the plugin sent in this block, for a plugin that sends notes: see [send_event]
+    sysex_used: int;                // bytes of it taken; audio thread
 }
 
 // The core's own bypass, for a plugin with a `@Param(bypass)` and without `HANDLES_BYPASS :: true;`: while bypassed,
@@ -168,6 +170,8 @@ activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) 
     }
     apply_requests(instance);
     if instance.class.activate instance.class.activate(instance.user, sample_rate, max_frames);
+    if sends_notes_info(instance.class.info) instance.sysex_out = NewArray(MAX_SYSEX_BYTES_PER_BLOCK, u8, false,, heap());
+    instance.sysex_used = 0;
     instance.latency = 0;
     instance.latency = plugin_latency(instance, sample_rate);
     atomic_store(*instance.pending_latency, -1);
@@ -211,6 +215,8 @@ deactivate :: (instance: *Plugin_Instance) {
     array_free(instance.bypass.delay);
     array_free(instance.bypass.notes);
     array_free(instance.bypass.voices);
+    array_free(instance.sysex_out);
+    instance.sysex_out = .[];
     instance.bypass.voices = .[];
     instance.zeros = .[];
     instance.scratch = .[];
@@ -346,6 +352,7 @@ begin_block :: (instance: *Plugin_Instance, frames: int, inputs: [] *float, outp
     runner.block.instance = instance;
     runner.block.host = *instance.host;
     runner.block.offline = atomic_load(*instance.offline) != 0;
+    instance.sysex_used = 0;       // what was sent in the last block is the host's now
     instance.allocator_state.offline = runner.block.offline;     // the allocator follows the block, not a change within it
     bypass := *instance.bypass;
     if bypass.notes.count {
@@ -443,6 +450,7 @@ deliver_event :: (instance: *Plugin_Instance, event: *Plugin_Event, block: *Proc
         instance.values[event.param_index].base = value;
         value = apply_value(instance, event.param_index);
     }
+    if kind == .SYSEX && !is_sysex(event.sysex) return;
     if kind == .PARAM_MOD {
         if event.param_index < 0 || event.param_index >= instance.class.params.count return;
         param := instance.class.params[event.param_index];
@@ -579,7 +587,7 @@ free_host :: (host: *Plugin_Host) {
 }
 
 is_note_or_midi :: (kind: Plugin_Event_Kind) -> bool #no_context {
-    return kind == .NOTE_ON || kind == .NOTE_OFF || kind == .NOTE_CHOKE || kind == .NOTE_EXPRESSION || kind == .MIDI;
+    return kind == .NOTE_ON || kind == .NOTE_OFF || kind == .NOTE_CHOKE || kind == .NOTE_EXPRESSION || kind == .MIDI || kind == .SYSEX;
 }
 
 sends_notes_info :: (info: Plugin_Info) -> bool #no_context {

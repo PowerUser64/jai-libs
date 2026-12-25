@@ -10,6 +10,7 @@ Plugin_Event_Kind :: enum u8 {
     PARAM;              // a parameter's new value, modulation included; applied to the struct before the author's hook sees it
     MIDI;               // a MIDI 1.0 message of up to three bytes
     PARAM_MOD;          // a host's offset to a `per_voice` parameter, for the notes that `note` names: see modulation.jai
+    SYSEX;              // a MIDI 1.0 System Exclusive message, whole: see [Plugin_Event.sysex]
 }
 
 // Which per-note change a NOTE_EXPRESSION is, as in CLAP.
@@ -41,8 +42,23 @@ Plugin_Event :: struct {
     value: float64;             // NOTE_EXPRESSION, PARAM: its new value. PARAM_MOD: the offset
     param_index: s32 = -1;      // PARAM, PARAM_MOD: which of the plugin's parameters, by index
     midi: [3] u8;               // MIDI
-    midi_port: u16;             // MIDI
+    midi_port: u16;             // MIDI, SYSEX
+    // SYSEX: the whole message, from its 0xF0 to its 0xF7, with only data bytes (below 0x80) between. From the host, the
+    // bytes are the host's or the core's, valid until the host's block ends: copy what's kept longer. Sent with
+    // [send_event], they're copied at once, so they may be the plugin's own, on the stack.
+    sysex: [] u8;
 }
+
+// Whether `bytes` is one whole System Exclusive message: 0xF0, data bytes, 0xF7. The core takes no other as a SYSEX.
+is_sysex :: (bytes: [] u8) -> bool #no_context {
+    if bytes.count < 2 || bytes[0] != 0xF0 || bytes[bytes.count - 1] != 0xF7 return false;
+    for 1..bytes.count - 2 if bytes[it] >= 0x80 return false;
+    return true;
+} @UseResult
+
+// How many bytes of SysEx a plugin can send in one of the host's blocks, all messages together: the space the core keeps
+// for their copies, in plugins that send notes. [send_event] returns false for one that doesn't fit.
+MAX_SYSEX_BYTES_PER_BLOCK :: 65536;
 
 // Where events from the plugin go: an adapter fills it. `push` returns false if the host takes no more.
 Event_Output :: struct {

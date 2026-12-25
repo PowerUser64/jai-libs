@@ -120,6 +120,7 @@ Lv2_Midi :: struct {
     frame: s64;
     bytes: [3] u8;
     size: int;
+    sysex: [] u8;       // a System Exclusive message instead, whole: the host's own, until the next process call
 }
 
 // Instantiates and activates the plugin, as a host does, with every control port at its lv2:default. `with_map` false
@@ -164,6 +165,8 @@ close :: (p: *Lv2_Host_Plugin) {
         d.cleanup(p.handle);
     }
     array_free(p.controls);
+    free_sysex(p);
+    for p.received array_free(it.sysex);
     array_free(p.queued);
     array_free(p.received);
     for p.uris free(it);
@@ -189,7 +192,14 @@ control :: (p: Lv2_Host_Plugin, symbol: string) -> float32 {
 // Queues a MIDI message for the next process call, at `frame`, in time order.
 send_lv2_midi :: (p: Lv2_Host_Plugin, bytes: [3] u8, frame := 0, size := 3) {
     push_allocator(p.allocator);
-    array_add(*p.state.queued, .{frame, bytes, size});
+    array_add(*p.state.queued, .{frame = frame, bytes = bytes, size = size});
+}
+
+// Queues a System Exclusive message, F0 to F7 as given, for the next process call, at `frame`, in time order, as one
+// midi:MidiEvent. The bytes are copied.
+send_lv2_sysex :: (p: Lv2_Host_Plugin, bytes: [] u8, frame := 0) {
+    push_allocator(p.allocator);
+    array_add(*p.state.queued, .{frame = frame, sysex = array_copy(bytes)});
 }
 
 // One run: `inputs` and `outputs` are the audio channels, in port order, `frames` long (default: the first's count).
@@ -209,20 +219,27 @@ process :: (p: Lv2_Host_Plugin, inputs: [] [] float, outputs: [] [] float, frame
     midi := host_map(p.state, Lv2.MIDI__MidiEvent.data);
     w := begin_sequence(p.in_events.data, p.in_events.count, 0);
     set_sequence_type(*w, host_map(p.state, Lv2.ATOM__Sequence.data));
-    for p.queued append_event(*w, it.frame, midi, array_view(it.bytes, 0, it.size));
-    p.state.queued.count = 0;
+    for p.queued append_event(*w, it.frame, midi, ifx it.sysex.count then it.sysex else array_view(it.bytes, 0, it.size));
+    free_sysex(p);
     out := cast(*Lv2.Atom_Sequence) p.out_events.data;
     out.atom.type = 0;
     out.atom.size = cast(u32) (p.out_events.count - size_of(Lv2.Atom));
     d.run(p.handle, cast(u32) n);
-    p.state.received.count = 0;
     push_allocator(p.allocator);
+    for p.received array_free(it.sysex);
+    p.state.received.count = 0;
     for event: sequence_events(out) {
-        if event.body.type != midi || event.body.size > 3 continue;
+        if event.body.type != midi continue;
         m: Lv2_Midi;
         m.frame = event.time.frames;
-        m.size = event.body.size;
-        memcpy(m.bytes.data, atom_body(*event.body), m.size);
+        body: [] u8 = .{cast(s64) event.body.size, cast(*u8) atom_body(*event.body)};
+        if body.count && body[0] == 0xF0 {
+            m.sysex = array_copy(body);
+        } else {
+            if body.count > 3 continue;
+            m.size = body.count;
+            memcpy(m.bytes.data, body.data, m.size);
+        }
         array_add(*p.state.received, m);
     }
 }
@@ -251,6 +268,12 @@ restore_lv2_state :: (p: Lv2_Host_Plugin, bytes: [] u8, key: string, type: strin
 }
 
 #scope_file
+
+free_sysex :: (p: Lv2_Host_Plugin) {
+    push_allocator(p.allocator);
+    for p.queued array_free(it.sysex);
+    p.state.queued.count = 0;
+}
 
 Saved_Property :: struct {
     host: *Lv2_Host_State;

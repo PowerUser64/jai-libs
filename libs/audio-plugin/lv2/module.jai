@@ -392,20 +392,31 @@ run :: (handle: Lv2.Handle, frames: u32) #c_call {
     });
 }
 
-// The MIDI events of the host's sequence, as the core's events: note on and off as NOTE_ON and NOTE_OFF, the rest as
-// MIDI. Sysex and anything longer than three bytes are dropped.
+// The MIDI events of the host's sequence, as the core's events: note on and off as NOTE_ON and NOTE_OFF, one whole
+// SysEx message as a SYSEX (its bytes are the host's sequence, valid for this run), the rest up to three bytes as MIDI.
+// Anything else is dropped.
 receive_midi :: (p: *Lv2_Plugin, sequence: *Lv2.Atom_Sequence, frames: u32) {
     for event: sequence_events(sequence) {
-        if event.body.type != p.midi_event || event.body.size == 0 || event.body.size > 3 continue;
+        if event.body.type != p.midi_event || event.body.size == 0 continue;
         if p.pending_count >= MAX_EVENTS break;
-        bytes: [3] u8;
-        memcpy(bytes.data, atom_body(*event.body), event.body.size);
         e: Plugin_Event;
         time := event.time.frames;
         e.time = cast(s32) ifx time < 0 then 0 else ifx time >= frames then frames - 1 else time;
+        body: [] u8 = .{cast(s64) event.body.size, cast(*u8) atom_body(*event.body)};
+        bytes: [3] u8;
+        if body[0] == 0xF0 {
+            if !is_sysex(body) continue;
+            e.kind = .SYSEX;
+            e.sysex = body;
+        } else {
+            if body.count > 3 continue;
+            memcpy(bytes.data, body.data, body.count);
+        }
         status := bytes[0] & 0xF0;
         channel := cast(s16) (bytes[0] & 0x0F);
-        if status == 0x90 && bytes[2] > 0 {
+        if e.kind == .SYSEX {
+            // as it is
+        } else if status == 0x90 && bytes[2] > 0 {
             e.kind = .NOTE_ON;
             e.note = .{-1, 0, channel, cast(s16) (bytes[1] & 0x7F), (bytes[2] & 0x7F) / 127.0};
         } else if status == 0x80 || status == 0x90 {
@@ -429,7 +440,8 @@ receive_midi :: (p: *Lv2_Plugin, sequence: *Lv2.Atom_Sequence, frames: u32) {
     }
 }
 
-// A core event from the plugin, as MIDI in the output sequence. NOTE_END and NOTE_CHOKE have no MIDI form.
+// A core event from the plugin, as MIDI in the output sequence, SysEx whole, copied into it. NOTE_END and NOTE_CHOKE
+// have no MIDI form.
 push_event :: (data: *void, event: *Plugin_Event) -> bool {
     p := cast(*Lv2_Plugin) data;
     channel := cast(u8) (event.note.channel & 0x0F);
@@ -440,6 +452,7 @@ push_event :: (data: *void, event: *Plugin_Event) -> bool {
         case .NOTE_ON;  bytes = .[0x90 | channel, key, ifx velocity == 0 then 1 else velocity];
         case .NOTE_OFF; bytes = .[0x80 | channel, key, velocity];
         case .MIDI;     bytes = event.midi;
+        case .SYSEX;    return append_event(*p.writer, p.chunk_start + event.time, p.midi_event, event.sysex);
         case;           return false;
     }
     size := midi_size(bytes[0]);
