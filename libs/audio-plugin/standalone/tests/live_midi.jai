@@ -18,8 +18,17 @@
 #import "File";
 #import "Extensions/Testing";
 #import "audio-plugin";
+#import "Math";
+#import "Thread";
 #import "audio-plugin/standalone";
+
+// The live MIDI files aren't public in audio-plugin/standalone, so they're loaded here, with the imports the module gives
+// them.
 Rt :: #import "realtime";
+Midi :: #import "midi";
+#load "../midi_input.jai";
+#load "../midi_alsa.jai";
+#load "../midi_winmm.jai";
 
 HERE :: #run tprint("%", #filepath);
 

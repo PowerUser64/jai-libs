@@ -7,6 +7,10 @@
 // made, whose bytes the tests hold. The layout is snd_seq_event_t's from alsa-lib's seq_event.h (1.2.16), 28 bytes,
 // the same on every Linux target: the ext union member is packed.
 
+// Not public: what a user of the standalone has is its command line (see STANDALONE.md). tests/live_midi.jai #loads
+// this file to test it.
+#scope_module
+
 Alsa_Seq_Event :: struct {
     type: u8;
     flags: u8;

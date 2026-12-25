@@ -10,6 +10,10 @@
 // thread of the backend's, which is the producer of that input's queue ([midi_input_bytes]); the audio callback is
 // the consumer of every queue ([next_live_midi]). Nothing on the audio thread allocates, locks or waits.
 
+// Not public: what a user of the standalone has is its command line (see STANDALONE.md). tests/live_midi.jai #loads
+// this file to test it.
+#scope_module
+
 MAX_MIDI_INPUTS :: 16;          // inputs open at once; more are reported and left closed
 MIDI_SYSEX_LIMIT :: 256;        // the largest SysEx passed on, F0 and F7 included; longer ones are dropped and counted
 MIDI_QUEUE_MESSAGES :: 1024;    // each input's queue, in messages; what doesn't fit is dropped and counted
@@ -371,6 +375,8 @@ deliver_due_events :: (runner: *Block_Runner, from: int, frames: int, file: [] T
             at := max(live_frame, from) - from;
             advance(runner, at);
             if message.sysex {
+                // Where SysEx plugs in once the core has an event for it: the message's `count` bytes, F0 to F7,
+                // follow `message` in its slot (see queue_midi_message), valid until take_live_midi below.
                 atomic_add(*cursor.live.inputs[input].sysex_unused, 1);
             } else {
                 event := midi_bytes_to_event(message.data);

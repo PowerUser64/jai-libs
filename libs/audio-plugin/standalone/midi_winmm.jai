@@ -7,6 +7,10 @@
 // sizes and offsets below were checked against mingw-w64's headers (12.0.0) with clang's static asserts.
 
 // MIDIINCAPSW: 76 bytes.
+// Not public: what a user of the standalone has is its command line (see STANDALONE.md). tests/live_midi.jai #loads
+// this file to test it.
+#scope_module
+
 Midi_In_Caps :: struct {
     mid: u16;
     pid: u16;
