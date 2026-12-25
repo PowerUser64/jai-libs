@@ -3,8 +3,9 @@
 //
 //     .build/build_plugin/said <the first step's output> .build/build_plugin/results.txt
 //
-// Each build's part of the output is between its markers, and a line `SAYS <build> <check> <place> <text>` of the results asks that the
-// part holds the text. It exits with 0 only if the first step got to its end, every check passed, every build is in the output, and each
+// Each build's part of the output is between its markers, and shown when one of its checks fails. A line `SAYS <build> <check> <place>
+// <text>` of the results asks that the build said the text. That's decided by what the compiler's messages hold, not by their place
+// between the markers, which the official compiler may print out of order: each refusal names the author's script, in the check's folder. It exits with 0 only if the first step got to its end, every check passed, every build is in the output, and each
 // said what it had to.
 #import "Basic";
 #import "File";
@@ -26,10 +27,7 @@ main :: () {
     lines := split(results, "\n");
     while lines.count && lines[lines.count-1] == "" lines.count -= 1;
     wrong, right := 0, 0;
-    token := "";
     builds := -1;
-    if lines.count && begins_with(lines[0], "RUN ") token = slice(lines[0], 4, lines[0].count - 4);
-    if !token { print("FAIL the results don't start with the run's token\n"); wrong += 1; }
     if !lines.count || lines[lines.count-1] != "DONE" { print("FAIL the first step didn't get to its end\n"); wrong += 1; }
     for lines if begins_with(it, "BUILDS ") {
         rest := slice(it, 7, it.count - 7);
@@ -41,19 +39,20 @@ main :: () {
     // The parts of the output, by number.
     parts := NewArray(builds + 1, Part);
     in_part := 0;
-    for line: split(log, "\n") {
+    log_lines := split(log, "\n");
+    for line: log_lines {
         line := trim_right(line, "\r");
         if begins_with(line, BEGINS) {
-            number, of_this_run := marker(line, BEGINS, token);
-            if !of_this_run continue;
+            number, ok := marker(line, BEGINS);
+            if !ok continue;
             if number < 1 || number > builds || parts[number].begun { print("FAIL the output has another start of build %\n", number); wrong += 1; in_part = 0; continue; }
             parts[number].begun = true;
             in_part = number;
             continue;
         }
         if begins_with(line, ENDS) {
-            number, of_this_run := marker(line, ENDS, token);
-            if !of_this_run continue;
+            number, ok := marker(line, ENDS);
+            if !ok continue;
             if number != in_part { print("FAIL build % ends where it didn't begin\n", number); wrong += 1; }
             else parts[number].ended = true;
             in_part = 0;
@@ -92,8 +91,19 @@ main :: () {
             offset := 5 + fields[0].count + fields[1].count + fields[2].count + 3;
             text := slice(it, offset, it.count - offset);
             if !ok || number < 1 || number > builds { print("FAIL %: there's no build %\n", fields[1], fields[0]); wrong += 1; continue; }
-            if contains(texts[number], text) { right += 1; continue; }
-            print("FAIL %: build % didn't say \"%\" (%)\n", fields[1], number, text, fields[2]);
+            // By what the compiler's messages hold, not by where they are: the official compiler may not keep what's printed and its messages
+            // in order. A refusal names the author's script, as <check>/a/b/c/build.jai:<line>, and this check's builds that must say the same
+            // text need as many of those lines as there are of them.
+            script := tprint("/%/a/b/c/build.jai:", fields[1]);
+            wanted := 0;
+            for other: lines if begins_with(other, "SAYS ") {
+                f := split(slice(other, 5, other.count - 5), " ");
+                if f.count >= 4 && f[1] == fields[1] && slice(other, 5 + f[0].count + f[1].count + f[2].count + 3, other.count - (5 + f[0].count + f[1].count + f[2].count + 3)) == text wanted += 1;
+            }
+            found := 0;
+            for line: log_lines if contains(with_slashes(line), script) && contains(line, text) found += 1;
+            if found >= wanted { right += 1; continue; }
+            print("FAIL %: build % didn't say \"%\" (%): % of the check's refusals say it, and % must\n", fields[1], number, text, fields[2], found, wanted);
             show(texts[number]);
             wrong += 1;
         }
@@ -102,16 +112,20 @@ main :: () {
     if wrong exit(1);
 }
 
-// The number in a marker line, and whether it's this run's.
-marker :: (line: string, start: string, token: string) -> int, bool {
+// The number in a marker line.
+marker :: (line: string, start: string) -> int, bool {
     rest := slice(line, start.count, line.count - start.count);
     number, ok := parse_int(*rest);
-    if !ok return 0, false;
-    rest = trim_left(rest, " ");
-    return number, begins_with(rest, tprint("% ", token)) || begins_with(rest, tprint("%:", token));
+    return number, ok;
 }
 
 show :: (text: string) {
     print("    what it said:\n");
     for split(text, "\n") if it.count print("    | %\n", it);
+}
+
+with_slashes :: (text: string) -> string {
+    copy := copy_string(text,, temp);
+    for 0..copy.count-1 if copy[it] == #char "\\" copy[it] = #char "/";
+    return copy;
 }

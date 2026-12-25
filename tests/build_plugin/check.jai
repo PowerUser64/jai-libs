@@ -1,4 +1,4 @@
-// libs/audio-plugin's build_plugin from the outside: small plugins and build scripts written in a folder of this run's own, built as an author
+// libs/audio-plugin's build_plugin from the outside: small plugins and build scripts written in a folder of each check's own, built as an author
 // does, and what the build says, leaves and refuses. Every path that a build could change is in that folder, also where the build would be
 // wrong: the output folder is four levels down.
 //
@@ -12,12 +12,13 @@
 //
 // The names choose checks, by their whole name (below, in NAMES); none is all of them for this system. The first step writes its results,
 // and what each build must have said, into results.txt, whose last line is DONE only if it got to its end. The second, a program that the
-// first compiles (said.jai), reads the output, part by part, and exits with 0 only if every check passed, every build said what it had to,
-// and the run got to its end. audio-plugin.yml runs them on every platform.
+// first compiles (said.jai), reads the output and exits with 0 only if every check passed, every build said what it had to, and the run got
+// to its end. What a refused build said is found by the script's path in the compiler's message, not by where the message is, so the order
+// of what's printed doesn't matter. audio-plugin.yml runs them on every platform.
 //
-// Everything is in .build/build_plugin: the second step's program and the results, which each run writes again, and a folder of each run's
-// own, run-<number>, with the plugins and what the compiler wrote. Those stay until you delete them, as the official compiler can't delete
-// a folder with what's in it.
+// Everything is in .build/build_plugin: the second step's program, the results, the plugins and what the compiler wrote. A run refuses to
+// start, and writes nothing, if that folder is there: delete it first (`rm -rf .build/build_plugin`, or in PowerShell
+// `Remove-Item -Recurse -Force .build\build_plugin`). Nothing here deletes it, as the official compiler has no way to delete a folder tree.
 #import "Basic";
 #import "Compiler";
 #import "File";
@@ -27,7 +28,7 @@
 #load "../../libs/audio-plugin/build/symbols.jai";     // missing_symbols
 #load "../../libs/audio-plugin/build/bundle.jai";      // path_kind, and the lock that a build takes
 
-BEGINS :: "[build_plugin] build ";      // then its number, the token and the check's name, on a line of their own
+BEGINS :: "[build_plugin] build ";      // then its number and the check's name, on a line of their own
 ENDS   :: "[build_plugin] end of build ";
 
 NAMES :: string.[
@@ -67,11 +68,9 @@ for_this_system :: (name: string) -> bool {
 // ---- This run: its folders, its results, and what the checks use. ----
 
 repository: string;
-results_folder: string; // .build/build_plugin: the second step's program and the results, which each run writes again
-work: string;           // in it, run-<token>: this run's own, for everything else
+work: string;           // .build/build_plugin, this run's own
 root: string;           // the current check's own folder in it
 current: string;        // the current check's name
-token: string;          // in every marker and in the results, so that the output and the results are known to be of one run
 results: String_Builder;
 builds := 0;
 failures := 0;
@@ -147,7 +146,7 @@ compile :: (file: string, run_in: string, target := OS, type_check_only := false
     make_directory_if_it_does_not_exist(tprint("%/intermediate", out), recursive = true);
     set_working_directory(run_in);
     defer set_working_directory(repository);
-    print("\n%1%2 %3 %4\n", BEGINS, build, token, current);
+    print("\n%1%2 %3\n", BEGINS, build, current);
     w := compiler_create_workspace(tprint("build_plugin %", build));
     options := get_build_options(w);
     options.output_executable_name = "build";
@@ -171,7 +170,7 @@ compile :: (file: string, run_in: string, target := OS, type_check_only := false
         if message.kind == .COMPLETE { ok = (cast(*Message_Complete) message).error_code == .NONE; break; }
     }
     compiler_end_intercept(w);
-    print("%1%2 %3 %4: %5\n", ENDS, build, token, current, ifx ok then "it compiled" else "it failed");
+    print("%1%2 %3: %4\n", ENDS, build, current, ifx ok then "it compiled" else "it failed");
     return ok, build;
 }
 
@@ -182,9 +181,9 @@ run_build :: () -> ok: bool, build: int {
     return ok, build;
 }
 
-// Programs that this run compiles and starts: said.jai, and open_vst3.jai when it's needed. Into `folder`.
-compile_program :: (name: string, into := "") -> path: string {
-    folder := ifx into then into else work;
+// Programs that this run compiles and starts, into its folder: said.jai, and open_vst3.jai when it's needed.
+compile_program :: (name: string) -> path: string {
+    folder := work;
     out := tprint("%/%-objects", work, name);
     make_directory_if_it_does_not_exist(out, recursive = true);
     w := compiler_create_workspace(name);
@@ -362,10 +361,26 @@ a_name_cant_reach_outside_the_output_folder :: () {
 // built while this run holds the lock that a build takes, as another build would: it must say why not, and change nothing.
 builds_of_one_plugin_finish_or_say_why_not :: () {
     out := write_plugin("Mine");
+    // And each holds the lock while it works: the plugin's own compile, which is part of the build, tries to take it, and writes down whether it
+    // could. It must not have.
+    source := inside(tprint("%/a/b/c/mine.jai", root));
+    held_note := inside(tprint("%/held.txt", root));
+    write_entire_file(source, tprint(#string JAI
+%1
+#load "%2/libs/audio-plugin/build/bundle.jai";
+#run {
+    File :: #import "File";
+    lock_file, busy := lock("%3/.build/Mine/lock");
+    unlock(lock_file);
+    File.write_entire_file("%4", ifx busy then "held" else "free");
+}
+JAI, bytes_of(source), repository, out, held_note));
     finished := 0;
     for 1..4 {
+        write_entire_file(held_note, "");
         ok, build := run_build();
         expect(ok, tprint("build % of 4 finished, as nothing else held the lock", it), build);
+        expect(bytes_of(held_note) == "held", tprint("build % held the lock while it compiled the plugin: %", it, bytes_of(held_note)), build);
         if ok finished += 1;
     }
     expect(finished > 0, "one of them finished");
@@ -526,12 +541,13 @@ JAI);
 // ---- Nothing here starts a compiler. ----
 //
 // Two checks of it. Every file in tests/build_plugin is read first: none may name a compiler's program or ask for the path of the one that's
-// running, and a process is started only in the two places that start what isn't one (the program that opens a VST3, and codesign). And
+// running, and a process is started only in the two places that start what isn't one (the program that opens a VST3, and codesign). The
+// code of libs/audio-plugin/build, which the builds run, may name none either (its comments tell authors how to run a script) (tests/build/no_compiler.py reads all of libs/). And
 // on Linux and macOS the builds run with stand-ins first on PATH for every name of a compiler, which leave a note and fail: anything that
 // starts one by name, also from inside a build, leaves that note, and the run fails. The names are written apart here, so that this file
 // doesn't hold them itself.
 
-NAMED :: string.["ja|ic", "ja|cket", "jai|-linux", "jai|-macos", "jai|.exe", "get_path_of_|running_executable", "-in|terp"];
+NAMED :: string.["ja|ic", "ja|cket", "jai|-linux", "jai|-macos", "jai|.exe", "get_path_of_|running_executable", "/proc/self|/exe", "-in|terp"];
 STARTS :: string.["run_|command(", "create_|process(", "posix_|spawn", "exec|v", "exec|l", "Create|ProcessW", "Shell|Execute"];
 STARTS_ALLOWED :: string.["run_|command(opener, ", "run_|command(\"codesign\", "];
 STAND_INS :: string.["ja|ic", "ja|cket", "j|ai", "jai|-linux", "jai|-macos"];
@@ -540,24 +556,31 @@ whole :: (word: string) -> string { return replace(word, "|", ""); }
 
 // Reads the files. A line for each thing found, in the results.
 nothing_here_names_a_compiler :: () {
-    Found :: struct { files: int; problems: [..] string; }
+    Found :: struct { files: int; starts_too: bool; problems: [..] string; }
     found: Found;
-    visit_files(tprint("%/tests/build_plugin", repository), true, *found, (info: *File_Visit_Info, found: *Found) {
+    visit :: (info: *File_Visit_Info, found: *Found) {
         text, ok := read_entire_file(info.full_name, log_errors = false);
         if !ok { array_add(*found.problems, tprint("can't read %", info.full_name)); return; }
         found.files += 1;
         for line, number: split(text, "\n") {
+            // The module's comments tell authors how to run a build script.
+            if !found.starts_too && begins_with(trim(line), "//") continue;
             for NAMED if contains(line, whole(it)) array_add(*found.problems, tprint("%:% names %: %", info.short_name, number + 1, whole(it), trim(line)));
-            for STARTS if contains(line, whole(it)) {
+            if found.starts_too for STARTS if contains(line, whole(it)) {
                 allowed := false;
                 for allow: STARTS_ALLOWED if contains(line, whole(allow)) allowed = true;
                 if !allowed array_add(*found.problems, tprint("%:% starts a process: %", info.short_name, number + 1, trim(line)));
             }
         }
-    });
+    }
+    found.starts_too = true;
+    visit_files(tprint("%/tests/build_plugin", repository), true, *found, visit);
     expect(found.files >= 3, tprint("read the % files in tests/build_plugin", found.files));
+    // The module that the builds run: it starts codesign and its LV2 helper, but never a compiler, by name or by path.
+    found.starts_too = false;
+    visit_files(tprint("%/libs/audio-plugin/build", repository), true, *found, visit);
     for found.problems expect(false, it);
-    expect(found.problems.count == 0, "nothing in tests/build_plugin names a compiler or starts a process but where it may");
+    expect(found.problems.count == 0, "nothing in tests/build_plugin names a compiler or starts a process but where it may, and libs/audio-plugin/build's code names none");
 }
 
 #if OS != .WINDOWS {
@@ -597,19 +620,15 @@ no_compiler_was_started :: () {
     repository = copy_string(get_absolute_path(tprint("%../..", #filepath)));
     for 0..repository.count-1 if repository[it] == #char "\\" repository[it] = #char "/";
     while ends_with(repository, "/") repository.count -= 1;
-    results_folder = copy_string(tprint("%/.build/build_plugin", repository));
-    token = copy_string(tprint("%", to_nanoseconds(current_time_consensus())));
-    // A new folder for each run, as the official compiler can't delete a folder tree: an older run's stay until somebody deletes them. What
-    // the second step reads goes first, so that it can't take an older run's.
-    work = copy_string(tprint("%/run-%", results_folder, token));
-    for string.["results.txt", "said", "said.exe"] {
-        path := tprint("%/%", results_folder, it);
-        if file_exists(path) file_delete(path);
-        if file_exists(path) { print("can't delete %\n", path); exit(1); }
+    work = copy_string(tprint("%/.build/build_plugin", repository));
+    // One folder, which a run makes and nobody but you deletes. So whatever is in it is this run's, and the second step can't read an older run's results.
+    if file_exists(work) {
+        #if OS == .WINDOWS CLEAR :: "Remove-Item -Recurse -Force .build\\build_plugin";
+        else               CLEAR :: "rm -rf .build/build_plugin";
+        compiler_report(tprint("%/.build/build_plugin is there from an earlier run. Delete it first, from the repository's root: %", repository, CLEAR));
+        return;
     }
-    if file_exists(work) { print("% is there already\n", work); exit(1); }
     make_directory_if_it_does_not_exist(work, recursive = true);
-    note(tprint("RUN %", token));
 
     chosen: [..] string;
     words := get_build_options().compile_time_command_line;
@@ -625,7 +644,7 @@ no_compiler_was_started :: () {
     nothing_here_names_a_compiler();
     put_stand_ins();
 
-    reader := compile_program("said", results_folder);
+    reader := compile_program("said");
     if !reader { print("said.jai didn't compile, so nothing can read this run's output\n"); failures += 1; note("FAIL said.jai didn't compile"); }
 
     for name: NAMES {
@@ -642,8 +661,8 @@ no_compiler_was_started :: () {
     current = "";
     note(tprint("BUILDS %", builds));
     note("DONE");
-    if !write_entire_file(tprint("%/results.txt", results_folder), builder_to_string(*results)) { print("can't write %/results.txt\n", results_folder); exit(1); }
+    if !write_entire_file(tprint("%/results.txt", work), builder_to_string(*results)) { print("can't write %/results.txt\n", work); exit(1); }
     print("\nbuild_plugin: % checks passed and % failed here, in % builds. What each build had to say is checked by the second step:\n    % <this output> %/results.txt\n",
-        passes, failures, builds, ifx reader then reader else "(said.jai didn't compile)", results_folder);
+        passes, failures, builds, ifx reader then reader else "(said.jai didn't compile)", work);
     if failures compiler_report(tprint("build_plugin: % checks failed", failures));
 }

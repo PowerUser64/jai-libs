@@ -63,10 +63,11 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a jacket test
       # In this compiler run, and in two steps, as refused builds make the compile fail: the second reads the output and says how it went
-      # (tests/build_plugin/check.jai).
+      # (tests/build_plugin/check.jai). A build in the compiler's own process can't be given a time limit of its own, so the step has one.
       - name: Build small plugins as an author does
         working-directory: .
         shell: bash
+        timeout-minutes: 15
         run: |
           mkdir -p .build
           jaic tests/build_plugin/check.jai - 2>&1 | tee .build/build_plugin.log || true
@@ -270,6 +271,7 @@ jobs:
           jacket test --exact presets_through_the_formats
       - name: Build a signed bundle again
         working-directory: .
+        timeout-minutes: 10
         run: |
           mkdir -p .build
           jaic tests/build_plugin/check.jai - a_signed_bundle_can_be_built_again 2>&1 | tee .build/build_plugin.log || true
