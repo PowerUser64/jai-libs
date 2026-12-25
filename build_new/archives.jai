@@ -57,6 +57,19 @@ tool_tried: bool;
 
 // Compiled the first time it's wanted, and then kept for the run.
 run_archive_tool :: (l: Library, args: ..string) -> ok: bool, output: string {
+    compile_archive_tool();
+    if !tool_path.count return false, "the tool that checks and fetches archives didn't compile";
+    command: [..] string;
+    array_add(*command, tool_path);
+    for args if it.count array_add(*command, it);
+    ended, problem := start_and_wait(repository, ..command);
+    if problem.count            return false, problem;
+    if ended.how == .NOT_STARTED return false, "the tool that checks and fetches archives couldn't be started";
+    return ended.how == .EXITED && ended.code == 0, tprint("%1%2", ended.output, ended.error);
+}
+
+// Into this run's folder. `all` has it compiled into its own, before its steps, which have folders of their own that are cleared.
+compile_archive_tool :: () {
     if !tool_tried {
         tool_tried = true;
         r: Compile_Request;
@@ -67,14 +80,6 @@ run_archive_tool :: (l: Library, args: ..string) -> ok: bool, output: string {
         tool := compile(r);
         if tool.ok tool_path = tool.path;
     }
-    if !tool_path.count return false, "the tool that checks and fetches archives didn't compile";
-    command: [..] string;
-    array_add(*command, tool_path);
-    for args if it.count array_add(*command, it);
-    ended, problem := start_and_wait(repository, ..command);
-    if problem.count            return false, problem;
-    if ended.how == .NOT_STARTED return false, "the tool that checks and fetches archives couldn't be started";
-    return ended.how == .EXITED && ended.code == 0, tprint("%1%2", ended.output, ended.error);
 }
 
 #scope_file

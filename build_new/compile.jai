@@ -36,24 +36,33 @@ Compile_Request :: struct {
 this_run: Owned;
 run_lock: Lock_Handle;
 
-begin_run :: (l: Library) -> problem: string {
+// `repository_locked` is for a step of `all`, which holds the lock of the repository's .build for its whole run. The step locks its library's .build as a run of its own would, and
+// fails as that would if another run has it. Where that can't be written, and for a step with every library, its folder is a new one in the repository's .build: that's locked already,
+// and what an earlier run left there was cleared when `all` began. `took_lock` says whether run_lock is this step's own, to let go of when it ends. `clear_earlier` is false for a
+// step in a library that an earlier step was in, whose folder is kept if it failed.
+begin_run :: (l: Library, repository_locked := false, clear_earlier := true) -> problem: string, took_lock: bool {
     in_library := l.folder;
-    lock, got, problem := lock_run(in_library);
-    if got == .CAN_NOT && kind_of(owned(l.folder, .RUN, "0000000000000000")) == .NOTHING {
-        in_library = "";
-        lock, got, problem = lock_run(in_library);
+    if in_library.count || !repository_locked {
+        lock, got, problem := lock_run(in_library);
+        if got == .CAN_NOT && kind_of(owned(l.folder, .RUN, "0000000000000000")) == .NOTHING {
+            in_library = "";
+            if !repository_locked lock, got, problem = lock_run(in_library);
+        }
+        if in_library.count || !repository_locked {
+            if got != .HELD return problem, false;
+            run_lock = lock;
+            if clear_earlier for tokens_of(in_library, .RUN) {
+                leftover := clear_place(owned(in_library, .RUN, it));
+                if leftover.count print("note  %, which an earlier run left\n", leftover);
+            }
+        }
     }
-    if got != .HELD return problem;
-    run_lock = lock;
-    for tokens_of(in_library, .RUN) {
-        leftover := clear_place(owned(in_library, .RUN, it));
-        if leftover.count print("note  %, which an earlier run left\n", leftover);
-    }
+    took_lock := in_library.count || !repository_locked;
     token, ok := new_token();
-    if !ok return "can't make a name that nobody can guess";
+    if !ok return "can't make a name that nobody can guess", took_lock;
     this_run = owned(in_library, .RUN, token);
     made := make_place(this_run, new = true);
-    return made;
+    return made, took_lock;
 }
 
 end_run :: (keep: bool) {

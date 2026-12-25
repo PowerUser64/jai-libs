@@ -85,6 +85,14 @@ finish_results :: (command: string, library: string) -> error: string {
     return "";
 }
 
+// A fresh start for the next step of `all`, which has results of its own, as a run of its own would.
+forget_results :: () {
+    results.count = 0;   // the lines stay where they are, as copies of them are kept
+    passed = 0; failed = 0; skipped = 0; later = 0; rejected = 0; uncompared = 0;
+    later_uncounted = false;
+    more_for_done = "";
+}
+
 #scope_file
 
 add_result :: (format: string, what: string, why: string) {

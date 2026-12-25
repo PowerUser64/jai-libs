@@ -239,17 +239,17 @@ nothing_asked :: (here: string) -> string {
     return tprint("nothing was asked for. Did your instructions say `jaic build.jai -interp -- libs <library>`? It's started without -interp now, and with one dash:\n    jaic \"%/build_new.jai\" - libs <library>", here);
 }
 
-// The libraries that a command is for, when these were named, or why it's refused. `libs` takes any number, and none means all of them. Everything else takes one.
+// The libraries that a command is for, when these were named, or why it's refused. `libs` and `all` take any number, and none means all of them. Everything else takes one.
 which_libraries :: (command: string, names: [] string) -> these: [..] Library, refusal: string {
     these: [..] Library;
-    if command == "libs" && !names.count {
+    if (command == "libs" || command == "all") && !names.count {
         for libraries array_add(*these, it);
         return these, ifx these.count then "" else "there are no libraries here";
     }
     if command == "integration" || command == "demo" return these, ifx names.count then tprint("`%` uses every library, so it takes no name", command) else "";
     if !names.count return these, tprint("`%` needs the name of a library", command);
-    if names.count > 1 && command != "libs"
-        return these, tprint("one library a run, and this names %: %. Run it once for each: the compiler keeps the memory of every program until it ends", names.count, joined(names, ", "));
+    if names.count > 1 && command != "libs" && command != "all"
+        return these, tprint("one library a run, and this names %: %. Run it once for each, or `all` with those names: the compiler keeps the memory of every program until it ends", names.count, joined(names, ", "));
     for names {
         l := find_library(it);
         if !l return these, tprint("no library is called %", it);

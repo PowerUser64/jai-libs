@@ -151,6 +151,10 @@ def compare(library):
         m = re.match(r"(PASS|FAIL|SKIP) doc example (\S+:\d+)(:|$)(.*)", line)
         if m: new["doc", m[2]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
         if m and m[1] == "SKIP" and m[4] == " it says ignore": says_ignore.add(("doc", m[2]))
+        # The programs in READMEs: only the new build runs them, and one that's skipped is a part of a program, which neither runs.
+        m = re.match(r"(PASS|FAIL|SKIP) README program (\S+:\d+)(:|$)", line)
+        if m: new["readme", m[2]] = {"PASS": "passed", "FAIL": "failed", "SKIP": "skipped"}[m[1]]
+        if m and m[1] == "SKIP": says_ignore.add(("readme", m[2]))
     new.update(rejections(library, folder))
     # On linux-x64 what comes out has to be what's in git. Elsewhere, it has to compile.
     if (folder / "tools" / "generate.jai").exists(): generators_work(library)
@@ -160,13 +164,13 @@ def compare(library):
     old, kinds, told = {}, Counter(), {}
     said = "".join(read_old(project, library, "" if project == folder else project.name, old, kinds, told) for project in [folder, *modules])
     old_took = time.time() - start
-    more = [k for k, v in new.items() if k[0] == "doc" and k not in old and (v == "passed" or k in says_ignore)]   # one that says ignore is never run, by neither
+    more = [k for k, v in new.items() if k[0] in ("doc", "readme") and k not in old and (v == "passed" or k in says_ignore)]   # one that says ignore is never run, by neither
     for k in more: del new[k]
     differ = {k: (old.get(k), new.get(k)) for k in old.keys() | new.keys() if old.get(k) != new.get(k) and new.get(k) != "later"}
     later = sorted(k[1] for k, v in new.items() if v == "later")
     same = sum(1 for k in old if old[k] == new.get(k))
     ok = old and not differ
-    print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same, {kinds['doc']} of them doc examples; {len(more)} more doc examples that only the new build runs; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
+    print(f"{'ok  ' if ok else 'FAIL'}  {library}: {same} of {len(old)} tests the same, {kinds['doc']} of them doc examples; {sum(k[0] == "doc" for k in more)} more doc examples and {sum(k[0] == "readme" for k in more)} README programs that only the new build runs; not here yet {later}; old {old_took:.1f} s, new {new_took:.1f} s", flush=True)
     if not ok:
         wrong.append(f"{library} compared")
         print(f"old, new: {differ}\n{said[-3000:]}", flush=True)

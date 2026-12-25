@@ -1922,21 +1922,152 @@ def modules_inside():
     check("1 rejected for reasons still to be checked" in ran.results, "programs that must not compile are found there too", ran.out)
     for name in (folder, base): shutil.rmtree(name)
 
+# ---- README programs ----
+
+# libs/pages/README.md: each block, and what becomes of it. A program in a folder that isn't empty, or in the one that another used, fails.
+IN_A_FOLDER_OF_ITS_OWN = '#import "Basic";\n#import "File";\n#import "File_Utilities";\n#import "pages";\n\nmain :: () {\n    if file_exists("mine.txt") || file_exists("jai-libs.toml") || file_exists("README.md") exit(4);\n    write_entire_file("mine.txt", "x");\n    print("PAGES %\\n", PAGES);\n}\n'
+PAGE_BLOCKS = [   # the words after the fence, its indentation, the code, and what becomes of it
+    ("jai", "", IN_A_FOLDER_OF_ITS_OWN, "PASS", "builds and runs"),
+    ("jai", "", IN_A_FOLDER_OF_ITS_OWN, "PASS", "builds and runs"),
+    ("jai,no_run", "", '#import "Basic";\nmain :: () { exit(3); }\n', "PASS", "builds"),
+    ("jai,ignore", "", "nonsense\n", "SKIP", "a part of a program"),
+    ("jai", "", "x := PAGES;\n", "SKIP", "no `main`"),
+    ("jai", "   ", '#import "Basic";\nmain :: () {\n    print("in a step\\n");\n}\n', "PASS", "builds and runs"),
+    ("jai,nonsense", "", "main :: () {}\n", "FAIL", "doesn't know `nonsense`"),
+    ("jai", "", "main :: () {\n    nonsense;\n}\n", "FAIL", "it doesn't compile"),
+    ("jai", "", '#import "Basic";\nmain :: () { exit(2); }\n', "FAIL", "exit code 2"),
+    ("jai", "", '#import "Basic";\n#import "tiny";\n#import "helper";\nmain :: () { assert(TINY == 1 && HELPER == 2); }\n', "PASS", "builds and runs"),
+]
+NOT_COMPILED_BLOCK = 7
+
+def readme_page():
+    """The page, and for each block the line of its fence, and what becomes of it."""
+    lines, wanted = ["# pages", "", "What it is."], []
+    for words, indent, code, kind, says in PAGE_BLOCKS:
+        lines.append("")
+        if indent: lines += ["1. In a step:", ""]
+        lines.append(indent + "```" + words)
+        wanted.append((len(lines), kind, says))
+        lines += [indent + l if l else "" for l in code.splitlines()]
+        lines.append(indent + "```")
+    lines += ["", "````md", "```jai", "main :: () { exit(9); }", "```", "````", "", "Write ```jai`, as here."]
+    return "\n".join(lines) + "\n", wanted
+
+def readmes():
+    folder, helper = repo / "libs" / "pages", repo / "libs" / "helper"
+    write(helper / "jai-libs.toml", 'version = "1"\n'); write(helper / "module.jai", "HELPER :: 2;\n")
+    write(folder / "jai-libs.toml", 'version = "1"\n'); write(folder / "module.jai", "PAGES :: 7;\n")
+    write(folder / "tests" / "t.jai", '#import "jai_libs_testing";\na :: () { expect(true); } @test\n')
+    page, wanted = readme_page()
+    write(folder / "README.md", page)
+    # The repository's README: its first program imports pages first, and is tested with it. The second imports tiny first.
+    write(repo / "README.md", "# Libraries\n\n1. Save this:\n\n   ```jai\n   #import \"Basic\";\n   #import \"pages\";\n   main :: () { print(\"root %\\n\", PAGES); }\n   ```\n\n```jai\n#import \"tiny\";\n#import \"pages\";\nmain :: () {}\n```\n")
+    clear(); release(USUAL)
+    ran = build("test", "pages", BASE)
+    found = re.findall(r"(?m)^(PASS|FAIL|SKIP) README program libs/pages/README\.md:(\d+)(?:: (.*))?$", ran.results)
+    check([(kind, int(line)) for kind, line, _ in found] == [(kind, line) for line, kind, _ in wanted] and all(says in text for (_, _, text), (_, _, says) in zip(found, wanted)),
+          "every block of a README, as the rules of its fences say", (found, wanted, ran.results))
+    check(ran.code != 0 and ran.done and "PASS test pages.a" in ran.results, "with failures, it gets to the end, and the compiler exits with an error", ran.out)
+    check(f"libs-pages-README-line-{wanted[NOT_COMPILED_BLOCK][0]}.jai:{wanted[NOT_COMPILED_BLOCK][0] + 2}" in ran.out, "what doesn't compile is named with the README's own line", ran.out)
+    check("PASS README program README.md:5: builds and runs" in ran.results.splitlines() and "README.md:11" not in ran.results, "the repository's README: the program that imports the library first, and not the other", ran.results)
+    check("PASS archive of tiny" in ran.results and installed(), "the archive of a library that a program imports is provided first", ran.results)
+    runs = list((folder / ".build").glob("r-*"))
+    check(len(runs) == 1 and len(list(runs[0].glob("t/*/mine.txt"))) == 2 and not (folder / "mine.txt").exists() and not (repo / "mine.txt").exists(),
+          "each program runs in a folder of its own that was empty, and nowhere else", [str(p) for p in (folder / ".build").rglob("mine.txt")])
+    ran = build("test", "pages", "only=program README.md:5", BASE)
+    check(ran.done and [l for l in ran.results.splitlines() if l.startswith(("PASS", "FAIL", "SKIP")) and "archive" not in l] == ["PASS README program README.md:5: builds and runs"], "`only` chooses among them too", ran.results)
+    # What isn't a library here isn't on its import path.
+    write(folder / "README.md", "```jai\n#import \"Basic\";\n#import \"nothing_here\";\nmain :: () {}\n```\n")
+    ran = build("test", "pages", BASE)
+    check(ran.code != 0 and ran.done and "FAIL README program libs/pages/README.md:1: it doesn't compile" in ran.results, "a module that's nobody's doesn't compile", ran.results)
+    (folder / "README.md").unlink()
+    passes("without a README, the tests as before", build("test", "pages", BASE), "PASS test pages.a")
+    (repo / "README.md").unlink()
+    for name in (folder, helper): shutil.rmtree(name)
+
+# ---- all ----
+
+def build_all(*words, results="all"):
+    p = subprocess.run([compiler, str(repo / "build_new.jai"), "-", "all", *words], env=environment(), cwd=scratch, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1200)
+    return Ran(p.returncode, p.stdout.decode(errors="replace"), "all", results)
+
+def steps_of(ran):
+    return [re.sub(r":.*", "", line) for line in ran.results.splitlines() if line.startswith(("PASS ", "FAIL "))]
+
+def every_library():
+    """`all`: every library, or those named, in steps that are runs of their own."""
+    made = []
+    for name, test in (("first", "true"), ("second", "false"), ("third", "true")):
+        folder = repo / "libs" / name
+        made.append(folder)
+        write(folder / "jai-libs.toml", 'version = "1"\nrun = ["hello"]\n')
+        write(folder / "module.jai", f"{name.upper()} :: 1;\n")
+        write(folder / "examples" / "hello.jai", '#import "Basic";\nmain :: () { print("hello\\n"); }\n')
+        write(folder / "tests" / "t.jai", f'#import "jai_libs_testing";\na :: () {{ expect({test}); }} @test\n')
+    example = repo / "libs" / "third" / "examples" / "own"
+    write(example / "jai-libs.toml", 'needs = ["third"]\n')
+    write(example / "tests" / "t.jai", '#import "jai_libs_testing";\n#import "third";\nb :: () { expect(THIRD == 1); } @test\n')
+    for old in ("all-several.txt", "test-first.txt"): (repo / ".build" / "results" / old).unlink(missing_ok=True)
+
+    ran = build_all("first", "second", "third", BASE, results="several")
+    wanted = ["PASS libs several", "PASS test first", "PASS examples first", "FAIL test second", "PASS examples second", "PASS test third", "PASS test third-in-own", "PASS examples third"]
+    check(steps_of(ran) == wanted, "the named libraries, a step each, in order, and those after a failure too", ran.results)
+    check(ran.code != 0 and ran.done and ran.results.splitlines()[-1].startswith("DONE all several: 7 passed, 1 failed"), "a step that failed: the compiler exits with an error, and the last line counts the steps", ran.out[-3000:])
+    own = {name: (repo / ".build" / "results" / f"{name}.txt") for name in ("test-first", "test-second", "examples-third", "test-third-in-own", "libs-several")}
+    check(all(p.exists() and p.read_text().splitlines()[-1].startswith(f"DONE {name.split('-')[0]} ") for name, p in own.items()), "each step has its own results, as a run of its own would", {n: p.exists() for n, p in own.items()})
+    text = {name: p.read_text() if p.exists() else "" for name, p in own.items()}
+    check("FAIL test second.a" in text["test-second"] and "test-second.txt" in next((l for l in ran.results.splitlines() if l.startswith("FAIL test second")), ""), "the step's line names its file, which has the failure", ran.results)
+    check("PASS test third/own.b" in text["test-third-in-own"], "an example folder's tests are a step too", text["test-third-in-own"])
+    check(not list((repo / "libs" / "first" / ".build").glob("r-*")) and len(list((repo / "libs" / "second" / ".build").glob("r-*"))) == 1 and len(list((repo / ".build").glob("r-*"))) == 1,
+          "a step's folder is in its library's .build, cleared if it passed and kept if not, also when a later step is in the same library, and all's own in the repository's is kept too", [str(p) for p in repo.rglob("r-*")])
+
+    # A library that another run is working on: that step fails, and says why, and the others go on. The lock is held here, as a run holds it: no second build is started.
+    if not WINDOWS:
+        import fcntl
+        lock = repo / "libs" / "second" / ".build" / "run.lock"
+        lock.parent.mkdir(exist_ok=True)
+        with open(lock, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            ran = build_all("first", "second", "third", BASE, results="several")
+        line = next((l for l in ran.results.splitlines() if l.startswith("FAIL test second")), "")
+        check("another run of this build is working in" in line and steps_of(ran)[-1] == "PASS examples third" and ran.done and ran.code != 0, "a step whose library is locked fails with the reason, and the next go on", ran.results)
+        lock = repo / ".build" / "run.lock"
+        with open(lock, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            refuses("`all` while another run has the repository's .build", build_all("first", BASE, results="first"), "another run of this build is working in")
+
+    # Without names: every library, and integration and demo, which use them all.
+    for program, label in (("tests/integration/all_bindings.jai", "integration test"), ("tests/demo/demo.jai", "demo")):
+        write(repo / program, f'#import "Basic";\nmain :: () {{ print("{label}: 3 checks passed\\n"); }}\n')
+    write(repo / "libs" / "second" / "tests" / "t.jai", '#import "jai_libs_testing";\na :: () { expect(true); } @test\n')
+    ran = build_all(BASE)
+    names = sorted(p.parent.name for group in ("bindings", "libs", "ports") for p in (repo / group).glob("*/jai-libs.toml"))
+    steps = steps_of(ran)
+    check(steps[0] == "PASS libs all" and steps[-2:] == ["PASS integration all", "PASS demo all"] and all(any(s.endswith(f"test {n}") for s in steps) for n in names), "every library, then integration and demo", steps)
+    check(ran.done and ran.results.splitlines()[-1].startswith("DONE all all: "), "its own file is all-all.txt", ran.results[-500:])
+    for p in ("tests/integration", "tests/demo"): shutil.rmtree(repo / p)
+    for name in made: shutil.rmtree(name)
+
+    refuses("`all` with a test's `only`", build_all("tiny", "only=a", results="tiny"), "no library, and no word that `all` takes, is called only=a")
+    refuses("`all` with `in=`", build_all("in=own", results="all"), "is called in=own")
+    refuses("`all` with `keep`", build_all("keep", results="all"), "is called keep")
+    refuses("`all` with a library that isn't there", build_all("nobody", results="all"), "is called nobody")
+
 def refusals():
     for name in ("one", "two"):
         write(repo / "libs" / name / "jai-libs.toml", 'version = "1"\nrun = ["hello"]\n')
         write(repo / "libs" / name / "examples" / "hello.jai", "main :: () {}\n")
     was = snapshot(repo)
-    refuses("two libraries in one run", build("test", "one", "two"), "one library a run, and this names 2: one, two")
+    refuses("two libraries in one run", build("test", "one", "two"), "one library a run, and this names 2: one, two", "or `all` with those names")
     refuses("a library that isn't there", build("test", "three"), "is called three")
     refuses("a command that isn't there", build("frobnicate", "one"), "no command `frobnicate`")
-    for command in ("integration", "all"): refuses(f"`{command}`, which isn't here", build(command, "one"), command)
+    refuses("`integration` with a name", build("integration", "one"), "uses every library, so it takes no name")
     check(snapshot(repo) == was, "none of that wrote a file")
 
 make_repository()
 make_shims()
 wanted = [a for a in sys.argv[3:] if a != "--net"]
-PARTS = (fetching, bad_packages, outside, server_answers, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, modules_inside, generating, refusals)
+PARTS = (fetching, bad_packages, outside, server_answers, changes_under_way, locks, killed_at_any_moment, disk_trouble, old_builds, tests, signals, job, rejections, imports, modules_inside, generating, readmes, every_library, refusals)
 if set(wanted) - {p.__name__ for p in PARTS}: sys.exit(f"the parts are {[p.__name__ for p in PARTS]}")
 for part in PARTS:
     if wanted and part.__name__ not in wanted: continue

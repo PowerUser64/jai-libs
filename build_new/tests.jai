@@ -16,12 +16,13 @@
 //
 // A program with an expected output is a test as well: a file in tests/, or in a folder below it, with a .stdout, .stderr or .exit beside it. It's built by
 // itself and run, and what it printed is compared. Those that must not compile are for `rejections`. What only the old build's `jacket test` does is listed as LATER.
+// So are the examples in doc comments (doc_examples.jai) and the programs in README.md files (readme_programs.jai).
 
 // Several run at once, as many as there are processors, or as `jobs=<n>` says. Each has its own process, folder, process group and mark. They're started by test_runner.jai, a small program that the build
 // compiles for that: a thread for each test that runs. The same code has run on the official compiler too (round 12, test_runner_process).
 // Results are told in name order, so that two runs say the same, and only when all in a folder have ended.
 
-test_library :: (l: Library) {
+test_library :: (l: Library, options: Provide_Options) {
     what := tprint("tests of %", l.name);
     if archive_missing(l) { fail(what, tprint("its archive isn't here. %", how_to_get_archive(l))); return; }
     rules := rules_for_library(l, tests = true);
@@ -30,6 +31,7 @@ test_library :: (l: Library) {
     for folders_with_tests(l) found += test_folder(l, it, name_of_module(l, it), rules);
     if !found fail(what, "no tests were found");
     test_doc_examples(l);
+    test_readme_programs(l, options);
     all_chosen_were_found();
 }
 
@@ -46,6 +48,7 @@ test_example_folder :: (l: Library, example: Library, options: Provide_Options) 
     rules := rules_for_example_folder(example, tests = true);
     build_what_tests_need(example, rules);
     if !test_folder(example, example.folder, tprint("%/%", l.name, example.name), rules) fail(what, "no tests were found");
+    test_readme_programs(example, options, is_example_folder = true);
     all_chosen_were_found();
 }
 
@@ -254,19 +257,23 @@ runner: Program;
 runner_tried: bool;
 job_lists := 0;
 
+// Into this run's folder, as compile_archive_tool.
+compile_test_runner :: () {
+    if runner_tried return;
+    runner_tried = true;
+    r: Compile_Request;
+    r.label  = "test runner";
+    r.files  = string.[copy_string(from_anywhere("build_new/test_runner.jai"))];
+    r.run_in = copy_string(from_anywhere("build_new"));
+    r.name   = "test_runner";
+    runner = compile(r);
+}
+
 // `told` says which have a result, and `problem` why the others have none. Both are empty if nothing was run.
 run_in_runner :: (folder: string, jobs: [] Job) -> results: [] Ended, told: [] bool, problem: string {
     results: [] Ended;
     told: [] bool;
-    if !runner_tried {
-        runner_tried = true;
-        r: Compile_Request;
-        r.label  = "test runner";
-        r.files  = string.[copy_string(from_anywhere("build_new/test_runner.jai"))];
-        r.run_in = copy_string(from_anywhere("build_new"));
-        r.name   = "test_runner";
-        runner = compile(r);
-    }
+    compile_test_runner();
     if !runner.ok return results, told, "the test runner didn't compile";
     job_lists += 1;
     list := tprint("jobs-%.txt", job_lists);

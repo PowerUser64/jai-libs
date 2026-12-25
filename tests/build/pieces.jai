@@ -1,4 +1,4 @@
-// Checks what build_new/ reads and decides about tests: the first line of a program that is one, a test's notes, the examples in doc comments, and what the build and its test
+// Checks what build_new/ reads and decides about tests: the first line of a program that is one, a test's notes, the examples in doc comments and README programs, and what the build and its test
 // runner tell each other:
 //     jaic tests/build/pieces.jai
 //
@@ -13,6 +13,7 @@
 #load "../../build_new/test_jobs.jai";
 #load "../../build_new/test_verdict.jai";
 #load "../../build_new/doc_examples.jai";
+#load "../../build_new/readme_blocks.jai";
 
 #run {
     set_build_options_dc(.{do_output = false});
@@ -21,6 +22,7 @@
     job_texts();
     ended_texts();
     examples();
+    readmes();
     verdicts();
     print("DONE pieces: % checks, % failed\n", checks, failures);
     if failures compiler_report("checks failed");
@@ -263,6 +265,114 @@ VERDICT_CASES :: Verdict_Case.[
     .{"should_fail(\"small\")", "signalled", 6, "", "too small\n", .PASS, ""},
     .{"should_fail(\"small\")", "lost",      0, "", "too small\n", .FAIL, "isn't known"},
 ];
+
+// A README: a program, a part, one that's only built, one in a numbered step, one of another language with a ```jai shown inside, a ```jai in a line of text, and the rest.
+README :: #string END
+# A library
+
+```jai
+#import "Basic";
+#import "zstd";
+
+main :: () {
+    print("x\n");
+}
+```
+
+```jai,ignore
+x := compress("a");
+```
+
+```jai,no_run
+main :: () {}
+```
+
+1. Save it:
+
+   ```jai
+   main :: () {
+       if true {
+     }
+   }
+   ```
+
+````md
+```jai
+main :: () { exit(9); }
+```
+````
+
+Write ```jai`, as here.
+
+~~~jai
+main :: () {}
+~~~
+
+```sh
+jaic x.jai
+```
+
+```jai
+x := 1;  // no main
+mainly :: () {}
+```
+
+```Jai
+main :: () {}
+```
+
+```jai, no_run frobnicate
+main :: () {}
+```
+
+```jai
+main :: () {}
+END
+
+readmes :: () {
+    all := readme_blocks_in(README);
+    lines: [..] int;
+    for all array_add(*lines, it.line);
+    wanted := int.[3, 12, 16, 22, 37, 45, 50, 54, 58];
+    same := lines.count == wanted.count;
+    if same for wanted if lines[it_index] != it same = false;
+    check(same, "where the README's blocks are: %", lines);
+    if !same return;
+    check(all[0].code.count == 6 && all[0].code[0] == "#import \"Basic\";" && all[0].code[4] == "    print(\"x\\n\");" && all[0].has_main && !all[0].options.count && !all[0].problem.count, "the first: %", all[0]);
+    check(readme_way(all[0]) == .RUN, "a program is run");
+    check(all[1].options.count == 1 && all[1].options[0] == "ignore" && !all[1].has_main && readme_way(all[1]) == .SKIP, "a part of one: %", all[1]);
+    check(all[2].options.count == 1 && all[2].options[0] == "no_run" && readme_way(all[2]) == .BUILD, "one that's only built: %", all[2]);
+    // In a numbered step: the three spaces of its fence go, and no more.
+    check(all[3].code.count == 4 && all[3].code[0] == "main :: () {" && all[3].code[1] == "    if true {" && all[3].code[2] == "  }" && all[3].has_main && readme_way(all[3]) == .RUN, "indented in a list: %", all[3]);
+    check(all[4].has_main && !all[4].problem.count && readme_way(all[4]) == .RUN, "one with tildes: %", all[4]);
+    way, why := readme_way(all[5]);
+    check(!all[5].has_main && way == .SKIP && holds(why, "no `main`"), "plain ```jai without a main is a part, with a word: % %", way, why);
+    way, why = readme_way(all[6]);
+    check(way == .WRONG && holds(why, "\"Jai\""), "the language as Jai: %", why);
+    way, why = readme_way(all[7]);
+    check(way == .WRONG && holds(why, "`frobnicate`"), "a word it doesn't know: %", why);
+    way, why = readme_way(all[8]);
+    check(way == .WRONG && holds(why, "the file ends"), "one that isn't closed: %", why);
+
+    // Taken, with `x();` as its code.
+    for string.["```jai\nx();\n```\n", "~~~jai\nx();\n~~~\n", "  ```jai\n  x();\n  ```", "```jai\r\nx();\r\n```\r\n", "```` jai\nx();\n````\n", "```jai\nx();\n`````\n", "- a\n\n      ```jai\n      x();\n      ```\n"] {
+        b := readme_blocks_in(it);
+        check(b.count == 1 && !b[0].problem.count && b[0].code.count == 1 && b[0].code[0] == "x();", "\"%\": %", it, b);
+    }
+    // None, as they're other languages or aren't fences, or what's inside a longer fence.
+    for string.["```\nx();\n```\n", "```c\nx();\n```\n", "```jaiscript\nx();\n```\n", "````\n```jai\nx();\n```\n````\n", "~~~\n```jai\nx();\n```\n~~~\n", "a ```jai\nx();\n", "``jai\nx();\n``\n", "```jai`\nx();\n"]
+        check(!readme_blocks_in(it).count, "\"%\" is none: %", it, readme_blocks_in(it));
+    // A closing fence of the other kind, or shorter, doesn't end one.
+    b := readme_blocks_in("````jai\nmain :: () {}\n```\n~~~~\n````\n");
+    check(b.count == 1 && b[0].code.count == 3 && !b[0].problem.count, "a shorter fence inside: %", b);
+
+    // What it imports, of this repository's libraries.
+    is_ours :: (name: string) -> bool { return name == "zstd" || name == "sqlite" || name == "tiny"; }
+    code :: (lines: ..string) -> Readme_Block { b: Readme_Block; for lines array_add(*b.code, it); return b; }
+    names := readme_imports(code("#import \"Basic\";", "#import \"zstd\";", "Orm :: #import \"sqlite/orm\";", "#import \"zstd\";", "// #import \"tiny\";", "#import,file \"tiny.jai\";", "x :: 1; #import \"tiny\"(A = 1);"), is_ours);
+    check(names.count == 3 && names[0] == "zstd" && names[1] == "sqlite" && names[2] == "tiny", "the libraries it imports, in their order and each once: %", names);
+    check(!readme_imports(code("#import \"Basic\";", "main :: () {}"), is_ours).count, "none of ours");
+}
 
 verdicts :: () {
     for VERDICT_CASES {
