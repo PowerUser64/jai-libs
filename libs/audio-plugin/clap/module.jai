@@ -124,6 +124,9 @@ Clap_Plugin :: struct {
     host_latency: *C.clap_host_latency;
     host_preset_load: *C.clap_host_preset_load;
     told_latency: int = -1;     // what the host last heard, after an activation
+    host_voice_info: *C.clap_host_voice_info;
+    seen_voices: int;           // how many voices the plugin used at the last block or activation, or 0 before the first
+    voices_changed: u32;        // 1 from when that changed until the main thread has told the host
     gui: Clap_Gui;
 }
 
@@ -169,6 +172,7 @@ plugin_init :: (plugin: *C.clap_plugin) -> bool #c_call {
         p.instance = create_instance(class);
         if p.host.get_extension p.host_params = cast(*C.clap_host_params) p.host.get_extension(p.host, C.CLAP_EXT_PARAMS.data);
         if p.host.get_extension p.host_latency = cast(*C.clap_host_latency) p.host.get_extension(p.host, C.CLAP_EXT_LATENCY.data);
+        if p.host.get_extension p.host_voice_info = cast(*C.clap_host_voice_info) p.host.get_extension(p.host, C.CLAP_EXT_VOICE_INFO.data);
         if class.presets.count && p.host.get_extension {
             p.host_preset_load = cast(*C.clap_host_preset_load) p.host.get_extension(p.host, C.CLAP_EXT_PRESET_LOAD.data);
             if !p.host_preset_load p.host_preset_load = cast(*C.clap_host_preset_load) p.host.get_extension(p.host, C.CLAP_EXT_PRESET_LOAD_COMPAT.data);
@@ -197,6 +201,12 @@ plugin_activate :: (plugin: *C.clap_plugin, sample_rate: float64, min_frames: u3
     now := p.instance.latency;
     if class.latency && p.told_latency >= 0 && now != p.told_latency && p.host_latency && p.host_latency.changed p.host_latency.changed(p.host);
     p.told_latency = now;
+    if class.voice_count {
+        before := p.seen_voices;
+        with_main_context(#code { p.seen_voices, _ = voices(p.instance); });
+        // It may have changed while nothing was processed. This is the main thread, so the host hears of it at once.
+        if before && before != p.seen_voices && p.host_voice_info && p.host_voice_info.changed p.host_voice_info.changed(p.host);
+    }
     return true;
 }
 
@@ -219,7 +229,10 @@ plugin_reset :: (plugin: *C.clap_plugin) #c_call {
     with_audio_context(p.instance, #code { reset(p.instance); });
 }
 
-plugin_on_main_thread :: (plugin: *C.clap_plugin) #c_call {}
+plugin_on_main_thread :: (plugin: *C.clap_plugin) #c_call {
+    p := from(plugin);
+    if atomic_exchange(*p.voices_changed, 0) && p.host_voice_info && p.host_voice_info.changed p.host_voice_info.changed(p.host);
+}
 
 plugin_get_extension :: (plugin: *C.clap_plugin, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_AUDIO_PORTS) return *audio_ports_extension;
@@ -229,6 +242,7 @@ plugin_get_extension :: (plugin: *C.clap_plugin, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_TIMER_SUPPORT) return *timer_extension;
     if clap_id_is(id, C.CLAP_EXT_NOTE_PORTS) && (takes_notes() || sends_notes()) return *note_ports_extension;
     if clap_id_is(id, C.CLAP_EXT_LATENCY) && class.latency return *latency_extension;
+    if clap_id_is(id, C.CLAP_EXT_VOICE_INFO) && class.voice_count return *voice_info_extension;
     if clap_id_is(id, C.CLAP_EXT_TAIL) && class.info.tail_seconds != 0 return *tail_extension;
     if class.presets.count && (clap_id_is(id, C.CLAP_EXT_PRESET_LOAD) || clap_id_is(id, C.CLAP_EXT_PRESET_LOAD_COMPAT)) return *preset_load_extension;
     return null;
@@ -242,6 +256,29 @@ latency_extension := C.clap_plugin_latency.{
         latency := 0;
         with_main_context(#code { latency = plugin_latency(p.instance, p.instance.sample_rate); });
         return ifx latency > 0xFFFF_FFFF then 0xFFFF_FFFF else cast(u32) latency;
+    },
+};
+
+// --- voice-info
+
+// How many voices the plugin uses, and could: at least 1, and no more than it could.
+voices :: (instance: *Plugin_Instance) -> count: int, capacity: int {
+    count, capacity := class.voice_count(instance.user);
+    capacity = max(capacity, 1);
+    return clamp(count, 1, capacity), capacity;
+}
+
+voice_info_extension := C.clap_plugin_voice_info.{
+    get = (plugin: *C.clap_plugin, info: *C.clap_voice_info) -> bool #c_call {
+        if !info return false;
+        p := from(plugin);
+        with_main_context(#code {
+            count, capacity := voices(p.instance);
+            info.* = .{voice_count = cast(u32) count, voice_capacity = cast(u32) capacity};
+        });
+        // Notes of one key at once are told apart by their ids, which a plugin has to heed for `per_voice` as well.
+        for class.params if it.flags & .PER_VOICE info.flags = 1;        // CLAP_VOICE_INFO_SUPPORTS_OVERLAPPING_NOTES, which is in an enum with no name
+        return true;
     },
 };
 
@@ -288,6 +325,14 @@ plugin_process :: (plugin: *C.clap_plugin, process: *C.clap_process) -> C.clap_p
             }
         }
         finish_block(*runner);
+        if class.voice_count {
+            count, _ := voices(instance);
+            if count != p.seen_voices {
+                p.seen_voices = count;
+                atomic_store(*p.voices_changed, 1);
+                p.host.request_callback(p.host);
+            }
+        }
     });
     // CLAP's latency may change only while activating, so a new one asks for a restart. Callable from any thread.
     if !p.restart_requested && latency_changed(instance) {
@@ -367,6 +412,14 @@ from_clap :: (header: *C.clap_event_header) -> Plugin_Event, bool {
             e.kind = .PARAM;
             e.param_index = cast(s32) index;
             e.value = v.value;
+        case .PARAM_MOD;
+            v := cast(*C.clap_event_param_mod) header;
+            index := listed_param(v.param_id);
+            if index < 0 return e, false;
+            e.kind = .PARAM_MOD;
+            e.param_index = cast(s32) index;
+            e.note = .{v.note_id, v.port_index, v.channel, v.key, 0};
+            e.value = v.amount;
         case .MIDI;
             m := cast(*C.clap_event_midi) header;
             e.kind = .MIDI;
@@ -514,6 +567,8 @@ params_get_info :: (plugin: *C.clap_plugin, index: u32, info: *C.clap_param_info
     if param.flags & .READ_ONLY   flags |= xx C.CLAP_PARAM.IS_READONLY;
     if param.flags & .BYPASS      flags |= xx C.CLAP_PARAM.IS_BYPASS;
     if param.flags & .ENUM        flags |= xx C.CLAP_PARAM.IS_ENUM;
+    if param.flags & .MODULATABLE flags |= xx C.CLAP_PARAM.IS_MODULATABLE;
+    if param.flags & .PER_VOICE   flags |= (cast(u32) C.CLAP_PARAM.IS_MODULATABLE_PER_NOTE_ID) | (cast(u32) C.CLAP_PARAM.IS_MODULATABLE_PER_KEY) | (cast(u32) C.CLAP_PARAM.IS_MODULATABLE_PER_CHANNEL) | (cast(u32) C.CLAP_PARAM.IS_MODULATABLE_PER_PORT);
     info.flags = flags;
     info.cookie = null;
     clap_write_string(info.name, param.name);
@@ -556,9 +611,9 @@ params_flush :: (plugin: *C.clap_plugin, in: *C.clap_input_events, out: *C.clap_
         for 0..count - 1 {
             header := in.get(in, cast(u32) it);
             event, ok := from_clap(header);
-            if !ok || event.kind != .PARAM continue;
+            if !ok || (event.kind != .PARAM && event.kind != .PARAM_MOD) continue;
             if p.instance.active deliver_event(p.instance, *event);
-            else request_param(p.instance, event.param_index, event.value);
+            else if event.kind == .PARAM request_param(p.instance, event.param_index, event.value);     // modulation starts with processing
         }
     });
 }

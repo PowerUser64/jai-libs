@@ -4,6 +4,7 @@ Only what can break a program, newest first. Versions are those of the packages.
 
 ## After 0.1.0-3
 
+- **Floats can be modulated.** CLAP hosts offer modulation for every float parameter of a plugin that's built anew, with no change to its source. A field that's read outside of `process` and `event` can then have a host's offset in it: see [Modulation](GUIDE.md#modulation), or turn it off with `@Param(no_modulation)`.
 - **On Linux, a plugin that calls what none of its libraries has fails its build.** Before, only the host found out. `check_symbols = false` in `Plugin_Build` turns that off: see [What a build makes](BUILDING.md#what-a-build-makes).
 - **With the official compiler, a build takes this library's own modules first,** such as `font` and `dsp`, before yours of the same name.
 - **A failed `build_plugin` is a compile error.** On Jacket it ends the `#run`, so a script that looked at the result and went on doesn't go on any more.

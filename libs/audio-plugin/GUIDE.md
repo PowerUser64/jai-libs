@@ -29,7 +29,7 @@ Inside the struct:
 
 ## Parameters
 
-Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, `group=Filter`, and the words `hidden`, `readonly`, `bypass` and `no_automation`. A `float` field's `min` and `max` are taken as the floats it can hold (`min=0.7` is 0.6999999881), and that is the range every format advertises, so a default or preset at either end is in range and a host reads it back within the range, at exactly 0 or 1 normalized. An end or default no float can hold (`max=1e39`, infinite as a float) stops the build, and leaves a run-time parameter out. A bad note stops the build with a message naming the field.
+Fields with a `@Param` note are parameters. A float is continuous; an integer, bool or enum is stepped, and an enum shows its values by name. The field's initializer is the default. The note takes comma-separated items with no spaces: `name=Output_Gain` (an underscore is a space; the default is the field name in title case), `min=`, `max=` (required for integers; 0 and 1 for floats), `unit=dB`, `digits=2`, `id=7`, `group=Filter`, and the words `hidden`, `readonly`, `bypass`, `no_automation`, `no_modulation` and `per_voice` (see [Modulation](#modulation) for the last two). A `float` field's `min` and `max` are taken as the floats it can hold (`min=0.7` is 0.6999999881), and that is the range every format advertises, so a default or preset at either end is in range and a host reads it back within the range, at exactly 0 or 1 normalized. An end or default no float can hold (`max=1e39`, infinite as a float) stops the build, and leaves a run-time parameter out. A bad note stops the build with a message naming the field.
 
 ## Groups and arrays
 
@@ -72,6 +72,46 @@ What each format does with it:
 
 `block.transport` says where the host's timeline is at the stretch's first sample: a `Plugin_Transport`: `known`, `playing`, `recording`, `looping`, `tempo`, `beats` (quarter notes from the song's start), `seconds`, `bar_start`, `loop_start`, `loop_end`, `numerator` and `denominator`, each with what `has_tempo`, `has_beats`, `has_seconds` and `has_time_signature` say the host gave. `beats` and `seconds` move with the stretches while playing, in the `event` hook's block as well, and `beat_at(block, i)` gives a sample's beat: a synced LFO or arpeggiator needs no more. `has_bar` and `has_loop` say whether `bar_start` and the loop's ends are known. CLAP gives it through `clap_process.transport`, with transport events within a block honoured from their own sample; VST3 through `ProcessContext`, whose parts the plugin asks for in `getProcessContextRequirements`. Audio Units give it through the host's callbacks (`kAudioUnitProperty_HostCallbacks`), asked once in each render: an error, or an answer that isn't a number, counts as not given, the loop's ends are known while it loops, and whether it's recording only from hosts that have `transportStateProc2`. LV2 doesn't yet: `known` stays false there (it needs an atom port on every plugin that wants it).
 
+## Modulation
+
+A CLAP host can add an offset to a parameter while it plays, such as an LFO's, and leave the parameter's value alone. Every float can be modulated, unless it says `@Param(no_modulation)`, `no_automation` or `readonly`. Integers, bools and enums can't.
+
+**For the whole plugin there's nothing to do.** In `process` and `event`, a parameter's field holds what should be heard: the value plus the offset, within the parameter's range, from the sample where it changed. An `event` hook gets a `PARAM` with it. The value itself stays: it's what a state saves, what the host reads back and what an editor sets, and `param_value(block.instance, index)` gives it. So:
+
+- **A field read outside of `process` and `event`** can have the offset in it. In an editor, ask the widgets or `ui.host.value`. `modulated_value(ui, "gain_db")` is the value with the offset.
+- **The offset is in the parameter's own unit**, whatever its `scale`. For a cutoff in Hz, an offset of 1000 is a lot at 200 Hz and little at 10,000. A cutoff in semitones, as in [the synth](EXAMPLES.md#the-synth), moves by as much everywhere.
+- **It isn't saved,** and it ends when the host deactivates the plugin. A reset leaves it, as it leaves the values. The `event` hook isn't told when it ends. So a plugin that works out coefficients in `event` has to do it in `activate` too, as it does for values that a host changes while the plugin isn't active.
+
+**For one note:** a plugin that takes notes can mark a parameter `@Param(per_voice)`. Hosts may then send offsets for single notes, keys and channels, which the `event` hook gets as `PARAM_MOD` events. Keep a `Voice_Modulation` in each voice:
+
+```jai,ignore
+cutoff: float = 100; @Param(min=24,max=136,per_voice)
+
+voice_count :: (s: *Synth) -> count: int, capacity: int { return s.voices, MAX_VOICES; }     // used now, and at most: hosts keep voices of their own by it
+
+event :: (using s: *Synth, e: *Plugin_Event) {
+    if e.kind == {
+        case .NOTE_ON;   start_voice(s, e.note);        // with a new Voice_Modulation
+        case .PARAM_MOD; for * v: voices if v.active && matches(v, e.note) set_voice_offset(*v.modulation, e);
+        ...
+    }
+}
+// In process:
+key := voice_value(block, *v.modulation, "cutoff");
+```
+
+- **A voice's own offset takes the place of the one for all voices.** The host has already added that one to it, as CLAP's `events.h` says. `voice_value` does this, and keeps to the parameter's range.
+- **It goes with its voice.** A note that starts, or takes another's voice, needs a new `Voice_Modulation`.
+- **Send `NOTE_END` when a voice has ended,** and not for a note whose key has started again with the same note id: the host would end the new one's modulation.
+- It's for notes that sound. An offset for a key or channel doesn't wait for a note that comes later.
+
+[modulation.jai](modulation.jai) has the details. **In an editor,** a knob's pointer and text stay at the value, and an outer arc goes from there to the value with the offset. A slider has a line under it. An offset for one voice isn't shown.
+
+**Other formats have no such offset.** VST3, LV2 and Audio Unit hosts send the changed value itself, as before. VST3's own way to change one note, note expression, isn't supported.
+
+**What a real host sends hasn't been looked at yet.** This follows CLAP 1.2.11's headers, and was tested with the test host: the gain and the synth through CLAP, and the core by itself ([tests/modulation.jai](https://github.com/PowerUser64/jai-libs/blob/trunk/libs/audio-plugin/tests/modulation.jai)). No DAW has been tried.
+
+
 ## Sidechain
 
 `sidechain_inputs = 2` in `INFO` gives the plugin a second audio input, for a compressor's key (up to 32 channels, and it needs a main input: a build without one, or with too many, stops with a message): `block.sidechain` is one slice per channel, `block.frames` long, silence while nothing's connected, and `block.sidechain_connected` says which:
@@ -102,4 +142,4 @@ A plugin whose output lags its input, such as a lookahead limiter or an FFT effe
 
 ## Limits
 
-There is one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; no note names, voice info or parameter modulation yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see [Jacket's limits](MAINTAINING.md#jackets-limits-and-how-theyre-handled)).
+There is one plugin per library; one main audio port in and out and an optional sidechain in, 32-bit floats, up to 32 channels, one channel layout per plugin; no note names yet. `export_plugin` must be in the program's main file or a file it `#load`s, not in an imported module (see [Jacket's limits](MAINTAINING.md#jackets-limits-and-how-theyre-handled)).

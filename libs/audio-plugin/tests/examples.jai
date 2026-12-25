@@ -23,8 +23,11 @@ synth_in_every_format :: (t: *Test) {
     synth_notes_start_and_stop_on_their_samples();
     synth_release_lasts_its_time();
     synth_steals_the_oldest_voice();
+    synth_is_modulated_by_note();
+    synth_keeps_an_offset_to_its_note();
+    synth_says_how_many_voices_it_has();
     synth_in_other_formats();
-    example_editor_has_its_size(synth_path(), "org.jai-libs.audio-plugin.synth", 410, 150);
+    example_editor_has_its_size(synth_path(), "org.jai-libs.audio-plugin.synth", 488, 150);
     a_plugin_with_no_presets_is_as_it_was("examples/synth/Synth");      // tests/presets.jai
 } @test
 
@@ -276,6 +279,167 @@ synth_steals_the_oldest_voice :: () {
     g4 := amplitude_at(window, 391.99543598174927);
     expect(below(c4, 1.0e-3), tprint("the stolen note still sounds, at %", c4));
     expect(below(abs(e4 - 0.5), 5.0e-3) && below(abs(g4 - 0.5), 5.0e-3), tprint("the two kept notes are at % and %, want 0.5", e4, g4));
+}
+
+A5_HZ :: 880.0;
+
+// A host's offsets, for one note, a key, a channel and all, on Gain (sound levels) and on the filter's Cutoff. In every case the parameter's own
+// value, the saved state and what the plugin sends back are as without them.
+synth_is_modulated_by_note :: () {
+    library: Clap_Library;
+    plugin := open_synth(*library);
+    defer { close(*plugin); close(*library); }
+    set_param(plugin, param(plugin, "Attack"), 0);
+    set_param(plugin, param(plugin, "Release"), 0);
+    gain, cutoff := param(plugin, "Gain"), param(plugin, "Cutoff");
+    set_param(plugin, gain, -12);
+    for plugin.params {
+        per_voice := it.name == "Gain" || it.name == "Cutoff";
+        want: u32 = ifx per_voice then 32 + 1024 + 2048 + 4096 + 8192 + 16384 else 32 + 1024;       // automatable, modulatable, and per note id, key, channel and port
+        if it.name == "Voices" || it.name == "Waveform" continue;
+        expect(it.flags == want, tprint("%: flags %, want %", it.name, it.flags, want));
+    }
+    render_synth(plugin, BLOCK);
+    before, saved := save_state(plugin,, temp);
+    expect(saved);
+
+    // A4 on channel 0 with id 1, A5 on channel 3 with id 2, each at the level of -12 dB.
+    levels :: (plugin: Clap_Instance) -> a4: float64, a5: float64 {
+        out := render_synth(plugin, 48000);
+        for plugin.received expect(it.type != xx C.CLAP_EVENT.PARAM_VALUE, tprint("the plugin sent %", it));
+        window := array_view(out, 24000, 24000);
+        return 20 * log(amplitude_at(window, 440) + 1.0e-9) / LN10, 20 * log(amplitude_at(window, A5_HZ) + 1.0e-9) / LN10;
+    }
+    check :: (plugin: Clap_Instance, what: string, want4: float64, want5: float64) {
+        a4, a5 := levels(plugin);
+        expect(below(abs(a4 - want4), 0.02) && below(abs(a5 - want5), 0.02), tprint("%: A4 % dB and A5 % dB, want % and %", what, a4, a5, want4, want5));
+    }
+    send_note(plugin, 69, 1, note_id = 1);
+    send_note(plugin, 81, 1, note_id = 2, channel = 3);
+    check(plugin, "no offset", -12, -12);
+    send_modulation(plugin, gain, -6, note_id = 1);
+    check(plugin, "-6 for note 1", -18, -12);
+    send_modulation(plugin, gain, -3, key = 81);
+    check(plugin, "-3 for key 81", -18, -15);
+    send_modulation(plugin, gain, 4, channel = 3);
+    check(plugin, "4 for channel 3", -18, -8);
+    // For all: both have one of their own, which takes its place.
+    send_modulation(plugin, gain, 7);
+    check(plugin, "7 for all", -18, -8);
+    send_modulation(plugin, gain, 0, note_id = 1);
+    check(plugin, "0 for note 1", -12, -8);
+    send_modulation(plugin, gain, 100, note_id = 1);
+    check(plugin, "100 for note 1: the range's end", 0, -8);
+    // The value moves under an offset.
+    send_modulation(plugin, gain, -6, note_id = 1);
+    set_param(plugin, gain, -20);
+    check(plugin, "the value at -20", -26, -16);
+    value, has := param_value(plugin, gain);
+    expect(has && value == -20, tprint("get_value says %", value));
+    set_param(plugin, gain, -12);
+    render_synth(plugin, BLOCK);
+    during, saved_again := save_state(plugin,, temp);
+    expect(saved_again && cast(string) during == cast(string) before, "the state changed with the modulation");
+    // New notes have the one for all, 7 dB.
+    send_note(plugin, 69, 0, on = false, note_id = 1);
+    send_note(plugin, 81, 0, on = false, note_id = 2, channel = 3);
+    send_note(plugin, 69, 1, note_id = 3, time = 5);
+    send_note(plugin, 81, 1, note_id = 4, channel = 3, time = 5);
+    check(plugin, "new notes", -5, -5);
+    send_modulation(plugin, gain, 0);
+    check(plugin, "none for all", -12, -12);
+    // All notes of port 0, before they start.
+    send_note(plugin, 69, 0, on = false, note_id = 3);
+    send_note(plugin, 81, 0, on = false, note_id = 4, channel = 3);
+    send_modulation(plugin, gain, -9, port = 0, time = 1);
+    render_synth(plugin, BLOCK);
+    send_note(plugin, 69, 1, note_id = 3);
+    send_note(plugin, 81, 1, note_id = 4, channel = 3);
+    check(plugin, "-9 for port 0, and later notes", -21, -21);
+    send_modulation(plugin, gain, 0);
+
+    // The filter: two octaves below A5, at A4's key less 12, a two-pole lowpass takes about 24 dB of it. The other note stays.
+    send_modulation(plugin, cutoff, 57 - 136, note_id = 4);
+    a4, a5 := levels(plugin);
+    expect(below(abs(a4 + 12), 0.02), tprint("the open note is at % dB", a4));
+    // 1 / sqrt(1 + (880/220)^4) = -24.10 dB, and less by the bilinear transform's bend at 48 kHz: within 0.1.
+    expect(below(abs(a5 + 12 + 24.10), 0.1), tprint("A5 through a filter at A3 is at % dB, want -36.1", a5));
+}
+
+// Synth has two voices here. A third note takes the first one's, and plays without the offset that the first one had, as does a note of the same
+// key and no id that starts again.
+synth_keeps_an_offset_to_its_note :: () {
+    library: Clap_Library;
+    plugin := open_synth(*library);
+    defer { close(*plugin); close(*library); }
+    for string.["Attack", "Release"] set_param(plugin, param(plugin, it), 0);
+    gain := param(plugin, "Gain");
+    set_param(plugin, gain, -12);
+    set_param(plugin, param(plugin, "Voices"), 2);
+    send_note(plugin, 60, 1, note_id = 1);
+    send_note(plugin, 64, 1, note_id = 2, time = 10);
+    send_modulation(plugin, gain, -30, note_id = 1, time = 20);
+    render_synth(plugin, BLOCK);
+    send_note(plugin, 69, 1, note_id = 3);
+    out := render_synth(plugin, 48000);
+    stolen := amplitude_at(array_view(out, 24000, 24000), 440);
+    expect(below(abs(stolen - 0.251189), 1.0e-3), tprint("the note in a stolen voice is at %, want 0.2512 (-12 dB)", stolen));
+    // A late offset for the note that's gone reaches nobody.
+    send_modulation(plugin, gain, -30, note_id = 1);
+    out = render_synth(plugin, 48000);
+    stolen = amplitude_at(array_view(out, 24000, 24000), 440);
+    expect(below(abs(stolen - 0.251189), 1.0e-3), tprint("after an offset for the stolen note: %", stolen));
+    send_note(plugin, 64, 0, on = false, note_id = 2);
+    send_note(plugin, 69, 0, on = false, note_id = 3);
+    render_synth(plugin, BLOCK);
+
+    // One key twice, with no ids: the second start has no offset, and the first one's end isn't told once the second sounds, as the host
+    // would take it for the second's.
+    set_param(plugin, param(plugin, "Voices"), 1);
+    send_note(plugin, 69, 1);
+    send_modulation(plugin, gain, -30, key = 69, time = 1);
+    render_synth(plugin, BLOCK);
+    send_note(plugin, 69, 1);
+    ends: [..] Received_Event;
+    out = render_synth(plugin, 48000, *ends);
+    again := amplitude_at(array_view(out, 24000, 24000), 440);
+    expect(below(abs(again - 0.251189), 1.0e-3), tprint("the same key again is at %, want 0.2512", again));
+    expect(ends.count == 0, tprint("the restarted key's end was told: %", ends));
+    send_note(plugin, 69, 0, on = false);
+    render_synth(plugin, BLOCK, *ends);
+    expect(ends.count == 1 && ends[0].key == 69, tprint("at its own end: %", ends));
+}
+
+synth_says_how_many_voices_it_has :: () {
+    library: Clap_Library;
+    plugin := open_synth(*library);
+    defer { close(*plugin); close(*library); }
+    count, capacity, ok := voice_info(plugin);
+    expect(ok && count == 8 && capacity == 16, tprint("% of %", count, capacity));
+    render_synth(plugin, BLOCK);
+    expect(plugin.callback_requests == 0 && plugin.voice_info_changes == 0, "told of no change");
+    set_param(plugin, param(plugin, "Voices"), 3);
+    render_synth(plugin, BLOCK * 3);
+    expect_equal(plugin.callback_requests, 1);
+    expect_equal(plugin.voice_info_changes, 0);     // only on the main thread
+    run_callback(plugin);
+    run_callback(plugin);
+    expect_equal(plugin.voice_info_changes, 1);
+    count, capacity, ok = voice_info(plugin);
+    expect(ok && count == 3 && capacity == 16, tprint("% of %", count, capacity));
+    // Changed while the plugin isn't active: the host hears of it as it's activated, once. Without a change it hears nothing.
+    restart(plugin);
+    expect_equal(plugin.voice_info_changes, 1);
+    plugin.plugin.stop_processing(plugin.plugin);
+    plugin.plugin.deactivate(plugin.plugin);
+    set_param(plugin, param(plugin, "Voices"), 5);
+    flush_params(plugin, queued = true);
+    expect(plugin.plugin.activate(plugin.plugin, SR, 1, BLOCK) && plugin.plugin.start_processing(plugin.plugin));
+    expect_equal(plugin.voice_info_changes, 2);
+    count, capacity, ok = voice_info(plugin);
+    expect(ok && count == 5, tprint("% of %", count, capacity));
+    render_synth(plugin, BLOCK);
+    expect(plugin.callback_requests == 1 && plugin.voice_info_changes == 2, tprint("told again: % %", plugin.callback_requests, plugin.voice_info_changes));
 }
 
 // The same DSP through the other formats' hosts, at their defaults: the lowpass -3.01 dB at its cutoff, the synth's

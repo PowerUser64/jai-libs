@@ -221,6 +221,9 @@ send :: (e: *Editor, kind: Ui_Event_Kind, x: float64, y: float64) { ev := Ui_Eve
             choose_user_scale(*e.ui, it);
             // The pass that's going on takes it at its end.
             expect(scale_menu_takes(e) && e.scale == ifx it_index < 2 then 4.0 else 0.5, tprint("% gives %", it, e.scale));
+            // And what's kept is a choice for other editors.
+            set("JAI_PLUGIN_SCALE", "");
+            expect(user_scale() == e.scale, tprint("% is kept as %", it, user_scale()));       // no NaN: user_scale gives none
         }
         zero := 0.0;
         choose_user_scale(*e.ui, zero / zero);

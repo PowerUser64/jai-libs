@@ -112,7 +112,8 @@ In every format, the editor has its own selector for presets, and its knobs foll
 |---|---|
 | Plugins in one library | One |
 | Sound | 32-bit floats, one layout of at most 32 channels, one main input and output, and a sidechain |
-| Parameter modulation, voice info, note names, VST3's note expression | Not supported |
+| [Parameter modulation](GUIDE.md#modulation) | CLAP only, and not yet tried in a DAW |
+| Note names, VST3's note expression | Not supported |
 | Editors | No keyboard, text entry or tooltips. On Linux they use X11, also on a Wayland desktop |
 | Building for another system | Not possible: build on each |
 | Signing on macOS | A build signs only ad hoc. To give a plugin to others, sign and notarize it yourself, or macOS can refuse to load a downloaded one |

@@ -8,6 +8,7 @@ Exported_Item
 FLUSH_TO_ZERO_FLAGS
 LN10
 MAX_CHANNELS
+MAX_VOICE_OFFSETS
 Note_Expression
 Param_Flags
 Param_Info
@@ -32,6 +33,7 @@ STATE_FORMAT
 STATE_FORMAT_EXTRA
 STATE_HEADER_SIZE
 STATE_MAGIC
+Voice_Modulation
 activate
 advance
 amplitude_to_db
@@ -40,6 +42,7 @@ beat_at
 begin_block
 begin_request_batch
 check_info
+check_per_voice
 clamp_param
 collect_from
 collect_group
@@ -71,6 +74,7 @@ is_tempo
 join_runtime_params
 latency_changed
 library_base_name
+limit_per_voice
 load_preset
 load_state
 make_plugin_class
@@ -78,6 +82,7 @@ new_plugin_struct
 note_exported_format
 param_from_normalized
 param_id
+param_offset
 param_scale_error
 param_to_normalized
 param_to_text
@@ -98,9 +103,11 @@ saved_value
 send_event
 set_float_mode
 set_saved_value
+set_voice_offset
 tail_samples
 text_to_param
 transport_at_position
+voice_value
 with_audio_context
 with_main_context
 write_param
@@ -361,6 +368,7 @@ make_detached_view macos
 make_editor_canvas
 make_lparam windows
 make_x_event linux
+modulated_value
 mouse_in
 normalized
 objc_allocateClassPair macos
@@ -651,6 +659,7 @@ read_au_component macos
 resources_display linux
 restart
 restore_lv2_state
+run_callback
 run_loop_for macos
 run_timers
 save_lv2_state
@@ -666,6 +675,7 @@ send_for_rect macos
 send_frame_height macos
 send_lv2_midi
 send_midi
+send_modulation
 send_mouse
 send_note
 send_point macos
@@ -691,6 +701,7 @@ user32 windows
 value_strings macos
 value_to_text
 view_size macos
+voice_info
 wide windows
 x11 (a variable) linux
 x_event_atom linux

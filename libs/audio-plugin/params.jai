@@ -15,7 +15,9 @@
 //     readonly           shown but not set by the host: a meter, which `process` writes. The editor, VST3's and LV2's
 //                        hosts see what it wrote; it isn't automatable, and loading a state doesn't set it
 //     bypass             the plugin's bypass switch (a bool)
-//     no_automation      the host may not automate it
+//     no_automation      the host may not automate it, nor modulate it
+//     no_modulation      the host may not modulate it: see modulation.jai. Floats can be, unless this is said
+//     per_voice          the host may also modulate it for one note: see modulation.jai. For a plugin that takes notes
 //
 // A field's default value is its initializer. Floats (float32 or float64) are continuous; integers, bools and enums
 // are stepped, and an enum's values are shown by name.
@@ -41,6 +43,8 @@ Param_Flags :: enum_flags u32 {
     READ_ONLY;
     BYPASS;
     ENUM;
+    MODULATABLE;    // a host may add an offset to it: see modulation.jai
+    PER_VOICE;      // and a different one for each note
 }
 
 // One parameter, made at compile time from a `@Param` note. Adapters read these; authors rarely need to.
@@ -305,7 +309,7 @@ param_id :: (key: string) -> u32 {
 // This joins them after the @Param ones, into heap memory that lasts as long as the library. One that's wrong (no
 // name, a range that's empty or doesn't hold its default, a place outside the struct, an id already taken) is left out,
 // with the reason on standard error, so a bad run-time list can't stop the host. STEPPED is set for integers, bools and
-// enums, and ENUM for enums, as for fields; AUTOMATABLE isn't, so say it if you want it.
+// enums, and ENUM for enums, as for fields; AUTOMATABLE and MODULATABLE aren't, so say them if you want them.
 join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size: s64, plugin: string) -> [] Param_Info {
     push_allocator(heap());
     result := NewArray(fixed.count + extra.count, Param_Info);
@@ -316,6 +320,8 @@ join_runtime_params :: (fixed: [] Param_Info, extra: [] Param_Info, struct_size:
         if p.kind == .INT || p.kind == .BOOL || p.kind == .ENUM p.flags |= .STEPPED;
         if p.kind == .ENUM p.flags |= .ENUM;
         if p.flags & .READ_ONLY p.flags &= ~.AUTOMATABLE;
+        if p.flags & (.STEPPED | .READ_ONLY) p.flags &= ~(.MODULATABLE | .PER_VOICE);
+        if !(p.flags & .MODULATABLE) p.flags &= ~.PER_VOICE;
         if p.kind == .FLOAT32 p.size = 4;
         if p.kind == .FLOAT64 p.size = 8;
         if p.kind == .BOOL p.size = 1;
@@ -431,6 +437,7 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
     t := member.type;
     has_min, has_max := false;
     has_scale, has_centre := false;
+    no_modulation := false;
     if t.type == {
         case .FLOAT;
             param.kind = ifx t.runtime_size == 4 then .FLOAT32 else .FLOAT64;
@@ -487,6 +494,8 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
                 case "readonly"; param.flags |= .READ_ONLY;
                 case "bypass";   param.flags |= .BYPASS;
                 case "no_automation"; param.flags &= ~.AUTOMATABLE;
+                case "no_modulation"; no_modulation = true;
+                case "per_voice";     param.flags |= .PER_VOICE;
                 case "scale";
                     if value == {
                         case "linear"; param.scale = .LINEAR;
@@ -498,11 +507,13 @@ parse_param :: (member: Type_Info_Struct_Member, note: string, default_pointer: 
                     has_scale = true;
                 case "centre"; #through;
                 case "center"; param.centre = number(member.name, key, value); has_centre = true;
-                case; assert(false, "audio-plugin: % has an unknown @Param item \"%\"; known are name, min, max, unit, digits, id, group, scale, centre, hidden, readonly, bypass and no_automation", member.name, item);
+                case; assert(false, "audio-plugin: % has an unknown @Param item \"%\"; known are name, min, max, unit, digits, id, group, scale, centre, hidden, readonly, bypass, no_automation, no_modulation and per_voice", member.name, item);
             }
         }
     }
     if param.flags & .READ_ONLY param.flags &= ~.AUTOMATABLE;   // the plugin writes it: there's nothing for a host to automate, and CLAP hosts and clap-validator refuse both flags
+    if param.flags & .AUTOMATABLE && !(param.flags & .STEPPED) && !no_modulation param.flags |= .MODULATABLE;
+    if param.flags & .PER_VOICE assert((param.flags & .MODULATABLE) != 0, "audio-plugin: % is marked per_voice, so a host must be able to modulate it: it has to be a float, and neither readonly, no_automation nor no_modulation", member.name);
     if param.kind == .INT assert(has_min && has_max, "audio-plugin: integer parameter % needs min= and max= in its @Param note", member.name);
     if param.flags & .BYPASS assert(param.kind == .BOOL, "audio-plugin: % is marked bypass, so it must be a bool", member.name);
     noted_min, noted_max := param.min, param.max;

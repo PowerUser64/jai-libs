@@ -100,6 +100,8 @@ Clap_Instance_State :: struct {
     steady_time: s64;
     active: bool;
     processing: bool;
+    callback_requests: int;             // how often the plugin called host.request_callback
+    voice_info_changes: int;            // and host_voice_info.changed
     restart_requests: int;              // how often the plugin called host.request_restart
     latency_changes: int;               // how often it called host_latency.changed while activating
     latency_changes_elsewhere: int;     // and at any other time, which CLAP doesn't allow
@@ -137,6 +139,7 @@ Queued_Event :: struct {
         param: C.clap_event_param_value;
         midi: C.clap_event_midi;
         transport: C.clap_event_transport;
+        modulation: C.clap_event_param_mod;
     };
 }
 
@@ -231,7 +234,7 @@ create_plugin :: (library: *Clap_Library, id: string, sample_rate: float64 = 480
         get_extension = host_get_extension,
         request_restart = (h: *C.clap_host) #c_call { (cast(*Clap_Instance_State) h.host_data).restart_requests += 1; },
         request_process = (h: *C.clap_host) #c_call {},
-        request_callback = (h: *C.clap_host) #c_call {},
+        request_callback = (h: *C.clap_host) #c_call { (cast(*Clap_Instance_State) h.host_data).callback_requests += 1; },
     };
     result.plugin = library.factory.create_plugin(library.factory, *result.host, temp_c_string(id));
     if !result.plugin { close(*result); return .{}, tprint("the factory made no plugin %", id); }
@@ -324,6 +327,31 @@ set_param :: (instance: Clap_Instance, id: u32, value: float64, time := 0) {
     e.param.key = -1;
     e.param.value = value;
     queue(instance, e);
+}
+
+// Queues an offset to parameter `id` at sample `time` of the next [process] call: CLAP's modulation. -1 stands for every note id, port,
+// channel or key, so by default it's for all of them.
+send_modulation :: (instance: Clap_Instance, id: u32, amount: float64, time := 0, note_id := -1, port := -1, channel := -1, key := -1) {
+    e: Queued_Event;
+    e.modulation.header = .{size_of(C.clap_event_param_mod), cast(u32) time, C.CLAP_CORE_EVENT_SPACE_ID, xx C.CLAP_EVENT.PARAM_MOD, 0};
+    e.modulation.param_id = id;
+    e.modulation.note_id = cast(s32) note_id;
+    e.modulation.port_index = cast(s16) port;
+    e.modulation.channel = cast(s16) channel;
+    e.modulation.key = cast(s16) key;
+    e.modulation.amount = amount;
+    queue(instance, e);
+}
+
+// Gives the plugin the main thread, as a host does after host.request_callback.
+run_callback :: (instance: Clap_Instance) { instance.plugin.on_main_thread(instance.plugin); }
+
+// How many voices the plugin uses and could use, by its voice-info extension. False if it has none.
+voice_info :: (instance: Clap_Instance) -> count: int, capacity: int, ok: bool {
+    e := cast(*C.clap_plugin_voice_info) instance.plugin.get_extension(instance.plugin, C.CLAP_EXT_VOICE_INFO.data);
+    info: C.clap_voice_info;
+    if !e || !e.get(instance.plugin, *info) return 0, 0, false;
+    return info.voice_count, info.voice_capacity, true;
 }
 
 // Queues a note on, or off with `on = false`, at sample `time` of the next [process] call.
@@ -741,6 +769,8 @@ host_latency := C.clap_host_latency.{
     },
 };
 
+host_voice_info := C.clap_host_voice_info.{changed = (h: *C.clap_host) #c_call { (cast(*Clap_Instance_State) h.host_data).voice_info_changes += 1; }};
+
 host_preset_load := C.clap_host_preset_load.{
     on_error = (host: *C.clap_host, kind: u32, location: *u8, key: *u8, os_error: s32, message: *u8) #c_call {
         (cast(*Clap_Instance_State) host.host_data).preset_errors += 1;
@@ -762,6 +792,7 @@ host_get_extension :: (host: *C.clap_host, id: *u8) -> *void #c_call {
     if clap_id_is(id, C.CLAP_EXT_TIMER_SUPPORT) return *host_timer_support;
     if clap_id_is(id, C.CLAP_EXT_LATENCY) return *host_latency;
     if clap_id_is(id, C.CLAP_EXT_PRESET_LOAD) return *host_preset_load;
+    if clap_id_is(id, C.CLAP_EXT_VOICE_INFO) return *host_voice_info;
     return null;
 }
 

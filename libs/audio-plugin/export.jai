@@ -91,6 +91,33 @@ check_info :: (info: Plugin_Info) {
     for info.features assert(it.count > 0 && !contains(it, " "), "audio-plugin: % has feature \"%\"; features are single words such as \"utility\"", info.id, it);
 }
 
+// Stops the build for a `per_voice` parameter in a plugin that has no voices, or nothing that hears of a voice's offset.
+check_per_voice :: (params: [] Param_Info, info: Plugin_Info, has_event: bool) {
+    count := 0;
+    for params {
+        if !(it.flags & .PER_VOICE) continue;
+        assert(has_event, "audio-plugin: % is marked per_voice, so the plugin needs an `event` procedure, which gets each voice's offset as a PARAM_MOD", it.field);
+        assert(info.note_input || info.kind == .INSTRUMENT || info.kind == .NOTE_EFFECT, "audio-plugin: % is marked per_voice, and % takes no notes; set note_input, or kind = .INSTRUMENT", it.field, info.name);
+        count += 1;
+    }
+    assert(count <= MAX_VOICE_OFFSETS, "audio-plugin: % has % per_voice parameters; a Voice_Modulation holds %", info.name, count, MAX_VOICE_OFFSETS);
+}
+
+// The same for parameters from `runtime_params`, when it's too late to stop a build: those that can't be per voice are for all voices only, and
+// standard error says why. The fixed ones come first, and have been checked.
+limit_per_voice :: (params: [] Param_Info, info: Plugin_Info, has_event: bool) {
+    takes_notes := info.note_input || info.kind == .INSTRUMENT || info.kind == .NOTE_EFFECT;
+    count := 0;
+    for * params {
+        if !(it.flags & .PER_VOICE) continue;
+        count += 1;
+        why := ifx !has_event then "the plugin has no `event` procedure" else ifx !takes_notes then "the plugin takes no notes" else ifx count > MAX_VOICE_OFFSETS then tprint("% is the most", MAX_VOICE_OFFSETS) else "";
+        if !why continue;
+        it.flags &= ~.PER_VOICE;
+        print("audio-plugin: % can't have \"%\" per voice: %\n", info.name, it.name, why, to_standard_error = true);
+    }
+}
+
 // The heap that instances and authors' structs come from: the default heap, whatever `context.allocator` is.
 plugin_heap :: () -> Allocator {
     return heap();
@@ -113,6 +140,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #assert #exists(T.process) "audio-plugin.make_plugin_class: the plugin needs process :: (plugin: *T, block: *Process_Block) inside its struct";
     PARAMS :: #run collect_params(T);
     #run check_info(T.INFO);
+    #run check_per_voice(PARAMS, T.INFO, #exists(T.event));
     c: Plugin_Class;
     c.info = T.INFO;
     c.params = PARAMS;
@@ -121,6 +149,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
         extra: [] Param_Info;
         with_main_context(#code { extra = T.runtime_params(); });
         c.params = join_runtime_params(PARAMS, extra, size_of(T), T.INFO.name);
+        limit_per_voice(c.params, T.INFO, #exists(T.event));
     }
     #if #exists(T.PRESETS) {
         PRESETS_LIST :: #run collect_presets(T);
@@ -145,6 +174,7 @@ make_plugin_class :: ($T: Type) -> Plugin_Class {
     #if #exists(T.deactivate) c.deactivate = (user: *void) { T.deactivate(cast(*T) user); };
     #if #exists(T.reset) c.reset = (user: *void) { T.reset(cast(*T) user); };
     #if #exists(T.latency) c.latency = (user: *void, sample_rate: float64) -> int { return T.latency(cast(*T) user, sample_rate); };
+    #if #exists(T.voice_count) c.voice_count = (user: *void) -> count: int, capacity: int { count, capacity := T.voice_count(cast(*T) user); return count, capacity; };
     #if #exists(T.editor) {
         #assert #exists(T.EDITOR_SIZE) "audio-plugin.make_plugin_class: a plugin with an editor procedure needs EDITOR_SIZE :: int.[width, height]; in logical pixels";
         c.editor = (user: *void, ui: *void) { T.editor(cast(*T) user, xx ui); };

@@ -199,7 +199,7 @@ load_program :: () -> [] Param_Info {
         p.unit = copy_string(meta_value(item.metadata, "unit"));
         p.kind = .FLOAT32;
         p.offset = start_of(type_info(FaustJit), "values") + params.count * size_of(float32);
-        p.flags = .AUTOMATABLE;
+        p.flags = .AUTOMATABLE | .MODULATABLE;      // the core takes the second away from switches and steps
         p.id = param_id(item.path);
         id_text := meta_value(item.metadata, "id");
         if id_text {

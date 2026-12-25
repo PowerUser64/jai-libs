@@ -52,7 +52,7 @@ params_come_from_the_notes :: (t: *Test) {
     expect_equal(drive.unit, "x");
     expect(drive.min == 0 && drive.max == 2 && drive.default_value == 0.25 && drive.digits == 1);
     expect_equal(drive.kind, Param_Kind.FLOAT32);
-    expect_equal(drive.flags, Param_Flags.AUTOMATABLE);
+    expect_equal(drive.flags, Param_Flags.AUTOMATABLE | .MODULATABLE);
     expect_equal(drive.id, 0x1FAE_E677);   // FNV-1a of "drive", from Python
 
     fine := PARAMS[1];

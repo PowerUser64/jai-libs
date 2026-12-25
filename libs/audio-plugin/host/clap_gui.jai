@@ -253,10 +253,17 @@ send_mouse :: (instance: Clap_Instance, what: Mouse, x: int, y: int, time_ms: u6
 }
 
 // Calls params.flush with no input, collecting what the plugin sends into `received`, as a host does when the
-// plugin asks while it isn't processing.
-flush_params :: (instance: Clap_Instance) {
+// plugin asks while it isn't processing. With `queued`, it gets the queued events as well, and they're used up.
+flush_params :: (instance: Clap_Instance, queued := false) {
     if !instance.params_extension return;
-    in := C.clap_input_events.{ctx = null, size = (l: *C.clap_input_events) -> u32 #c_call { return 0; }, get = (l: *C.clap_input_events, i: u32) -> *C.clap_event_header #c_call { return null; }};
+    in := C.clap_input_events.{
+        ctx = instance.state,
+        size = (l: *C.clap_input_events) -> u32 #c_call { return cast(u32) (cast(*Clap_Instance_State) l.ctx).queued.count; },
+        get = (l: *C.clap_input_events, i: u32) -> *C.clap_event_header #c_call { return *(cast(*Clap_Instance_State) l.ctx).queued[i].header; },
+    };
+    if !queued in = .{ctx = null, size = (l: *C.clap_input_events) -> u32 #c_call { return 0; }, get = (l: *C.clap_input_events, i: u32) -> *C.clap_event_header #c_call { return null; }};
+    if queued sort_events(instance.state.queued);
+    defer if queued instance.state.queued.count = 0;
     out := C.clap_output_events.{ctx = instance.state, try_push = collect_out_event};
     instance.state.received.count = 0;
     instance.params_extension.flush(instance.plugin, *in, *out);
