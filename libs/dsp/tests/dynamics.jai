@@ -553,6 +553,37 @@ dynamics_survive_wild_samples :: (t: *Test) {
         expect_equal(flips, 0);
         assert_that(l.largest_trim, at_most(2.3e-16));
     }
+    // Loud blocks of noise at 1e15, or of infinities, between quiet ones, with an instant release: the moving average
+    // sums gains of 1e-15 next to 1s and can cancel below 0 (found by the independent check, .scratch/dsp-verify/w4).
+    // The gain stays at 0 or above, and no sample turns over.
+    for true_peak: bool.[true, false] {
+        l: Limiter(float64);
+        init(*l, 48000, -0.3, 5, release_ms = 0, true_peak = true_peak);
+        defer close(*l);
+        noise: White_Noise(float64);
+        init(*noise, 9);
+        inf := 1.0e300 * 1.0e300;
+        latency := limiter_latency(l);
+        history := NewArray(latency + 1, float64,, temp);
+        negative, flips := 0, 0;
+        for n: 0..60000 {
+            r := tick(*noise);
+            x := 1.0e-3 * r;
+            if (n / 700) % 2 == 1 {
+                x = 1.0e15 * r;
+                if !true_peak {
+                    x = inf;
+                    if r < 0 x = -inf;
+                }
+            }
+            history[n % history.count] = x;
+            y := tick(*l, x);
+            if l.gain < 0 negative += 1;
+            if n >= latency && history[(n - latency) % history.count] * y < 0 flips += 1;
+        }
+        if !expect_equal(negative, 0) print("true peak %: % negative gains\n", true_peak, negative);
+        expect_equal(flips, 0);
+    }
 } @test
 
 compressor_after_wild :: ($T: Type, wild: float64) {
