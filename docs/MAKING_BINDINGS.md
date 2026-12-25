@@ -75,6 +75,14 @@ main :: () {
 Run it with `jaic tools/build_libs.jai -interp`, then:
 
 - **Glibc:** check `nm -u` on the archive for new symbols such as `__isoc23_*`. CI builds on the oldest Ubuntu runner for this reason. Locally, `zig cc -target x86_64-linux-gnu.2.28` gives a low floor.
+- **Which glibc a page names** is found by linking, and not from the symbols. Link the whole archive with older and older versions, for `aarch64` too. The lowest with which it links is the number:
+
+  ```sh
+  echo 'int main(void) { return 0; }' > empty.c
+  zig cc -target x86_64-linux-gnu.2.28 empty.c -Wl,--whole-archive lib/linux-x64/libname.a -Wl,--no-whole-archive -lm -lpthread -ldl -lrt -lunwind -o linked
+  ```
+
+  `nm -u` misleads here: `stat`, `fstat`, `lstat` and `mknod` are in `libc.so.6` only since 2.33. Before that they're in `libc_nonshared.a`, which every link brings in, so an archive that names them works with older versions. Names that really raise the number are `fcntl64` (2.28) and `__libc_single_threaded` (2.32, from libstdc++).
 - **Windows:** output must be linkable by MSVC, built with `/MD`.
 - **C++ libraries:** Jacket never adds a C++ runtime to the link, and two archives that each embed one can clash. Prefer containing it, as `bindings/sherpa-onnx/tools/build_libs.jai` does: `ld -r` everything into one object with the runtime, then `objcopy --keep-global-symbols` so only the C API stays visible. On macOS, link the system libc++.
 - **Dependencies:** merge them all into the one archive (`ar -M` on Linux, `libtool -static` on macOS, `lib.exe` on Windows).
@@ -211,7 +219,7 @@ On 2026-12-10 a test called `rm(home, recursive = true, force = true)`, trusting
 - **Never aim a call that deletes, moves, overwrites or changes permissions at a real home, root, system or working folder,** not even to check that it's refused. Test a refusal by calling the code that decides it, with nothing that could carry it out: split the decision from the deletion, or give it a model of a file system in memory.
 - **Never pass a destructive command as text,** such as `"; rm -rf /"` to check quoting. Use `"; echo injected"`.
 - **Work in a new folder the test makes itself,** inside the one `jacket test` gives it. Not `/dev/shm`, not a fixed name in `/tmp`, not the working folder.
-- **Pass every path through a check before the call,** one that ends the program if the path is empty, outside that folder, has `.` or `..` in it, or goes through a link. [libs/shell/tests/helper/scratch.jai](../libs/shell/tests/helper/scratch.jai) does this: `rm(inside(path))`. The check must not use the library under test.
+- **Pass every path through a check before the call,** one that ends the program if the path is empty, outside that folder, has `.` or `..` in it, or goes through a link. [libs/shell/tests/helper/scratch.jai](../libs/shell/tests/helper/scratch.jai) does this: `file_delete(inside(path))`. The check must not use the library under test.
 - **A test with relative paths stops if it didn't get into its own folder.** Check after changing directory, not only the error it returned.
 - **Code that's been broken on purpose, to see a test fail, must have nothing real to delete.** If it decides or carries out a deletion, run it only against a model.
 - Keep tests on a real file system few: what only the system can show, such as permissions, links and read-only files.
@@ -261,14 +269,34 @@ It's for someone who knows some Jai and has never heard of this repository. It s
 
    `jaic build.jai -interp -- examples <lib>` fetches what those files list before building, while `libs <lib>` fetches only what the library needs, and it fails if an example imports a library it doesn't declare. A module in a `modules/` folder beside the importing file, or beside the main program, counts as that and not as the library, when it holds `<name>.jai` or `<name>/module.jai`, as the compiler searches. Examples find libraries by relative paths inside this repository, which is fine: nobody needs to install them.
 
-2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` and the shared workflow files, not `build.jai`: the integration workflow runs `build.jai` over every library on all five platforms whenever `build.jai` or any `jai-libs.toml` changes.
+2. Add `.github/workflows/mylib.yml`, modelled on [blake3.yml](../.github/workflows/blake3.yml). Its paths are its own folder, `tools/**` without what no library reads (the lines with `!`, which come last, as the last pattern that matches a file decides), and the shared workflow files. Markdown starts nothing, unless a test reads it, as sqlite's does. Not `build.jai`: the integration workflow runs `build.jai` over every library whenever `build.jai` or any `jai-libs.toml` changes, on Linux and Windows at once and on macOS within a day.
 3. Use it in [tests/integration/all_bindings.jai](../tests/integration/all_bindings.jai) and [tests/demo/demo.jai](../tests/demo/demo.jai), which catch symbol clashes. In the integration test, write `test_mylib`, whose checks' messages begin with `mylib: `, and call it from `main` with `run("mylib", test_mylib)`. It fails if a library with an archive, or one in `libs/`, has no such test.
 4. Add it to both tables in [README.md](../README.md): the libraries table, and the licenses table with its license.
-5. Publish: set `version` in `jai-libs.toml` and `VERSION` in `tools/fetch.jai`, push, then `gh workflow run publish-prebuilts.yml -f lib=mylib -f version=<version> -f mode=release --ref <your branch>`. Without `mode=release` it only builds, tests and packs, which is worth doing first. Raise one library's version at a time, and pull after each release, which commits its checksums: the index and consumer checks fail while a manifest names a version that isn't published. For a library with an archive it builds on all five platforms from an empty `lib/`, and tests what it built. Then it makes the release's files (`mylib-<platform>.tar.gz`, `mylib-windows-x64.zip`, `mylib-<version>.json`, `SHA256SUMS`, and `mylib-<version>-source.tar.gz` when the manifest has `source`), uploads them to a draft `mylib-<version>`, checks the draft and publishes it, commits `tools/prebuilts.sha256`, and updates the package index. A library with nothing compiled gets `mylib-any.tar.gz` and `.zip`. Add `-f test=true` to that and a version like `1.2.3-test1` for a trial, which is a prerelease, stays out of the index and commits nothing. Publish a version only once, and use `<version>-1` for a rebuild: people have the first one's checksums. The workflow refuses a version that exists, and the repository's immutable releases setting is on, so a tag that was published can't be used again even when its release is deleted. Also add the library to `tests/packages/all_libraries.jai` and `tests/packages/programs.jai`. A copyleft library lists upstream's archives in `source = ["<url>#<sha256>"]`.
+5. Publish: set `version` in `jai-libs.toml` and `VERSION` in `tools/fetch.jai`, push, then `gh workflow run publish-prebuilts.yml -f lib=mylib -f version=<version> -f mode=release --ref <your branch>`. Without `mode=release` it only builds, tests and packs, which is worth doing first: the packed files and their checksums are the run's artifacts, and `-f platforms=linux` leaves out macOS and Windows. Raise one library's version at a time, and pull after each release, which commits its checksums: the index and consumer checks fail while a manifest names a version that isn't published. For a library with an archive it builds on all five platforms from an empty `lib/`, and tests what it built. Then it makes the release's files (`mylib-<platform>.tar.gz`, `mylib-windows-x64.zip`, `mylib-<version>.json`, `SHA256SUMS`, and `mylib-<version>-source.tar.gz` when the manifest has `source`), uploads them to a draft `mylib-<version>`, checks the draft and publishes it and commits `tools/prebuilts.sha256`. It's refused if it doesn't fit the published packages that it needs, or those that need it: see below. A library with nothing compiled gets `mylib-any.tar.gz` and `.zip`. Add `-f test=true` to that and a version like `1.2.3-test1` for a trial, which is a prerelease, stays out of the index and commits nothing. Publish a version only once, and use `<version>-1` for a rebuild: people have the first one's checksums. The workflow refuses a version that exists, and the repository's immutable releases setting is on, so a tag that was published can't be used again even when its release is deleted. Also add the library to `tests/packages/all_libraries.jai` and `tests/packages/programs.jai`. A copyleft library lists upstream's archives in `source = ["<url>#<sha256>"]`.
 
    To publish a library again, raise its version on a branch made for releases, in a clone with nothing else on that branch: `.github/release/raise_version.sh <library> <new version> reuse|build|none`. It changes the manifest, `fetch.jai`, a constant such as `MIDI_VERSION`, the README's links to the release and the status page's line about the archive, commits and pushes, and prints the commands that try and publish it. If it stops halfway, run the same command again. It refuses a version that isn't the next one, a binding's version that its `tools/build_libs.jai` doesn't build, and audio-plugin, which is published by hand. Never raise a version anywhere else: until that version is out, the script refuses every other library. With several to publish, do one after another on the same branch, and merge the branch to trunk once, at the end.
 
-   audio-plugin's examples' DSP isn't built by that workflow: `tools/faust_aot.jai` makes it on one machine. To publish it, put the files in a folder as they sit under `examples/` and run `tools/package.jai` once per platform with that folder, then upload the results the same way.
+   Release from a fresh branch of trunk. GitHub takes a workflow from the branch it's started on, so an older branch releases by its older rules, without the checks described here.
+
+   Then merge the branch to trunk. That's the end of it: the push makes the package index, checks it and publishes it by itself, once for a batch of releases that's merged together. The packages are tried on all five platforms first, which takes two macOS jobs. Look at the `index` run. It ends without publishing, and green, when nothing has changed, or with a warning when a manifest names a version that isn't released yet: the push that brings that release starts it again. It fails if packages don't fit or don't work, or if the new index would take back a library, a version or a source archive that's listed now.
+
+   By hand, `gh workflow run index.yml --ref <branch>` tries an index and publishes nothing, without macOS unless you add `-f check=all`. To publish one after a repair: `gh workflow run index.yml --ref trunk -f publish=true`. If a library is dropped, that push fails, as it has to be meant. Name exactly what goes: `-f publish=true -f removed=mylib` for a library, `-f removed=mylib@1.2.3` for one version, with commas between several.
+
+   **When one library needs another** and both changed, publish the needed one first. The tests here use both as they are in the repository, and whoever downloads the packages gets the needed one as it was published. `.github/index/packages_fit.sh` type-checks packages that need each other, as published, for all five targets and without a Mac. It runs in `publish-prebuilts` for the new package, and in `index` for the latest of all. It goes by `needs` in `jai-libs.toml`, so an example's own needs aren't covered.
+
+   A change that breaks the packages which need this one, such as a new name for a procedure, is refused. It's best to keep the old name beside the new one for a version. If that can't be:
+
+   1. Publish the needed library with `-f unfit=<each published package that it breaks>`. Exactly those must not fit: one that's named and fits is an error too. From then on, who downloads the newest of both without the index has a pair that doesn't compile.
+   2. Publish each of those again, right after. With more than one, name those that are still to come, as they're checked together: with ggml, `unfit=whisper,llama`, then whisper with `unfit=llama`, and llama with nothing.
+   3. Merge to trunk when all of them are out. The index knows no exceptions, so it stays as it was, with the old pair, and its runs are red until all fit.
+
+   audio-plugin's examples' DSP isn't built by that workflow: `tools/faust_aot.jai` makes it on one machine. To publish it, put the files in a folder as they sit under `examples/` and run `tools/package.jai` once per platform with that folder, then upload the results the same way: to a draft, and publish that when all files are there. Nothing checks by itself that it fits what's published, so first:
+
+   ```sh
+   python3 -I .github/index/make_index.py PowerUser64/jai-libs index.json as-published                       # never publish this one
+   python3 -I .github/index/fetch_platform.py index.json linux-x64 related related <folder with the .json and linux-x64's file>
+   .github/index/packages_fit.sh related fit                                                                 # on linux-x64. Up to 7 GB of memory
+   ```
 
 ## 9. Check it
 
@@ -298,18 +326,25 @@ A compile-check proves little about linking or ABI. A platform only counts as wo
 
 [_platforms.yml](../.github/workflows/_platforms.yml) is the one place that chooses platforms: a branch push runs Linux, `[all platforms]` in the commit message and `workflow_dispatch` run all five.
 
-**Temporary, while a queue of branches merges:** a push to `trunk` skips macOS, so green there means Linux and Windows only, and each run carries a "macOS deliberately skipped" notice. `integration` and `consumer` still run macOS. `publish-prebuilts` and `packages` aren't affected.
+**Temporary, while a queue of branches merges:** a push to `trunk` skips macOS, so green there means Linux and Windows only, and each run carries a "macOS deliberately skipped" notice. `publish-prebuilts` and `packages` aren't affected.
 
 - **Turning it off:** `gh variable set TRUNK_MACOS_FULL -R PowerUser64/jai-libs --body true`. No commit is needed, and with no variable the skip applies.
+- **`integration` and `consumer` run on the Macs at most once a day.** A push to `trunk` runs them on Linux and Windows. Each has a schedule, and its Mac jobs start if `trunk` has changed something that counts since the commit that they tested last. For `consumer` that's its own `paths`, without the tests of its two other jobs. For `integration` it's its `paths` and every library. [decide.py](../.github/macs-daily/decide.py) decides it, and the run's summary says why.
+  - **No such change:** no Mac job starts.
+  - **A day that was missed, or cancelled before the Macs began,** loses nothing, as the next one goes by the commit that was tested.
+  - **A failure** isn't repeated for the same code, but each daily run fails until the Macs are green again. They start on the next day after a push of anything but Markdown. A Mac job that was cancelled after it began, or ran out of time, counts as a failure.
+  - **If it wasn't the code,** run the failed jobs of that run again, or start the workflow by hand.
+  - **By hand:** `gh workflow run integration.yml --ref trunk`, as before. It counts as tested if both Macs are green, and not at all if they aren't.
+  - **After 60 days without activity in the repository,** GitHub turns schedules off. `gh workflow enable integration.yml`, and the same for `consumer.yml`, turns them on again.
 - **The full run on trunk.** Don't merge while it runs, because a push cancels the matching dispatched run:
   ```sh
   grep -l '^  workflow_dispatch' .github/workflows/*.yml | xargs -n1 basename \
     | grep -vxE 'publish-prebuilts.yml|mirror-jacket.yml|packages.yml|platforms-check.yml' \
     | xargs -n1 gh workflow run -R PowerUser64/jai-libs --ref trunk
   ```
-- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` takes this input too, and so does `consumer`, for its `submodule` job: anything but `all`, or `-f submodule_only=true`, also skips its long five-platform `consumer` job.
+- **Dispatching without Macs:** `gh workflow run mylib.yml --ref ci/me -f platforms=no-macos` (or `linux`). `integration` takes this input too, and so does `consumer`, for its `submodule` job: anything but `all`, or `-f submodule_only=true`, also skips its long `consumer` job. With `-f platforms=no-macos -f long=true` that one runs too, as a release starts it.
 
-A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
+A new workflow follows this by default through `_binding.yml`. One with its own matrix uses `plan: {uses: ./.github/workflows/_platforms.yml}` and `include: ${{ fromJSON(needs.plan.outputs.matrix) }}`, and never names a macOS runner: `platforms-check.yml` fails if it does. A job that needs one by itself, and starts only where `_platforms.yml` chose macOS or by hand, has its line allowed in [check.py](../.github/mac-names/check.py), with the reason. Declare the input with `workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}`.
 
 ## Conventions
 

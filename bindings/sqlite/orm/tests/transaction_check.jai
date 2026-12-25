@@ -74,7 +74,7 @@ schema_writers_compile_when_checked :: (t: *Test) {
         if e2.kind break;
         applied, e3 := migrate(db, Orm_Migration.[]);
         if e3.kind break;
-        e4 := apply_plan(db, plan, .ADDITIVE);
+        e4 := apply_plan(db, plan);
         if e4.kind break;
     }
 } @test

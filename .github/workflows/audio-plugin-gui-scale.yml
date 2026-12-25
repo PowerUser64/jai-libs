@@ -6,9 +6,9 @@ name: audio-plugin-gui-scale
 on:
   push:
     branches: [trunk, "ci/gui-scale"]
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-gui-scale.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-gui-scale.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-gui-scale.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-gui-scale.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

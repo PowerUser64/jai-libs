@@ -28,6 +28,7 @@
 #import "Process";
 
 #load "bundle.jai";     // putting files into a bundle
+#load "symbols.jai";    // whether what was built has all that it calls
 
 Plugin_Build :: struct {
     source: string;                     // the file that calls export_plugin, relative to the build script
@@ -37,6 +38,7 @@ Plugin_Build :: struct {
     version := "1.0.0";                 // macOS CFBundleVersion
     optimized := true;                  // an optimized build; false for one easier to debug
     import_dirs: [] string;             // more folders to import modules from, relative to the build script
+    check_symbols := true;              // on Linux, refuse a plugin that calls what none of its libraries has: see symbols.jai
     link_args: [] string;               // more linker arguments, as -link_arg takes them ("--gc-sections" is translated for each linker)
 }
 
@@ -85,10 +87,12 @@ build :: (b: Plugin_Build, here: string) -> problem: string {
     o.output_executable_name = library_name(b.name);
     if b.optimized set_optimization(*o, .OPTIMIZED);
     imports: [..] string;
-    array_add(*imports, ..o.import_path);
+    // This library's own first: it imports modules such as `font` and `clap`, and others of the same name aren't those. The official compiler
+    // has its own modules and the command line's folders in `import_path`. On Jacket that's empty here, and those come after it in any case.
     array_add(*imports, libs);
     if file_exists(bindings) array_add(*imports, bindings);     // not there when everything is in one folder
     for b.import_dirs array_add(*imports, join_path(here, it));
+    array_add(*imports, ..o.import_path);
     o.import_path = imports;
     link: [..] string;
     array_add(*link, ..o.additional_linker_arguments);
@@ -101,6 +105,10 @@ build :: (b: Plugin_Build, here: string) -> problem: string {
     library := tprint("%/%", intermediate, binary_file);
     if !compile(w, join_path(here, b.source)) return tprint("% didn't compile", b.source);
     if !file_exists(library) return tprint("the compiler said it built %, but it isn't there", library);
+    #if OS == .LINUX if b.check_symbols {
+        problem = missing_symbols_problem(library);
+        if problem return problem;
+    }
 
     // Everything that can fail before a file is written comes first.
     files: [..] Put;

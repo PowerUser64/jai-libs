@@ -35,3 +35,4 @@
 #load "png.jai";
 #load "window.jai";
 #load "scale.jai";
+#load "user_scale.jai";

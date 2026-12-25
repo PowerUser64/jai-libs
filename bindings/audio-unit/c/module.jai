@@ -2,9 +2,10 @@
 // that an Audio Unit plugin and a test host need, under Apple's own names.
 //
 // Written by hand from Apple's public documentation, not generated: the headers come only with Apple's SDKs, whose
-// license doesn't allow them to be redistributed here. tools/layout.jai checks every struct and constant below against
-// the real headers on a Mac (see the README); keep this file in its plain form, `Name :: struct {` with one field per
-// line and `kName :: value;`, which that tool reads. A type marked `// jai-only` has no C counterpart to check.
+// license doesn't allow them to be redistributed here. tools/layout.jai checks every declaration below against the real
+// headers on a Mac (see MAINTAINING.md); keep this file in its plain form, one declaration or struct field per line, which
+// that tool reads: it stops at a line it can't check. A type marked `// in C: ...` has no name there, since it's an
+// anonymous part of another type, and the note says where it is.
 //
 // Types and constants compile everywhere; the procedures exist only on macOS.
 
@@ -21,7 +22,6 @@ AudioUnitParameterID :: u32;
 AudioUnitParameterValue :: float32;
 AudioUnitRenderActionFlags :: u32;
 AudioUnitParameterUnit :: u32;
-AudioUnitParameterOptionFlags :: u32;
 AUParameterEventType :: u32;
 MusicDeviceInstrumentID :: u32;
 MusicDeviceGroupID :: u32;
@@ -130,7 +130,7 @@ AudioUnitParameterInfo :: struct {
     minValue: AudioUnitParameterValue;
     maxValue: AudioUnitParameterValue;
     defaultValue: AudioUnitParameterValue;
-    flags: AudioUnitParameterOptionFlags;
+    flags: u32;                                 // kAudioUnitParameterFlag_...; Apple names the type AudioUnitParameterOptions
 }
 
 AudioUnitParameterStringFromValue :: struct {
@@ -145,19 +145,19 @@ AudioUnitParameterValueFromString :: struct {
     outValue: AudioUnitParameterValue;
 }
 
-AudioUnitParameterEvent_Ramp :: struct {   // jai-only: the C struct is anonymous
+AudioUnitParameterEvent_Ramp :: struct {   // in C: AudioUnitParameterEvent.eventValues.ramp
     startBufferOffset: s32;
     durationInFrames: u32;
     startValue: AudioUnitParameterValue;
     endValue: AudioUnitParameterValue;
 }
 
-AudioUnitParameterEvent_Immediate :: struct {   // jai-only: the C struct is anonymous
+AudioUnitParameterEvent_Immediate :: struct {   // in C: AudioUnitParameterEvent.eventValues.immediate
     bufferOffset: u32;
     value: AudioUnitParameterValue;
 }
 
-AudioUnitParameterEvent_Values :: union {   // jai-only: the C union is anonymous
+AudioUnitParameterEvent_Values :: union {   // in C: AudioUnitParameterEvent.eventValues
     ramp: AudioUnitParameterEvent_Ramp;
     immediate: AudioUnitParameterEvent_Immediate;
 }
@@ -170,12 +170,19 @@ AudioUnitParameterEvent :: struct {
     eventValues: AudioUnitParameterEvent_Values;
 }
 
+// Where a host's timeline is, which a unit asks from its render call, through the host's HostCallbackInfo. Beats are
+// quarter notes. A host may leave any of them null, and one that returns an error has no answer now.
+HostCallback_GetBeatAndTempo :: #type (inHostUserData: *void, outCurrentBeat: *float64, outCurrentTempo: *float64) -> OSStatus #c_call;
+HostCallback_GetMusicalTimeLocation :: #type (inHostUserData: *void, outDeltaSampleOffsetToNextBeat: *u32, outTimeSig_Numerator: *float32, outTimeSig_Denominator: *u32, outCurrentMeasureDownBeat: *float64) -> OSStatus #c_call;
+HostCallback_GetTransportState :: #type (inHostUserData: *void, outIsPlaying: *Boolean, outTransportStateChanged: *Boolean, outCurrentSampleInTimeLine: *float64, outIsCycling: *Boolean, outCycleStartBeat: *float64, outCycleEndBeat: *float64) -> OSStatus #c_call;
+HostCallback_GetTransportState2 :: #type (inHostUserData: *void, outIsPlaying: *Boolean, outIsRecording: *Boolean, outTransportStateChanged: *Boolean, outCurrentSampleInTimeLine: *float64, outIsCycling: *Boolean, outCycleStartBeat: *float64, outCycleEndBeat: *float64) -> OSStatus #c_call;
+
 HostCallbackInfo :: struct {
     hostUserData: *void;
-    beatAndTempoProc: *void;
-    musicalTimeLocationProc: *void;
-    transportStateProc: *void;
-    transportStateProc2: *void;
+    beatAndTempoProc: HostCallback_GetBeatAndTempo;
+    musicalTimeLocationProc: HostCallback_GetMusicalTimeLocation;
+    transportStateProc: HostCallback_GetTransportState;
+    transportStateProc2: HostCallback_GetTransportState2;
 }
 
 AudioUnitParameter :: struct {
@@ -192,7 +199,7 @@ AudioUnitProperty :: struct {
     mElement: AudioUnitElement;
 }
 
-AudioUnitEvent_Argument :: union {   // jai-only: the C union is anonymous
+AudioUnitEvent_Argument :: union {   // in C: AudioUnitEvent.mArgument
     mParameter: AudioUnitParameter;
     mProperty: AudioUnitProperty;
 }
@@ -259,6 +266,7 @@ kAudioUnitProperty_SetRenderCallback :: 23;
 kAudioUnitProperty_FactoryPresets :: 24;
 kAudioUnitProperty_HostCallbacks :: 27;
 kAudioUnitProperty_InPlaceProcessing :: 29;
+kAudioUnitProperty_ElementName :: 30;
 kAudioUnitProperty_ParameterStringFromValue :: 33;
 kAudioUnitProperty_PresentPreset :: 36;
 kAudioUnitProperty_ParameterValueFromString :: 38;
@@ -294,6 +302,9 @@ kAudioUnitErr_Initialized :: -10849;
 kAudioUnitRenderAction_PreRender :: 4;
 kAudioUnitRenderAction_PostRender :: 8;
 kAudioUnitRenderAction_OutputIsSilence :: 16;
+
+// AudioTimeStamp.mFlags
+kAudioTimeStampSampleTimeValid :: 1;
 
 // Parameter events
 kParameterEvent_Immediate :: 1;

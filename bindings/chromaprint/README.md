@@ -136,7 +136,7 @@ Linked with every other binding in this repository in one program, on linux-x64:
 | macOS | Xcode Command Line Tools |
 | Windows | A Visual Studio prompt (`cl`, `lib`) |
 
-The published Linux archives (about 140 KB each) were built with Zig for a glibc 2.28 floor. `tools/build_libs.jai` has a cross-build mode for that; see the top of that file. A plain build with GCC on the host works too, and fails if anything from a C++ runtime is left over.
+The published Linux archives (about 140 KB each) are built with GCC on Ubuntu 22.04, and link with glibc 2.17 too. `tools/build_libs.jai` also has a mode for cross-building with Zig: see the top of that file. The build fails if anything from a C++ runtime is left over.
 
 ```sh
 jaic tools/build_libs.jai -interp -- force     # the archive
@@ -153,6 +153,7 @@ jaic tools/make_shared.jai -interp             # the .so for compile-time use, o
 | Chromaprint's own code | MIT | Yes |
 | KissFFT, bundled by Chromaprint (`src/3rdparty/kissfft`) | BSD-3-Clause | Yes, as the FFT on every platform |
 | `src/avresample/resample2.c`, a copy of FFmpeg's resampler | LGPL 2.1 or later | Yes, needed for any rate other than 11025 Hz |
+| Functions that the compiler made from the headers of GCC's libstdc++, such as `std::vector`'s | GPL-3.0 with the GCC Runtime Library Exception. Those headers also have notices of Hewlett-Packard and Silicon Graphics: [libstdc++-more-notices.txt](vendor/licenses/libstdc++-more-notices.txt) | On Linux |
 
 Upstream's `LICENSE.md` says the same: its own code is MIT, but as a whole it should be considered LGPL 2.1 because of that file. GitHub reports `NOASSERTION` for this reason. No FFmpeg, FFTW or Accelerate code is linked otherwise, so the FFT adds only KissFFT's terms.
 

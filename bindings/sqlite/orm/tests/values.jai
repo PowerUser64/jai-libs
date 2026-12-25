@@ -306,3 +306,110 @@ wrong_storage_class_is_an_error_too :: (t: *Test) {
     expect(found);
     expect_equal(row.n, 2);
 } @test
+
+// ---- Integers of 2^63 and more ----
+
+Sized :: struct @table(sized) {
+    id: s64; @primary_key
+    n: s64;
+    small: s8;
+    byte: u8;
+    score: float64;
+    raw: u64; @u64_bits
+    maybe: Orm_Nullable(s64);
+}
+
+Distinct_U64 :: #type,distinct u64;
+
+sized_db :: () -> Sqlite_Db {
+    db := memory_db();
+    create_table(db, Sized);
+    for s64.[-1, 5, S64_LARGEST] insert_id(db, Sized.{n = it, raw = cast,no_check(u64) it});
+    return db;
+}
+
+S64_LARGEST :: 0x7fff_ffff_ffff_ffff;
+
+// They used to be bound as the negative number with their bits, which other rows may have.
+a_large_u64_is_compared_as_the_number_it_is :: (t: *Test) {
+    db := sized_db(); defer close(*db);
+    five: u64 = 5;
+    for u64.[0x8000_0000_0000_0000, 0xffff_ffff_ffff_ffff] {
+        big := it;
+        maybe := some(big);
+        distinct := cast(Distinct_U64) big;
+        { n, e := count(db, Sized, #code it.n == big);                      expect_equal(n, 0, e.message); }
+        { n, e := count(db, Sized, #code it.n == distinct);                 expect_equal(n, 0, e.message); }
+        { n, e := count(db, Sized, #code it.n != big);                      expect_equal(n, 3, e.message); }
+        { n, e := count(db, Sized, #code it.n < big);                       expect_equal(n, 3, e.message); }
+        { n, e := count(db, Sized, #code big <= it.n);                      expect_equal(n, 0, e.message); }
+        { n, e := count(db, Sized, #code it.score < big);                   expect_equal(n, 3, e.message); }
+        { n, e := count(db, Sized, #code it.id == big);                     expect_equal(n, 0, e.message); }
+        { n, e := count(db, Sized, #code between(it.n, five, big));         expect_equal(n, 2, e.message); }
+        { n, e := count(db, Sized, #code is_same(it.n, maybe));             expect_equal(n, 0, e.message); }
+        { n, e := count(db, Sized, #code in(it.n, u64.[big, five]));        expect_equal(n, 1, e.message); }
+        { n, e := count(db, Sized, #code it.n + 1 < big && it.id < 3);      expect_equal(n, 2, e.message); }
+        exec(db, "insert or replace into sized select -1, 0, 0, 0, 0, 0, null");
+        exec(db, "insert or replace into sized select -9223372036854775808, 0, 0, 0, 0, 0, null");
+        _, found, e := find(db, Sized, big);
+        expect(!found && !e.kind, e.message);
+        e2 := delete_by_id(db, Sized, big);
+        expect_equal(e2.kind, Sqlite_Error_Kind.NONE, e2.message);
+        expect_equal(raw_int(db, "select count(*) from sized"), 5);
+        exec(db, "delete from sized where id < 0");
+    }
+    { n, e := count(db, Sized, #code it.n == five); expect_equal(n, 1, e.message); }
+} @test
+
+// There its bits are what is stored.
+a_large_u64_against_bits :: (t: *Test) {
+    db := sized_db(); defer close(*db);
+    all_ones: u64 = 0xffff_ffff_ffff_ffff;
+    top: u64 = 0x8000_0000_0000_0000;
+    five: u64 = 5;
+    { n, e := count(db, Sized, #code it.raw == all_ones);                expect_equal(n, 1, e.message); }
+    { n, e := count(db, Sized, #code it.raw == 0xffff_ffff_ffff_ffff);   expect_equal(n, 1, e.message); }
+    { n, e := count(db, Sized, #code in(it.raw, u64.[all_ones, five]));  expect_equal(n, 2, e.message); }
+    { n, e := count(db, Sized, #code (it.n & top) != 0);                 expect_equal(n, 1, e.message); }
+    { n, e := count(db, Sized, #code (it.n & top) == top);               expect_equal(n, 1, e.message); }
+    { n, e := count(db, Sized, #code sql("%(it.n) = %all_ones"));        expect_equal(n, 1, e.message); }
+    Columns: Orm_Columns(Sized);
+    { n, e := count_dynamic(db, Sized, is_in(Columns.raw, u64.[all_ones, five])); expect_equal(n, 2, e.message); }
+    { n, e := update_where(db, Sized, #code it.raw = top, #code it.id == 2);      expect_equal(n, 1, e.message); }
+    row, found, err := find(db, Sized, 2);
+    expect(found && row.raw == top, err.message);
+} @test
+
+// A number that doesn't fit used to be stored as another one, or as one that made the row unreadable.
+what_does_not_fit_is_not_written :: (t: *Test) {
+    db := sized_db(); defer close(*db);
+    big: u64 = 0xffff_ffff_ffff_fffe;
+    three_hundred := 300;
+    minus_one := -1;
+    maybe := some(big);
+    refused :: (t: *Test, db: Sqlite_Db, n: int, e: Sqlite_Error, wanted: string, loc := #caller_location) {
+        expect_equal(n, 0, loc = loc);
+        expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH, loc = loc);
+        expect_equal(e.message, wanted, loc = loc);
+        row, found, err := find(db, Sized, 2);
+        expect(found && row.n == 5 && row.byte == 0 && row.small == 0 && !row.maybe.has_value, err.message, loc = loc);
+    }
+    { n, e := update_where(db, Sized, #code it.n = big, #code it.id == 2);               refused(t, db, n, e, "sized.n: the value 18446744073709551614 does not fit in SQLite's integers, which end at 2^63-1"); }
+    { n, e := update_where(db, Sized, #code it.maybe = maybe, #code it.id == 2);         refused(t, db, n, e, "sized.maybe: the value 18446744073709551614 does not fit in SQLite's integers, which end at 2^63-1"); }
+    { n, e := update_where(db, Sized, #code it.byte = three_hundred, #code it.id == 2);  refused(t, db, n, e, "sized.byte: the value 300 does not fit in the member, which goes from 0 to 255"); }
+    { n, e := update_where(db, Sized, #code it.byte = minus_one, #code it.id == 2);      refused(t, db, n, e, "sized.byte: the value -1 does not fit in the member, which goes from 0 to 255"); }
+    { n, e := update_where(db, Sized, #code it.small = three_hundred, #code it.id == 2); refused(t, db, n, e, "sized.small: the value 300 does not fit in the member, which goes from -128 to 127"); }
+    { n, e := update_where(db, Sized, #code it.n += big, #code it.id == 2);              refused(t, db, n, e, "`big` is 18446744073709551614, which can't be used here: SQLite's integers end at 2^63-1"); }
+    { n, e := update_where(db, Sized, #code it.n = coalesce(it.maybe, big), #code it.id == 2); refused(t, db, n, e, "`big` is 18446744073709551614, which can't be used here: SQLite's integers end at 2^63-1"); }
+    { n, e := count(db, Sized, #code it.n + big > 0); expect_equal(e.kind, Sqlite_Error_Kind.MISMATCH); }
+    row, err := upsert(db, Sized.{id = 2}, #code it.id, set = #code it.n = big);
+    expect_equal(err.kind, Sqlite_Error_Kind.MISMATCH);
+    // What fits goes in.
+    highest: u64 = S64_LARGEST;
+    byte: u64 = 255;
+    least := -128;
+    n, e := update_where(db, Sized, #code { it.n = highest; it.byte = byte; it.small = least; it.maybe = highest; }, #code it.id == 2);
+    expect_equal(n, 1, e.message);
+    stored, found, err2 := find(db, Sized, 2);
+    expect(found && stored.n == S64_LARGEST && stored.byte == 255 && stored.small == -128 && stored.maybe.value == S64_LARGEST, err2.message);
+} @test

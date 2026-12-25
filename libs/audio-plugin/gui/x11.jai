@@ -35,6 +35,7 @@ X11 :: struct {
     ChangeProperty: (d: *void, w: u64, property: u64, type: u64, format: s32, mode: s32, data: *u8, count: s32) -> s32 #c_call;
     DeleteProperty: (d: *void, w: u64, property: u64) -> s32 #c_call;
     SetErrorHandler: (handler: *void) -> *void #c_call;
+    TranslateCoordinates: (d: *void, from: u64, to: u64, x: s32, y: s32, to_x: *s32, to_y: *s32, child: *u64) -> s32 #c_call;
     GetGeometry: (d: *void, drawable: u64, root: *u64, x: *s32, y: *s32, w: *u32, h: *u32, border: *u32, depth: *u32) -> s32 #c_call;
 }
 

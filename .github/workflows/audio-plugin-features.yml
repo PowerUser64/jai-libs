@@ -7,7 +7,7 @@ name: audio-plugin-features
 on:
   push:
     branches: [trunk]
-    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/lv2/**", ".github/workflows/audio-plugin-features.yml"]
+    paths: ["libs/audio-plugin/**", "bindings/clap/**", "bindings/vst3/**", "bindings/lv2/**", ".github/workflows/audio-plugin-features.yml", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 # The presets job: tests/presets.jai on each platform, the host's own calls through CLAP and, on macOS, Audio Units, and
 # clap-validator, pluginval, auval and lv2_validate on a plugin with presets.

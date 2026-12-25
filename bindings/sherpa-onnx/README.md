@@ -19,8 +19,8 @@ From an empty folder to a transcribed file, on Linux x64. You need `curl`, `tar`
 1. Get the package and check it:
 
    ```sh
-   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-6/sherpa-onnx-linux-x64.tar.gz
-   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-6/SHA256SUMS
+   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-8/sherpa-onnx-linux-x64.tar.gz
+   curl -fLO https://github.com/PowerUser64/jai-libs/releases/download/sherpa-onnx-2.0.3-8/SHA256SUMS
    sha256sum -c --ignore-missing SHA256SUMS
    mkdir -p modules && tar -xzf sherpa-onnx-linux-x64.tar.gz -C modules
    ```
@@ -45,7 +45,7 @@ From an empty folder to a transcribed file, on Linux x64. You need `curl`, `tar`
 
 <!-- official: end -->
 
-On another platform, take its file from [the release](https://github.com/PowerUser64/jai-libs/releases/tag/sherpa-onnx-2.0.3-6) instead, as a package is for one platform. Windows also needs [the onnxruntime package](#onnx-runtime-on-windows).
+On another platform, take its file from [the release](https://github.com/PowerUser64/jai-libs/releases/tag/sherpa-onnx-2.0.3-8) instead, as a package is for one platform. Windows also needs [the onnxruntime package](#onnx-runtime-on-windows).
 
 The same in your own program:
 
@@ -250,3 +250,5 @@ The tests pass in CI on Linux and Windows with real models: recognition, streami
 ## License
 
 sherpa-onnx is under the Apache License 2.0, and ONNX Runtime under the MIT License. The compiled library also has third-party parts under their own licenses, such as Eigen under the MPL 2.0, and on Linux libstdc++ and libgcc, under the GPL with the GCC Runtime Library Exception. **A program that you distribute must come with the texts** in [vendor/licenses](vendor/licenses), and on Windows also with the onnxruntime package's. Models have licenses of their own: see [MODELS.md](MODELS.md). The binding's own code is under the [MIT License](https://github.com/PowerUser64/jai-libs/blob/trunk/LICENSE).
+
+The third-party parts are: Kaldi and OpenFst parts (Apache-2.0), KissFFT (BSD-3-Clause), Darts-clone and fastcluster (BSD-2-Clause), utf8proc (MIT), code from whisper.cpp and code based on Supertonic's (MIT) and on CATT's tokenizer (Apache-2.0), Eigen 5.0.1 (MPL-2.0), nlohmann/json (MIT), and what onnxruntime contains. On macOS they have a file buffer from libc++ (MIT or the University of Illinois license). Two parts of libstdc++ and libgcc have terms of their own, with a permission to link them: libstdc++'s name demangler, under the GPL 2 or later (`libstdc++-more-notices.txt`), and on linux-arm64 arithmetic for 128-bit floating point numbers in libgcc, under the LGPL 2.1 or later (`libgcc-soft-fp.txt`, `LGPL-2.1.txt`). Packages up to 2.0.3-7 don't have these notices. `onnxruntime-dependencies-more-notices.txt` has notices inside RE2, nlohmann/json and others. The MPL also asks you to tell recipients where Eigen's source is: https://gitlab.com/libeigen/eigen/-/archive/5.0.1/eigen-5.0.1.tar.gz. The one inside ONNX Runtime 1.28.2, as its `cmake/deps.txt` pins it, is https://github.com/eigen-mirror/eigen/archive/1d8b82b0740839c0de7f1242a3585e3390ff5f33/eigen-1d8b82b0740839c0de7f1242a3585e3390ff5f33.zip, and the changed copy of Eigen's thread pool is in `include/onnxruntime/core/platform/` of https://github.com/microsoft/onnxruntime/tree/v1.28.2.

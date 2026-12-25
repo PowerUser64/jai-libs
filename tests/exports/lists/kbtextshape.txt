@@ -17,6 +17,7 @@ add_font_file
 close
 covers
 find_breaks
+find_levels
 font_count
 font_family
 free_shaped_text
@@ -31,3 +32,4 @@ script_from_tag
 set_variation
 shape
 total_advance
+visual_order

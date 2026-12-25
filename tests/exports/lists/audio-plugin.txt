@@ -212,6 +212,8 @@ KNOB_SIZE
 KillTimer windows
 LoadCursorW windows
 MAX_COLUMNS
+MAX_EDITOR_SCALE
+MIN_EDITOR_SCALE
 MK_LBUTTON windows
 NS_Point macos
 NS_Rect macos
@@ -233,6 +235,7 @@ SWP_NOMOVE windows
 SWP_NOZORDER windows
 SW_HIDE windows
 SW_SHOW windows
+Scale_Menu
 Scale_Source
 ScreenToClient windows
 SendMessageW windows
@@ -254,6 +257,7 @@ Ui_Event_Kind
 Ui_Text_Style
 UnregisterClassW windows
 UpdateWindow windows
+VIEW_SIZABLE macos
 WHEEL_STEP
 WM_DESTROY windows
 WM_DPICHANGED windows
@@ -264,6 +268,7 @@ WM_LBUTTONUP windows
 WM_MOUSEMOVE windows
 WM_MOUSEWHEEL windows
 WM_PAINT windows
+WM_RBUTTONDOWN windows
 WM_TIMER windows
 WS_CHILD windows
 WS_CLIPSIBLINGS windows
@@ -277,6 +282,7 @@ W_POINT windows
 W_RECT windows
 W_WNDCLASSEXW windows
 X11 linux
+X11_Monitor
 X11_Scale_Inputs
 X_BUTTON_PRESS linux
 X_BUTTON_PRESS_MASK linux
@@ -298,6 +304,7 @@ apply_preset
 backing_scale_of macos
 begin_pass
 blend
+choose_user_scale
 class_addIvar macos
 class_addMethod macos
 class_addProtocol macos
@@ -309,6 +316,7 @@ cls macos
 core_graphics macos
 create_editor
 current_preset
+decide_scale
 decode_qoi
 destroy_editor
 det_atan2
@@ -322,6 +330,7 @@ draw_line
 draw_text
 editor_can_resize
 editor_logical_size
+editor_scales_with_window
 encode_png
 encode_qoi
 end_drag
@@ -331,6 +340,7 @@ fill_rect
 fill_rect_l
 fill_rounded_rect
 fit_editor_size
+fit_window_size
 free_canvas
 gdi32 windows
 generic_editor
@@ -360,6 +370,7 @@ objc_getProtocol macos
 objc_lib macos
 objc_lookUpClass macos
 objc_msgSend macos
+objc_msgSend_stret macos
 objc_registerClassPair macos
 objc_registerProtocol macos
 object_getClass macos
@@ -377,6 +388,8 @@ request_redraw
 resize_window
 rgb
 scale_from_dpi
+scale_from_monitor
+scale_source_name
 scheduled_timer macos
 sel macos
 sel_registerName macos
@@ -384,6 +397,7 @@ send macos
 send_bool macos
 send_convert_point macos
 send_f64 macos
+send_for_rect macos
 send_point macos
 send_rect macos
 send_s8 macos
@@ -395,12 +409,17 @@ set_param
 show_window
 slider
 system_scale_changed
+take_view_size
+take_window_size
 text_scale
 text_width
 toggle
 use_system_scale
 user32 windows
+user_scale
+user_scale_path
 values_changed
+view_size_after
 visible_params
 wide windows
 x11 (a variable) linux
@@ -498,6 +517,7 @@ StretchDIBits windows
 TranslateMessage windows
 UnregisterClassW windows
 UpdateWindow windows
+VIEW_SIZABLE macos
 Vst3_Class_Description
 Vst3_Instance
 Vst3_Instance_State
@@ -512,6 +532,7 @@ WM_LBUTTONUP windows
 WM_MOUSEMOVE windows
 WM_MOUSEWHEEL windows
 WM_PAINT windows
+WM_RBUTTONDOWN windows
 WM_TIMER windows
 WS_CHILD windows
 WS_CLIPSIBLINGS windows
@@ -543,6 +564,8 @@ X_ZPIXMAP linux
 Xsettings_Manager linux
 activate_sidechain
 appkit macos
+au_stream_format macos
+autoresizing_mask macos
 clap_preset_metadata
 clap_preset_provider_made
 clap_presets_refuse_location
@@ -553,15 +576,20 @@ class_addProtocol macos
 class_conformsToProtocol macos
 class_getInstanceVariable macos
 class_info_name macos
+clear_transport macos
 close
 close_editor
 close_host_window linux
 cls macos
+connect_sidechain macos
+connect_unit macos
 control
 core_graphics macos
+count_size_changes macos
 create_lv2_plugin
 create_plugin
 editor_view_scales macos
+element_name macos
 ensure_application macos
 factory_presets (a variable) macos
 find_editor_child linux
@@ -634,6 +662,7 @@ send macos
 send_bool macos
 send_convert_point macos
 send_f64 macos
+send_for_rect macos
 send_frame_height macos
 send_lv2_midi
 send_midi
@@ -644,19 +673,24 @@ send_rect macos
 send_s8 macos
 send_size macos
 send_transport
+set_container_size macos
 set_control
 set_param
 set_param_now macos
 set_present_preset macos
 set_transport
+set_view_size macos
 set_x_resources linux
 set_xsettings linux
 start_xsettings_manager linux
+stop_counting_sizes macos
 stop_xsettings_manager linux
 text_to_value
+tick_view macos
 user32 windows
 value_strings macos
 value_to_text
+view_size macos
 wide windows
 x11 (a variable) linux
 x_event_atom linux

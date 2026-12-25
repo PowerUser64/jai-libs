@@ -5,9 +5,9 @@ name: audio-plugin-denoise
 on:
   push:
     branches: [trunk, "ci/rnnoise"]
-    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!**.md"]
   pull_request:
-    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**"]
+    paths: ["libs/audio-plugin/**", "bindings/rnnoise/**", "bindings/clap/**", "bindings/vst3/**", "bindings/audio-unit/**", ".github/workflows/audio-plugin-denoise.yml", ".github/workflows/_platforms.yml", ".github/actions/**", "!**.md"]
   workflow_dispatch: {inputs: {platforms: {description: "all, no-macos or linux", default: all}}}
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

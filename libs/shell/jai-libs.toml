@@ -1,5 +1,6 @@
 # Read by build.jai: what it provides, tests and runs for this library. See the top of build.jai.
-run = ["find_large_files", "log_grep", "backup_port", "build_project"]
+run = ["log_grep", "own_commands"]
 compile = []
-version = "0.1.0"
+needs = ["uniform"]   # for regex = true in grep and sed
+version = "0.2.0"
 license = "MIT"

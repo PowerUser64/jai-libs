@@ -13,7 +13,7 @@ Editor_Host :: struct {
     value: (data: *void, index: int) -> float64;
 }
 
-Ui_Event_Kind :: enum u8 { MOVE; PRESS; RELEASE; WHEEL; }
+Ui_Event_Kind :: enum u8 { MOVE; PRESS; RELEASE; WHEEL; MENU; }      // MENU: the right button went down
 
 // One input event, in logical pixels. `time_ms` is the platform's clock, for telling a double click.
 Ui_Event :: struct {
@@ -74,6 +74,8 @@ Ui :: struct {
     chosen_preset := -1;        // the preset last applied, which [current_preset] prefers among equal ones
     preset_chosen: (data: *void, index: int);   // optional: this editor applied this preset, which a format may tell its host (host.data)
     preset_list: Preset_List;
+    scale_menu: Scale_Menu;     // see user_scale.jai
+    on_control: bool;           // the pointer is on a widget, or on something that [mouse_in] was asked about, in this pass
 }
 
 // Sets up a pass for `event`, or for no input with `event = null`.
@@ -84,6 +86,8 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
     ui.wheel = 0;
     ui.redraw_again = false;
     ui.preset_list.drawn = false;
+    ui.on_control = false;
+    ui.scale_menu.asked = false;
     if !event return;
     ui.mouse_x = event.x;
     ui.mouse_y = event.y;
@@ -105,7 +109,10 @@ begin_pass :: (ui: *Ui, event: *Ui_Event) {
             ui.mouse_down = false;
         case .WHEEL;
             ui.wheel = event.wheel;
+        case .MENU;
+            ui.scale_menu.asked = true;
     }
+    withhold_input_for_scale_menu(ui);
     withhold_input_for_preset_list(ui);
 }
 
@@ -129,9 +136,12 @@ request_redraw :: (ui: *Ui) {
     ui.redraw_again = true;
 }
 
-// Whether the pointer is in this rectangle, for a control of the plugin's own.
+// Whether the pointer is in this rectangle, for a control of the plugin's own. A right click there doesn't open the editor's own menu, which
+// is for the background.
 mouse_in :: (ui: *Ui, x: float64, y: float64, w: float64, h: float64) -> bool {
-    return ui.mouse_x >= x && ui.mouse_x < x + w && ui.mouse_y >= y && ui.mouse_y < y + h;
+    inside := ui.mouse_x >= x && ui.mouse_x < x + w && ui.mouse_y >= y && ui.mouse_y < y + h;
+    if inside ui.on_control = true;
+    return inside;
 }
 
 // Sets a parameter from a control of the plugin's own, as one whole gesture: for a button or a preset. For a drag,
@@ -195,7 +205,8 @@ knob :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
     p := ui.params[index];
     cx := x + KNOB_SIZE / 2;
     cy := y + 14 + KNOB_SIZE / 2;
-    inside := ui.mouse_x >= x && ui.mouse_x < x + KNOB_SIZE && ui.mouse_y >= y + 14 && ui.mouse_y < y + 14 + KNOB_SIZE;
+    mouse_in(ui, x, y, KNOB_SIZE, KNOB_SIZE + 28);      // its name and value belong to it
+    inside := mouse_in(ui, x, y + 14, KNOB_SIZE, KNOB_SIZE);
     changed := interact(ui, index, inside, vertical = true);
 
     value := ui.host.value(ui.host.data, index);
@@ -225,7 +236,8 @@ TOGGLE_H :: 22.0;
 toggle :: (ui: *Ui, index: int, x: float64, y: float64) -> bool {
     if index < 0 || index >= ui.params.count return false;
     p := ui.params[index];
-    inside := ui.mouse_x >= x && ui.mouse_x < x + TOGGLE_W && ui.mouse_y >= y + 14 && ui.mouse_y < y + 14 + TOGGLE_H;
+    mouse_in(ui, x, y, TOGGLE_W, TOGGLE_H + 14);
+    inside := mouse_in(ui, x, y + 14, TOGGLE_W, TOGGLE_H);
     changed := false;
     if ui.pressed && inside && !(p.flags & .READ_ONLY) {
         v := ui.host.value(ui.host.data, index);
@@ -251,7 +263,8 @@ toggle :: (ui: *Ui, field: string, x: float64, y: float64) -> bool {
 slider :: (ui: *Ui, index: int, x: float64, y: float64, w: float64) -> bool {
     if index < 0 || index >= ui.params.count return false;
     p := ui.params[index];
-    inside := ui.mouse_x >= x && ui.mouse_x < x + w && ui.mouse_y >= y + 12 && ui.mouse_y < y + 30;
+    mouse_in(ui, x, y, w, 30);
+    inside := mouse_in(ui, x, y + 12, w, 18);
     changed := interact(ui, index, inside, vertical = false, length = w);
     n := normalized(p, ui.host.value(ui.host.data, index));
     s := ui.scale;

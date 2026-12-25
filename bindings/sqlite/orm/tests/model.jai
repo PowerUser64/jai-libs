@@ -255,3 +255,177 @@ ids_of_a_table_keep_type_safety_and_key_columns_follow_notes :: (t: *Test) {
     Pointing :: struct @table(pt) { id: s64; @primary_key r: Orm_Id(Renamed_Key); }
     expect_equal(create_table_sql(Pointing,, temp), "CREATE TABLE IF NOT EXISTS \"pt\" (\"id\" INTEGER PRIMARY KEY, \"r\" INTEGER NOT NULL REFERENCES \"rk\"(\"the_key\")) STRICT");
 } @test
+
+Timed :: struct @table(timed) {
+    id: s64; @primary_key
+    since: Apollo_Time = APOLLO_TIME_FOR_JAN_1_1970; @default(0)
+    landing: Apollo_Time;                            @default(-14182941000)
+    side: Timed_Side = .RIGHT;                       @default(1)
+    named: Timed_Side = .RIGHT;                      @as_text @default('RIGHT')
+}
+Timed_Side :: enum u8 { LEFT; RIGHT; }
+
+// A row made in SQL and one made by `insert` have the same defaults.
+defaults_of_times_and_enums_agree_with_the_initializer :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    create_table(db, Timed);
+    insert_id(db, Timed.{});
+    exec(db, "insert into timed(id) values (2)");
+    expect_equal(raw_int(db, "select count(*) from (select distinct since, landing, side, named from timed)"), 1);
+    expect_equal(raw_int(db, "select since from timed where id = 1"), 0);
+} @test
+
+Initial :: struct @table(initial) {
+    id:     s64;                      @primary_key
+    text:   string = "it's; a \"default\",\n(with) -- much in it"; @default
+    empty:  string;                   @default
+    n:      int = -5;                 @default
+    small:  u8 = 200;                 @default
+    flag:   bool = true;              @default
+    half:   float64 = 1.5;            @default
+    tenth:  float64 = 0.1;            @default
+    single: float32 = 0.1;            @default
+    tiny:   float64 = 1.0e-300;       @default
+    side:   Timed_Side = .RIGHT;      @default
+    named:  Timed_Side = .RIGHT;      @as_text @default
+    flags:  Perm = Perm.READ | .ADMIN; @default
+    since:  Apollo_Time = APOLLO_TIME_FOR_JAN_1_1970; @default
+    maybe:  Orm_Nullable(string) = .{"a b", true}; @default
+    bytes:  [3] u8 = .[0, 10, 255];   @default
+    view:   [] u8;                    @default
+    org:    Orm_Id(Org, s64) = .{7};  @references(orgs.id) @default
+    bits:   u64 = 0xffff_ffff_ffff_fffe; @u64_bits @default
+    top:    Initial_Top = .TOP;       @default
+    top2:   Initial_Top = .TOP;       @default(-9223372036854775808)
+    bits2:  u64 = 0xffff_ffff_ffff_fffe; @u64_bits @default(-2)
+}
+Initial_Top :: enum u64 { ONE; TOP :: 0x8000_0000_0000_0000; }
+
+// The official compiler takes no text as the initializer of a distinct string (official compiler trial report, round 13, 2026-12-12, linux-x64).
+#if #exists(BUILD_OS) {
+    Initial_Mail :: struct @table(initial_mail) { id: s64; @primary_key mail: Email = "a b"; @default }
+
+    a_default_of_a_distinct_string_is_its_initializer :: (t: *Test) {
+        db := memory_db(); defer close(*db);
+        create_table(db, Initial_Mail);
+        { _, e := insert_id(db, Initial_Mail.{}); expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message); }
+        exec(db, "insert into initial_mail(id) values (2)");
+        expect_equal(raw_int(db, "select count(*) from initial_mail where mail = 'a b'"), 2);
+        expect_equal(check_schema(db, Type.[Initial_Mail]).kind, Sqlite_Error_Kind.NONE);
+    } @test
+}
+
+// What the ORM keeps of a model for the whole compile mustn't be in temporary storage, which anything that runs in between may release and use again.
+Kept :: struct @table(kept) {
+    id:    s64;                        @primary_key
+    text:  string = "it's a default";  @default
+    n:     int = -5;                   @default
+    half:  float64 = 1.5;              @default
+    bytes: [3] u8 = .[1, 2, 255];      @default
+    maybe: Orm_Nullable(string) = .{"maybe so", true}; @default
+}
+KEPT_SQL :: #run -> string {
+    mark := get_temporary_storage_mark();
+    check_model(Kept);
+    set_temporary_storage_mark(mark);
+    for 1..500 tprint("%", "################################################################");
+    return copy_string(create_table_sql(Kept));
+};
+
+// Nor in the allocator of whoever asked first, which is `temp` here. For JSON: kept/json_kept_in_temp.jai.
+Kept_Group :: struct { first: int; second: string; }
+Kept_Once  :: struct @table(kept_once)  { id: s64; @primary_key g: Kept_Group; @flatten }
+Kept_Twice :: struct @table(kept_twice) { id: s64; @primary_key h: Kept_Group; @flatten k: Kept_Group; @flatten }
+KEPT_ONCE_SQL :: #run -> string {
+    mark := get_temporary_storage_mark();
+    schema_sql(Type.[Kept_Once],, temp);
+    set_temporary_storage_mark(mark);
+    schema_sql(Type.[Kept_Twice],, temp);
+    return copy_string(create_table_sql(Kept_Once));
+};
+
+what_is_kept_outlives_the_callers_allocator :: (t: *Test) {
+    expect_equal(KEPT_ONCE_SQL, "CREATE TABLE IF NOT EXISTS \"kept_once\" (\"id\" INTEGER PRIMARY KEY, \"g_first\" INTEGER NOT NULL, \"g_second\" TEXT NOT NULL) STRICT");
+    columns := model_columns(Kept,, temp);
+    expect_equal(columns[1].default_sql, "'it''s a default'");
+    expect_equal(columns[2].default_sql, "-5");
+} @test
+
+defaults_outlive_temporary_storage :: (t: *Test) {
+    expect_equal(KEPT_SQL, create_table_sql(Kept,, temp));
+    for string.["'it''s a default'", "DEFAULT -5", "DEFAULT 1.5", "x'0102FF'", "'maybe so'"] expect(contains(to_upper_copy(KEPT_SQL,, temp), to_upper_copy(it,, temp)), it);
+    db := memory_db(); defer close(*db);
+    expect_equal(exec(db, KEPT_SQL).kind, Sqlite_Error_Kind.NONE);
+} @test
+
+// Through the ORM, which puts the SQL after some messages.
+a_restricted_delete_is_a_foreign_key :: (t: *Test) {
+    Shelf :: struct @table(shelves) { id: s64; @primary_key }
+    Book  :: struct @table(books)   { id: s64; @primary_key shelf: Orm_Id(Shelf); @on_delete(restrict) }
+    db := open_database(":memory:"); defer close(*db);
+    create_tables(db, Type.[Shelf, Book]);
+    shelf := insert_id(db, Shelf.{});
+    insert_id(db, Book.{shelf = shelf});
+    expect_equal(failed_constraint(delete_by_id(db, Shelf, shelf.value)), Sqlite_Constraint.FOREIGN_KEY);
+    { _, e := delete_where(db, Shelf, #code it.id == 1); expect_equal(failed_constraint(e), Sqlite_Constraint.FOREIGN_KEY); }
+    { _, e := delete_all(db, Shelf);                     expect_equal(failed_constraint(e), Sqlite_Constraint.FOREIGN_KEY); }
+    expect_equal(raw_int(db, "select count(*) from shelves"), 1);
+} @test
+
+// A text becomes JSON only with its quotes.
+a_string_becomes_json_as_the_page_says :: (t: *Test) {
+    Plain :: struct @table(notes) { id: s64; @primary_key c: string; }
+    Json_ :: struct @table(notes) { id: s64; @primary_key c: string; @json }
+    db := memory_db(); defer close(*db);
+    create_table(db, Plain);
+    insert_id(db, Plain.{c = "it's \"so\""});
+    expect_equal(check_schema(db, Type.[Json_]).kind, Sqlite_Error_Kind.NONE);
+    { row, found, e := find(db, Json_, 1); defer free_row(*row); expect(e.kind != .NONE); }
+    exec(db, "UPDATE notes SET c = json_quote(c)");
+    row, found, e := find(db, Json_, 1); defer free_row(*row);
+    expect_equal(row.c, "it's \"so\"", e.message);
+} @test
+
+// `@default` alone is the initializer, as `insert` stores it, spaces and all.
+a_default_without_a_value_is_the_initializer :: (t: *Test) {
+    db := memory_db(); defer close(*db);
+    exec(db, "pragma foreign_keys = off");
+    create_table(db, Initial);
+    { _, e := insert_id(db, Initial.{}); expect_equal(e.kind, Sqlite_Error_Kind.NONE, e.message); }
+    exec(db, "insert into initial(id) values (2)");
+    both := select(db, Initial, order_by = #code it.id); defer free_rows(both);
+    expect_equal(both.count, 2);
+    wanted: Initial;
+    expect_equal(both[1].text, wanted.text);
+    expect_equal(both[1].maybe.value, "a b");
+    expect_equal(both[1].bits, wanted.bits);
+    expect_equal(both[1].single, wanted.single);
+    // To the last bit, and of the same kind in SQLite.
+    columns := query_value(db, string, "select group_concat('quote(\"' || name || '\") || typeof(\"' || name || '\")', ' || ') from pragma_table_info('initial') where name <> 'id'",, temp);
+    expect_equal(raw_int(db, tprint("select count(distinct %) from initial", columns)), 1);
+    expect_equal(raw_text(db, "select group_concat(name || '=' || dflt_value) from pragma_table_info('initial') where name in ('half', 'tenth', 'side', 'named', 'flag', 'bits')"), "flag=1,half=1.5,tenth=0.1,side=1,named='RIGHT',bits=-2");
+    // Reading the schema back, nothing is to be done.
+    expect_equal(check_schema(db, Type.[Org, Initial]).kind != .NONE, true);    // Org has no table here.
+    create_table(db, Org);
+    err := check_schema(db, Type.[Org, Initial]);
+    expect_equal(err.kind, Sqlite_Error_Kind.NONE, err.message);
+} @test
+
+// Both forms give the same table, and a column can be added with one.
+a_default_may_change_its_form :: (t: *Test) {
+    Before :: struct @table(forms) { id: s64; @primary_key n: int = 5; @default(5) ratio: float64 = 2; @default(2) name: string = "x"; @default('x') }
+    After  :: struct @table(forms) { id: s64; @primary_key n: int = 5; @default    ratio: float64 = 2; @default    name: string = "x"; @default      more: string = "a b"; @default }
+    db := memory_db(); defer close(*db);
+    create_table(db, Before);
+    insert_id(db, Before.{});
+    plan, err := plan_schema(db, Type.[After]); defer free_plan(*plan);
+    expect_equal(plan.steps.count, 1, err.message);
+    expect_equal(apply_plan(db, plan).kind, Sqlite_Error_Kind.NONE);
+    expect_equal(raw_text(db, "select more from forms"), "a b");
+    expect_equal(check_schema(db, Type.[After]).kind, Sqlite_Error_Kind.NONE);
+    // Another number is still another default.
+    Other :: struct @table(forms) { id: s64; @primary_key n: int = 5; @default ratio: float64 = 2.5; @default name: string = "x"; @default more: string = "a b"; @default }
+    plan2, _ := plan_schema(db, Type.[Other]); defer free_plan(*plan2);
+    expect_equal(plan2.steps.count, 1);
+    expect(contains(plan2.steps[0].note, "ratio changes default"), plan2.steps[0].note);
+} @test

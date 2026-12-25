@@ -5,7 +5,7 @@
 #load "../../../tools/build_common.jai";
 
 // The release the archives are published under: the whisper release, plus "-N" for a later packaging of it.
-VERSION :: "1.9.6";
+VERSION :: "1.9.6-1";
 
 main :: () {
     set_working_directory(tprint("%..", #filepath));
