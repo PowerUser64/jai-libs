@@ -25,10 +25,12 @@
 //   P14 enum_flags without a type, and an enum without one in a folder `c`, where the raw modules are. It compiles on both, with
 //       other sizes: without a type, enum_flags has 4 bytes on Jacket 0.45.0 and 8 on the official compiler, and an enum has 8 on both
 //       (round 13, probe enum_sizes). A struct shared with C would have other offsets, with no message.
-//   P15 `continue` or `case` as a name: after a dot (`.continue`, `E.case`), or declared with `:`, `::` or `:=` at the start of a statement
-//       (`continue :: 0;` in an enum). Jacket takes them there. The official compiler refuses `.continue` as an argument with "Error in unary
-//       expression" (round 18, the published zstd 1.6.0-1), and the enum members `continue ::` and `case ::` (round 9). Other words of the language
-//       weren't tried. Give it another name, as tools/reserved_names.jai does for the raw modules (`_continue`), or use C's name (`.ZSTD_e_continue`).
+//   P15 `continue` or `case` as a name: after a dot (`.continue`, `E.case`), or before `:`, `::`, `:=` or `=` (`continue :: 0;` in an enum, a
+//       parameter, `a, continue := f();`, `using case: T`, `S.{continue = 1}`, `g(continue = 1)`). The words themselves never stand there. Jacket 0.44.0
+//       takes the enum members (`continue ::`, `case ::`) and the forms after a dot; it refuses `case: int;` in a struct and `continue` as a parameter.
+//       The other forms, and 0.45.0, weren't checked. The official compiler refuses `.continue` as an argument with "Error in unary expression" (round 18,
+//       the published zstd 1.6.0-1), and the enum members `continue ::` and `case ::` (round 9). Other words of the language weren't tried. Give it
+//       another name, as tools/reserved_names.jai does for the raw modules (`_continue`), or use C's name (`.ZSTD_e_continue`).
 //
 // Two more differences need types, so only tools/translate finds them: `x | (ifx c then 2 else 0)` beside anything but an s64, and a cast to Type
 // from a *Type_Info.
@@ -658,7 +660,8 @@ scan :: (path: string, tokens: [] Token, findings: *[..] Finding, file_os := OS_
             if (tok.text == "enum_flags" || (tok.text == "enum" && is_raw_module(path))) && enum_has_no_type(t, i) add(tok.line, 14);
             if is_one_of(tok.text, REFUSED_WORDS) {
                 after_dot := i > 0 && t[i-1].kind == .PUNCT && t[i-1].text == ".";
-                declared := starts && i + 1 < t.count && t[i+1].kind == .PUNCT && (t[i+1].text == "::" || t[i+1].text == ":" || t[i+1].text == ":=");
+                // As a statement, `continue` and `case` are followed by `;`, a label, a value or a dot, never by these.
+                declared := i + 1 < t.count && t[i+1].kind == .PUNCT && (t[i+1].text == "::" || t[i+1].text == ":" || t[i+1].text == ":=" || t[i+1].text == "=");
                 if after_dot || declared add(tok.line, 15, tprint("%: a word of the language as a name (a member, an enum literal): give it another name, as _%", tok.text, tok.text));
             }
             if tok.text == "return" {
