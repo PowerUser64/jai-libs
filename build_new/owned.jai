@@ -89,7 +89,7 @@ request_problem :: (o: Owned, doing: Doing, name: string) -> string {
     if !is_plain_path(name) return tprint("\"%\" isn't a plain name", name);
     if o.place == .GENERATED && !may_be_generated(name) return tprint("% isn't a file that a generator writes", name);
     if o.place == .FROM_SOURCE && !is_from_source(name) return tprint("% isn't a file that comes from a library's sources", name);
-    if o.place == .EXAMPLE_FILES && name != STAMP && !holds(tprint("/%", name), tprint("/faust/lib/%", HOST)) return tprint("examples/% isn't the build's", name);
+    if o.place == .EXAMPLE_FILES && name != STAMP && name != BUILT_RECORD && !holds(tprint("/%", name), tprint("/faust/lib/%", HOST)) return tprint("examples/% isn't the build's", name);
     return "";
 }
 

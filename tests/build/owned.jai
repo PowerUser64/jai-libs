@@ -97,9 +97,9 @@ requests :: () {
     for place: Place.[.LIB, .LIB_LOCK, .EXAMPLE_FILES] check(request_problem(owned("bindings/a", place, "7"), .WRITE, "").count > 0, "% has no token", place);
     check(request_problem(owned("bindings/a", cast(Place) 99), .CLEAR, "").count > 0, "a place that isn't one");
 
-    // In examples, only compiled Faust programs, for this platform, and their record.
+    // In examples, only compiled Faust programs, for this platform, and their record: a fetch's, or one of the user's own (libs audio-plugin keep), which a fetch moves aside.
     examples := owned("libs/audio-plugin", .EXAMPLE_FILES);
-    check(request_problem(examples, .WRITE, tprint("faust_reverb/faust/lib/%/libreverb_faust.a", HOST)) == "" && request_problem(examples, .WRITE, STAMP) == "", "what's fetched into examples");
+    check(request_problem(examples, .WRITE, tprint("faust_reverb/faust/lib/%/libreverb_faust.a", HOST)) == "" && request_problem(examples, .WRITE, STAMP) == "" && request_problem(examples, .WRITE, BUILT_RECORD) == "", "what's fetched into examples, and the record of one that's kept");
     for string.["gain/gain.jai", "faust_reverb/faust/reverb.dsp", "faust_reverb/faust/lib/another/x.a", "x"] check(request_problem(examples, .WRITE, it).count > 0, "examples/% is in git", it);
 }
 
