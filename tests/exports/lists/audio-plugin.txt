@@ -38,6 +38,7 @@ STATE_FORMAT
 STATE_FORMAT_EXTRA
 STATE_HEADER_SIZE
 STATE_MAGIC
+Tracked_Voice
 Voice_Modulation
 activate
 advance

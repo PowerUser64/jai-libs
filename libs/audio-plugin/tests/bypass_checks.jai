@@ -419,12 +419,15 @@ notes_cross_several_toggles :: (t: *Test) {
     got := v_play(V_Mover, s, 640);
     for got print("mover out: % ch % key % id % at %+%\n", it.kind, it.channel, it.key, it.id, it.block, it.time);
     expect(v_balanced(got, "mover"));
-    // notes 65 and 67, played as the plugin came back, must come out (moved, as the plugin is active then) and end at
-    // their own offs (410 and 420), not at once.
+    // notes 65 and 67, played as the plugin came back, must come out (moved, as the plugin is active then). 67 ends at its
+    // own off (420). 65 is held through the bypass from 250: the plugin's 72 ends there, since the plugin isn't called
+    // while bypassed and can't end it itself (changed by the branch's author after the reviewer's round 3, which found
+    // an arpeggiator's note hanging through a bypass), and 65's off at 410 is then dropped.
     for k: s16.[65, 67] {
         on_at, off_at := -1, -1;
         for got if it.key == k + 7 { if it.kind == .NOTE_ON on_at = it.block + it.time; else if it.kind == .NOTE_OFF off_at = it.block + it.time; }
-        expect(on_at >= 0 && off_at >= 400, tprint("key %: on at %, off at %", k, on_at, off_at));
+        want_off := ifx k == 65 then 250 else 420;
+        expect(on_at >= 0 && off_at == want_off, tprint("key %: on at %, off at %, not %", k, on_at, off_at, want_off));
     }
 } @test
 
@@ -491,4 +494,111 @@ a_realtime_flush_after_offline_isnt_offline :: (t: *Test) {
     e := Vb.Plugin_Event.{kind = .PARAM, param_index = 0, value = 0.5};
     Vb.with_audio_context(instance, #code { Vb.deliver_event(instance, *e); });      // CLAP's params.flush, realtime
     expect(instance.allocator_state.reported, "an allocation in a realtime flush went unreported: taken as offline");
+} @test
+
+// ================= round 3 (689cb6d8), as the reviewer wrote them
+
+// An arpeggiator-like note effect: plays key + 12 from process while its input note is held, ends it from process.
+W_Arp :: struct {
+    INFO :: Vb.Plugin_Info.{id = "org.verify.arp", name = "Arp", vendor = "v", kind = .NOTE_EFFECT, audio_inputs = 0, audio_outputs = 0};
+    bypass := false;    @Param(bypass)
+    held: [128] bool;
+    playing: [128] bool;
+    event :: (a: *W_Arp, e: *Vb.Plugin_Event, block: *Vb.Process_Block) {
+        if e.kind == .NOTE_ON a.held[e.note.key] = true;
+        if e.kind == .NOTE_OFF a.held[e.note.key] = false;
+    }
+    process :: (a: *W_Arp, block: *Vb.Process_Block) {
+        for k: 0..115 {
+            if a.held[k] && !a.playing[k] { a.playing[k] = true; Vb.send_event(block, .{kind = .NOTE_ON, note = .{key = cast(s16) (k + 12), velocity = 1}}); }
+            if !a.held[k] && a.playing[k] { a.playing[k] = false; Vb.send_event(block, .{kind = .NOTE_OFF, note = .{key = cast(s16) (k + 12)}}); }
+        }
+    }
+}
+
+a_note_effects_own_notes_end_while_bypassed :: (t: *Test) {
+    s := V_Step.[v_on(10, 60, 1), v_byp(100, 1), v_off(200, 60, 1)];     // bypassed until the end (sample 6400)
+    got := v_play(W_Arp, s, 6400);
+    for got print("arp out: % key % at %\n", it.kind, it.key, it.block + it.time);
+    expect(v_balanced(got, "arp bypassed for good"));
+    s2 := V_Step.[v_on(10, 60, 1), v_byp(100, 1), v_off(200, 60, 1), v_byp(6000, 0)];
+    got = v_play(W_Arp, s2, 6400);
+    off_at := -1;
+    for got if it.kind == .NOTE_OFF && it.key == 72 off_at = it.block + it.time;
+    print("arp: key 72 ends at % (input off at 200, back at 6000)\n", off_at);
+    expect(off_at >= 0 && off_at < 6000, tprint("key 72 ends at %", off_at));
+}  @test
+
+// An instrument with a long release (2000 samples) that sends NOTE_END when it's done; one voice per note id.
+W_Long :: struct {
+    INFO :: Vb.Plugin_Info.{id = "org.verify.long", name = "Long", vendor = "v", kind = .INSTRUMENT, audio_inputs = 0, audio_outputs = 1};
+    bypass := false;    @Param(bypass)
+    Voice :: struct { on: bool; left: int; note: Vb.Plugin_Note; }
+    voices: [400] Voice;
+    reset :: (s: *W_Long) { for * s.voices it.on = false; }
+    event :: (s: *W_Long, e: *Vb.Plugin_Event, block: *Vb.Process_Block) {
+        if e.kind == .NOTE_ON { for * s.voices if !it.on { it.on = true; it.left = -1; it.note = e.note; break; } }
+        if e.kind == .NOTE_OFF { for * s.voices if it.on && it.left < 0 && it.note.key == e.note.key && (e.note.note_id < 0 || it.note.note_id == e.note.note_id) { it.left = 2000; break; } }
+    }
+    process :: (s: *W_Long, block: *Vb.Process_Block) {
+        for * s.voices if it.on && it.left >= 0 { it.left -= block.frames; if it.left <= 0 { it.on = false; Vb.send_event(block, .{kind = .NOTE_END, note = it.note}); } }
+        for * block.outputs[0] it.* = 0.25;
+    }
+}
+
+w_ends :: (got: [] V_Ev, id: s32) -> int { n := 0; for got if it.kind == .NOTE_END && it.id == id n += 1; return n; }
+
+voices_end_once_through_release_reuse_and_many :: (t: *Test) {
+    // released, still sounding, when bypassed: its NOTE_END must still come, once.
+    s := V_Step.[v_on(10, 60, 1), v_off(50, 60, 1), v_byp(100, 1)];
+    got := v_play(W_Long, s, 6400);
+    expect_equal(w_ends(got, 1), 1, "a voice in its release when bypassed");
+    // note id reused after its NOTE_END, on another key; bypassed while the second sounds
+    s2 := V_Step.[v_on(10, 60, 7), v_off(20, 60, 7), v_on(2200, 62, 7), v_byp(2300, 1), v_byp(3500, 0)];
+    got = v_play(W_Long, s2, 6400);
+    n60, n62 := 0, 0;
+    for got if it.kind == .NOTE_END { if it.key == 60 n60 += 1; if it.key == 62 n62 += 1; }
+    expect(n60 == 1 && n62 == 1, tprint("reused id: % NOTE_ENDs for 60, % for 62", n60, n62));
+    // VST3's noteId -1: two voices on one key, one off, bypassed
+    s3 := V_Step.[v_on(10, 60, -1), v_on(11, 60, -1), v_off(20, 60, -1), v_byp(100, 1)];
+    got = v_play(W_Long, s3, 6400);
+    e3 := 0; for got if it.kind == .NOTE_END e3 += 1;
+    expect_equal(e3, 2, "noteId -1: two voices, two NOTE_ENDs");
+    // 300 voices held, bypassed: how many NOTE_ENDs (documented limit 256)
+    many: [..] V_Step; many.allocator = temp;
+    for i: 0..299 array_add(*many, v_on(1 + i / 8, cast(s16) (i % 128), cast(s32) (100 + i)));
+    array_add(*many, v_byp(100, 1));
+    got = v_play(W_Long, many, 1280);
+    ids: [400] int;
+    for got if it.kind == .NOTE_END && it.id >= 100 && it.id < 400 ids[it.id - 100] += 1;
+    once, twice, none := 0, 0, 0;
+    for i: 0..299 { if ids[i] == 1 once += 1; else if ids[i] > 1 twice += 1; else none += 1; }
+    print("300 voices: % ended once, % more than once, % never\n", once, twice, none);
+    expect_equal(twice, 0);
+} @test
+
+// Return at a block's last sample (127), then a note at 128: the note must sound and end at its own off.
+an_instrument_note_right_after_the_return :: (t: *Test) {
+    s := V_Step.[v_byp(10, 1), v_byp(127, 0), v_on(128, 60, 3), v_off(1000, 60, 3)];
+    got := v_play(W_Long, s, 6400);
+    at := -1; for got if it.kind == .NOTE_END && it.id == 3 at = it.block + it.time;
+    print("note id 3: NOTE_END at %\n", at);
+    expect(at >= 2900 && at <= 3100, tprint("NOTE_END of a note played at the return: at %", at));
+} @test
+
+a_flush_before_the_first_block :: (t: *Test) {
+    saved := Vb.audio_allocation_policy;
+    Vb.audio_allocation_policy = .REPORT;
+    defer Vb.audio_allocation_policy = saved;
+    class := Vb.make_plugin_class(V_Alloc);
+    for offline: bool.[false, true] {
+        instance := Vb.create_instance(*class);
+        Vb.activate(instance, 48000, 16);
+        Vb.set_offline(instance, offline);
+        e := Vb.Plugin_Event.{kind = .PARAM, param_index = 0, value = 0.5};
+        Vb.with_audio_context(instance, #code { Vb.deliver_event(instance, *e); });
+        expect(instance.allocator_state.reported != offline, tprint("offline %: reported %", offline, instance.allocator_state.reported));
+        expect_equal(instance.audio_allocations, 2);
+        Vb.destroy_instance(instance);
+    }
 } @test

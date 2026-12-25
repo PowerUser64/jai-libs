@@ -249,11 +249,12 @@ notes_pass_through_a_bypassed_note_effect :: (t: *Test) {
     play(62);       // the request comes at the block's start: bypassed, and with no sound to fade, at once
     Bc.request_param(instance, 0, 0);
     play(64);
-    // A note effect isn't reset on its return: its 67 goes on until 60's off reaches it.
-    expect_equal(sent.count, 3);
-    if sent.count == 3 {
-        expect(sent[0].note.key == 67 && sent[1].note.key == 62 && sent[2].note.key == 71, tprint("keys %, % and %", sent[0].note.key, sent[1].note.key, sent[2].note.key));
-        for sent expect_equal(it.time, 3);
+    // 67 ends where the bypass begins, at the block's start, since the plugin can't end it while it isn't called.
+    expect_equal(sent.count, 4);
+    if sent.count == 4 {
+        expect(sent[0].note.key == 67 && sent[1].note.key == 67 && sent[2].note.key == 62 && sent[3].note.key == 71, tprint("keys %, %, % and %", sent[0].note.key, sent[1].note.key, sent[2].note.key, sent[3].note.key));
+        expect(sent[1].kind == .NOTE_OFF && sent[1].time == 0);
+        expect(sent[0].time == 3 && sent[2].time == 3 && sent[3].time == 3);
     }
     expect_equal(f.heard, 2);
 } @test
@@ -502,6 +503,7 @@ no_note_hangs_across_a_bypass :: (t: *Test) {
     sent.events.allocator = context.allocator;      // the heap: the audio thread's temporary storage is gone after each block
     defer array_free(sent.events);
     // On before, off while bypassed: the off goes to the plugin, which ends its 67.
+    // On before, off while bypassed: the plugin's 67 ends where the bypass begins, and the off is dropped.
     one_note(instance, *sent, .NOTE_ON, 60);
     Bc.request_param(instance, 0, 1);
     one_note(instance, *sent, .NOTE_OFF, 60);
@@ -515,7 +517,7 @@ no_note_hangs_across_a_bypass :: (t: *Test) {
     for sent.events array_add(*keys, it.note.key);
     expect(keys.count == 4 && keys[0] == 67 && keys[1] == 67 && keys[2] == 62 && keys[3] == 62, tprint("keys out: %", keys));
 
-    // On before, held through a bypass and back: a note effect isn't reset, and its note ends at its own off.
+    // On before, held through a bypass and back: its note ends where the bypass begins, and its off is dropped.
     sent.events.count = 0;
     one_note(instance, *sent, .NOTE_ON, 64);
     Bc.request_param(instance, 0, 1);
@@ -524,7 +526,7 @@ no_note_hangs_across_a_bypass :: (t: *Test) {
     one_note(instance, *sent, .PARAM, 0);
     one_note(instance, *sent, .NOTE_OFF, 64);
     expect_equal(still_on(sent.events), 0);
-    expect(sent.events.count == 2 && sent.events[1].kind == .NOTE_OFF && sent.events[1].note.key == 71 && sent.events[1].time == 3, tprint("% events", sent.events.count));
+    expect(sent.events.count == 2 && sent.events[1].kind == .NOTE_OFF && sent.events[1].note.key == 71 && sent.events[1].time == 0, tprint("% events", sent.events.count));
 } @test
 
 // A voice that a bypass silences is ended for the host with its note id, once, and its note off later finds nothing.
@@ -612,6 +614,110 @@ the_right_voice_of_a_key_is_ended :: (t: *Test) {
     ends: [3] int;
     for sent.events if it.kind == .NOTE_END && it.note.note_id >= 1 && it.note.note_id <= 2 ends[it.note.note_id] += 1;
     expect(ends[1] == 1 && ends[2] == 1, tprint("NOTE_END for voice 1: %, for voice 2: %", ends[1], ends[2]));
+} @test
+
+// An arpeggiator-like note effect that plays a note an octave up from `process`, and forgets its notes in `reset`.
+Octaver :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.octaver", name = "Octaver", vendor = "jai-libs", kind = .NOTE_EFFECT, audio_inputs = 0, audio_outputs = 0};
+    bypass := false;    @Param(bypass)
+    held, playing: [128] bool;
+    reset :: (o: *Octaver) { for * o.held it.* = false; for * o.playing it.* = false; }
+    event :: (o: *Octaver, e: *Bc.Plugin_Event, block: *Bc.Process_Block) {
+        if e.kind == .NOTE_ON o.held[e.note.key] = true;
+        if e.kind == .NOTE_OFF o.held[e.note.key] = false;
+    }
+    process :: (o: *Octaver, block: *Bc.Process_Block) {
+        for k: 0..115 {
+            if o.held[k] && !o.playing[k] { o.playing[k] = true; Bc.send_event(block, .{kind = .NOTE_ON, note = .{key = cast(s16) (k + 12), velocity = 1}}); }
+            if !o.held[k] && o.playing[k] { o.playing[k] = false; Bc.send_event(block, .{kind = .NOTE_OFF, note = .{key = cast(s16) (k + 12)}}); }
+        }
+    }
+}
+
+// A note effect's own notes end where the bypass begins; it's reset when it comes back, so it plays a note again.
+a_note_effect_starts_afresh_after_a_bypass :: (t: *Test) {
+    class := Bc.make_plugin_class(Octaver);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.activate(instance, 48000, 16);
+    sent: Sent;
+    sent.events.allocator = context.allocator;
+    defer array_free(sent.events);
+    one_note(instance, *sent, .NOTE_ON, 60);
+    one_note(instance, *sent, .PARAM, 0);
+    Bc.request_param(instance, 0, 1);
+    one_note(instance, *sent, .PARAM, 0);       // 72 ends here
+    one_note(instance, *sent, .NOTE_OFF, 60);   // dropped: its note has ended
+    Bc.request_param(instance, 0, 0);
+    one_note(instance, *sent, .PARAM, 0);       // back, reset
+    one_note(instance, *sent, .NOTE_ON, 60);    // 60 again: 72 again
+    one_note(instance, *sent, .NOTE_OFF, 60);
+    one_note(instance, *sent, .PARAM, 0);
+    ons, offs := 0, 0;
+    for sent.events if it.note.key == 72 { if it.kind == .NOTE_ON ons += 1; if it.kind == .NOTE_OFF offs += 1; }
+    expect(ons == 2 && offs == 2, tprint("72: % ons, % offs", ons, offs));
+    expect_equal(still_on(sent.events), 0);
+} @test
+
+// An instrument that never sends NOTE_END.
+Quiet :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.quiet", name = "Quiet", vendor = "jai-libs", kind = .INSTRUMENT, audio_inputs = 0, audio_outputs = 1};
+    bypass := false;    @Param(bypass)
+    process :: (q: *Quiet, block: *Bc.Process_Block) { for * block.outputs[0] it.* = 0; }
+}
+
+// More notes than MAX_TRACKED_VOICES, all released: a voice held after them still gets its NOTE_END, as it takes the
+// place of the oldest released one. And a voice by its id: releasing one of two on a key leaves the other's.
+voices_beyond_the_limit_and_by_id :: (t: *Test) {
+    class := Bc.make_plugin_class(Quiet);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.activate(instance, 1000, 16);
+    sent: Sent;
+    sent.events.allocator = context.allocator;
+    defer array_free(sent.events);
+    for 0..299 {
+        one_note(instance, *sent, .NOTE_ON, cast(s16) (it % 100), note_id = cast(s32) (1000 + it));
+        one_note(instance, *sent, .NOTE_OFF, cast(s16) (it % 100), note_id = cast(s32) (1000 + it));
+    }
+    one_note(instance, *sent, .NOTE_ON, 100, note_id = 1);
+    one_note(instance, *sent, .NOTE_ON, 100, note_id = 2);
+    Bc.request_param(instance, 0, 1);
+    one_note(instance, *sent, .PARAM, 0);
+    ends: [3] int;
+    others := 0;
+    for sent.events if it.kind == .NOTE_END { if it.note.note_id == 1 || it.note.note_id == 2 ends[it.note.note_id] += 1; else others += 1; }
+    expect(ends[1] == 1 && ends[2] == 1, tprint("held voices: % and % NOTE_ENDs", ends[1], ends[2]));
+    expect_equal(others, MAX_TRACKED_VOICES_IN_TEST - 2);     // the most recent released ones, which may still sound
+} @test
+MAX_TRACKED_VOICES_IN_TEST :: 256;
+
+// A plugin's own NOTE_END ends the voice with its id, so the other of the key gets the core's.
+W_Long_Again :: struct {
+    INFO :: Bc.Plugin_Info.{id = "org.jai-libs.test.long", name = "Long", vendor = "jai-libs", kind = .INSTRUMENT, audio_inputs = 0, audio_outputs = 1};
+    bypass := false;    @Param(bypass)
+    event :: (l: *W_Long_Again, e: *Bc.Plugin_Event, block: *Bc.Process_Block) {
+        if e.kind == .NOTE_OFF { ended := e.*; ended.kind = .NOTE_END; Bc.send_event(block, ended); }
+    }
+    process :: (l: *W_Long_Again, block: *Bc.Process_Block) { for * block.outputs[0] it.* = 0; }
+}
+
+the_plugins_note_end_is_by_id :: (t: *Test) {
+    class := Bc.make_plugin_class(W_Long_Again);
+    instance := Bc.create_instance(*class);
+    defer Bc.destroy_instance(instance);
+    Bc.activate(instance, 1000, 16);
+    sent: Sent;
+    sent.events.allocator = context.allocator;
+    defer array_free(sent.events);
+    one_note(instance, *sent, .NOTE_ON, 60, note_id = 1);
+    one_note(instance, *sent, .NOTE_ON, 60, note_id = 2);
+    one_note(instance, *sent, .NOTE_OFF, 60, note_id = 2);      // the younger, ended by the plugin
+    Bc.request_param(instance, 0, 1);
+    one_note(instance, *sent, .PARAM, 0);
+    ends: [3] int;
+    for sent.events if it.kind == .NOTE_END && it.note.note_id >= 1 && it.note.note_id <= 2 ends[it.note.note_id] += 1;
+    expect(ends[1] == 1 && ends[2] == 1, tprint("NOTE_ENDs: % for id 1, % for id 2", ends[1], ends[2]));
 } @test
 
 // What the allocator allows follows the block, as `block.offline` does, not a change the main thread makes within it.

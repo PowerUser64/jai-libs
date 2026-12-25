@@ -79,8 +79,9 @@ Plugin_Instance :: struct {
 // The core's own bypass, for a plugin with a `@Param(bypass)` and without `HANDLES_BYPASS :: true;`: while bypassed,
 // `process` isn't called, and each output channel is the input of the same number (a mono input goes to every output),
 // as late as the plugin's latency, so that what a host compensates for stays in step. Switching fades between the two
-// over BYPASS_FADE_SECONDS. When a plugin with audio out comes back after it wasn't called, it's reset, and the input
-// alone goes on for as long as its latency, until its own sound is there again; then the fade. Notes go where their note on went:
+// over BYPASS_FADE_SECONDS. Once it's bypassed, what it started ends (see [end_notes]). When it comes back after it
+// wasn't called, it's reset, and the input alone goes on for as long as its latency, until its own sound is there
+// again; then the fade. Notes go where their note on went:
 // while bypassed, new ones go straight out if it sends any (see [Note_Track]).
 Bypass_State :: struct {
     param := -1;            // the bypass parameter's index, or -1
@@ -93,9 +94,8 @@ Bypass_State :: struct {
     asleep: bool;           // the plugin wasn't called for a stretch: it's reset when it comes back
     warmup: int;            // samples of the input alone still to come after it came back
     notes: [] Note_Track;   // for each channel and key (channel * 128 + key), for a plugin that takes notes
-    voices: [] Plugin_Note; // the notes the plugin heard whose voices may still sound, as CLAP's NOTE_END would end
+    voices: [] Tracked_Voice;   // the notes the plugin heard, oldest first, until a NOTE_END ends their voices
     voice_count: int;
-    ends_voices: bool;      // the plugin has sent a NOTE_END: then a voice lasts until its NOTE_END, else until its note off
     downstream: *Event_Output;  // the adapter's, this block; the plugin's own events go through `tracker` to it
     tracker: Event_Output;
 }
@@ -109,7 +109,15 @@ Note_Track :: struct {
     sent: u8;       // note ons that the plugin sent out, by their own channel and key
 }
 
-// How many voices the core keeps track of for NOTE_END: more at once aren't ended by it.
+// A voice of the plugin's, as the note it heard names it, from its note on until a NOTE_END ends it: the plugin's own,
+// or the core's when a bypass silences it. A released voice may still sound.
+Tracked_Voice :: struct {
+    note: Plugin_Note;
+    released: bool;     // its note off has come
+}
+
+// How many voices the core keeps track of for NOTE_END. When they're all taken, a new voice takes the place of the oldest
+// released one; if none is released, the new one isn't kept, and a bypass ends it with no NOTE_END.
 MAX_TRACKED_VOICES :: 256;
 
 // How long the core's bypass takes to fade from the plugin's sound to its input and back.
@@ -176,7 +184,7 @@ activate :: (instance: *Plugin_Instance, sample_rate: float64, max_frames: int) 
         info := instance.class.info;
         if info.note_input || info.note_output || info.kind == .INSTRUMENT || info.kind == .NOTE_EFFECT {
             bypass.notes = NewArray(16 * 128, Note_Track,, heap());
-            if info.audio_outputs > 0 bypass.voices = NewArray(MAX_TRACKED_VOICES, Plugin_Note,, heap());    // a note effect's notes have no voices
+            if info.audio_outputs > 0 bypass.voices = NewArray(MAX_TRACKED_VOICES, Tracked_Voice,, heap());    // a note effect's notes have no voices
             bypass.voice_count = 0;
         }
     }
@@ -606,8 +614,11 @@ route_note :: (instance: *Plugin_Instance, e: *Plugin_Event, bypassed: bool) -> 
     if on {
         if bypassed { if n.passed < 255 n.passed += 1; return .PASS; }
         if n.heard < 255 n.heard += 1;
+        if bypass.voices.count && bypass.voice_count == bypass.voices.count {
+            for 0..bypass.voice_count - 1 if bypass.voices[it].released { forget_voice(bypass, it); break; }
+        }
         if bypass.voice_count < bypass.voices.count {
-            bypass.voices[bypass.voice_count] = e.note;
+            bypass.voices[bypass.voice_count] = .{note = e.note};
             bypass.voice_count += 1;
         }
         return .PLUGIN;
@@ -617,7 +628,11 @@ route_note :: (instance: *Plugin_Instance, e: *Plugin_Event, bypassed: bool) -> 
         if n.passed  { n.passed -= 1; return .PASS; }
         if n.heard {
             n.heard -= 1;
-            if !bypass.ends_voices end_voice(instance, e.note);
+            // Released: it may sound on until its NOTE_END. The oldest voice of the note that isn't released yet.
+            for 0..bypass.voice_count - 1 {
+                v := *bypass.voices[it];
+                if !v.released && same_note(v.note, e.note) { v.released = true; break; }
+            }
             return .PLUGIN;
         }
         return either;
@@ -628,30 +643,37 @@ route_note :: (instance: *Plugin_Instance, e: *Plugin_Event, bypassed: bool) -> 
     return either;
 }
 
-// Forgets the voice of `note`: the one with its note id, if it has one, else the first of its channel and key.
+// The same note: by its note id when it has one, else by its channel and key.
+same_note :: (a: Plugin_Note, b: Plugin_Note) -> bool #no_context {
+    if a.key != b.key || a.channel != b.channel return false;
+    return b.note_id < 0 || a.note_id == b.note_id;
+}
+
+forget_voice :: (bypass: *Bypass_State, index: int) {
+    for index..bypass.voice_count - 2 bypass.voices[it] = bypass.voices[it + 1];
+    bypass.voice_count -= 1;
+}
+
+// The plugin's NOTE_END: forgets that voice, the oldest of the note. (Of voices with no note id on one key, a note off
+// releases the oldest too, so that's the one that ends first.)
 end_voice :: (instance: *Plugin_Instance, note: Plugin_Note) {
     bypass := *instance.bypass;
     for 0..bypass.voice_count - 1 {
-        v := bypass.voices[it];
-        same := ifx note.note_id >= 0 then v.note_id == note.note_id && v.key == note.key && v.channel == note.channel else v.key == note.key && v.channel == note.channel;
-        if !same continue;
-        bypass.voice_count -= 1;
-        bypass.voices[it] = bypass.voices[bypass.voice_count];
+        if !same_note(bypass.voices[it].note, note) continue;
+        forget_voice(bypass, it);
         return;
     }
 }
 
 // The plugin comes back after it wasn't called, at sample `time` of the block: it ends what it had started, is reset, and
 // the input alone goes on until its own sound is there again. Before anything else of this sample reaches it.
-// A plugin with no audio out, a note effect, has no sound to start again from silence: it isn't reset, its notes go on,
-// and their offs reach it as they would have.
+// Its notes were ended when the bypass began, so a note effect is reset too: it forgets the notes it had heard.
 wake :: (instance: *Plugin_Instance, time: int) {
     bypass := *instance.bypass;
     bypass.asleep = false;
-    if !instance.class.info.audio_outputs return;
-    end_notes(instance, time, offs = true);
+    end_notes(instance, time);
     if instance.class.reset instance.class.reset(instance.user);
-    bypass.warmup = bypass_lag(instance);
+    if instance.class.info.audio_outputs bypass.warmup = bypass_lag(instance);
 }
 
 // As late as the latency that the host now compensates for, within what the line holds.
@@ -677,7 +699,7 @@ track_sent :: (data: *void, e: *Plugin_Event) -> bool {
         n := *bypass.notes[index];
         if on && n.sent < 255 n.sent += 1;
         if off && n.sent n.sent -= 1;
-        if e.kind == .NOTE_END { end_voice(instance, e.note); bypass.ends_voices = true; }
+        if e.kind == .NOTE_END end_voice(instance, e.note);
     }
     out := bypass.downstream;
     if !out || !out.push return false;
@@ -685,16 +707,16 @@ track_sent :: (data: *void, e: *Plugin_Event) -> bool {
 }
 
 // Ends what a plugin that's no longer heard has started, at sample `time` of the block: a NOTE_END for each voice that
-// may still sound, and with `offs`, a note off for each note on it sent, which then finds nothing more to end.
-end_notes :: (instance: *Plugin_Instance, time: int, offs: bool) {
+// may still sound, released or not, and a note off for each note on it sent; the offs of the notes it heard, which
+// would start nothing now, are then dropped.
+end_notes :: (instance: *Plugin_Instance, time: int) {
     bypass := *instance.bypass;
     for 0..bypass.voice_count - 1 {
-        note := bypass.voices[it];
+        note := bypass.voices[it].note;
         note.velocity = 0;
         pass_on(instance, .{kind = .NOTE_END, note = note}, time);
     }
     bypass.voice_count = 0;
-    if !offs return;
     for * n, index: bypass.notes {
         note := Plugin_Note.{channel = cast(s16) (index / 128), key = cast(s16) (index % 128)};
         while n.sent {
@@ -731,13 +753,14 @@ bypass_stretch :: (instance: *Plugin_Instance, b: *Process_Block) {
     }
     if bypass.asleep && target == 0 wake(instance, b.offset);     // back with no event at its first sample
     if target != 0 bypass.warmup = 0;
-    processed := bypass.fade != bypass.fade_length || target != bypass.fade_length;
-    if processed instance.class.process(instance.user, b);
-    else bypass.asleep = true;
-    if !b.outputs.count {      // nothing to fade
+    was_bypassed := bypass.fade == bypass.fade_length;
+    if !b.outputs.count {      // nothing to fade: bypassed at once
         bypass.fade = target;
         bypass.warmup = 0;
     }
+    processed := bypass.fade != bypass.fade_length || target != bypass.fade_length;
+    if processed instance.class.process(instance.user, b);
+    else bypass.asleep = true;
     for ch: 0..b.outputs.count - 1 {
         source := ifx ch < inputs then ch else ifx inputs == 1 then 0 else -1;
         line := ifx source >= 0 then bypass.delay.data + source * bypass.length else null;
@@ -758,8 +781,9 @@ bypass_stretch :: (instance: *Plugin_Instance, b: *Process_Block) {
         }
         if ch == b.outputs.count - 1 { bypass.fade = fade; bypass.warmup = warmup; }
     }
-    // Now the input alone: the plugin's voices are silent, which CLAP's hosts hear of by NOTE_END.
-    if processed && bypass.fade == bypass.fade_length && target == bypass.fade_length end_notes(instance, b.offset + b.frames - 1, offs = false);
+    // Now the input alone, and the plugin isn't called: its voices are silent, which CLAP's hosts hear of by NOTE_END, and
+    // the notes it sent end here, as it can't end them itself.
+    if !was_bypassed && bypass.fade == bypass.fade_length && target == bypass.fade_length end_notes(instance, ifx processed then b.offset + b.frames - 1 else b.offset);
 }
 
 // Whether the host or the user asks for the plugin to be bypassed: its bypass parameter, or an LV2 host's lv2:enabled.
