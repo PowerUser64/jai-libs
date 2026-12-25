@@ -2,7 +2,10 @@
 // runs it, as hashing hundreds of megabytes at compile time would take minutes. Nobody else should need to:
 //
 //     archive_tool verify <folder>                      are the files that its .prebuilt.sha256 lists here, and as they were?
-//     archive_tool fetch <library> <process> [base=<url>]  install this platform's archive for the process that holds the library's lock
+//     archive_tool verify-built <folder>                the same for its .built-here
+//     archive_tool fetch <library> <process> [base=<url>]  install this platform's archive for the process that holds the library's lock. If one is here that has no record, it's compared with that,
+//                                                       and it has to be the same
+//     archive_tool keep <library> <process>             write .built-here for the archive that's here
 //
 // The system's curl downloads and its tar unpacks, with none of the user's settings for them. What either did is checked:
 //
@@ -41,10 +44,12 @@ main :: () {
     problem := find_libraries(folder_of(here));
     if problem.count die("%", problem);
     set_working_directory(repository);
-    if words.count == 3 && words[1] == "verify" verify(words[2]);
+    if words.count == 3 && words[1] == "verify"            verify(words[2], STAMP);
+    else if words.count == 3 && words[1] == "verify-built" verify(words[2], BUILT_RECORD);
+    else if words.count == 4 && words[1] == "keep"         keep_what_is_here(words[2], whole_number(words[3]));
     else if (words.count == 4 || (words.count == 5 && begins(words[4], "base="))) && words[1] == "fetch"
         fetch(words[2], whole_number(words[3]), ifx words.count == 5 then from(words[4], 5) else "");
-    else die("usage: archive_tool verify <folder> | fetch <library> <process> [base=<url>]");
+    else die("usage: archive_tool verify <folder> | verify-built <folder> | keep <library> <process> | fetch <library> <process> [base=<url>]");
 }
 
 die :: (format: string, args: ..Any) {
@@ -64,22 +69,22 @@ die :: (format: string, args: ..Any) {
 
 // ---- Checking what's installed ----
 
-verify :: (folder: string) {
-    stamp, ok := stamp_text(folder);
-    if !ok die("% has no %", folder, STAMP);
+verify :: (folder: string, record: string) {
+    stamp, ok := stamp_text(folder, record);
+    if !ok die("% has no %", folder, record);
     bad := 0;
     listed := 0;
     for lines_of(stamp) {
         if it_index == 0 || !it.count continue;
         want, name, two := checksum_and_name(it);
-        if !two || !is_plain_path(name) { print("%/% has a bad line: %\n", folder, STAMP, it); bad += 1; continue; }
+        if !two || !is_plain_path(name) { print("%/% has a bad line: %\n", folder, record, it); bad += 1; continue; }
         listed += 1;
         path := tprint("%/%", folder, name);
         got := ifx file_exists(path) then checksum_of(path) else "";
         if !got.count       { print("% is missing\n", path); bad += 1; }
         else if got != want { print("% doesn't match its checksum\n", path); bad += 1; }
     }
-    if !listed die("%/% lists no files, from an older fetch", folder, STAMP);
+    if !listed die("%/% lists no files, from an older fetch", folder, record);
     if bad exit(1);
 }
 
@@ -105,7 +110,8 @@ fetch :: (name: string, holder: int, base_given: string) {
 
     destination := owned(l.folder, p.place);
     _, stamped := stamped_package(path_of(destination));
-    if kind_of(destination, p.marker) != .NOTHING && !stamped die("%", not_fetched(path_of(destination, p.marker)));
+    unknown := kind_of(destination, p.marker) != .NOTHING && !stamped;
+    if unknown && has_built_record(path_of(destination)) die("%", not_fetched(path_of(destination, p.marker)));
     must_hold_lock(l, holder);
     if p.place == .LIB {
         problem, _ := make_place(destination, new = false);
@@ -142,11 +148,17 @@ fetch :: (name: string, holder: int, base_given: string) {
 
     b: String_Builder;
     print_to_builder(*b, "%\n", want);
+    there, same: [..] bool;     // of the files in their place, before anything moves
     for names {
         checksum := checksum_of(path_of(unpacking, tprint("%/%", new_files, it)));
         if !checksum.count die("can't read %", path_of(unpacking, tprint("%/%", new_files, it)));
         print_to_builder(*b, "%  %\n", checksum, it);
+        if unknown {
+            array_add(*there, kind_of(destination, it) != .NOTHING);
+            array_add(*same, kind_of(destination, it) == .FILE && checksum_of(path_of(destination, it)) == checksum);
+        }
     }
+    if unknown && !is_the_published_one(names, there, same, p.marker) die("%", unknown_archive(l, path_of(destination, p.marker), tprint("it isn't the one in %-%'s %", l.name, version, p.asset)));
     if checksum_of(path_of(unpacking, PACKED)) != want die("% changed while it was unpacked, so it isn't used", p.asset);
     problem = write_file(unpacking, STAMP, builder_to_string(*b));
     if problem.count die("%", problem);
@@ -162,6 +174,39 @@ fetch :: (name: string, holder: int, base_given: string) {
     problem = clear_place(unpacking);
     if problem.count print("note  %; the next fetch tries again\n", problem);
     print("installed %\n", path_of(destination, p.marker));
+}
+
+// For an archive that its user built: what it is now, so that a change shows later.
+keep_what_is_here :: (name: string, holder: int) {
+    l := find_library(name);
+    if !l die("no library is named %", name);
+    p, exists := package_of(l);
+    if !exists die("% has nothing to keep", name);
+    destination := owned(l.folder, p.place);
+    must_hold_lock(l, holder);
+    if kind_of(destination, p.marker) != .FILE die("there's no %", path_of(destination, p.marker));
+    files: [..] string;
+    collect_files(path_of(destination), "", *files);
+    b: String_Builder;
+    print_to_builder(*b, "Kept on purpose: not a published archive. Written by build_new.jai.\n");
+    for files {
+        if it == STAMP || it == BUILT_RECORD || (p.only.count && !holds(it, p.only)) continue;
+        checksum := checksum_of(path_of(destination, it));
+        if !checksum.count die("can't read %", path_of(destination, it));
+        print_to_builder(*b, "%  %\n", checksum, it);
+    }
+    token, random := new_token();
+    if !random die("can't make a name that nobody can guess");
+    unpacking := owned(l.folder, .UNPACKING, token);
+    problem := make_place(unpacking, new = true);
+    if problem.count die("%", problem);
+    give_up_on = unpacking;
+    problem = write_file(unpacking, BUILT_RECORD, builder_to_string(*b));
+    if !problem.count problem = move_file(unpacking, BUILT_RECORD, destination, BUILT_RECORD, replace = true);
+    if problem.count die("%", problem);
+    give_up_on = .{};
+    problem = clear_place(unpacking);
+    if problem.count print("note  %; the next fetch tries again\n", problem);
 }
 
 FILES :: "files";        // what tar fills, in the folder of an unpacking

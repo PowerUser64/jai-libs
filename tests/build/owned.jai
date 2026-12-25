@@ -241,10 +241,21 @@ messages :: () {
     l.folder = "libs/audio-plugin";
     p, has_package := package_of(l);
     marker := tprint("/repo/%/%", p.folder, p.marker);
-    said := not_fetched(marker);
-    check(has_package && holds(said, marker) && holds(said, "delete that one file"), "audio-plugin's archive, among its examples: %", said);
-    rest := from(said, find(said, marker) + marker.count);
-    check(!holds(rest, "/repo") && !holds(rest, "examples") && find(said, marker) == 0, "and no folder is named: %", said);
+    for said: string.[copy_string(not_fetched(marker)), copy_string(unknown_archive(l, marker, "it's another"))] {
+        check(has_package && holds(said, marker) && holds(said, "delete that one file"), "audio-plugin's archive, among its examples: %", said);
+        rest := from(said, find(said, marker) + marker.count);
+        check(!holds(rest, "/repo") && !holds(rest, "examples") && find(said, marker) == 0, "and no folder is named: %", said);
+    }
+    check(holds(unknown_archive(l, marker, "it's another"), "libs audio-plugin keep"), "nor is it kept in silence");
+
+    // An archive without a record counts as the published one only if all that's here of it is the same, and the archive itself is here.
+    N :: string.["a.so", "lib.a", "x/y.h"];
+    Y :: true; O :: false;
+    is_it :: (there: [3] bool, same: [3] bool) -> bool { return is_the_published_one(N, there, same, "lib.a"); }
+    check(is_it(.[Y, Y, Y], .[Y, Y, Y]) && is_it(.[O, Y, O], .[O, Y, O]), "all of it, or the archive alone");
+    check(!is_it(.[Y, Y, Y], .[Y, O, Y]) && !is_it(.[O, Y, O], .[O, O, O]), "another archive");
+    check(!is_it(.[Y, Y, Y], .[O, Y, Y]) && !is_it(.[Y, Y, Y], .[Y, Y, O]), "the same archive, and another file beside it");
+    check(!is_it(.[Y, O, Y], .[Y, O, Y]) && !is_it(.[O, O, O], .[O, O, O]), "no archive");
 }
 
 manifests :: () {

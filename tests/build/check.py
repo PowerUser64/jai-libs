@@ -97,8 +97,8 @@ BASE = "base=" + releases.as_uri()
 def libs(*words, **more):
     return build("libs", "tiny", BASE, *words, **more)
 
-def passes(what, ran, *says):
-    return check(ran.code == 0 and ran.done and all(s in ran.out for s in says), what, ran.out)
+def passes(what, ran, *says, never=()):
+    return check(ran.code == 0 and ran.done and all(s in ran.out for s in says) and not any(s in ran.out for s in never), what, ran.out)
 
 def refuses(what, ran, *says, never=()):
     return check(ran.code != 0 and all(s in ran.out for s in says) and not any(s in ran.out for s in never), what, ran.out)
@@ -199,12 +199,49 @@ def fetching():
         check(not lib.exists(), "that fetched nothing")
     passes("JAI_LIBS_OFFLINE set to nothing is online", libs(env={"JAI_LIBS_OFFLINE": ""}), "fetched")
 
-    # Built here: nothing can check it, and nothing can bring it back.
+    # Without a record, as after unpacking a package by hand. If it's the published one, it gets its record. What's missing is added.
+    good = snapshot(lib)
     stamp_path.unlink()
+    unpacked = snapshot(lib)
+    refuses("an archive without a record, offline", libs("offline"), "has no record of where it's from", "offline it can't be compared", "libs tiny keep", never=["GET "])
+    check(snapshot(lib) == unpacked, "that changed nothing")
+    passes("with a network it's compared, and it's the published one", libs(), "comparing it with the published one", "the same as the published one")
+    check(snapshot(lib) == good and nothing_left(), "it has its record, and nothing else has changed", snapshot(lib))
+    passes("so the next run knows it, offline too", libs("offline"), "here, and matches", never=["GET "])
+    stamp_path.unlink(); (lib / "more" / "extra.txt").unlink()
+    passes("the archive alone", libs("prebuilt-only"), "the same as the published one")
+    check(snapshot(lib) == good and nothing_left(), "what was missing is there again")
+    # Of another version, or somebody's own, it's never replaced.
+    stamp_path.unlink()
+    for name, text in ((ARCHIVE, b"of an older version"), ("more/extra.txt", b"changed by its user")):
+        was_there = (lib / name).read_bytes()
+        write(lib / name, text)
+        other = snapshot(lib)
+        for words in ((), ("prebuilt-only",)):
+            refuses(f"another {name}, {words}", libs(*words), "has no record of where it's from", f"it isn't the one in tiny-1.0's {ASSET}", "delete that one file", "libs tiny keep", never=["can't build from source"])
+            check(snapshot(lib) == other, "that changed nothing", snapshot(lib))
+            check([p.name for p in (tiny / "lib").iterdir()] == [HOST], "and nothing that was unpacked is left", list((tiny / "lib").iterdir()))   # a run that failed keeps its own folder, in .build
+        write(lib / name, was_there)
+    refuses("with nothing at the other end it isn't taken for good", libs("base=http://127.0.0.1:1"), "GET http://127.0.0.1:1")
+    # Kept on purpose, which is said once.
     write(lib / ARCHIVE, b"built here")
-    passes("one that was built here is kept", libs(), "built here")
-    refuses("but isn't a published one", libs("prebuilt-only"), "wasn't fetched, so nothing can check it")
-    check((lib / ARCHIVE).read_bytes() == b"built here", "and it stays")
+    refuses("`keep` for no library in particular", build("libs", "keep"), "needs the name of one library")
+    passes("`keep` writes down that it's one's own", libs("keep"), "kept from now on as one of your own", never=["GET "])
+    check((lib / ARCHIVE).read_bytes() == b"built here" and (lib / ".built-here").exists() and not stamp_path.exists() and nothing_left(), "and changes nothing else")
+    for words in ((), ("offline",)): passes(f"from then on it's good {words}", libs(*words), "kept as one of your own", never=["GET "])
+    refuses("but it isn't a published one", libs("prebuilt-only"), "was built here and is kept on purpose")
+    write(lib / ARCHIVE, b"built again")
+    refuses("a change since then", libs(), "doesn't match its checksum", "has changed since", "libs tiny keep")
+    passes("which is said to be right", libs("keep"), "kept from now on")
+    passes("and is known then", libs(), "kept as one of your own")
+    check((lib / ARCHIVE).read_bytes() == b"built again", "and it stays")
+    (lib / ARCHIVE).unlink()
+    refuses("`keep` with nothing here", libs("keep"), "there's nothing to keep")
+    passes("once it's deleted, the published one comes", libs(), "fetched, and matches")
+    check(snapshot(lib) == good and nothing_left(), "without the record of the old one", snapshot(lib))
+    passes("`keep` of a fetched one changes nothing", libs("keep"), "it was fetched")
+    check(snapshot(lib) == good, "its record is the fetch's")
+    (lib / ".prebuilt.sha256").unlink(); write(lib / ARCHIVE, b"built here")
     refuses("force isn't here yet, and says so", libs("force"), "isn't in this build yet")
     check((lib / ARCHIVE).read_bytes() == b"built here", "and it stays")
 
@@ -212,6 +249,10 @@ def fetching():
     release(USUAL)
     write(tiny / "tools" / "prebuilts.sha256", f"{'0' * 64}  tiny-another-platform.tar.gz\n")
     refuses("a platform with nothing published", libs(), "can't build from source yet")
+    write(lib / ARCHIVE, b"built here")
+    passes("there an archive without a record is all that can be had", libs(), "nothing is published for")
+    refuses("but it isn't a published one either", libs("prebuilt-only"), "nothing is published for")
+    clear()
     if NET:
         release(USUAL)
         refuses("a release that GitHub doesn't have", build("libs", "tiny"), "GET https://github.com/PowerUser64/jai-libs/releases/download/tiny-1.0/", "404", never=["trying again"])
@@ -622,7 +663,7 @@ def changes_under_way():
     check((lib / ARCHIVE).read_text() == "older" and (lib / "more/extra.txt").read_text() == "older extra", "they're back")
     clear()
     write(lib / ARCHIVE, "built here"); write(lib / ".prebuilt.sha256", "")
-    passes("an archive with an empty record counts as built here", libs(), "built here")
+    refuses("an archive with an empty record has none", libs(), "has no record of where it's from")
     check((lib / ARCHIVE).read_text() == "built here", "and stays")
     clear()
 

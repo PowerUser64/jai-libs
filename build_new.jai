@@ -6,7 +6,9 @@
 //
 //     list                 every library: its version, whether this platform's archive is here, and what it needs
 //     libs [library...]    provide the archive of each, or of every library: its own, and those of the libraries it needs: keep what's here and good, else download the published one
-//                          and check it. Words: `offline`, `prebuilt-only` (fail on an archive that wasn't fetched), `base=<url>` (download from there)
+//                          and check it. Words: `offline`, `prebuilt-only` (fail on an archive that isn't the published one), `base=<url>` (download from there)
+//                          One that's here without a record of where it's from, as after unpacking a package by hand, is compared with the published one, and refused if it's another.
+//                          `libs <library> keep` says that it's yours on purpose
 //     examples <library>   build its examples, and run those that need no arguments. Words: as for libs, for what an example folder needs
 //     imports <library>    check that its examples and tests import only what's declared, compiling them and writing nothing
 //     test <library> [jobs=<n>] [only=<part of a name>[,<another>...]] [show] [optimized]
@@ -96,6 +98,7 @@ build :: () {
         if it_index == 0 continue;
         if it == "offline"            options.offline = true;
         else if it == "prebuilt-only" options.prebuilt_only = true;
+        else if it == "keep" && command == "libs" options.keep = true;
         else if it == "check" && command == "generate" only_check = true;
         else if begins(it, "base=")   options.base = from(it, 5);
         else if begins(it, "jobs=") && command == "test" {
@@ -132,6 +135,7 @@ build :: () {
     }
     these, refusal := which_libraries(command, chosen);
     if refusal.count { refuse(refusal); return; }
+    if options.keep && chosen.count != 1 { refuse("`keep` needs the name of one library, whose archive is yours on purpose"); return; }
     l: Library;
     if these.count l = these[0];
 
@@ -169,7 +173,7 @@ build :: () {
 refuse :: (why: string) {
     print("build_new.jai: %\n\nusage: <your Jai compiler> build_new.jai - <command> [library] [word...]\n", why);
     print("  list | libs [library...] | examples <library> | imports <library> | test <library> [jobs=<n>] [only=<text>,...] [in=<example>] [show] [optimized] | rejections <library> [<part>/<parts>] | generate <library> [check] | integration | demo\n");
-    print("  words: offline, prebuilt-only, base=<url>. The top of build_new.jai explains them\n");
+    print("  words: offline, prebuilt-only, keep, base=<url>. The top of build_new.jai explains them\n");
     compiler_report(why);
 }
 

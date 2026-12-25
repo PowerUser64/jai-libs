@@ -20,6 +20,7 @@ install_files :: (unpacking: Owned, new_files: string, names: [] string, marker:
     order: [..] string;      // how the old ones leave
     array_add(*order, marker);
     array_add(*order, STAMP);
+    array_add(*order, BUILT_RECORD);     // of an archive that was here before this one
     for names if it != marker array_add(*order, it);
     moved_out, moved_in: [..] string;
     for order {
