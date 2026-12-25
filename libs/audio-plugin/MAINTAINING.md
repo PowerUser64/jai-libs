@@ -12,7 +12,7 @@ Run them from this folder. `jaic ../../build.jai -interp -- libs audio-plugin` g
 | `jaic tools/fetch_validator.jai -interp` | Builds clap-validator with cargo |
 | `jaic tools/run_pluginval.jai -interp -- vst3` | Runs pluginval. `tools/fetch_pluginval.jai` gets it |
 | `jaic tools/run_vst3_validator.jai -interp` | Runs Steinberg's validator. `tools/build_vst3_validator.jai` builds it |
-| `jaic tools/faust_aot.jai -interp -- <file.dsp>` | Compiles a Faust program for all five platforms: see [EXAMPLES.md](EXAMPLES.md#the-faust-lowpass-faust-ahead-of-time) |
+| `jaic tools/faust_aot.jai - <file.dsp>` | Compiles a Faust program for all five platforms: see [EXAMPLES.md](EXAMPLES.md#the-faust-lowpass-faust-ahead-of-time) |
 
 ## The adapter interface
 
